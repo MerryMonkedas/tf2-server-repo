@@ -19,6 +19,7 @@ stock int GetNumPlayers(const int team=0,const bool alive=false)
 //get list of player indexes by team
 stock void GetPlayers(const int team=0,const bool alive=false,int[] clients,int clientsize)
 {
+    #pragma unused clientsize
     int clientCount;
     for (int i = MaxClients; i; --i)
     {
