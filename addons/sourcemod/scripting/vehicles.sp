@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.3"
+#define PLUGIN_VERSION	"2.4.3-dbg"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -992,6 +992,7 @@ bool EnterVehicleInstant(int client, int vehicle)
 	Address serverVehicle = GetServerVehicle(vehicle);
 	if (serverVehicle == Address_Null)
 	{
+		PrintToServer("[vehicles-dbg] FAIL: serverVehicle is NULL (client=%N, veh=%d)", client, vehicle);
 		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: serverVehicle is NULL (client=%N, veh=%d)", client, vehicle);
 		return false;
 	}
@@ -1004,6 +1005,8 @@ bool EnterVehicleInstant(int client, int vehicle)
 
 	if (!CanEnterVehicle(client, vehicle))
 	{
+		PrintToServer("[vehicles-dbg] FAIL: CanEnterVehicle=false (client=%N, veh=%d, driver=%d, locked=%d, speed=%d, minSpeed=%.2f, overturned=%d)",
+			client, vehicle, driver, locked, speed, minSpeed, overturned);
 		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: CanEnterVehicle=false (client=%N, veh=%d, driver=%d, locked=%d, speed=%d, minSpeed=%.2f, overturned=%d)",
 			client, vehicle, driver, locked, speed, minSpeed, overturned);
 		return false;
@@ -1011,12 +1014,15 @@ bool EnterVehicleInstant(int client, int vehicle)
 
 	if (g_SDKCallCanEnterVehicle == null)
 	{
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallCanEnterVehicle handle is null (client=%N, veh=%d)", client, vehicle);
+		PrintToServer("[vehicles-dbg] FAIL: g_SDKCallCanEnterVehicle is null (client=%N, veh=%d)", client, vehicle);
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallCanEnterVehicle is null (client=%N, veh=%d)", client, vehicle);
 		return false;
 	}
 
 	if (!SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 	{
+		PrintToServer("[vehicles-dbg] FAIL: SDKCall_CanEnterVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
+			client, vehicle, serverVehicle);
 		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_CanEnterVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
 			client, vehicle, serverVehicle);
 		return false;
@@ -1024,12 +1030,15 @@ bool EnterVehicleInstant(int client, int vehicle)
 
 	if (g_SDKCallGetInVehicle == null)
 	{
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallGetInVehicle handle is null (client=%N, veh=%d)", client, vehicle);
+		PrintToServer("[vehicles-dbg] FAIL: g_SDKCallGetInVehicle is null (client=%N, veh=%d)", client, vehicle);
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallGetInVehicle is null (client=%N, veh=%d)", client, vehicle);
 		return false;
 	}
 
 	if (!SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 	{
+		PrintToServer("[vehicles-dbg] FAIL: SDKCall_GetInVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
+			client, vehicle, serverVehicle);
 		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_GetInVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
 			client, vehicle, serverVehicle);
 		return false;
@@ -1042,6 +1051,7 @@ bool EnterVehicleInstant(int client, int vehicle)
 		TeleportEntity(client, .angles = angles);
 
 	CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
+	PrintToServer("[vehicles-dbg] SUCCESS: entered veh=%d (client=%N)", vehicle, client);
 	return true;
 }
 
@@ -1472,17 +1482,20 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 
 public Action SDKHookCB_PropVehicleDriveable_Use(int vehicle, int activator, int caller, UseType type, float value)
 {
-	// Prevent call to ResetUseKey and HandlePassengerEntry for the driving player
 	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
+	PrintToServer("[vehicles-dbg] Use fired: veh=%d activator=%d caller=%d type=%d val=%.2f driver=%d anims=%d",
+		vehicle, activator, caller, view_as<int>(type), value, driver, vehicle_enable_entry_exit_anims.BoolValue);
+
 	if (IsEntityClient(activator) && driver != -1 && driver == activator)
 		return Plugin_Handled;
 
 	if (!vehicle_enable_entry_exit_anims.BoolValue && IsEntityClient(activator) && IsClientInGame(activator) && IsPlayerAlive(activator))
 	{
-		EnterVehicleInstant(activator, vehicle);
+		bool entered = EnterVehicleInstant(activator, vehicle);
+		PrintToServer("[vehicles-dbg] EnterVehicleInstant returned %d for client=%N", entered, activator);
 		return Plugin_Handled;
 	}
-	
+
 	return Plugin_Continue;
 }
 
