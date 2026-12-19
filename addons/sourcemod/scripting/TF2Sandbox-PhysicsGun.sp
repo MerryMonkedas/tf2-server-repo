@@ -760,7 +760,7 @@ int CreateGrabPoint()
 }
 
 //Credits: Alienmario
-void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, int StartFrame, int FrameRate, float Life, float Width, float EndWidth, int FadeLength, float Amplitude, const int Color[4], int Speed, int flags)
+stock void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, int StartFrame, int FrameRate, float Life, float Width, float EndWidth, int FadeLength, float Amplitude, const int Color[4], int Speed, int flags)
 {
 	TE_Start("BeamEnts");
 	TE_WriteEncodedEnt("m_nStartEntity", ent1);
@@ -781,8 +781,6 @@ void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, int Sta
 	TE_WriteNum("m_nFadeLength", FadeLength);
 	TE_WriteNum("m_nFlags", flags);
 }
-
-#pragma unused TE_SetupBeamEnts;
 
 void EvaluateQuadBezier(const float p0[3], const float p1[3], const float p2[3], float t, float out[3])
 {
@@ -1236,7 +1234,7 @@ int CreateGlow(int client)
 	return -1;
 }
 
-int Duplicator(int iEntity)
+stock int Duplicator(int iEntity)
 {
 	//Get Value
 	float fOrigin[3], fAngles[3];
@@ -1294,8 +1292,6 @@ int Duplicator(int iEntity)
 	
 	return -1;
 }
-
-#pragma unused Duplicator;
 
 stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
