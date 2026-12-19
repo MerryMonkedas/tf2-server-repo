@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.2.3"
+#define PLUGIN_VERSION "0.2.4"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -25,7 +25,7 @@ enum CoreMenuActionKind
 public Plugin myinfo =
 {
 	name = "TF2 Server Core",
-	author = "Dylan & Assistant",
+	author = "Monkedas",
 	description = "Central mode/map resolver, grapple & x10 policy/voting, god/buddha, /hp, admin menu entries, and shared natives/forwards",
 	version = PLUGIN_VERSION,
 	url = ""
@@ -558,8 +558,16 @@ void RefreshModeAndRules(bool fireModeForward)
 	}
 }
 
+bool IsBossContext(const char[] mode, const char[] mapName)
+{
+	return (StrEqual(mode, "boss", false) || StrContains(mapName, "boss_", false) == 0);
+}
+
 bool IsExplicitX10Context(const char[] mode, const char[] mapName)
 {
+	if (IsBossContext(mode, mapName))
+		return false;
+
 	if (StrEqual(mode, "sandbox", false) || StrEqual(mode, "sbox", false))
 		return false;
 
@@ -604,7 +612,9 @@ void ResolveActiveMode(char[] outMode, int maxlen, const char[] mapName)
 		}
 	}
 
-	if (StrContains(mapName, "vsh_", false) == 0 || StrContains(mapName, "arena_", false) == 0)
+	if (StrContains(mapName, "boss_", false) == 0)
+		strcopy(outMode, maxlen, "boss");
+	else if (StrContains(mapName, "vsh_", false) == 0 || StrContains(mapName, "arena_", false) == 0)
 		strcopy(outMode, maxlen, "vsh");
 	else if (StrContains(mapName, "ph_", false) == 0 || StrContains(mapName, "prophunt_", false) == 0)
 		strcopy(outMode, maxlen, "prophunt");
@@ -623,7 +633,8 @@ void EvaluateGrappleRules(const char[] mode, const char[] mapName, bool &hardBlo
 	hardBlocked = false;
 	allowedByDefault = g_cvDefaultAllowGrapple.BoolValue;
 
-	if (StrEqual(mode, "vsh", false) ||
+	if (IsBossContext(mode, mapName) ||
+		StrEqual(mode, "vsh", false) ||
 		StrEqual(mode, "ff2", false) ||
 		StrEqual(mode, "prophunt", false) ||
 		StrEqual(mode, "ph", false) ||
@@ -706,6 +717,11 @@ void EnforceGrappleConVar()
 
 void SetX10State(bool enabled, bool announce = false)
 {
+	if (IsBossContext(g_sActiveMode, g_sCurrentMap))
+	{
+		enabled = false;
+	}
+
 	g_bX10Enabled = enabled;
 	EnforceX10ConVar();
 
@@ -758,6 +774,12 @@ public Action Command_AdminGrapple(int client, int args)
 
 public Action Command_AdminX10(int client, int args)
 {
+	if (IsBossContext(g_sActiveMode, g_sCurrentMap))
+	{
+		ReplyToCommand(client, "[ServerCore] TF2x10 is disabled during Boss Fight mode/maps.");
+		return Plugin_Handled;
+	}
+
 	bool nextState = !g_bX10Enabled;
 	if (args >= 1)
 	{
@@ -871,6 +893,12 @@ public Action Command_VoteX10(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
+
+	if (IsBossContext(g_sActiveMode, g_sCurrentMap))
+	{
+		PrintToChat(client, "%s X10 votes are disabled during Boss Fight mode/maps.", CORE_TAG);
+		return Plugin_Handled;
+	}
 
 	if (!g_cvX10VoteEnabled.BoolValue)
 	{

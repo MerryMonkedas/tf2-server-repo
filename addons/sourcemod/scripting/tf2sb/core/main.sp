@@ -1175,16 +1175,12 @@ void DeleteClientProps(int client)
 					if (StrContains(szClass, DelClass[i]) >= 0)
 					{
 						AcceptEntityInput(iCheck, "Kill", -1);
-						Build_RegisterEntityOwner(iCheck, -1);
 						break;
 					}
 				}
 			}
 		}
 	}
-
-	Build_SetLimit(client, 0);
-	Build_SetLimit(client, 0, false, true);
 }
 
 public void OnPluginEnd()
@@ -1438,6 +1434,10 @@ public void OnMapStart_Main()
 	PrecacheSound("weapons/airboat/airboat_gun_lastshot2.wav", true);
 	PrecacheSound("weapons/airboat/airboat_gun_energy1.wav", true);
 	PrecacheSound("weapons/airboat/airboat_gun_energy2.wav", true);
+	for (int i = 0; i < MAX_HOOK_ENTITIES; i++)
+	{
+		g_iTempOwner[i] = -1;
+	}
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_szConnectedClient[i][0] = '\0';
@@ -2807,8 +2807,8 @@ public Action Command_DeleteAll(int client, int args)
 					if (StrContains(szClass, DelClass[i]) >= 0) {
 						AcceptEntityInput(iCheck, "Kill", -1);
 						iCount++;
+						break;
 					}
-					Build_RegisterEntityOwner(iCheck, -1);
 				}
 			}
 		}
@@ -2819,9 +2819,6 @@ public Action Command_DeleteAll(int client, int args)
 	} else {
 		Build_PrintToChat(client, "%t", "noprops");
 	}
-	
-	Build_SetLimit(client, 0);
-	Build_SetLimit(client, 0, false, true);
 	
 	g_bBuffer[client] = true;
 	CreateTimer(0.5, Timer_CoolDown, GetClientSerial(client));
@@ -2847,7 +2844,6 @@ public Action Command_Delete(int client, int args)
 	if (Build_IsEntityOwner(client, iEntity)) {
 		char szClass[33];
 		GetEdictClassname(iEntity, szClass, sizeof(szClass));
-		DispatchKeyValue(iEntity, "targetname", "Del_Drop");
 		
 		if (!Build_IsAdmin(client)) {
 			if (StrEqual(szClass, "prop_vehicle_driveable") || StrEqual(szClass, "prop_vehicle") || StrEqual(szClass, "prop_vehicle_airboat") || StrEqual(szClass, "prop_vehicle_prisoner_pod")) {
@@ -2872,18 +2868,6 @@ public Action Command_Delete(int client, int args)
 				AcceptEntityInput(Obj_Dissolver, "dissolve", iEntity, Obj_Dissolver, 0);
 				AcceptEntityInput(Obj_Dissolver, "kill", -1);
 				DispatchKeyValue(iEntity, "targetname", "Del_Drop");
-				int iOwner = Build_ReturnEntityOwner(iEntity);
-				if (iOwner != -1) {
-					if (StrEqual(szClass, "5"))
-						Build_SetLimit(iOwner, -1, true);
-					else if (Phys_IsGravityEnabled(iEntity))
-					{
-						Build_SetLimit(iOwner, -1, false, true);
-					}
-					else
-						Build_SetLimit(iOwner, -1);
-					Build_RegisterEntityOwner(iEntity, -1);
-				}
 				return Plugin_Handled;
 			}
 			if (!(GetEntityFlags(iEntity) & (FL_CLIENT | FL_FAKECLIENT))) {
@@ -2902,14 +2886,6 @@ public Action Command_Delete(int client, int args)
 			AcceptEntityInput(Obj_Dissolver, "kill", -1);
 			DispatchKeyValue(iEntity, "targetname", "Del_Drop");
 		}
-
-		if (StrEqual(szClass, "prop_ragdoll"))
-			Build_SetLimit(client, -1, true);
-		else if (Phys_IsGravityEnabled(iEntity))
-			Build_SetLimit(client, -1, false, true);
-		else
-			Build_SetLimit(client, -1);
-		Build_RegisterEntityOwner(iEntity, -1);
 	}
 	
 	char szTemp[33], szArgs[128];
@@ -2931,12 +2907,7 @@ public Action Timer_PropBreak(Handle timer, any iEntity)
 {
 	if (!IsValidEntity(iEntity))
 		return Plugin_Stop;
-	int iOwner = Build_ReturnEntityOwner(iEntity);
-	if (iOwner > 0) {
-		Build_SetLimit(iOwner, -1);
-		Build_RegisterEntityOwner(iEntity, -1);
-		AcceptEntityInput(iEntity, "kill", -1);
-	}
+	AcceptEntityInput(iEntity, "kill", -1);
 	return Plugin_Stop;
 }
 
@@ -3069,8 +3040,6 @@ public int PropFinderMenu2(Handle menu, MenuAction action, int param1, int param
 		{
 			if (param2 == 0)
 			{
-				Build_RegisterEntityOwner(i, -1);
-				Build_SetLimit(param1, -1, true);
 				AcceptEntityInput(i, "Kill", -1);
 			}
 			else if (param2 == 1)

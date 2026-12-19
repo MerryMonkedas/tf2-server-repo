@@ -7,6 +7,8 @@ bool steamworks = false;
 
 bool g_bIN_SCORE[MAXPLAYERS + 1];
 bool g_bDisableTips[MAXPLAYERS + 1];
+bool g_bEntIsPhys[MAX_HOOK_ENTITIES];
+bool g_bEntIsDoll[MAX_HOOK_ENTITIES];
 
 //Handle
 Handle g_hCookieDisableTips = INVALID_HANDLE;
@@ -57,6 +59,7 @@ static const char tips[5][] =
 
 //float
 float g_fCoolDown[MAXPLAYERS + 1];
+float g_flLastPropReconcile;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max) 
 {
@@ -208,6 +211,21 @@ public void OnPluginStart_Protocols()
 
 public void OnMapStart_Protocols() 
 {
+	for (int i = 0; i < MAX_HOOK_ENTITIES; i++)
+	{
+		g_iEntOwner[i] = -1;
+		g_bEntIsPhys[i] = false;
+		g_bEntIsDoll[i] = false;
+	}
+	for (int i = 0; i <= MaxClients; i++)
+	{
+		g_iPropCurrent[i] = 0;
+		g_iPhysCurrent[i] = 0;
+		g_iDollCurrent[i] = 0;
+	}
+	g_iServerCurrent = 0;
+	g_flLastPropReconcile = GetGameTime();
+
 	if (g_hHudTimer != INVALID_HANDLE)
 	{
 		KillTimer(g_hHudTimer);
@@ -225,10 +243,87 @@ public void OnMapStart_Protocols()
 	}
 }
 
+public void OnEntityDestroyed(int entity)
+{
+	if (entity < 0 || entity >= MAX_HOOK_ENTITIES)
+		return;
+
+	int owner = g_iEntOwner[entity];
+	if (owner > 0 && owner <= MaxClients)
+	{
+		if (g_bEntIsDoll[entity])
+		{
+			if (g_iDollCurrent[owner] > 0) g_iDollCurrent[owner]--;
+			if (g_iPropCurrent[owner] > 0) g_iPropCurrent[owner]--;
+		}
+		else if (g_bEntIsPhys[entity])
+		{
+			if (g_iPhysCurrent[owner] > 0) g_iPhysCurrent[owner]--;
+		}
+		else
+		{
+			if (g_iPropCurrent[owner] > 0) g_iPropCurrent[owner]--;
+		}
+
+		if (g_iServerCurrent > 0)
+			g_iServerCurrent--;
+	}
+
+	g_iEntOwner[entity] = -1;
+	g_bEntIsPhys[entity] = false;
+	g_bEntIsDoll[entity] = false;
+}
+
+stock void ReconcilePropCounts()
+{
+	int propCount[MAXPLAYERS + 1];
+	int physCount[MAXPLAYERS + 1];
+	int dollCount[MAXPLAYERS + 1];
+	int total = 0;
+
+	for (int ent = MaxClients + 1; ent < MAX_HOOK_ENTITIES; ent++)
+	{
+		int owner = g_iEntOwner[ent];
+		if (owner <= 0 || owner > MaxClients || !IsValidEntity(ent) || !IsClientInGame(owner))
+		{
+			g_iEntOwner[ent] = -1;
+			g_bEntIsPhys[ent] = false;
+			g_bEntIsDoll[ent] = false;
+			continue;
+		}
+
+		if (g_bEntIsDoll[ent])
+		{
+			dollCount[owner]++;
+			propCount[owner]++;
+		}
+		else if (g_bEntIsPhys[ent])
+		{
+			physCount[owner]++;
+		}
+		else
+		{
+			propCount[owner]++;
+		}
+		total++;
+	}
+
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		g_iPropCurrent[client] = propCount[client];
+		g_iPhysCurrent[client] = physCount[client];
+		g_iDollCurrent[client] = dollCount[client];
+	}
+	g_iServerCurrent = total;
+}
+
 public void OnClientPutInServer_Protocols(int client)
 {
 	g_fCoolDown[client] = 0.0;
 	g_bDisableTips[client] = false;
+	g_iPropCurrent[client] = 0;
+	g_iPhysCurrent[client] = 0;
+	g_iDollCurrent[client] = 0;
 	if (AreClientCookiesCached(client))
 	{
 		OnClientCookiesCached(client);
@@ -310,10 +405,18 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 	{
 		g_bIN_SCORE[client] = false;
 	}
+	return Plugin_Continue;
 }
 
 public Action DisplayHud(Handle timer)
 {
+	float now = GetGameTime();
+	if (now - g_flLastPropReconcile >= 0.5)
+	{
+		ReconcilePropCounts();
+		g_flLastPropReconcile = now;
+	}
+
 	for(int i = 1; i <= MaxClients; i++) if (Build_IsClientValid(i, i))
 	{
 		if (g_iCvarEnabled != 2)
@@ -338,6 +441,8 @@ public Action DisplayHud(Handle timer)
 					if (g_hPropCountHud != INVALID_HANDLE)
 						ShowSyncHudText(i, g_hPropCountHud, "\n%T%i/%i\n%T%i/%i\n%T%i/%i", "hudmsg2", i, g_iPropCurrent[i], g_iCvarClDonatorLimit, "hudmsg3", i, g_iPhysCurrent[i], g_iCvarClPhysLimit, "hudmsg4", i, g_iPhysCurrent[i] + g_iPropCurrent[i], g_iCvarClPhysLimit + g_iCvarClDonatorLimit);
 				}
+				else if (g_hPropCountHud != INVALID_HANDLE)
+					ClearSyncHud(i, g_hPropCountHud);
 			}
 			else
 			{
@@ -346,8 +451,9 @@ public Action DisplayHud(Handle timer)
 					if (g_hPropCountHud != INVALID_HANDLE)
 						ShowSyncHudText(i, g_hPropCountHud, "\n%T%i/%i\n%T%i/%i\n%T%i/%i", "hudmsg2", i, g_iPropCurrent[i], g_iCvarClPropLimit, "hudmsg3", i, g_iPhysCurrent[i], g_iCvarClPhysLimit, "hudmsg4", i, g_iPhysCurrent[i] + g_iPropCurrent[i], g_iCvarClPhysLimit + g_iCvarClPropLimit);
 				}
+				else if (g_hPropCountHud != INVALID_HANDLE)
+					ClearSyncHud(i, g_hPropCountHud);
 			}
-			
 		}
 	}
 	return Plugin_Continue;
@@ -456,6 +562,8 @@ public Action Command_SpawnCount(int client, int args)
 {
 	if (!Build_AllowToUse(client) || Build_IsBlacklisted(client))
 		return Plugin_Handled;
+
+	ReconcilePropCounts();
 	
 	char szTemp[33], szArgs[128];
 	for (int i = 0; i <= GetCmdArgs(); i++) 
@@ -464,7 +572,7 @@ public Action Command_SpawnCount(int client, int args)
 		Format(szArgs, sizeof(szArgs), "%s %s", szArgs, szTemp);
 	}
 	Build_Logging(client, "sm_my", szArgs);
-	Build_PrintToChat(client, "Your Limit: %i/%i [Ragdoll: %i/%i] [Phys Props: %i/%i], Server Limit: %i/%i", g_iPropCurrent[client], g_iCvarClPropLimit, g_iDollCurrent[client], g_iPhysCurrent[client], g_iCvarClPhysLimit, g_iCvarClDollLimit, g_iServerCurrent, g_iCvarServerLimit);
+	Build_PrintToChat(client, "Your Limit: %i/%i [Ragdoll: %i/%i] [Phys Props: %i/%i], Server Limit: %i/%i", g_iPropCurrent[client], g_iCvarClPropLimit, g_iDollCurrent[client], g_iCvarClDollLimit, g_iPhysCurrent[client], g_iCvarClPhysLimit, g_iServerCurrent, g_iCvarServerLimit);
 	if (Build_IsAdmin(client)) 
 	{
 		for (int i = 0; i < MaxClients; i++) 
@@ -490,7 +598,11 @@ public int Native_RegisterOwner(Handle hPlugin, int iNumParams)
 		bIsPhys = GetNativeCell(4);
 	if (client == -1) {
 		if (iEnt >= 0 && iEnt < MAX_HOOK_ENTITIES)
+		{
 			g_iEntOwner[iEnt] = -1;
+			g_bEntIsPhys[iEnt] = false;
+			g_bEntIsDoll[iEnt] = false;
+		}
 		return true;
 	}
 	if (iEnt >= 0 && iEnt < MAX_HOOK_ENTITIES && IsValidEntity(iEnt) && Build_IsClientValid(client, client)) 
@@ -535,6 +647,8 @@ public int Native_RegisterOwner(Handle hPlugin, int iNumParams)
 				}
 			}
 			g_iEntOwner[iEnt] = client;
+			g_bEntIsDoll[iEnt] = bIsDoll;
+			g_bEntIsPhys[iEnt] = (!bIsDoll && bIsPhys);
 			g_iServerCurrent += 1;
 			return true;
 		} 
@@ -572,13 +686,13 @@ public int Native_SetLimit(Handle hPlugin, int iNumParams)
 	if (client <= 0 || client > MaxClients)
 		return 0;
 	int Amount = GetNativeCell(2);
-	int bIsDoll = false;
-	int bIsPhys = false;
+	bool bIsDoll = false;
+	bool bIsPhys = false;
 	
 	if (iNumParams >= 3)
-		bIsDoll = GetNativeCell(3);
+		bIsDoll = view_as<bool>(GetNativeCell(3));
 	if(iNumParams >= 4)
-		bIsPhys = GetNativeCell(4);
+		bIsPhys = view_as<bool>(GetNativeCell(4));
 	
 	if (Amount == 0) 
 	{
@@ -588,10 +702,9 @@ public int Native_SetLimit(Handle hPlugin, int iNumParams)
 			g_iPropCurrent[client] -= g_iDollCurrent[client];
 			g_iDollCurrent[client] = 0;
 		}
-		if (bIsPhys)
+		else if (bIsPhys)
 		{
 			g_iServerCurrent -= g_iPhysCurrent[client];
-			g_iPhysCurrent[client] -= g_iPhysCurrent[client];
 			g_iPhysCurrent[client] = 0;
 		}
 		else 
@@ -604,22 +717,18 @@ public int Native_SetLimit(Handle hPlugin, int iNumParams)
 	{
 		if (bIsDoll) 
 		{
-			if (g_iDollCurrent[client] > 0)
-				g_iDollCurrent[client] += Amount;
+			g_iDollCurrent[client] += Amount;
+			g_iPropCurrent[client] += Amount;
 		}
-		if(bIsPhys)
+		else if (bIsPhys)
 		{
-			if(g_iPhysCurrent[client] > 0)
-				g_iPhysCurrent[client] += Amount;
-				
+			g_iPhysCurrent[client] += Amount;
 		}
-		if(!bIsPhys)
+		else
 		{
-			if (g_iPropCurrent[client] > 0)
-				g_iPropCurrent[client] += Amount;
+			g_iPropCurrent[client] += Amount;
 		}	
-		if (g_iServerCurrent > 0)
-			g_iServerCurrent += Amount;
+		g_iServerCurrent += Amount;
 	}
 	if (g_iDollCurrent[client] < 0)
 		g_iDollCurrent[client] = 0;
@@ -957,6 +1066,7 @@ public int Native_IsClientValid(Handle hPlugin, int iNumParams)
 	}
 	return true;
 }
+
 public int Native_ResetPhysProps(Handle hPlugin, int iNumParams)
 {
 	int client = GetNativeCell(1);

@@ -94,9 +94,11 @@ jobs:
             dist/plugins/randomcycle.smx
             dist/plugins/sql-admin-manager.smx
           )
-          if [ "${#disabled_files[@]}" -gt 0 ]; then
-            mv -f "${disabled_files[@]}" dist/plugins/disabled/
-          fi
+          for f in "${disabled_files[@]}"; do
+            if [ -f "$f" ]; then
+              mv -f "$f" dist/plugins/disabled/
+            fi
+          done
 
           # Move tf2items_manager.smx into optional after compilation
           if [ -f "dist/plugins/tf2items_manager.smx" ]; then

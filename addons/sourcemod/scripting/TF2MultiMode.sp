@@ -5,13 +5,17 @@
 #include <sdktools>
 #include <nextmap>
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
+
+#define FFADE_IN        0x0001
+#define FFADE_OUT       0x0002
+#define FFADE_PURGE     0x0010
 
 public Plugin myinfo =
 {
 	name = "TF2 Multi-Mode Manager & Tiered Vote",
-	author = "Monkedas / Antigravity",
-	description = "UMC-inspired two-stage Gamemode -> Map voting, plugin/cfg isolation, and Sandbox layer control for SM 1.13+",
+	author = "Monkedas",
+	description = "UMC-inspired two-stage Gamemode -> Map voting, plugin/cfg isolation, Sandbox layer control, and 1/100 Boss Fight event for SM 1.13+",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -44,6 +48,7 @@ char g_sPendingMap[PLATFORM_MAX_PATH] = "";
 bool g_bVoteInProgress = false;
 bool g_bVoteCompletedThisMap = false;
 bool g_bRtvChangePending = false;
+bool g_bBossEventPending = false;
 bool g_bRtvVoted[MAXPLAYERS + 1];
 int g_iRtvVotes = 0;
 int g_iStage1WinningMode = -1;
@@ -55,6 +60,8 @@ ConVar g_cvRtvMinPlayers;
 ConVar g_cvRtvInitialDelay;
 ConVar g_cvEndVoteTime;
 ConVar g_cvVoteDuration;
+ConVar g_cvBossChance;
+ConVar g_cvBossDelay;
 
 bool g_bBotCheatsPendingRestore = false;
 int g_iOrigSvCheats = 0;
@@ -70,6 +77,8 @@ public void OnPluginStart()
 	g_cvRtvInitialDelay = CreateConVar("sm_multimode_rtv_delay", "15.0", "Seconds after map start before RTV is allowed", _, true, 0.0);
 	g_cvEndVoteTime = CreateConVar("sm_multimode_endvote_time", "180.0", "Seconds before map timelimit to start end-of-map vote (0 = disabled)", _, true, 0.0);
 	g_cvVoteDuration = CreateConVar("sm_multimode_vote_duration", "20", "Seconds each vote stage stays open", _, true, 5.0, true, 60.0);
+	g_cvBossChance = CreateConVar("sm_multimode_boss_chance", "0.01", "Chance to trigger rare Boss Fight event instead of voting (0.01 = 1/100)", _, true, 0.0, true, 1.0);
+	g_cvBossDelay = CreateConVar("sm_multimode_boss_delay", "4.0", "Seconds to show BOSS FIGHT INCOMING fade before changing map", _, true, 1.0, true, 30.0);
 
 	g_Modes = new ArrayList(sizeof(GamemodeInfo));
 	g_LoadedModePlugins = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
@@ -82,6 +91,8 @@ public void OnPluginStart()
 
 	RegAdminCmd("sm_votemode", Command_ForceVote, ADMFLAG_ROOT, "Force a two-stage Gamemode -> Map vote");
 	RegAdminCmd("sm_setmode", Command_SetMode, ADMFLAG_ROOT, "Switch gamemode: sm_setmode <mode_id> [map]");
+	RegAdminCmd("sm_bossroll", Command_BossRoll, ADMFLAG_ROOT, "Roll rare Boss Fight event (pass 1 to force): sm_bossroll [1]");
+	RegAdminCmd("sm_bossforce", Command_BossForce, ADMFLAG_ROOT, "Force Boss Fight event immediately: sm_bossforce [map]");
 	RegAdminCmd("sm_sboxtoggle", Command_SboxToggle, ADMFLAG_ROOT, "Toggle public Sandbox on the current map");
 	RegAdminCmd("sm_multimode_reload", Command_ReloadConfig, ADMFLAG_ROOT, "Reload gamemodes.cfg");
 	RegAdminCmd("sm_bots", Command_SpawnTFBots, ADMFLAG_ROOT, "Spawn AI TFBots for testing: sm_bots [count] [red|blue]");
@@ -106,6 +117,7 @@ public void OnMapStart()
 	g_bVoteInProgress = false;
 	g_bVoteCompletedThisMap = false;
 	g_bRtvChangePending = false;
+	g_bBossEventPending = false;
 	g_iStage1WinningMode = -1;
 	g_iRoundsPlayed = 0;
 	g_iRtvVotes = 0;
@@ -121,7 +133,6 @@ public void OnConfigsExecuted()
 {
 	bool explicitTransition = false;
 
-	// Promote pending mode if we just transitioned maps via vote or !setmode
 	if (g_sPendingMode[0] != '\0')
 	{
 		if (g_sActiveMode[0] != '\0')
@@ -147,8 +158,6 @@ public void OnConfigsExecuted()
 		}
 	}
 
-	// If map changed manually (e.g. cold boot or sm_map) and current map does not belong to g_sActiveMode,
-	// auto-match the mode that owns this map; if none owns it, leave modeIdx = -1 so Sandbox stays Admin-Only.
 	if (!explicitTransition)
 	{
 		char currentMap[PLATFORM_MAX_PATH];
@@ -173,10 +182,8 @@ public void OnConfigsExecuted()
 		}
 	}
 
-	// Unload any plugins from the previous gamemode
 	UnloadActiveModePlugins();
 
-	// Reset shared cvars first, AFTER server.cfg has run
 	ServerCommand("exec gamemodes/base_reset.cfg");
 	ServerExecute();
 
@@ -263,9 +270,9 @@ public Action Command_RTV(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	if (g_bVoteInProgress)
+	if (g_bVoteInProgress || g_bBossEventPending)
 	{
-		PrintToChat(client, "\x04[MultiMode]\x01 A gamemode/map vote is already in progress.");
+		PrintToChat(client, "\x04[MultiMode]\x01 A gamemode/map vote or event is already in progress.");
 		return Plugin_Handled;
 	}
 
@@ -451,9 +458,9 @@ public Action Command_NextMode(int client, int args)
 
 public Action Command_ForceVote(int client, int args)
 {
-	if (g_bVoteInProgress)
+	if (g_bVoteInProgress || g_bBossEventPending)
 	{
-		ReplyToCommand(client, "[MultiMode] A vote is already in progress.");
+		ReplyToCommand(client, "[MultiMode] A vote or Boss Fight event is already in progress.");
 		return Plugin_Handled;
 	}
 
@@ -511,6 +518,117 @@ public Action Command_SetMode(int client, int args)
 	ShowActivity2(client, "[MultiMode] ", "switched mode to %s (%s).", mode.name, mapArg);
 	ForceChangeLevel(mapArg, "Admin sm_setmode");
 	return Plugin_Handled;
+}
+
+public Action Command_BossRoll(int client, int args)
+{
+	bool force = false;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		force = (StrEqual(arg, "1", false) || StrEqual(arg, "force", false) || StrEqual(arg, "true", false));
+	}
+
+	if (TryTriggerBossFightEvent(force, ""))
+	{
+		ReplyToCommand(client, "[MultiMode] Boss Fight event triggered -> %s", g_sPendingMap);
+	}
+	else
+	{
+		ReplyToCommand(client, "[MultiMode] Boss Fight roll missed (chance: %.2f%%).", g_cvBossChance.FloatValue * 100.0);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_BossForce(int client, int args)
+{
+	char mapArg[PLATFORM_MAX_PATH];
+	mapArg[0] = '\0';
+	if (args >= 1)
+	{
+		GetCmdArg(1, mapArg, sizeof(mapArg));
+	}
+
+	if (TryTriggerBossFightEvent(true, mapArg))
+	{
+		ReplyToCommand(client, "[MultiMode] Forcing Boss Fight event -> %s", g_sPendingMap);
+	}
+	else
+	{
+		ReplyToCommand(client, "[MultiMode] Boss mode has no valid maps in gamemodes.cfg.");
+	}
+	return Plugin_Handled;
+}
+
+bool TryTriggerBossFightEvent(bool force, const char[] specificMap)
+{
+	if (g_bBossEventPending)
+		return true;
+
+	int bossIdx = FindModeIndex("boss");
+	if (bossIdx == -1)
+		return false;
+
+	GamemodeInfo bossMode;
+	g_Modes.GetArray(bossIdx, bossMode, sizeof(bossMode));
+	if (!bossMode.enabled || bossMode.mapNames.Length == 0)
+		return false;
+
+	if (!force && GetURandomFloat() >= g_cvBossChance.FloatValue)
+		return false;
+
+	char chosenMap[PLATFORM_MAX_PATH];
+	if (specificMap[0] != '\0' && IsMapValid(specificMap))
+	{
+		strcopy(chosenMap, sizeof(chosenMap), specificMap);
+	}
+	else
+	{
+		int pick = GetRandomInt(0, bossMode.mapNames.Length - 1);
+		bossMode.mapNames.GetString(pick, chosenMap, sizeof(chosenMap));
+	}
+
+	g_bBossEventPending = true;
+	g_bVoteCompletedThisMap = true;
+	strcopy(g_sPendingMode, sizeof(g_sPendingMode), bossMode.id);
+	strcopy(g_sPendingMap, sizeof(g_sPendingMap), chosenMap);
+	SaveStateFile();
+	SetNextMap(chosenMap);
+
+	SendRedFadeAll(600, 2200, 150);
+	PrintCenterTextAll("BOSS FIGHT INCOMING");
+	PrintToChatAll("\x04[MultiMode]\x01 \x07FF2222BOSS FIGHT INCOMING!\x01 Switching to \x07FFCC00%s\x01...", chosenMap);
+
+	CreateTimer(1.0, Timer_BossBannerPulse, _, TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(g_cvBossDelay.FloatValue, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
+	return true;
+}
+
+public Action Timer_BossBannerPulse(Handle timer)
+{
+	if (!g_bBossEventPending)
+		return Plugin_Stop;
+
+	PrintCenterTextAll("BOSS FIGHT INCOMING");
+	return Plugin_Stop;
+}
+
+stock void SendRedFadeAll(int durationMs, int holdMs, int alpha)
+{
+	Handle msg = StartMessageAll("Fade", USERMSG_RELIABLE | USERMSG_BLOCKHOOKS);
+	if (msg == null)
+		return;
+
+	BfWrite bf = UserMessageToBfWrite(msg);
+	bf.WriteShort(durationMs);
+	bf.WriteShort(holdMs);
+	bf.WriteShort(FFADE_OUT | FFADE_PURGE);
+	bf.WriteByte(255);
+	bf.WriteByte(0);
+	bf.WriteByte(0);
+	bf.WriteByte(alpha);
+	EndMessage();
 }
 
 public Action Command_SboxToggle(int client, int args)
@@ -682,7 +800,6 @@ public Action Command_SpawnPuppetBots(int client, int args)
 		ServerCommand("bot -team %s -class %s", team, sClasses[cls]);
 	}
 
-	// Restore sv_cheats and bot command flags on the next tick after the command buffer flushes
 	CreateTimer(0.2, Timer_RestoreBotCheats, _, TIMER_FLAG_NO_MAPCHANGE);
 
 	if (teamArg[0] != '\0')
@@ -745,7 +862,6 @@ public Action Command_BotCmd(int client, int args)
 	GetCmdArg(1, target, sizeof(target));
 	GetCmdArgString(fullArgs, sizeof(fullArgs));
 
-	// Strip the first argument (target) to preserve the rest of the command verbatim
 	int idx = 0;
 	while (fullArgs[idx] == ' ' || fullArgs[idx] == '\t')
 		idx++;
@@ -823,7 +939,7 @@ public Action Command_BotCmd(int client, int args)
 
 public Action Timer_CheckEndMapVote(Handle timer)
 {
-	if (g_bVoteInProgress || g_bVoteCompletedThisMap)
+	if (g_bVoteInProgress || g_bVoteCompletedThisMap || g_bBossEventPending)
 		return Plugin_Continue;
 
 	int timeLeft = 0;
@@ -845,7 +961,7 @@ public void Event_RoundWin(Event event, const char[] name, bool dontBroadcast)
 		return;
 	}
 
-	if (!g_bVoteInProgress && !g_bVoteCompletedThisMap)
+	if (!g_bVoteInProgress && !g_bVoteCompletedThisMap && !g_bBossEventPending)
 	{
 		ConVar cvMaxRounds = FindConVar("mp_maxrounds");
 		if (cvMaxRounds != null && cvMaxRounds.IntValue > 1 && g_iRoundsPlayed >= (cvMaxRounds.IntValue - 1))
@@ -866,6 +982,7 @@ public void Event_GameOver(Event event, const char[] name, bool dontBroadcast)
 
 public Action Timer_ExecutePendingLevelChange(Handle timer)
 {
+	g_bBossEventPending = false;
 	if (g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap))
 	{
 		ForceChangeLevel(g_sPendingMap, "TF2MultiMode round-end transition");
@@ -875,7 +992,10 @@ public Action Timer_ExecutePendingLevelChange(Handle timer)
 
 void StartGamemodeVote()
 {
-	if (g_bVoteInProgress)
+	if (g_bVoteInProgress || g_bBossEventPending)
+		return;
+
+	if (TryTriggerBossFightEvent(false, ""))
 		return;
 
 	ArrayList candidates = new ArrayList();
@@ -889,7 +1009,6 @@ void StartGamemodeVote()
 			candidates.Push(i);
 	}
 
-	// Fallback if all modes are on cooldown (e.g. only 1-2 modes currently enabled)
 	if (candidates.Length == 0)
 	{
 		for (int i = 0; i < g_Modes.Length; i++)
@@ -1012,7 +1131,6 @@ void StartMapVoteForMode(int modeIdx)
 		return;
 	}
 
-	// Shuffle candidates
 	for (int i = mapIndices.Length - 1; i > 0; i--)
 	{
 		int j = GetRandomInt(0, i);
@@ -1078,7 +1196,6 @@ void FinalizeVoteSelection(const GamemodeInfo mode, const char[] mapName)
 
 	if (g_bRtvChangePending)
 	{
-		// Wait for round end if a round timer exists; on roundless Sandbox maps, change after 5s
 		if (FindEntityByClassname(-1, "team_round_timer") != -1)
 		{
 			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 — changing at round end!", mode.name, mapName);
@@ -1239,8 +1356,6 @@ bool FindLoadedModePluginExactName(const char[] targetNormalized, char[] exactOu
 
 void UnloadActiveModePlugins()
 {
-	// 1. Unload tracked plugins in reverse order so subplugins unload before their core dependency,
-	//    using the OS-exact filename reported by GetPluginFilename (fixes Windows '\' vs '/' mismatch).
 	for (int i = g_LoadedModePlugins.Length - 1; i >= 0; i--)
 	{
 		char pluginPath[PLATFORM_MAX_PATH], exactName[PLATFORM_MAX_PATH];
@@ -1260,7 +1375,6 @@ void UnloadActiveModePlugins()
 		g_LoadedModePlugins.Clear();
 	}
 
-	// 2. Safety sweep: unload any leftover plugin loaded from disabled/modes/ (e.g. after TF2MultiMode reload)
 	ArrayList leftovers = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 	Handle iter = GetPluginIterator();
 	while (MorePlugins(iter))
@@ -1398,7 +1512,6 @@ bool IsModeOnCooldown(const GamemodeInfo mode)
 	if (StrEqual(mode.id, g_sActiveMode, false))
 		return true;
 
-	// History[0] is the mode played 1 map ago, so cooldown 2 blocks active + history[0]
 	for (int i = 0; i < (mode.cooldown - 1) && i < g_ModeHistory.Length; i++)
 	{
 		char pastId[64];

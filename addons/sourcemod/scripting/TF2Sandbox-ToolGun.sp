@@ -471,11 +471,8 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				{
 					if ((buttons & IN_ATTACK) || (buttons & IN_ATTACK2))
 					{
-						Build_RegisterEntityOwner(entity, -1);
 						AcceptEntityInput(entity, "Kill");
 						PrintCenterText(client, "Removed (%i)", entity);
-						
-						Build_SetLimit(client, -1);
 					}
 				}
 			}
