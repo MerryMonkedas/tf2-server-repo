@@ -23,7 +23,6 @@ jobs:
           SM_URL=$(curl -s https://sm.alliedmods.net/smdrop/1.13/sourcemod-latest-linux)
           curl -sSL "https://sm.alliedmods.net/smdrop/1.13/${SM_URL}" | tar -xz -C /tmp/sm
           chmod +x /tmp/sm/addons/sourcemod/scripting/spcomp
-          sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);/' /tmp/sm/addons/sourcemod/scripting/include/halflife.inc
 
       - name: Copy repo includes into SourceMod SDK
         run: |
@@ -37,6 +36,9 @@ jobs:
           mkdir -p dist/plugins
           SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
           INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
+
+          # Patch stock halflife.inc AFTER repo includes are copied so it cannot be overwritten
+          sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);/' "$INC_DIR/halflife.inc"
 
           found=0
           while IFS= read -r -d '' sp; do
@@ -62,7 +64,7 @@ jobs:
             echo "No .sp files found under addons/sourcemod/scripting"
             exit 1
           fi
-          
+
       - name: Check tf2sb helper/protocol scripts (no release artifact)
         run: |
           set -euo pipefail
