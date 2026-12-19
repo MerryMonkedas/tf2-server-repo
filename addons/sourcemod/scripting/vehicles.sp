@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.4-dbg"
+#define PLUGIN_VERSION	"2.4.4"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -38,6 +38,7 @@
 
 #define ACTIVITY_NOT_AVAILABLE	-1
 #define EF_NODRAW				(1 << 5)
+#define VEHICLE_ENTER_COOLDOWN	0.35
 
 enum PassengerRole
 {
@@ -82,6 +83,7 @@ ArrayList g_ConVars;
 bool g_ClientInUse[MAXPLAYERS + 1];
 bool g_ClientIsUsingHorn[MAXPLAYERS + 1];
 bool g_ClientHiddenInVehicle[MAXPLAYERS + 1];
+float g_ClientEnterTime[MAXPLAYERS + 1];
 
 enum struct VehicleConfig
 {
@@ -254,6 +256,7 @@ methodmap Player
 		this.InUse = false;
 		this.IsUsingHorn = false;
 		g_ClientHiddenInVehicle[this._client] = false;
+		g_ClientEnterTime[this._client] = 0.0;
 	}
 }
 
@@ -513,6 +516,16 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		return Plugin_Changed;
 	}
 	
+	// Prevent the same-tick IN_USE press from immediately ejecting the player after entering
+	if (IsInAVehicle(client) && (GetGameTime() - g_ClientEnterTime[client]) < VEHICLE_ENTER_COOLDOWN)
+	{
+		if (buttons & IN_USE)
+		{
+			buttons &= ~IN_USE;
+			return Plugin_Changed;
+		}
+	}
+	
 	if (vehicle_enable_horns.BoolValue)
 	{
 		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
@@ -565,7 +578,6 @@ public void OnEntityDestroyed(int entity)
 		int driver = GetEntPropEnt(entity, Prop_Data, "m_hPlayer");
 		if (driver != -1)
 		{
-			PrintToServer("[vehicles-dbg] OnEntityDestroyed: veh=%d destroyed while driver=%d inside", entity, driver);
 			OnClientLeftVehicle(driver, entity);
 		}
 
@@ -945,11 +957,7 @@ void OnClientEnteredVehicle(int client, int vehicle)
 	if (!IsEntityClient(client) || !IsClientInGame(client))
 		return;
 
-	PrintToServer("[vehicles-dbg] OnClientEnteredVehicle: client=%N veh=%d m_hVehicle=%d m_hPlayer=%d moveType=%d",
-		client, vehicle, GetEntPropEnt(client, Prop_Data, "m_hVehicle"),
-		IsValidEntity(vehicle) ? GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer") : -1,
-		GetEntityMoveType(client));
-
+	g_ClientEnterTime[client] = GetGameTime();
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
 
 	// Disable client prediction for less jittery movement
@@ -966,10 +974,6 @@ void OnClientEnteredVehicle(int client, int vehicle)
 
 void OnClientLeftVehicle(int client, int vehicle)
 {
-	PrintToServer("[vehicles-dbg] OnClientLeftVehicle: client=%d veh=%d m_hVehicle=%d",
-		client, vehicle,
-		(IsEntityClient(client) && IsClientInGame(client)) ? GetEntPropEnt(client, Prop_Data, "m_hVehicle") : -1);
-
 	// Stop any horn sounds when the player leaves the vehicle
 	if (IsEntityVehicle(vehicle))
 	{
@@ -983,6 +987,7 @@ void OnClientLeftVehicle(int client, int vehicle)
 	if (IsEntityClient(client) && IsClientInGame(client))
 	{
 		Player(client).IsUsingHorn = false;
+		g_ClientEnterTime[client] = 0.0;
 		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", true);
 
 		if (g_ClientHiddenInVehicle[client])
@@ -997,101 +1002,30 @@ void OnClientLeftVehicle(int client, int vehicle)
 	}
 }
 
-public void RequestFrame_CheckVehicleState(DataPack pack)
-{
-	pack.Reset();
-	int userid = pack.ReadCell();
-	int vehRef = pack.ReadCell();
-	delete pack;
-
-	int client = GetClientOfUserId(userid);
-	int veh = EntRefToEntIndex(vehRef);
-	if (client <= 0 || !IsClientInGame(client))
-		return;
-
-	int curVeh = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
-	int curDriver = (veh != -1) ? GetEntPropEnt(veh, Prop_Data, "m_hPlayer") : -1;
-	int enterAnim = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bEnterAnimOn") : -1;
-	int exitAnim = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bExitAnimOn") : -1;
-	int seq = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_nSequence") : -1;
-	int seqFin = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bSequenceFinished") : -1;
-
-	PrintToServer("[vehicles-dbg] NEXT FRAME CHECK: client=%N veh=%d curVeh=%d curDriver=%d enterAnim=%d exitAnim=%d seq=%d seqFin=%d moveType=%d",
-		client, veh, curVeh, curDriver, enterAnim, exitAnim, seq, seqFin, GetEntityMoveType(client));
-}
-
 bool EnterVehicleInstant(int client, int vehicle)
 {
 	Address serverVehicle = GetServerVehicle(vehicle);
 	if (serverVehicle == Address_Null)
-	{
-		PrintToServer("[vehicles-dbg] FAIL: serverVehicle is NULL (client=%N, veh=%d)", client, vehicle);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: serverVehicle is NULL (client=%N, veh=%d)", client, vehicle);
 		return false;
+
+	if (CanEnterVehicle(client, vehicle) && SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+	{
+		if (SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+		{
+			g_ClientEnterTime[client] = GetGameTime();
+			OnClientEnteredVehicle(client, vehicle);
+
+			// Snap the driver's view where the vehicle is facing
+			float origin[3], angles[3];
+			if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
+				TeleportEntity(client, .angles = angles);
+
+			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
+			return true;
+		}
 	}
 
-	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
-	int locked = GetEntProp(vehicle, Prop_Data, "m_bLocked");
-	int speed = GetEntProp(vehicle, Prop_Data, "m_nSpeed");
-	float minSpeed = GetEntPropFloat(vehicle, Prop_Data, "m_flMinimumSpeedToEnterExit");
-	bool overturned = IsOverturned(vehicle);
-
-	if (!CanEnterVehicle(client, vehicle))
-	{
-		PrintToServer("[vehicles-dbg] FAIL: CanEnterVehicle=false (client=%N, veh=%d, driver=%d, locked=%d, speed=%d, minSpeed=%.2f, overturned=%d)",
-			client, vehicle, driver, locked, speed, minSpeed, overturned);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: CanEnterVehicle=false (client=%N, veh=%d, driver=%d, locked=%d, speed=%d, minSpeed=%.2f, overturned=%d)",
-			client, vehicle, driver, locked, speed, minSpeed, overturned);
-		return false;
-	}
-
-	if (g_SDKCallCanEnterVehicle == null)
-	{
-		PrintToServer("[vehicles-dbg] FAIL: g_SDKCallCanEnterVehicle is null (client=%N, veh=%d)", client, vehicle);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallCanEnterVehicle is null (client=%N, veh=%d)", client, vehicle);
-		return false;
-	}
-
-	if (!SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
-	{
-		PrintToServer("[vehicles-dbg] FAIL: SDKCall_CanEnterVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
-			client, vehicle, serverVehicle);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_CanEnterVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
-			client, vehicle, serverVehicle);
-		return false;
-	}
-
-	if (g_SDKCallGetInVehicle == null)
-	{
-		PrintToServer("[vehicles-dbg] FAIL: g_SDKCallGetInVehicle is null (client=%N, veh=%d)", client, vehicle);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallGetInVehicle is null (client=%N, veh=%d)", client, vehicle);
-		return false;
-	}
-
-	if (!SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
-	{
-		PrintToServer("[vehicles-dbg] FAIL: SDKCall_GetInVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
-			client, vehicle, serverVehicle);
-		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_GetInVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
-			client, vehicle, serverVehicle);
-		return false;
-	}
-
-	OnClientEnteredVehicle(client, vehicle);
-
-	float origin[3], angles[3];
-	if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
-		TeleportEntity(client, .angles = angles);
-
-	CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
-	PrintToServer("[vehicles-dbg] SUCCESS: entered veh=%d (client=%N)", vehicle, client);
-
-	DataPack pack = new DataPack();
-	pack.WriteCell(GetClientUserId(client));
-	pack.WriteCell(EntIndexToEntRef(vehicle));
-	RequestFrame(RequestFrame_CheckVehicleState, pack);
-
-	return true;
+	return false;
 }
 
 public int NativeCall_VehicleForcePlayerIn(Handle plugin, int numParams)
@@ -1500,11 +1434,18 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 	
 	SDKCall_StudioFrameAdvance(vehicle);
 	
+	if (exitAnimOn)
+	{
+		int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
+		if (IsEntityClient(driver) && (GetGameTime() - g_ClientEnterTime[driver]) < VEHICLE_ENTER_COOLDOWN)
+		{
+			SetEntProp(vehicle, Prop_Data, "m_bExitAnimOn", 0);
+			return;
+		}
+	}
+	
 	if ((!vehicle_enable_entry_exit_anims.BoolValue || sequence == 0 || sequenceFinished) && (enterAnimOn || exitAnimOn))
 	{
-		PrintToServer("[vehicles-dbg] Think Finish: veh=%d enterAnim=%d exitAnim=%d seq=%d seqFin=%d",
-			vehicle, enterAnimOn, exitAnimOn, sequence, sequenceFinished);
-
 		if (enterAnimOn)
 		{
 			AcceptEntityInput(vehicle, "TurnOn");
@@ -1525,16 +1466,12 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 public Action SDKHookCB_PropVehicleDriveable_Use(int vehicle, int activator, int caller, UseType type, float value)
 {
 	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
-	PrintToServer("[vehicles-dbg] Use fired: veh=%d activator=%d caller=%d type=%d val=%.2f driver=%d anims=%d",
-		vehicle, activator, caller, view_as<int>(type), value, driver, vehicle_enable_entry_exit_anims.BoolValue);
-
 	if (IsEntityClient(activator) && driver != -1 && driver == activator)
 		return Plugin_Handled;
 
 	if (!vehicle_enable_entry_exit_anims.BoolValue && IsEntityClient(activator) && IsClientInGame(activator) && IsPlayerAlive(activator))
 	{
-		bool entered = EnterVehicleInstant(activator, vehicle);
-		PrintToServer("[vehicles-dbg] EnterVehicleInstant returned %d for client=%N", entered, activator);
+		EnterVehicleInstant(activator, vehicle);
 		return Plugin_Handled;
 	}
 
@@ -1980,8 +1917,6 @@ public MRESReturn DHookCallback_LeaveVehiclePre(int client)
 	if (IsEntityClient(client) && IsClientInGame(client))
 	{
 		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
-		PrintToServer("[vehicles-dbg] LeaveVehiclePre fired: client=%N veh=%d buttons=%d",
-			client, vehicle, GetClientButtons(client));
 		OnClientLeftVehicle(client, vehicle);
 	}
 	
