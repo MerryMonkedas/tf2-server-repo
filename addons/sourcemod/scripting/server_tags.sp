@@ -12,13 +12,22 @@
 #tryinclude <ccprocessor>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.0"
+#define PLUGIN_VERSION "0.4.0"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
 {
 	TargetKind_Name = 0,
-	TargetKind_Chat = 1
+	TargetKind_Chat = 1,
+	TargetKind_Tag  = 2
+};
+
+enum TagDisplayMode
+{
+	TagMode_RoleOnly   = 0,
+	TagMode_CustomOnly = 1,
+	TagMode_Both       = 2,
+	TagMode_Off        = 3
 };
 
 bool g_bHasServerCore = false;
@@ -29,6 +38,10 @@ StylePreset g_ChatStyle[MAXPLAYERS + 1];
 bool g_bShowRoleTag[MAXPLAYERS + 1];
 bool g_bShowVipTag[MAXPLAYERS + 1];
 
+char g_sCustomTag[MAXPLAYERS + 1][24];
+char g_sCustomTagHex[MAXPLAYERS + 1][STYLES_HEX_LEN];
+TagDisplayMode g_iTagDisplayMode[MAXPLAYERS + 1];
+
 Cookie g_hCookieNameMode;
 Cookie g_hCookieNameHexA;
 Cookie g_hCookieNameHexB;
@@ -37,12 +50,40 @@ Cookie g_hCookieChatHexA;
 Cookie g_hCookieChatHexB;
 Cookie g_hCookieRoleTag;
 Cookie g_hCookieVipTag;
+Cookie g_hCookieCustomTag;
+Cookie g_hCookieCustomTagHex;
+Cookie g_hCookieTagMode;
+
+static const char g_sBlockedTagWords[][] =
+{
+	"admin",
+	"administrator",
+	"owner",
+	"co-owner",
+	"coowner",
+	"staff",
+	"mod",
+	"moderator",
+	"dev",
+	"developer",
+	"valve",
+	"console",
+	"server",
+	"system",
+	"root",
+	"vip",
+	"donor",
+	"founder",
+	"manager",
+	"helper",
+	"support"
+};
 
 public Plugin myinfo =
 {
 	name = "TF2 Server Styles & Tag Menu",
 	author = "Dylan & Assistant",
-	description = "Compact hex name/chat color menu with live chat previews, mode/role tags, ClientPrefs persistence, and ccprocessor integration",
+	description = "100-color family-grouped hex menu, personal tags, staff policy, impersonation filter, and ccprocessor integration",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -76,20 +117,56 @@ public void OnPluginStart()
 {
 	CreateConVar("sm_servertags_version", PLUGIN_VERSION, "TF2 Server Styles & Tag Menu version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
-	g_hCookieNameMode = RegClientCookie("st_name_mode", "Player name style mode", CookieAccess_Protected);
-	g_hCookieNameHexA = RegClientCookie("st_name_hexa", "Player name primary hex", CookieAccess_Protected);
-	g_hCookieNameHexB = RegClientCookie("st_name_hexb", "Player name secondary hex", CookieAccess_Protected);
-	g_hCookieChatMode = RegClientCookie("st_chat_mode", "Player chat style mode", CookieAccess_Protected);
-	g_hCookieChatHexA = RegClientCookie("st_chat_hexa", "Player chat primary hex", CookieAccess_Protected);
-	g_hCookieChatHexB = RegClientCookie("st_chat_hexb", "Player chat secondary hex", CookieAccess_Protected);
-	g_hCookieRoleTag  = RegClientCookie("st_show_roletag", "Show gamemode/team/role tag", CookieAccess_Protected);
-	g_hCookieVipTag   = RegClientCookie("st_show_viptag", "Show VIP/staff tag", CookieAccess_Protected);
+	g_hCookieNameMode     = RegClientCookie("st_name_mode", "Player name style mode", CookieAccess_Protected);
+	g_hCookieNameHexA     = RegClientCookie("st_name_hexa", "Player name primary hex", CookieAccess_Protected);
+	g_hCookieNameHexB     = RegClientCookie("st_name_hexb", "Player name secondary hex", CookieAccess_Protected);
+	g_hCookieChatMode     = RegClientCookie("st_chat_mode", "Player chat style mode", CookieAccess_Protected);
+	g_hCookieChatHexA     = RegClientCookie("st_chat_hexa", "Player chat primary hex", CookieAccess_Protected);
+	g_hCookieChatHexB     = RegClientCookie("st_chat_hexb", "Player chat secondary hex", CookieAccess_Protected);
+	g_hCookieRoleTag      = RegClientCookie("st_show_roletag", "Show gamemode/team/role tag", CookieAccess_Protected);
+	g_hCookieVipTag       = RegClientCookie("st_show_viptag", "Show VIP/staff tag", CookieAccess_Protected);
+	g_hCookieCustomTag    = RegClientCookie("st_custom_tag", "Player custom chat tag", CookieAccess_Protected);
+	g_hCookieCustomTagHex = RegClientCookie("st_custom_tag_hex", "Player custom chat tag hex", CookieAccess_Protected);
+	g_hCookieTagMode      = RegClientCookie("st_tag_mode", "Tag display mode", CookieAccess_Protected);
 
+	// Main Style Menu (US + UK + intuitive aliases)
 	RegConsoleCmd("sm_style", Command_MainStyleMenu, "Open the name/chat style and tag menu");
 	RegConsoleCmd("sm_styles", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+	RegConsoleCmd("sm_stylemenu", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+	RegConsoleCmd("sm_stylesmenu", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+	RegConsoleCmd("sm_color", Command_MainStyleMenu, "Open the name/chat style and tag menu");
 	RegConsoleCmd("sm_colors", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+	RegConsoleCmd("sm_colour", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+	RegConsoleCmd("sm_colours", Command_MainStyleMenu, "Open the name/chat style and tag menu");
+
+	// Name Color Menu
 	RegConsoleCmd("sm_namecolor", Command_NameColorMenu, "Open the name color picker");
+	RegConsoleCmd("sm_namecolour", Command_NameColorMenu, "Open the name color picker");
+	RegConsoleCmd("sm_namecolors", Command_NameColorMenu, "Open the name color picker");
+	RegConsoleCmd("sm_namecolours", Command_NameColorMenu, "Open the name color picker");
+
+	// Chat Text Color Menu
 	RegConsoleCmd("sm_chatcolor", Command_ChatColorMenu, "Open the chat text color picker");
+	RegConsoleCmd("sm_chatcolour", Command_ChatColorMenu, "Open the chat text color picker");
+	RegConsoleCmd("sm_chatcolors", Command_ChatColorMenu, "Open the chat text color picker");
+	RegConsoleCmd("sm_chatcolours", Command_ChatColorMenu, "Open the chat text color picker");
+	RegConsoleCmd("sm_textcolor", Command_ChatColorMenu, "Open the chat text color picker");
+	RegConsoleCmd("sm_textcolour", Command_ChatColorMenu, "Open the chat text color picker");
+
+	// Personal Tag & Tag Color Commands
+	RegConsoleCmd("sm_tag", Command_SetCustomTag, "Set your personal chat tag (or 'clear' to remove)");
+	RegConsoleCmd("sm_tags", Command_TagMenu, "Open the personal tag & staff policy menu");
+	RegConsoleCmd("sm_tagmenu", Command_TagMenu, "Open the personal tag & staff policy menu");
+	RegConsoleCmd("sm_customtag", Command_SetCustomTag, "Set your personal chat tag");
+	RegConsoleCmd("sm_tagcolor", Command_TagColorMenu, "Open the personal tag color picker");
+	RegConsoleCmd("sm_tagcolour", Command_TagColorMenu, "Open the personal tag color picker");
+	RegConsoleCmd("sm_tagcolors", Command_TagColorMenu, "Open the personal tag color picker");
+	RegConsoleCmd("sm_tagcolours", Command_TagColorMenu, "Open the personal tag color picker");
+
+	// Swatch preview command
+	RegConsoleCmd("sm_swatches", Command_ShowSwatches, "Print sample color swatches in chat");
+	RegConsoleCmd("sm_swatch", Command_ShowSwatches, "Print sample color swatches in chat");
+	RegConsoleCmd("sm_palette", Command_ShowSwatches, "Print sample color swatches in chat");
 
 	#if defined _server_core_included
 	g_bHasServerCore = LibraryExists("server_core");
@@ -183,6 +260,10 @@ void ResetClientDefaults(int client)
 
 	g_bShowRoleTag[client] = true;
 	g_bShowVipTag[client] = true;
+
+	g_sCustomTag[client][0] = '\0';
+	strcopy(g_sCustomTagHex[client], sizeof(g_sCustomTagHex[]), "FFD700");
+	g_iTagDisplayMode[client] = TagMode_RoleOnly;
 }
 
 StyleMode NormalizeSupportedMode(StyleMode rawMode)
@@ -192,6 +273,40 @@ StyleMode NormalizeSupportedMode(StyleMode rawMode)
 		return StyleMode_SolidHex;
 	}
 	return StyleMode_Default;
+}
+
+bool IsStaffClient(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return false;
+
+	AdminId admin = GetUserAdmin(client);
+	if (admin == INVALID_ADMIN_ID)
+		return false;
+
+	return (GetAdminFlag(admin, Admin_Root) || GetAdminFlag(admin, Admin_Ban));
+}
+
+bool IsTagImpersonation(const char[] tag, int client)
+{
+	if (IsStaffClient(client))
+		return false;
+
+	char lower[32];
+	strcopy(lower, sizeof(lower), tag);
+	for (int i = 0; lower[i] != '\0'; i++)
+	{
+		lower[i] = CharToLower(lower[i]);
+	}
+
+	for (int i = 0; i < sizeof(g_sBlockedTagWords); i++)
+	{
+		if (StrContains(lower, g_sBlockedTagWords[i], false) != -1)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void LoadClientStyleCookies(int client)
@@ -232,6 +347,28 @@ void LoadClientStyleCookies(int client)
 	{
 		g_bShowVipTag[client] = (StringToInt(buf) != 0);
 	}
+
+	GetClientCookie(client, g_hCookieCustomTag, g_sCustomTag[client], sizeof(g_sCustomTag[]));
+	if (g_sCustomTag[client][0] != '\0' && IsTagImpersonation(g_sCustomTag[client], client))
+	{
+		g_sCustomTag[client][0] = '\0';
+	}
+
+	GetClientCookie(client, g_hCookieCustomTagHex, buf, sizeof(buf));
+	if (buf[0] != '\0')
+	{
+		Style_SanitizeHex(buf, g_sCustomTagHex[client], sizeof(g_sCustomTagHex[]), "FFD700");
+	}
+
+	GetClientCookie(client, g_hCookieTagMode, buf, sizeof(buf));
+	if (buf[0] != '\0')
+	{
+		int rawMode = StringToInt(buf);
+		if (rawMode >= 0 && rawMode <= 3)
+		{
+			g_iTagDisplayMode[client] = view_as<TagDisplayMode>(rawMode);
+		}
+	}
 }
 
 void SaveClientStyleCookies(int client)
@@ -255,6 +392,11 @@ void SaveClientStyleCookies(int client)
 
 	IntToString(g_bShowVipTag[client] ? 1 : 0, intBuf, sizeof(intBuf));
 	SetClientCookie(client, g_hCookieVipTag, intBuf);
+
+	SetClientCookie(client, g_hCookieCustomTag, g_sCustomTag[client]);
+	SetClientCookie(client, g_hCookieCustomTagHex, g_sCustomTagHex[client]);
+	IntToString(view_as<int>(g_iTagDisplayMode[client]), intBuf, sizeof(intBuf));
+	SetClientCookie(client, g_hCookieTagMode, intBuf);
 }
 
 void FormatPresetLabel(StylePreset preset)
@@ -283,7 +425,7 @@ public Action Command_NameColorMenu(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	DisplayTargetStylePicker(client, TargetKind_Name);
+	DisplayFamilyMenu(client, TargetKind_Name);
 	return Plugin_Handled;
 }
 
@@ -292,27 +434,134 @@ public Action Command_ChatColorMenu(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	DisplayTargetStylePicker(client, TargetKind_Chat);
+	DisplayFamilyMenu(client, TargetKind_Chat);
 	return Plugin_Handled;
+}
+
+public Action Command_TagColorMenu(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	DisplayFamilyMenu(client, TargetKind_Tag);
+	return Plugin_Handled;
+}
+
+public Action Command_TagMenu(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	DisplayTagMenu(client);
+	return Plugin_Handled;
+}
+
+public Action Command_ShowSwatches(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	PrintToChat(client, "%s \x07FF3B30Red \x07FF7F50Coral \x07FFA500Orange \x07FFD700Gold \x0732CD32Lime \x0700FA9AMint \x0700BFFFDeepSky", TAGS_PREFIX);
+	PrintToChat(client, "%s \x074169E1Royal \x078A2BE2Violet \x07FF69B4HotPink \x07E0E0E0Silver \x07808080Slate \x07FFFFFFWhite", TAGS_PREFIX);
+	return Plugin_Handled;
+}
+
+public Action Command_SetCustomTag(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!tag <text|clear>\x01 (max 16 chars) or open \x03!tagmenu\x01.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
+	char input[64];
+	GetCmdArgString(input, sizeof(input));
+	StripQuotes(input);
+	TrimString(input);
+
+	if (StrEqual(input, "clear", false) || StrEqual(input, "off", false) || StrEqual(input, "none", false))
+	{
+		g_sCustomTag[client][0] = '\0';
+		g_iTagDisplayMode[client] = TagMode_RoleOnly;
+		SaveClientStyleCookies(client);
+		PrintToChat(client, "%s Cleared personal tag; reverted to role/staff tag.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
+	// Strip raw control bytes to prevent hex injection / formatting exploits
+	char clean[24];
+	int j = 0;
+	for (int i = 0; input[i] != '\0' && j < sizeof(clean) - 1; i++)
+	{
+		int c = view_as<int>(input[i]);
+		if (c >= 0x20 && c != 0x7F && input[i] != '{' && input[i] != '}' && input[i] != '[' && input[i] != ']')
+		{
+			clean[j++] = input[i];
+		}
+	}
+	clean[j] = '\0';
+	TrimString(clean);
+
+	if (clean[0] == '\0')
+	{
+		PrintToChat(client, "%s Tag cannot be empty after removing invalid characters.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
+	if (strlen(clean) > 16)
+	{
+		clean[16] = '\0';
+	}
+
+	if (IsTagImpersonation(clean, client))
+	{
+		PrintToChat(client, "%s That tag contains a reserved/staff word and is blocked.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
+	strcopy(g_sCustomTag[client], sizeof(g_sCustomTag[]), clean);
+	if (g_iTagDisplayMode[client] == TagMode_RoleOnly || g_iTagDisplayMode[client] == TagMode_Off)
+	{
+		g_iTagDisplayMode[client] = TagMode_CustomOnly;
+	}
+
+	SaveClientStyleCookies(client);
+	PrintToChat(client, "%s Personal tag set to \x07%s[%s]\x01.", TAGS_PREFIX, g_sCustomTagHex[client], g_sCustomTag[client]);
+	SendLivePreview(client, "Personal tag updated!");
+	return Plugin_Handled;
+}
+
+void GetTagDisplayModeLabel(TagDisplayMode mode, char[] out, int maxlen)
+{
+	switch (mode)
+	{
+		case TagMode_RoleOnly:   strcopy(out, maxlen, "Staff/VIP Only");
+		case TagMode_CustomOnly: strcopy(out, maxlen, "Personal Tag Only");
+		case TagMode_Both:       strcopy(out, maxlen, "Both (Staff/VIP + Personal)");
+		case TagMode_Off:        strcopy(out, maxlen, "Off");
+		default:                 strcopy(out, maxlen, "Staff/VIP Only");
+	}
 }
 
 void DisplayMainMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Main);
-	menu.SetTitle("Name & Chat Colors\nName: %s | Chat: %s\n(Selections preview live in chat)\n ",
-		g_NameStyle[client].name, g_ChatStyle[client].name);
+	char tagModeLabel[48];
+	GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
 
-	menu.AddItem("name_picker", "Name Color...");
-	menu.AddItem("chat_picker", "Chat Text Color...");
+	menu.SetTitle("Name, Chat & Tag Styles\nName: %s | Chat: %s\nTag Mode: %s\n ",
+		g_NameStyle[client].name, g_ChatStyle[client].name, tagModeLabel);
 
-	char roleLine[64], vipLine[64];
-	FormatEx(roleLine, sizeof(roleLine), "Mode/Team/Role Tag: %s", g_bShowRoleTag[client] ? "ON" : "OFF");
-	FormatEx(vipLine, sizeof(vipLine), "VIP/Staff Tag: %s", g_bShowVipTag[client] ? "ON" : "OFF");
-
-	menu.AddItem("toggle_role", roleLine);
-	menu.AddItem("toggle_vip", vipLine);
+	menu.AddItem("name_picker", "Name Color... (/namecolour)");
+	menu.AddItem("chat_picker", "Chat Text Color... (/chatcolour)");
+	menu.AddItem("tag_picker", "Personal Tag Color... (/tagcolour)");
+	menu.AddItem("tag_menu", "Personal Tag & Staff Policy...");
+	menu.AddItem("swatches", "Print Color Swatches in Chat");
 	menu.AddItem("preview", "Send Live Chat Preview");
-	menu.AddItem("reset_all", "Reset Both to Default");
+	menu.AddItem("reset_all", "Reset All to Default");
 
 	menu.Display(client, 30);
 }
@@ -326,36 +575,35 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 
 		if (StrEqual(info, "name_picker"))
 		{
-			DisplayTargetStylePicker(param1, TargetKind_Name);
+			DisplayFamilyMenu(param1, TargetKind_Name);
 		}
 		else if (StrEqual(info, "chat_picker"))
 		{
-			DisplayTargetStylePicker(param1, TargetKind_Chat);
+			DisplayFamilyMenu(param1, TargetKind_Chat);
 		}
-		else if (StrEqual(info, "toggle_role"))
+		else if (StrEqual(info, "tag_picker"))
 		{
-			g_bShowRoleTag[param1] = !g_bShowRoleTag[param1];
-			SaveClientStyleCookies(param1);
-			PrintToChat(param1, "%s Mode/Team/Role tag is now \x03%s\x01.", TAGS_PREFIX, g_bShowRoleTag[param1] ? "ENABLED" : "DISABLED");
-			DisplayMainMenu(param1);
+			DisplayFamilyMenu(param1, TargetKind_Tag);
 		}
-		else if (StrEqual(info, "toggle_vip"))
+		else if (StrEqual(info, "tag_menu"))
 		{
-			g_bShowVipTag[param1] = !g_bShowVipTag[param1];
-			SaveClientStyleCookies(param1);
-			PrintToChat(param1, "%s VIP/Staff tag is now \x03%s\x01.", TAGS_PREFIX, g_bShowVipTag[param1] ? "ENABLED" : "DISABLED");
+			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "swatches"))
+		{
+			Command_ShowSwatches(param1, 0);
 			DisplayMainMenu(param1);
 		}
 		else if (StrEqual(info, "preview"))
 		{
-			SendLivePreview(param1, "Forest Green live chat preview!");
+			SendLivePreview(param1, "Live style preview!");
 			DisplayMainMenu(param1);
 		}
 		else if (StrEqual(info, "reset_all"))
 		{
 			ResetClientDefaults(param1);
 			SaveClientStyleCookies(param1);
-			PrintToChat(param1, "%s Reset name and chat colors to Default.", TAGS_PREFIX);
+			PrintToChat(param1, "%s Reset all name, chat, and tag styles to Default.", TAGS_PREFIX);
 			DisplayMainMenu(param1);
 		}
 	}
@@ -366,28 +614,216 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 	return 0;
 }
 
-void DisplayTargetStylePicker(int client, StyleTargetKind kind)
+void DisplayTagMenu(int client)
 {
+	Menu menu = new Menu(MenuHandler_TagMenu);
+	menu.ExitBackButton = true;
+
+	char tagModeLabel[48], currentTag[32];
+	GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
+	FormatEx(currentTag, sizeof(currentTag), "%s", g_sCustomTag[client][0] != '\0' ? g_sCustomTag[client] : "(none)");
+
+	menu.SetTitle("Personal Tag & Staff Policy\nCustom Tag: [%s] (#%s)\nDisplay Mode: %s\n ",
+		currentTag, g_sCustomTagHex[client], tagModeLabel);
+
+	char roleLine[64], vipLine[64], modeLine[64];
+	FormatEx(modeLine, sizeof(modeLine), "Cycle Display Mode: %s", tagModeLabel);
+	FormatEx(roleLine, sizeof(roleLine), "Show Gamemode/Role Tag: %s", g_bShowRoleTag[client] ? "ON" : "OFF");
+	FormatEx(vipLine, sizeof(vipLine), "Show VIP/Staff Flag: %s", g_bShowVipTag[client] ? "ON" : "OFF");
+
+	menu.AddItem("cycle_mode", modeLine);
+	menu.AddItem("tag_color", "Change Personal Tag Color...");
+	menu.AddItem("toggle_role", roleLine);
+	menu.AddItem("toggle_vip", vipLine);
+	menu.AddItem("how_to", "How to set tag (!tag <text>)");
+	menu.AddItem("clear_tag", "Clear Personal Tag");
+
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[32];
+		menu.GetItem(param2, info, sizeof(info));
+
+		if (StrEqual(info, "cycle_mode"))
+		{
+			int next = (view_as<int>(g_iTagDisplayMode[param1]) + 1) % 4;
+			g_iTagDisplayMode[param1] = view_as<TagDisplayMode>(next);
+			SaveClientStyleCookies(param1);
+			char label[48];
+			GetTagDisplayModeLabel(g_iTagDisplayMode[param1], label, sizeof(label));
+			PrintToChat(param1, "%s Tag display mode: \x03%s\x01.", TAGS_PREFIX, label);
+			SendLivePreview(param1, "Tag display mode updated!");
+			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "tag_color"))
+		{
+			DisplayFamilyMenu(param1, TargetKind_Tag);
+		}
+		else if (StrEqual(info, "toggle_role"))
+		{
+			g_bShowRoleTag[param1] = !g_bShowRoleTag[param1];
+			SaveClientStyleCookies(param1);
+			PrintToChat(param1, "%s Gamemode/Role tag is now \x03%s\x01.", TAGS_PREFIX, g_bShowRoleTag[param1] ? "ENABLED" : "DISABLED");
+			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "toggle_vip"))
+		{
+			g_bShowVipTag[param1] = !g_bShowVipTag[param1];
+			SaveClientStyleCookies(param1);
+			PrintToChat(param1, "%s VIP/Staff tag is now \x03%s\x01.", TAGS_PREFIX, g_bShowVipTag[param1] ? "ENABLED" : "DISABLED");
+			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "how_to"))
+		{
+			PrintToChat(param1, "%s Type \x03!tag MyTag\x01 in chat to set your personal tag (max 16 chars).", TAGS_PREFIX);
+			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "clear_tag"))
+		{
+			g_sCustomTag[param1][0] = '\0';
+			g_iTagDisplayMode[param1] = TagMode_RoleOnly;
+			SaveClientStyleCookies(param1);
+			PrintToChat(param1, "%s Cleared personal tag.", TAGS_PREFIX);
+			DisplayTagMenu(param1);
+		}
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void DisplayFamilyMenu(int client, StyleTargetKind kind)
+{
+	Menu menu = new Menu(MenuHandler_FamilyPicker);
+	menu.ExitBackButton = true;
+
+	char kindTitle[24], tagPrefix[4];
+	if (kind == TargetKind_Name)
+	{
+		strcopy(kindTitle, sizeof(kindTitle), "Name");
+		strcopy(tagPrefix, sizeof(tagPrefix), "N");
+	}
+	else if (kind == TargetKind_Chat)
+	{
+		strcopy(kindTitle, sizeof(kindTitle), "Chat Text");
+		strcopy(tagPrefix, sizeof(tagPrefix), "C");
+	}
+	else
+	{
+		strcopy(kindTitle, sizeof(kindTitle), "Personal Tag");
+		strcopy(tagPrefix, sizeof(tagPrefix), "T");
+	}
+
+	menu.SetTitle("%s Color — Choose a Family\n(100 sanitized 6-digit hex colors)\n ", kindTitle);
+
+	char info[32];
+	FormatEx(info, sizeof(info), "%s:default", tagPrefix);
+	menu.AddItem(info, "Default (Reset)");
+
+	int famCount = Style_GetFamilyCount();
+	for (int i = 0; i < famCount; i++)
+	{
+		char famName[32];
+		if (!Style_GetFamilyName(i, famName, sizeof(famName)))
+			continue;
+
+		FormatEx(info, sizeof(info), "%s:fam:%d", tagPrefix, i);
+		menu.AddItem(info, famName);
+	}
+
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_FamilyPicker(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[48];
+		menu.GetItem(param2, info, sizeof(info));
+
+		StyleTargetKind kind = (info[0] == 'N') ? TargetKind_Name : (info[0] == 'C' ? TargetKind_Chat : TargetKind_Tag);
+
+		if (StrContains(info[2], "default") == 0)
+		{
+			if (kind == TargetKind_Name)
+			{
+				g_NameStyle[param1].mode = StyleMode_Default;
+				strcopy(g_NameStyle[param1].hexA, sizeof(g_NameStyle[].hexA), "FFFFFF");
+				strcopy(g_NameStyle[param1].hexB, sizeof(g_NameStyle[].hexB), "FFFFFF");
+				strcopy(g_NameStyle[param1].name, sizeof(g_NameStyle[].name), "Default");
+			}
+			else if (kind == TargetKind_Chat)
+			{
+				g_ChatStyle[param1].mode = StyleMode_Default;
+				strcopy(g_ChatStyle[param1].hexA, sizeof(g_ChatStyle[].hexA), "FFFFFF");
+				strcopy(g_ChatStyle[param1].hexB, sizeof(g_ChatStyle[].hexB), "FFFFFF");
+				strcopy(g_ChatStyle[param1].name, sizeof(g_ChatStyle[].name), "Default");
+			}
+			else
+			{
+				strcopy(g_sCustomTagHex[param1], sizeof(g_sCustomTagHex[]), "FFD700");
+			}
+			SaveClientStyleCookies(param1);
+			SendLivePreview(param1, "Reset to default color!");
+			DisplayFamilyMenu(param1, kind);
+		}
+		else if (StrContains(info[2], "fam:") == 0)
+		{
+			int familyIdx = StringToInt(info[6]);
+			DisplayFamilyColorsMenu(param1, kind, familyIdx);
+		}
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void DisplayFamilyColorsMenu(int client, StyleTargetKind kind, int familyIdx)
+{
+	char famName[32];
+	Style_GetFamilyName(familyIdx, famName, sizeof(famName));
+
 	Menu menu = new Menu(MenuHandler_TargetPicker);
 	menu.ExitBackButton = true;
-	menu.SetTitle("%s Color Picker\nPick a solid color:\n ", (kind == TargetKind_Name) ? "Name" : "Chat Text");
 
-	char tagPrefix[8];
-	strcopy(tagPrefix, sizeof(tagPrefix), (kind == TargetKind_Name) ? "N:" : "C:");
+	char tagPrefix[4];
+	strcopy(tagPrefix, sizeof(tagPrefix), (kind == TargetKind_Name) ? "N" : (kind == TargetKind_Chat ? "C" : "T"));
 
-	char itemInfo[48], itemLabel[96];
-	FormatEx(itemInfo, sizeof(itemInfo), "%sdefault", tagPrefix);
-	menu.AddItem(itemInfo, "Default (Standard TF2)");
+	menu.SetTitle("%s Color — %s\nPick a solid color:\n ",
+		(kind == TargetKind_Name) ? "Name" : (kind == TargetKind_Chat ? "Chat Text" : "Tag"), famName);
 
 	int count = Style_GetPaletteCount();
+	char itemInfo[64], itemLabel[96];
 	for (int i = 0; i < count; i++)
 	{
+		if (Style_GetPaletteFamilyIndex(i) != familyIdx)
+			continue;
+
 		char colorName[32], colorHex[STYLES_HEX_LEN];
 		if (!Style_GetPaletteEntry(i, colorName, sizeof(colorName), colorHex, sizeof(colorHex)))
 			continue;
 
-		FormatEx(itemInfo, sizeof(itemInfo), "%ssolid:%s:%s", tagPrefix, colorHex, colorName);
-		FormatEx(itemLabel, sizeof(itemLabel), "%s (#%s)", colorName, colorHex);
+		char safeHex[STYLES_HEX_LEN];
+		Style_SanitizeHex(colorHex, safeHex, sizeof(safeHex), "FFFFFF");
+
+		FormatEx(itemInfo, sizeof(itemInfo), "%s:%d:%s:%s", tagPrefix, familyIdx, safeHex, colorName);
+		FormatEx(itemLabel, sizeof(itemLabel), "%s (#%s)", colorName, safeHex);
 		menu.AddItem(itemInfo, itemLabel);
 	}
 
@@ -401,38 +837,39 @@ public int MenuHandler_TargetPicker(Menu menu, MenuAction action, int param1, in
 		char info[64];
 		menu.GetItem(param2, info, sizeof(info));
 
-		StyleTargetKind kind = (info[0] == 'N') ? TargetKind_Name : TargetKind_Chat;
-		char payload[60];
-		strcopy(payload, sizeof(payload), info[2]);
+		char parts[4][36];
+		ExplodeString(info, ":", parts, sizeof(parts), sizeof(parts[]));
 
-		StylePreset chosen;
-		chosen.mode = StyleMode_Default;
-		strcopy(chosen.hexA, sizeof(chosen.hexA), "FFFFFF");
-		strcopy(chosen.hexB, sizeof(chosen.hexB), "FFFFFF");
-		strcopy(chosen.name, sizeof(chosen.name), "Default");
+		StyleTargetKind kind = (parts[0][0] == 'N') ? TargetKind_Name : (parts[0][0] == 'C' ? TargetKind_Chat : TargetKind_Tag);
+		int familyIdx = StringToInt(parts[1]);
+		char safeHex[STYLES_HEX_LEN];
+		Style_SanitizeHex(parts[2], safeHex, sizeof(safeHex), "FFFFFF");
 
-		if (StrContains(payload, "solid:") == 0)
+		if (kind == TargetKind_Tag)
 		{
-			char parts[3][36];
-			ExplodeString(payload, ":", parts, sizeof(parts), sizeof(parts[]));
-			chosen.mode = StyleMode_SolidHex;
-			Style_SanitizeHex(parts[1], chosen.hexA, sizeof(chosen.hexA), "FFFFFF");
-			strcopy(chosen.hexB, sizeof(chosen.hexB), chosen.hexA);
-			strcopy(chosen.name, sizeof(chosen.name), parts[2][0] != '\0' ? parts[2] : chosen.hexA);
-		}
-
-		if (kind == TargetKind_Name)
-		{
-			g_NameStyle[param1] = chosen;
+			strcopy(g_sCustomTagHex[param1], sizeof(g_sCustomTagHex[]), safeHex);
 		}
 		else
 		{
-			g_ChatStyle[param1] = chosen;
+			StylePreset chosen;
+			chosen.mode = StyleMode_SolidHex;
+			strcopy(chosen.hexA, sizeof(chosen.hexA), safeHex);
+			strcopy(chosen.hexB, sizeof(chosen.hexB), safeHex);
+			strcopy(chosen.name, sizeof(chosen.name), parts[3][0] != '\0' ? parts[3] : safeHex);
+
+			if (kind == TargetKind_Name)
+			{
+				g_NameStyle[param1] = chosen;
+			}
+			else
+			{
+				g_ChatStyle[param1] = chosen;
+			}
 		}
 
 		SaveClientStyleCookies(param1);
-		SendLivePreview(param1, (kind == TargetKind_Name) ? "Name color updated!" : "Chat text color updated!");
-		DisplayTargetStylePicker(param1, kind);
+		SendLivePreview(param1, (kind == TargetKind_Name) ? "Name color updated!" : (kind == TargetKind_Chat ? "Chat text color updated!" : "Tag color updated!"));
+		DisplayFamilyColorsMenu(param1, kind, familyIdx);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
@@ -499,6 +936,60 @@ void ResolveCurrentModeName(char[] out, int maxlen)
 	strcopy(out, maxlen, "none");
 }
 
+void BuildCombinedPrefix(int client, char[] out, int maxlen)
+{
+	out[0] = '\0';
+
+	if (g_iTagDisplayMode[client] == TagMode_Off)
+		return;
+
+	char roleAndVip[64] = "";
+	GetVipTagForClient(client, roleAndVip, sizeof(roleAndVip));
+
+	if (g_bShowRoleTag[client])
+	{
+		char activeMode[64], modeTag[64];
+		ResolveCurrentModeName(activeMode, sizeof(activeMode));
+		Style_GetModeRoleTag(client, activeMode, modeTag, sizeof(modeTag), false, false);
+		if (modeTag[0] != '\0')
+		{
+			if (roleAndVip[0] != '\0')
+			{
+				Format(roleAndVip, sizeof(roleAndVip), "%s %s", roleAndVip, modeTag);
+			}
+			else
+			{
+				strcopy(roleAndVip, sizeof(roleAndVip), modeTag);
+			}
+		}
+	}
+
+	char customTag[64] = "";
+	if (g_sCustomTag[client][0] != '\0')
+	{
+		char safeHex[STYLES_HEX_LEN];
+		Style_SanitizeHex(g_sCustomTagHex[client], safeHex, sizeof(safeHex), "FFD700");
+		FormatEx(customTag, sizeof(customTag), "\x07%s[%s]\x01", safeHex, g_sCustomTag[client]);
+	}
+
+	if (g_iTagDisplayMode[client] == TagMode_CustomOnly && customTag[0] != '\0')
+	{
+		strcopy(out, maxlen, customTag);
+	}
+	else if (g_iTagDisplayMode[client] == TagMode_Both && roleAndVip[0] != '\0' && customTag[0] != '\0')
+	{
+		FormatEx(out, maxlen, "%s %s", roleAndVip, customTag);
+	}
+	else if (roleAndVip[0] != '\0')
+	{
+		strcopy(out, maxlen, roleAndVip);
+	}
+	else if (customTag[0] != '\0')
+	{
+		strcopy(out, maxlen, customTag);
+	}
+}
+
 void BuildFormattedChatLine(int client, const char[] rawMessage, char[] out, int maxlen)
 {
 	char playerName[MAX_NAME_LENGTH];
@@ -523,18 +1014,10 @@ void BuildFormattedChatLine(int client, const char[] rawMessage, char[] out, int
 		Style_ApplyHex(g_ChatStyle[client].hexA, rawMessage, styledMsg, sizeof(styledMsg));
 	}
 
-	char vipTag[64] = "";
-	GetVipTagForClient(client, vipTag, sizeof(vipTag));
+	char prefix[64];
+	BuildCombinedPrefix(client, prefix, sizeof(prefix));
 
-	char roleTag[64] = "";
-	if (g_bShowRoleTag[client])
-	{
-		char activeMode[64];
-		ResolveCurrentModeName(activeMode, sizeof(activeMode));
-		Style_GetModeRoleTag(client, activeMode, roleTag, sizeof(roleTag), false, false);
-	}
-
-	Style_FormatChatLine(vipTag, roleTag, styledName, styledMsg, out, maxlen);
+	Style_FormatChatLine(prefix, "", styledName, styledMsg, out, maxlen);
 }
 
 #if defined _ccprocessor_included
@@ -549,33 +1032,19 @@ public Processing cc_proc_OnRebuildString(const int[] props, int part, ArrayList
 
 	if (part == BIND_PREFIX)
 	{
-		char vipTag[PREFIX_LENGTH], roleTag[PREFIX_LENGTH];
-		GetVipTagForClient(sender, vipTag, sizeof(vipTag));
+		char prefix[PREFIX_LENGTH];
+		BuildCombinedPrefix(sender, prefix, sizeof(prefix));
 
-		if (g_bShowRoleTag[sender])
+		if (prefix[0] != '\0')
 		{
-			char activeMode[64];
-			ResolveCurrentModeName(activeMode, sizeof(activeMode));
-			Style_GetModeRoleTag(sender, activeMode, roleTag, sizeof(roleTag), false, false);
-		}
-
-		if (vipTag[0] != '\0' || roleTag[0] != '\0')
-		{
-			char combined[PREFIX_LENGTH];
-			FormatEx(combined, sizeof(combined), "%s%s%s",
-				vipTag,
-				(vipTag[0] != '\0' && roleTag[0] != '\0') ? " " : "",
-				roleTag);
-
 			if (value[0] != '\0')
 			{
-				Format(value, size, "%s %s", combined, value);
+				Format(value, size, "%s %s", prefix, value);
 			}
 			else
 			{
-				strcopy(value, size, combined);
+				strcopy(value, size, prefix);
 			}
-
 			level = 1;
 			return Proc_Change;
 		}

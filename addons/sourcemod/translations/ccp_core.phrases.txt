@@ -61,59 +61,58 @@
 
         // ------ Team chat: (STP) ----- //
 
-        // if team is Blue (Counter-Terrorists)
+        // if team is Blue
         "DEF_TEAMCO_STP_B"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{B}"
+            "en"                "{B}"
+            "pl"                "{B}"
         }
 
-        // if team is Red (Terrorists)
+        // if team is Red
         "DEF_TEAMCO_STP_R"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{R}"
+            "en"                "{R}"
+            "pl"                "{R}"
         }
 
         // if team is Spectator
         "DEF_TEAMCO_STP_S"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{GR}"
+            "en"                "{GR}"
+            "pl"                "{GR}"
         }
 
         // ------ All chat: (STA) ----- //
 
-        // if team is Blue (Counter-Terrorists)
+        // if team is Blue
         "DEF_TEAMCO_STA_B"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{B}"
+            "en"                "{B}"
+            "pl"                "{B}"
         }
 
-        // if team is Red (Terrorists)
+        // if team is Red
         "DEF_TEAMCO_STA_R"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{R}"
+            "en"                "{R}"
+            "pl"                "{R}"
         }
 
         // if team is Spectator
         "DEF_TEAMCO_STA_S"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{GR}"
+            "en"                "{GR}"
+            "pl"                "{GR}"
         }
 
         // ------ Radio chat: (RT) ----- //
 
-        // if team is Blue (Counter-Terrorists)
         "DEF_TEAMCO_RT_B"
         {
             "ru"                "{GO}"
@@ -121,7 +120,6 @@
             "pl"                "{GO}"
         }
 
-        // if team is Red (Terrorists)
         "DEF_TEAMCO_RT_R"
         {
             "ru"                "{GO}"
@@ -129,7 +127,6 @@
             "pl"                "{GO}"
         }
 
-        // if team is Spectator
         "DEF_TEAMCO_RT_S"
         {
             "ru"                "{GO}"
@@ -139,8 +136,6 @@
 
         // ------ Server chat: (TM/ST) ----- //
 
-        // TM (https://discord.com/channels/494942123548868609/848514970144342036/848836731796979723)
-        // if team is Blue (Counter-Terrorists)
         "DEF_TEAMCO_TM_B"
         {
             "ru"                "{GO}"
@@ -148,8 +143,6 @@
             "pl"                "{GO}"
         }
 
-        // TM
-        // if team is Red (Terrorists)
         "DEF_TEAMCO_TM_R"
         {
             "ru"                "{GO}"
@@ -157,8 +150,6 @@
             "pl"                "{GO}"
         }
 
-        // TM
-        // if team is Spectator
         "DEF_TEAMCO_TM_S"
         {
             "ru"                "{GO}"
@@ -166,8 +157,6 @@
             "pl"                "{GO}"
         }
 
-        // ST (https://discord.com/channels/494942123548868609/848514970144342036/848836731796979723)
-        // if team is Blue (Counter-Terrorists)
         "DEF_TEAMCO_ST_B"
         {
             "ru"                "{GO}"
@@ -175,8 +164,6 @@
             "pl"                "{GO}"
         }
 
-        // ST
-        // if team is Red (Terrorists)
         "DEF_TEAMCO_ST_R"
         {
             "ru"                "{GO}"
@@ -184,8 +171,6 @@
             "pl"                "{GO}"
         }
 
-        // ST
-        // if team is Spectator
         "DEF_TEAMCO_ST_S"
         {
             "ru"                "{GO}"
@@ -195,28 +180,25 @@
 
         // ------ Name change: (CN) ----- //
 
-        // if team is Blue (Counter-Terrorists)
         "DEF_TEAMCO_CN_B"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{B}"
+            "en"                "{B}"
+            "pl"                "{B}"
         }
 
-        // if team is Red (Terrorists)
         "DEF_TEAMCO_CN_R"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{R}"
+            "en"                "{R}"
+            "pl"                "{R}"
         }
 
-        // if team is Spectator
         "DEF_TEAMCO_CN_S"
         {
-            "ru"                "{T}"
-            "en"                "{T}"
-            "pl"                "{T}"
+            "ru"                "{GR}"
+            "en"                "{GR}"
+            "pl"                "{GR}"
         }
 
 
@@ -224,46 +206,46 @@
 
         // ------ Team chat: (STP) ----- //
 
-        // if team is Blue (Counter-Terrorists)
+        // if team is Blue
         "DEF_TEAM_STP_B"
         {
-            "ru"                "(*CT*)"
-            "en"                "(*CT*)"
-            "pl"                "(*CT*)"
+            "ru"                "(BLU)"
+            "en"                "(BLU)"
+            "pl"                "(BLU)"
         }
 
-        // if team is Red (Terrorists)
+        // if team is Red
         "DEF_TEAM_STP_R"
         {
-            "ru"                "(*T*)"
-            "en"                "(*T*)"
-            "pl"                "(*T*)"
+            "ru"                "(RED)"
+            "en"                "(RED)"
+            "pl"                "(RED)"
         }
 
         // if team is Spectator
         "DEF_TEAM_STP_S"
         {
-            "ru"                "(*SPEC*)"
-            "en"                "(*SPEC*)"
-            "pl"                "(*SPEC*)"
+            "ru"                "(SPEC)"
+            "en"                "(SPEC)"
+            "pl"                "(SPEC)"
         }
 
         // ------ Public chat: (STA) ----- //
 
-        // if team is Blue (Counter-Terrorists)
+        // if team is Blue
         "DEF_TEAM_STA_B"
         {
-            "ru"                "(CT)"
-            "en"                "(CT)"
-            "pl"                "(CT)"
+            "ru"                "(BLU)"
+            "en"                "(BLU)"
+            "pl"                "(BLU)"
         }
 
-        // if team is Red (Terrorists)
+        // if team is Red
         "DEF_TEAM_STA_R"
         {
-            "ru"                "(T)"
-            "en"                "(T)"
-            "pl"                "(T)"
+            "ru"                "(RED)"
+            "en"                "(RED)"
+            "pl"                "(RED)"
         }
 
         // if team is Spectator
@@ -276,7 +258,6 @@
 
         // ------ Radio chat: (RT) ----- //
 
-        // if team is Blue (Counter-Terrorists)
         "DEF_TEAM_RT_B"
         {
             "ru"                "(RADIO)"
@@ -284,7 +265,6 @@
             "pl"                "(RADIO)"
         }
 
-        // if team is Red (Terrorists)
         "DEF_TEAM_RT_R"
         {
             "ru"                "(RADIO)"
@@ -292,7 +272,6 @@
             "pl"                "(RADIO)"
         }
 
-        // if team is Spectator
         "DEF_TEAM_RT_S"
         {
             "ru"                "(RADIO)"
@@ -302,33 +281,13 @@
 
         // ------ Server chat: (TM/ST) ----- //
 
-        // // if team is Blue (Counter-Terrorists)
-        // "DEF_TEAM_TM_B"
-        // {
-        //     "ru"                "(RADIO)"
-        //     "en"                "(RADIO)"
-        //     "pl"                "(RADIO)"
-        // }
-
-        // // if team is Red (Terrorists)
-        // "DEF_TEAM_TM_R"
-        // {
-        //     "ru"                "(RADIO)"
-        //     "en"                "(RADIO)"
-        //     "pl"                "(RADIO)"
-        // }
-
-        // TM
-        // if team is Spectator
         "DEF_TEAM_TM_S"
         {
             "ru"                "(SYS)"
             "en"                "(SYS)"
             "pl"                "(SYS)"
         }
-        
-        // ST
-        // if team is Spectator
+
         "DEF_TEAM_ST_S"
         {
             "ru"                "(SYS)"
@@ -336,35 +295,8 @@
             "pl"                "(SYS)"
         }
 
-        // ------ Name change: (CN) ----- //
-
-        // // if team is Blue (Counter-Terrorists)
-        // "DEF_TEAM_C_B"
-        // {
-        //     "ru"                "(SET)"
-        //     "en"                "(SET)"
-        //     "pl"                "(SET)"
-        // }
-
-        // // if team is Red (Terrorists)
-        // "DEF_TEAM_C_R"
-        // {
-        //     "ru"                "(SET)"
-        //     "en"                "(SET)"
-        //     "pl"                "(SET)"
-        // }
-
-        // // if team is Spectator
-        // "DEF_TEAM_C_S"
-        // {
-        //     "ru"                "(SET)"
-        //     "en"                "(SET)"
-        //     "pl"                "(SET)"
-        // }
-    
     // ------------ Prefix color: {BIND_PREFIX_CO} ----------- //
 
-    // if sender is Player
     "DEF_PREFIXCO_U"
     {
         "ru"                ""
@@ -372,7 +304,6 @@
         "pl"                ""
     }
 
-    // if sender is Server
     "DEF_PREFIXCO_S"
     {
         "ru"                ""
@@ -382,7 +313,6 @@
 
     // ------------ Prefix: {BIND_PREFIX} ----------- //
 
-    // if sender is Player
     "DEF_PREFIX_U"
     {
         "ru"                ""
@@ -390,7 +320,6 @@
         "pl"                ""
     }
 
-    // if sender is Server
     "DEF_PREFIX_S"
     {
         "ru"                ""
@@ -400,7 +329,6 @@
 
     // ------------ Name color: {BIND_NAME_CO} ----------- //
 
-    // if sender is Player
     "DEF_NAMECO_U"
     {
         "ru"                "{T}"
@@ -408,7 +336,6 @@
         "pl"                "{T}"
     }
 
-    // if sender is Server
     "DEF_NAMECO_S"
     {
         "ru"                "{G}"
@@ -418,7 +345,6 @@
 
     // ------------ Msg color: {BIND_MSG_CO} ----------- //
 
-    // if sender is Player
     "DEF_MSGCO_U"
     {
         "ru"                "{W}"
@@ -426,7 +352,6 @@
         "pl"                "{W}"
     }
 
-    // if sender is Server
     "DEF_MSGCO_S"
     {
         "ru"                "{W}"

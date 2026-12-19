@@ -3,21 +3,15 @@
 #endif
 #define _server_styles_included
 
-#include <sourcemod>
-#include <tf2_stocks>
-
-// TF2 SayText2 hard buffer is ~254 bytes total; keep formatted segments safely under it
-#define STYLES_MAX_CHAT_BYTES 240
-#define STYLES_HEX_LEN        7   // "RRGGBB\0"
+#define STYLES_HEX_LEN 8
+#define STYLES_MAX_CHAT_BYTES 256
+#define STYLES_FAMILY_COUNT 10
+#define STYLES_PALETTE_COUNT 100
 
 enum StyleMode
 {
 	StyleMode_Default = 0,
-	StyleMode_SolidHex,
-	StyleMode_AlternatingChar,
-	StyleMode_AlternatingWord,
-	StyleMode_Rainbow,
-	StyleMode_Gradient
+	StyleMode_SolidHex = 1
 };
 
 enum struct StylePreset
@@ -28,401 +22,181 @@ enum struct StylePreset
 	char hexB[STYLES_HEX_LEN];
 }
 
-// Built-in named color palette (no leading '#')
-static const char g_sStyleColorNames[][] =
+stock const char g_sStyleFamilies[STYLES_FAMILY_COUNT][] =
 {
-	"Forest Green",
-	"Crimson",
-	"Ocean Blue",
-	"Gold",
-	"Violet",
-	"Cyan",
-	"Coral",
-	"Mint",
-	"Hot Pink",
-	"Silver"
+	"Reds & Crimsons",
+	"Oranges & Corals",
+	"Yellows & Golds",
+	"Greens & Limes",
+	"Teals & Aquas",
+	"Blues & Skies",
+	"Indigos & Purples",
+	"Pinks & Magentas",
+	"Browns & Earth",
+	"Monochrome & Metals"
 };
 
-static const char g_sStyleColorHex[][] =
+stock const char g_sPaletteNames[STYLES_PALETTE_COUNT][] =
 {
-	"228B22",
-	"DC143C",
-	"1E90FF",
-	"FFD700",
-	"9B30FF",
-	"00FFFF",
-	"FF7F50",
-	"98FF98",
-	"FF69B4",
-	"C0C0C0"
+	// 0: Reds & Crimsons (10)
+	"Crimson", "Scarlet", "Ruby", "Cherry", "Blood Red",
+	"Brick", "Carmine", "Fire Engine", "Garnet", "Rose Red",
+	// 1: Oranges & Corals (10)
+	"Coral", "Sunset", "Tangerine", "Amber", "Apricot",
+	"Peach", "Terracotta", "Burnt Orange", "Mango", "Salmon",
+	// 2: Yellows & Golds (10)
+	"Gold", "Honey", "Lemon", "Canary", "Mustard",
+	"Sunbeam", "Buttercup", "Saffron", "Cream", "Marigold",
+	// 3: Greens & Limes (10)
+	"Lime", "Emerald", "Forest", "Mint", "Jade",
+	"Sage", "Olive", "Pine", "Spring Green", "Neon Green",
+	// 4: Teals & Aquas (10)
+	"Teal", "Aqua", "Cyan", "Turquoise", "Seafoam",
+	"Lagoon", "Glacier", "Ice", "Lagoon Mist", "Marine",
+	// 5: Blues & Skies (10)
+	"Sky Blue", "Deep Sky", "Cobalt", "Royal Blue", "Steel Blue",
+	"Azure", "Cerulean", "Sapphire", "Ice Blue", "Cornflower",
+	// 6: Indigos & Purples (10)
+	"Indigo", "Violet", "Lavender", "Amethyst", "Plum",
+	"Orchid", "Grape", "Royal Purple", "Lilac", "Periwinkle",
+	// 7: Pinks & Magentas (10)
+	"Hot Pink", "Magenta", "Fuchsia", "Rose", "Bubblegum",
+	"Flamingo", "Blush", "Berry", "Neon Pink", "Cerise",
+	// 8: Browns & Earth (10)
+	"Copper", "Bronze", "Sienna", "Chocolate", "Chestnut",
+	"Sandstone", "Khaki", "Tan", "Espresso", "Caramel",
+	// 9: Monochrome & Metals (10)
+	"Pure White", "Snow", "Pearl", "Silver", "Ash",
+	"Slate", "Charcoal", "Gunmetal", "Platinum", "Obsidian"
 };
 
-// Classic 6-step rainbow loop
-static const char g_sStyleRainbowHex[][] =
+stock const char g_sPaletteHex[STYLES_PALETTE_COUNT][] =
 {
-	"FF4D4D", // Red
-	"FFA64D", // Orange
-	"FFFF4D", // Yellow
-	"4DFF4D", // Green
-	"4DA6FF", // Blue
-	"B84DFF"  // Violet
+	// 0: Reds & Crimsons (10)
+	"DC143C", "FF2400", "E0115F", "DE3163", "8B0000",
+	"B22222", "960018", "CE2029", "733635", "FF3B30",
+	// 1: Oranges & Corals (10)
+	"FF7F50", "FF5E3A", "FF8C00", "FFBF00", "FBCEB1",
+	"FFDAB9", "E2725B", "CC5500", "FF8243", "FA8072",
+	// 2: Yellows & Golds (10)
+	"FFD700", "FFC30B", "FFF44F", "FFEF00", "FFDB58",
+	"FDE910", "F3E5AB", "F4C430", "FFFDD0", "EAA221",
+	// 3: Greens & Limes (10)
+	"32CD32", "50C878", "228B22", "98FF98", "00A86B",
+	"9DC183", "808000", "01796F", "00FF7F", "39FF14",
+	// 4: Teals & Aquas (10)
+	"008080", "00FFFF", "00E5FF", "40E0D0", "71EEB8",
+	"009B9E", "78A2CC", "B9F2FF", "66CDAA", "006994",
+	// 5: Blues & Skies (10)
+	"87CEEB", "00BFFF", "0047AB", "4169E1", "4682B4",
+	"007FFF", "007BA7", "0F52BA", "AFEEEE", "6495ED",
+	// 6: Indigos & Purples (10)
+	"4B0082", "8A2BE2", "B57EDC", "9966CC", "DDA0DD",
+	"DA70D6", "6F2DA8", "7851A9", "C8A2C8", "CCCCFF",
+	// 7: Pinks & Magentas (10)
+	"FF69B4", "FF00FF", "FF0090", "FF007F", "FFC1CC",
+	"FC8EAC", "DE5D83", "990F4B", "FF1493", "DE3163",
+	// 8: Browns & Earth (10)
+	"B87333", "CD7F32", "A0522D", "7B3F00", "954535",
+	"C2B280", "C3B091", "D2B48C", "4B3621", "C68E17",
+	// 9: Monochrome & Metals (10)
+	"FFFFFF", "FFFAFA", "EAE0C8", "C0C0C0", "B2BEB5",
+	"708090", "36454F", "2A3439", "E5E4E2", "1C1C1C"
 };
 
-// -----------------------------------------------------------------------------
-// Validation & Hex/RGB Helpers
-// -----------------------------------------------------------------------------
+stock int Style_GetFamilyCount()
+{
+	return STYLES_FAMILY_COUNT;
+}
+
+stock bool Style_GetFamilyName(int familyIdx, char[] out, int maxlen)
+{
+	if (familyIdx < 0 || familyIdx >= STYLES_FAMILY_COUNT)
+		return false;
+
+	strcopy(out, maxlen, g_sStyleFamilies[familyIdx]);
+	return true;
+}
 
 stock int Style_GetPaletteCount()
 {
-	return sizeof(g_sStyleColorNames);
+	return STYLES_PALETTE_COUNT;
+}
+
+stock int Style_GetPaletteFamilyIndex(int index)
+{
+	if (index < 0 || index >= STYLES_PALETTE_COUNT)
+		return -1;
+
+	return index / 10;
+}
+
+stock bool Style_SanitizeHex(const char[] input, char[] output, int maxlen, const char[] fallback = "FFFFFF")
+{
+	char cleaned[STYLES_HEX_LEN];
+	int j = 0;
+
+	for (int i = 0; input[i] != '\0' && j < 6; i++)
+	{
+		char c = input[i];
+		if (c == '#')
+			continue;
+
+		if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))
+		{
+			cleaned[j++] = CharToUpper(c);
+		}
+	}
+	cleaned[j] = '\0';
+
+	if (j != 6)
+	{
+		strcopy(output, maxlen, fallback);
+		return false;
+	}
+
+	strcopy(output, maxlen, cleaned);
+	return true;
 }
 
 stock bool Style_GetPaletteEntry(int index, char[] nameOut, int nameLen, char[] hexOut, int hexLen)
 {
-	if (index < 0 || index >= sizeof(g_sStyleColorNames))
-	{
+	if (index < 0 || index >= STYLES_PALETTE_COUNT)
 		return false;
-	}
-	strcopy(nameOut, nameLen, g_sStyleColorNames[index]);
-	strcopy(hexOut, hexLen, g_sStyleColorHex[index]);
+
+	strcopy(nameOut, nameLen, g_sPaletteNames[index]);
+	Style_SanitizeHex(g_sPaletteHex[index], hexOut, hexLen, "FFFFFF");
 	return true;
 }
 
-stock bool Style_IsValidHex(const char[] hex)
-{
-	if (strlen(hex) != 6)
-	{
-		return false;
-	}
-	for (int i = 0; i < 6; i++)
-	{
-		char c = hex[i];
-		bool isDigit = (c >= '0' && c <= '9');
-		bool isUpper = (c >= 'A' && c <= 'F');
-		bool isLower = (c >= 'a' && c <= 'f');
-		if (!isDigit && !isUpper && !isLower)
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-stock void Style_SanitizeHex(const char[] input, char[] out, int maxlen, const char[] fallback = "FFFFFF")
-{
-	char clean[16];
-	int pos = (input[0] == '#') ? 1 : 0;
-	strcopy(clean, sizeof(clean), input[pos]);
-	TrimString(clean);
-
-	if (Style_IsValidHex(clean))
-	{
-		strcopy(out, maxlen, clean);
-	}
-	else
-	{
-		strcopy(out, maxlen, fallback);
-	}
-}
-
-stock int Style_HexNibble(char c)
-{
-	if (c >= '0' && c <= '9') return c - '0';
-	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-	return 0;
-}
-
-stock void Style_HexToRGB(const char[] hex, int rgb[3])
-{
-	char safe[STYLES_HEX_LEN];
-	Style_SanitizeHex(hex, safe, sizeof(safe));
-	rgb[0] = (Style_HexNibble(safe[0]) << 4) | Style_HexNibble(safe[1]);
-	rgb[1] = (Style_HexNibble(safe[2]) << 4) | Style_HexNibble(safe[3]);
-	rgb[2] = (Style_HexNibble(safe[4]) << 4) | Style_HexNibble(safe[5]);
-}
-
-stock void Style_RGBToHex(const int rgb[3], char[] out, int maxlen)
-{
-	int r = (rgb[0] < 0) ? 0 : (rgb[0] > 255 ? 255 : rgb[0]);
-	int g = (rgb[1] < 0) ? 0 : (rgb[1] > 255 ? 255 : rgb[1]);
-	int b = (rgb[2] < 0) ? 0 : (rgb[2] > 255 ? 255 : rgb[2]);
-	FormatEx(out, maxlen, "%02X%02X%02X", r, g, b);
-}
-
-// -----------------------------------------------------------------------------
-// UTF-8 Safe Character Stepping
-// -----------------------------------------------------------------------------
-
-stock int Style_UTF8CharLen(const char[] str, int index)
-{
-	int c = str[index] & 0xFF;
-	if (c == 0) return 0;
-	if (c < 0x80) return 1;
-	if ((c & 0xE0) == 0xC0) return 2;
-	if ((c & 0xF0) == 0xE0) return 3;
-	if ((c & 0xF8) == 0xF0) return 4;
-	return 1;
-}
-
-stock int Style_CountVisibleChars(const char[] text)
-{
-	int count = 0;
-	int len = strlen(text);
-	int i = 0;
-	while (i < len)
-	{
-		int clen = Style_UTF8CharLen(text, i);
-		if (clen <= 0) break;
-		if (text[i] != ' ' && text[i] != '\t')
-		{
-			count++;
-		}
-		i += clen;
-	}
-	return count;
-}
-
-// -----------------------------------------------------------------------------
-// Text Formatters
-// -----------------------------------------------------------------------------
-
-stock void Style_ApplyHex(const char[] hex, const char[] text, char[] out, int maxlen)
+stock void Style_ApplyHex(const char[] rawHex, const char[] text, char[] out, int maxlen)
 {
 	char safeHex[STYLES_HEX_LEN];
-	Style_SanitizeHex(hex, safeHex, sizeof(safeHex));
+	Style_SanitizeHex(rawHex, safeHex, sizeof(safeHex), "FFFFFF");
 	FormatEx(out, maxlen, "\x07%s%s\x01", safeHex, text);
 }
 
-stock void Style_ApplyAlternating(const char[] hexA, const char[] hexB, const char[] text, char[] out, int maxlen, bool perWord = false)
-{
-	char safeA[STYLES_HEX_LEN], safeB[STYLES_HEX_LEN];
-	Style_SanitizeHex(hexA, safeA, sizeof(safeA), "FFFFFF");
-	Style_SanitizeHex(hexB, safeB, sizeof(safeB), "CCCCCC");
-
-	out[0] = '\0';
-	int outPos = 0;
-	int len = strlen(text);
-	int i = 0;
-	int toggle = 0;
-	bool inWord = false;
-
-	while (i < len && outPos < maxlen - 10)
-	{
-		int clen = Style_UTF8CharLen(text, i);
-		if (clen <= 0 || i + clen > len) break;
-
-		bool isSpace = (text[i] == ' ' || text[i] == '\t');
-		if (isSpace)
-		{
-			if (outPos + clen >= maxlen - 2) break;
-			for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-			inWord = false;
-			i += clen;
-			continue;
-		}
-
-		bool emitColor = perWord ? (!inWord) : true;
-		if (emitColor)
-		{
-			if (outPos + 7 + clen + 2 >= maxlen) break;
-			out[outPos++] = '\x07';
-			if ((toggle & 1) == 0)
-			{
-				for (int h = 0; h < 6; h++) out[outPos++] = safeA[h];
-			}
-			else
-			{
-				for (int h = 0; h < 6; h++) out[outPos++] = safeB[h];
-			}
-			toggle++;
-			inWord = true;
-		}
-		else if (outPos + clen + 2 >= maxlen)
-		{
-			break;
-		}
-
-		for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-		i += clen;
-	}
-
-	if (outPos < maxlen - 1)
-	{
-		out[outPos++] = '\x01';
-	}
-	out[outPos] = '\0';
-}
-
-stock void Style_ApplyRainbow(const char[] text, char[] out, int maxlen)
+stock void Style_GetModeRoleTag(int client, const char[] activeMode, char[] out, int maxlen, bool includeTeam = false, bool includeMode = false)
 {
 	out[0] = '\0';
-	int outPos = 0;
-	int len = strlen(text);
-	int i = 0;
-	int step = 0;
-	int numColors = sizeof(g_sStyleRainbowHex);
-
-	while (i < len && outPos < maxlen - 10)
-	{
-		int clen = Style_UTF8CharLen(text, i);
-		if (clen <= 0 || i + clen > len) break;
-
-		if (text[i] == ' ' || text[i] == '\t')
-		{
-			if (outPos + clen >= maxlen - 2) break;
-			for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-			i += clen;
-			continue;
-		}
-
-		if (outPos + 7 + clen + 2 >= maxlen) break;
-		out[outPos++] = '\x07';
-		int cIdx = step % numColors;
-		for (int h = 0; h < 6; h++) out[outPos++] = g_sStyleRainbowHex[cIdx][h];
-		step++;
-
-		for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-		i += clen;
-	}
-
-	if (outPos < maxlen - 1)
-	{
-		out[outPos++] = '\x01';
-	}
-	out[outPos] = '\0';
-}
-
-stock void Style_ApplyGradient(const char[] startHex, const char[] endHex, const char[] text, char[] out, int maxlen)
-{
-	int rgbA[3], rgbB[3], cur[3];
-	Style_HexToRGB(startHex, rgbA);
-	Style_HexToRGB(endHex, rgbB);
-
-	int visible = Style_CountVisibleChars(text);
-	if (visible <= 1)
-	{
-		Style_ApplyHex(startHex, text, out, maxlen);
-		return;
-	}
-
-	out[0] = '\0';
-	int outPos = 0;
-	int len = strlen(text);
-	int i = 0;
-	int step = 0;
-	char stepHex[STYLES_HEX_LEN];
-
-	while (i < len && outPos < maxlen - 10)
-	{
-		int clen = Style_UTF8CharLen(text, i);
-		if (clen <= 0 || i + clen > len) break;
-
-		if (text[i] == ' ' || text[i] == '\t')
-		{
-			if (outPos + clen >= maxlen - 2) break;
-			for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-			i += clen;
-			continue;
-		}
-
-		float t = float(step) / float(visible - 1);
-		cur[0] = RoundToNearest(float(rgbA[0]) + (float(rgbB[0] - rgbA[0]) * t));
-		cur[1] = RoundToNearest(float(rgbA[1]) + (float(rgbB[1] - rgbA[1]) * t));
-		cur[2] = RoundToNearest(float(rgbA[2]) + (float(rgbB[2] - rgbA[2]) * t));
-		Style_RGBToHex(cur, stepHex, sizeof(stepHex));
-
-		if (outPos + 7 + clen + 2 >= maxlen) break;
-		out[outPos++] = '\x07';
-		for (int h = 0; h < 6; h++) out[outPos++] = stepHex[h];
-		step++;
-
-		for (int k = 0; k < clen; k++) out[outPos++] = text[i + k];
-		i += clen;
-	}
-
-	if (outPos < maxlen - 1)
-	{
-		out[outPos++] = '\x01';
-	}
-	out[outPos] = '\0';
-}
-
-stock void Style_ApplyPreset(const StylePreset preset, const char[] text, char[] out, int maxlen)
-{
-	switch (preset.mode)
-	{
-		case StyleMode_SolidHex:
-			Style_ApplyHex(preset.hexA, text, out, maxlen);
-		case StyleMode_AlternatingChar:
-			Style_ApplyAlternating(preset.hexA, preset.hexB, text, out, maxlen, false);
-		case StyleMode_AlternatingWord:
-			Style_ApplyAlternating(preset.hexA, preset.hexB, text, out, maxlen, true);
-		case StyleMode_Rainbow:
-			Style_ApplyRainbow(text, out, maxlen);
-		case StyleMode_Gradient:
-			Style_ApplyGradient(preset.hexA, preset.hexB, text, out, maxlen);
-		default:
-			strcopy(out, maxlen, text);
-	}
-}
-
-// -----------------------------------------------------------------------------
-// Dynamic Mode / Team / Role Tag Builder
-// Allowed modes ONLY: Prop Hunt, Deathrun, VSH, Jailbreak
-// -----------------------------------------------------------------------------
-
-stock void Style_GetModeRoleTag(int client, const char[] activeMode, char[] out, int maxlen, bool isWarden = false, bool isRebel = false)
-{
-	out[0] = '\0';
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
-	{
-		return;
-	}
-
-	TFTeam team = TF2_GetClientTeam(client);
-
-	if (StrEqual(activeMode, "prophunt", false) || StrEqual(activeMode, "ph", false))
-	{
-		if (team == TFTeam_Red)       strcopy(out, maxlen, "\x07FFA500[PROP]\x01");
-		else if (team == TFTeam_Blue) strcopy(out, maxlen, "\x073399FF[HUNTER]\x01");
-	}
-	else if (StrEqual(activeMode, "deathrun", false) || StrEqual(activeMode, "dr", false))
-	{
-		if (team == TFTeam_Red)       strcopy(out, maxlen, "\x07FF4D4D[RUNNER]\x01");
-		else if (team == TFTeam_Blue) strcopy(out, maxlen, "\x079B30FF[ACTIVATOR]\x01");
-	}
-	else if (StrEqual(activeMode, "vsh", false) || StrEqual(activeMode, "ff2", false))
-	{
-		if (team == TFTeam_Blue)      strcopy(out, maxlen, "\x073399FF[HALE]\x01");
-		else if (team == TFTeam_Red)  strcopy(out, maxlen, "\x07FF4D4D[MERC]\x01");
-	}
-	else if (StrEqual(activeMode, "jailbreak", false) || StrEqual(activeMode, "jb", false))
-	{
-		if (isWarden)                 strcopy(out, maxlen, "\x0700FFFF[WARDEN]\x01");
-		else if (isRebel)             strcopy(out, maxlen, "\x07FF2222[REBEL]\x01");
-		else if (team == TFTeam_Red)  strcopy(out, maxlen, "\x07FF6666[PRISONER]\x01");
-		else if (team == TFTeam_Blue) strcopy(out, maxlen, "\x073399FF[GUARD]\x01");
-	}
+	#pragma unused client, activeMode, includeTeam, includeMode
 }
 
 stock void Style_FormatChatLine(const char[] vipTag, const char[] roleTag, const char[] styledName, const char[] styledMsg, char[] out, int maxlen)
 {
-	int cap = (maxlen > STYLES_MAX_CHAT_BYTES) ? STYLES_MAX_CHAT_BYTES : maxlen;
-	out[0] = '\0';
-
-	if (vipTag[0] != '\0')
+	char prefix[128] = "";
+	if (vipTag[0] != '\0' && roleTag[0] != '\0')
 	{
-		StrCat(out, cap, vipTag);
-		StrCat(out, cap, " ");
+		FormatEx(prefix, sizeof(prefix), "%s %s ", vipTag, roleTag);
 	}
-	if (roleTag[0] != '\0')
+	else if (vipTag[0] != '\0')
 	{
-		StrCat(out, cap, roleTag);
-		StrCat(out, cap, " ");
+		FormatEx(prefix, sizeof(prefix), "%s ", vipTag);
+	}
+	else if (roleTag[0] != '\0')
+	{
+		FormatEx(prefix, sizeof(prefix), "%s ", roleTag);
 	}
 
-	StrCat(out, cap, styledName);
-	StrCat(out, cap, "\x01: ");
-	StrCat(out, cap, styledMsg);
+	FormatEx(out, maxlen, "%s%s\x01: %s", prefix, styledName, styledMsg);
 }
