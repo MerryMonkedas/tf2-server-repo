@@ -32,7 +32,7 @@ jobs:
 
       - name: Compile all .sp plugins (fail on warnings)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p dist/plugins
           SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
           INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
@@ -41,6 +41,7 @@ jobs:
           sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);\n\1#pragma unused client/' "$INC_DIR/halflife.inc"
 
           found=0
+          failed=()
           while IFS= read -r -d '' sp; do
             found=1
             base=$(basename "$sp" .sp)
@@ -52,8 +53,12 @@ jobs:
               out_name="${safe_prefix}__${base}.smx"
             fi
 
-            echo "Compiling $sp -> dist/plugins/${out_name}"
-            "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"dist/plugins/${out_name}"
+            echo "::group::Compiling $sp -> dist/plugins/${out_name}"
+            if ! "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"dist/plugins/${out_name}"; then
+              echo "::error::Failed to compile $sp"
+              failed+=("$sp")
+            fi
+            echo "::endgroup::"
           done < <(
             find addons/sourcemod/scripting \
               -path 'addons/sourcemod/scripting/tf2sb' -prune -o \
@@ -65,14 +70,22 @@ jobs:
             exit 1
           fi
 
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo ""
+            echo "=== Failed plugins (${#failed[@]}) ==="
+            printf '  - %s\n' "${failed[@]}"
+            exit 1
+          fi
+
       - name: Check tf2sb helper/protocol scripts (no release artifact)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           mkdir -p /tmp/tf2sb-check
           SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
           INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
 
           checked=0
+          failed=()
           while IFS= read -r -d '' sp; do
             checked=1
             base=$(basename "$sp" .sp)
@@ -84,12 +97,23 @@ jobs:
               out_name="${safe_prefix}__${base}.smx"
             fi
 
-            echo "Checking $sp -> /tmp/tf2sb-check/${out_name}"
-            "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"/tmp/tf2sb-check/${out_name}"
+            echo "::group::Checking $sp -> /tmp/tf2sb-check/${out_name}"
+            if ! "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"/tmp/tf2sb-check/${out_name}"; then
+              echo "::error::Failed to check $sp"
+              failed+=("$sp")
+            fi
+            echo "::endgroup::"
           done < <(find addons/sourcemod/scripting/tf2sb -type f -name '*.sp' -print0 | sort -z)
 
           if [ "$checked" -eq 0 ]; then
             echo "No .sp files found under addons/sourcemod/scripting/tf2sb (skipping)"
+          fi
+
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo ""
+            echo "=== Failed tf2sb scripts (${#failed[@]}) ==="
+            printf '  - %s\n' "${failed[@]}"
+            exit 1
           fi
 
       - name: Upload compiled artifact
