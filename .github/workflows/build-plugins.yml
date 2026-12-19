@@ -92,6 +92,7 @@ jobs:
             dist/plugins/mapchooser.smx
             dist/plugins/nominations.smx
             dist/plugins/randomcycle.smx
+            dist/plugins/rockthevote.smx
             dist/plugins/sql-admin-manager.smx
           )
           for f in "${disabled_files[@]}"; do

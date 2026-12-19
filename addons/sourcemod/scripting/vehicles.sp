@@ -991,25 +991,58 @@ bool EnterVehicleInstant(int client, int vehicle)
 {
 	Address serverVehicle = GetServerVehicle(vehicle);
 	if (serverVehicle == Address_Null)
-		return false;
-
-	if (CanEnterVehicle(client, vehicle) && SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 	{
-		if (SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
-		{
-			OnClientEnteredVehicle(client, vehicle);
-
-			// Snap the driver's view where the vehicle is facing
-			float origin[3], angles[3];
-			if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
-				TeleportEntity(client, .angles = angles);
-
-			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
-			return true;
-		}
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: serverVehicle is NULL (client=%N, veh=%d)", client, vehicle);
+		return false;
 	}
 
-	return false;
+	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
+	int locked = GetEntProp(vehicle, Prop_Data, "m_bLocked");
+	int speed = GetEntProp(vehicle, Prop_Data, "m_nSpeed");
+	float minSpeed = GetEntPropFloat(vehicle, Prop_Data, "m_flMinimumSpeedToEnterExit");
+	bool overturned = IsOverturned(vehicle);
+
+	if (!CanEnterVehicle(client, vehicle))
+	{
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: CanEnterVehicle=false (client=%N, veh=%d, driver=%d, locked=%d, speed=%d, minSpeed=%.2f, overturned=%d)",
+			client, vehicle, driver, locked, speed, minSpeed, overturned);
+		return false;
+	}
+
+	if (g_SDKCallCanEnterVehicle == null)
+	{
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallCanEnterVehicle handle is null (client=%N, veh=%d)", client, vehicle);
+		return false;
+	}
+
+	if (!SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+	{
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_CanEnterVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
+			client, vehicle, serverVehicle);
+		return false;
+	}
+
+	if (g_SDKCallGetInVehicle == null)
+	{
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: g_SDKCallGetInVehicle handle is null (client=%N, veh=%d)", client, vehicle);
+		return false;
+	}
+
+	if (!SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+	{
+		LogMessage("[vehicles-dbg] EnterVehicleInstant FAIL: SDKCall_GetInVehicle=false (client=%N, veh=%d, serverVehicle=0x%X)",
+			client, vehicle, serverVehicle);
+		return false;
+	}
+
+	OnClientEnteredVehicle(client, vehicle);
+
+	float origin[3], angles[3];
+	if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
+		TeleportEntity(client, .angles = angles);
+
+	CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
+	return true;
 }
 
 public int NativeCall_VehicleForcePlayerIn(Handle plugin, int numParams)
