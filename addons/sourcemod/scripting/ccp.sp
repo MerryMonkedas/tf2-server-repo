@@ -367,6 +367,7 @@ Processing BuildMessage(const int[] props, int propsCount, ArrayList params) {
 }
 
 void RenderEngineCtx(const int[] props, int propsCount, ArrayList params) {
+    #pragma unused propsCount
     static const int compile = 0;
     
     char szMessage[MESSAGE_LENGTH];
