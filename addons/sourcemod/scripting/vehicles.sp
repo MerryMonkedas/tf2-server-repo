@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.5"
+#define PLUGIN_VERSION	"2.4.6"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -522,20 +522,26 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		return Plugin_Changed;
 	}
 	
-	// Prevent the same-tick IN_USE press from immediately ejecting the player after entering
-	if (IsInAVehicle(client) && (GetGameTime() - g_ClientEnterTime[client]) < VEHICLE_ENTER_COOLDOWN)
+	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+	if (vehicle != -1)
 	{
-		if (buttons & IN_USE)
+		// Enforce non-solid collision per-tick while seated so TF2 never resets it and bumps the car
+		if (GetEntProp(client, Prop_Send, "m_nSolidType") != 0)
+			SetEntProp(client, Prop_Send, "m_nSolidType", 0);
+		if (GetEntProp(client, Prop_Send, "m_CollisionGroup") != COLLISION_GROUP_DEBRIS_TRIGGER)
+			SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_DEBRIS_TRIGGER);
+		
+		// Prevent the same-tick IN_USE press from immediately ejecting the player after entering
+		if ((GetGameTime() - g_ClientEnterTime[client]) < VEHICLE_ENTER_COOLDOWN)
 		{
-			buttons &= ~IN_USE;
-			return Plugin_Changed;
+			if (buttons & IN_USE)
+			{
+				buttons &= ~IN_USE;
+				return Plugin_Changed;
+			}
 		}
-	}
-	
-	if (vehicle_enable_horns.BoolValue)
-	{
-		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
-		if (vehicle != -1)
+		
+		if (vehicle_enable_horns.BoolValue)
 		{
 			VehicleConfig config;
 			if (GetConfigByVehicleEnt(vehicle, config) && config.horn_sound[0] != EOS)
@@ -958,6 +964,25 @@ public int NativeCall_VehicleGetId(Handle plugin, int numParams)
 	return false;
 }
 
+public void Frame_FixVehicleCamera(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+	if (vehicle == -1)
+		return;
+
+	float vehAngles[3];
+	GetEntPropVector(vehicle, Prop_Data, "m_angAbsRotation", vehAngles);
+	vehAngles[0] = 0.0;
+	vehAngles[1] += 90.0; // HL2 buggy forward offset (flip to -90.0 if facing rear)
+	vehAngles[2] = 0.0;
+
+	TeleportEntity(client, NULL_VECTOR, vehAngles, NULL_VECTOR);
+}
+
 void OnClientEnteredVehicle(int client, int vehicle)
 {
 	if (!IsEntityClient(client) || !IsClientInGame(client))
@@ -965,11 +990,16 @@ void OnClientEnteredVehicle(int client, int vehicle)
 
 	g_ClientEnterTime[client] = GetGameTime();
 
-	// Save and disable driver collision so the player's hull never bumps or blocks steering
+	// Save and disable driver collision + set m_hOwnerEntity so the vehicle never collides with its own driver
 	g_ClientSavedCollisionGroup[client] = GetEntProp(client, Prop_Send, "m_CollisionGroup");
 	g_ClientSavedSolidType[client] = GetEntProp(client, Prop_Send, "m_nSolidType");
 	SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_DEBRIS_TRIGGER);
 	SetEntProp(client, Prop_Send, "m_nSolidType", 0); // SOLID_NONE
+
+	if (IsEntityVehicle(vehicle))
+	{
+		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", client);
+	}
 
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
 
@@ -983,13 +1013,18 @@ void OnClientEnteredVehicle(int client, int vehicle)
 		SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") | EF_NODRAW);
 		g_ClientHiddenInVehicle[client] = true;
 	}
+
+	// Snap driver's camera to vehicle forward direction on the next frame
+	RequestFrame(Frame_FixVehicleCamera, GetClientUserId(client));
 }
 
 void OnClientLeftVehicle(int client, int vehicle)
 {
-	// Stop any horn sounds when the player leaves the vehicle
+	// Stop any horn sounds and clear m_hOwnerEntity when the player leaves the vehicle
 	if (IsEntityVehicle(vehicle))
 	{
+		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", -1);
+
 		VehicleConfig config;
 		if (GetConfigByVehicleEnt(vehicle, config) && config.horn_sound[0] != EOS)
 		{
@@ -1032,9 +1067,6 @@ bool EnterVehicleInstant(int client, int vehicle)
 		{
 			g_ClientEnterTime[client] = GetGameTime();
 			OnClientEnteredVehicle(client, vehicle);
-
-			// Do not snap angles using GetAttachmentLocal (it returns model-local angles rotated 90 deg on HL2 buggies).
-			// Let the engine handle the driver's camera orientation naturally.
 
 			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
 			return true;
