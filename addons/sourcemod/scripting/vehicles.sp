@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.3-dbg"
+#define PLUGIN_VERSION	"2.4.4-dbg"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -565,6 +565,7 @@ public void OnEntityDestroyed(int entity)
 		int driver = GetEntPropEnt(entity, Prop_Data, "m_hPlayer");
 		if (driver != -1)
 		{
+			PrintToServer("[vehicles-dbg] OnEntityDestroyed: veh=%d destroyed while driver=%d inside", entity, driver);
 			OnClientLeftVehicle(driver, entity);
 		}
 
@@ -944,6 +945,11 @@ void OnClientEnteredVehicle(int client, int vehicle)
 	if (!IsEntityClient(client) || !IsClientInGame(client))
 		return;
 
+	PrintToServer("[vehicles-dbg] OnClientEnteredVehicle: client=%N veh=%d m_hVehicle=%d m_hPlayer=%d moveType=%d",
+		client, vehicle, GetEntPropEnt(client, Prop_Data, "m_hVehicle"),
+		IsValidEntity(vehicle) ? GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer") : -1,
+		GetEntityMoveType(client));
+
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
 
 	// Disable client prediction for less jittery movement
@@ -960,6 +966,10 @@ void OnClientEnteredVehicle(int client, int vehicle)
 
 void OnClientLeftVehicle(int client, int vehicle)
 {
+	PrintToServer("[vehicles-dbg] OnClientLeftVehicle: client=%d veh=%d m_hVehicle=%d",
+		client, vehicle,
+		(IsEntityClient(client) && IsClientInGame(client)) ? GetEntPropEnt(client, Prop_Data, "m_hVehicle") : -1);
+
 	// Stop any horn sounds when the player leaves the vehicle
 	if (IsEntityVehicle(vehicle))
 	{
@@ -985,6 +995,29 @@ void OnClientLeftVehicle(int client, int vehicle)
 		if (!IsFakeClient(client))
 			SendConVarValue(client, FindConVar("sv_client_predict"), "1");
 	}
+}
+
+public void RequestFrame_CheckVehicleState(DataPack pack)
+{
+	pack.Reset();
+	int userid = pack.ReadCell();
+	int vehRef = pack.ReadCell();
+	delete pack;
+
+	int client = GetClientOfUserId(userid);
+	int veh = EntRefToEntIndex(vehRef);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	int curVeh = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+	int curDriver = (veh != -1) ? GetEntPropEnt(veh, Prop_Data, "m_hPlayer") : -1;
+	int enterAnim = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bEnterAnimOn") : -1;
+	int exitAnim = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bExitAnimOn") : -1;
+	int seq = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_nSequence") : -1;
+	int seqFin = (veh != -1) ? GetEntProp(veh, Prop_Data, "m_bSequenceFinished") : -1;
+
+	PrintToServer("[vehicles-dbg] NEXT FRAME CHECK: client=%N veh=%d curVeh=%d curDriver=%d enterAnim=%d exitAnim=%d seq=%d seqFin=%d moveType=%d",
+		client, veh, curVeh, curDriver, enterAnim, exitAnim, seq, seqFin, GetEntityMoveType(client));
 }
 
 bool EnterVehicleInstant(int client, int vehicle)
@@ -1052,6 +1085,12 @@ bool EnterVehicleInstant(int client, int vehicle)
 
 	CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
 	PrintToServer("[vehicles-dbg] SUCCESS: entered veh=%d (client=%N)", vehicle, client);
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(EntIndexToEntRef(vehicle));
+	RequestFrame(RequestFrame_CheckVehicleState, pack);
+
 	return true;
 }
 
@@ -1463,6 +1502,9 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 	
 	if ((!vehicle_enable_entry_exit_anims.BoolValue || sequence == 0 || sequenceFinished) && (enterAnimOn || exitAnimOn))
 	{
+		PrintToServer("[vehicles-dbg] Think Finish: veh=%d enterAnim=%d exitAnim=%d seq=%d seqFin=%d",
+			vehicle, enterAnimOn, exitAnimOn, sequence, sequenceFinished);
+
 		if (enterAnimOn)
 		{
 			AcceptEntityInput(vehicle, "TurnOn");
@@ -1938,6 +1980,8 @@ public MRESReturn DHookCallback_LeaveVehiclePre(int client)
 	if (IsEntityClient(client) && IsClientInGame(client))
 	{
 		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+		PrintToServer("[vehicles-dbg] LeaveVehiclePre fired: client=%N veh=%d buttons=%d",
+			client, vehicle, GetClientButtons(client));
 		OnClientLeftVehicle(client, vehicle);
 	}
 	
