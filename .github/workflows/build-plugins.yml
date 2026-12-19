@@ -31,11 +31,11 @@ jobs:
             cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
           fi
 
-      - name: Compile all .sp plugins and route modes to disabled/modes
+      - name: Compile all .sp plugins and route disabled/modes/optional
         run: |
           set -uo pipefail
           rm -rf dist/plugins
-          mkdir -p dist/plugins/disabled/modes
+          mkdir -p dist/plugins/disabled/modes dist/plugins/optional
           SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
           INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
 
@@ -85,6 +85,24 @@ jobs:
             mv -f "${mode_files[@]}" dist/plugins/disabled/modes/
           fi
 
+          # Move conflicting stock/SQL/map plugins into disabled/ (ignoring sm_dev_cmds and serverselfdestruct)
+          disabled_files=(
+            dist/plugins/admin-sql-prefetch.smx
+            dist/plugins/admin-sql-threaded.smx
+            dist/plugins/mapchooser.smx
+            dist/plugins/nominations.smx
+            dist/plugins/randomcycle.smx
+            dist/plugins/sql-admin-manager.smx
+          )
+          if [ "${#disabled_files[@]}" -gt 0 ]; then
+            mv -f "${disabled_files[@]}" dist/plugins/disabled/
+          fi
+
+          # Move tf2items_manager.smx into optional after compilation
+          if [ -f "dist/plugins/tf2items_manager.smx" ]; then
+            mv -f dist/plugins/tf2items_manager.smx dist/plugins/optional/
+          fi
+
       - name: Upload compiled artifact
         uses: actions/upload-artifact@v7
         with:
@@ -113,6 +131,7 @@ jobs:
           -mkdir tf/addons/sourcemod/plugins
           -mkdir tf/addons/sourcemod/plugins/disabled
           -mkdir tf/addons/sourcemod/plugins/disabled/modes
+          -mkdir tf/addons/sourcemod/plugins/optional
           EOF
 
           for smx in dist/plugins/*.smx; do
@@ -120,9 +139,19 @@ jobs:
             printf 'put "%s" "tf/addons/sourcemod/plugins/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
           done
 
+          for smx in dist/plugins/disabled/*.smx; do
+            [ -e "$smx" ] || continue
+            printf 'put "%s" "tf/addons/sourcemod/plugins/disabled/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+          done
+
           for smx in dist/plugins/disabled/modes/*.smx; do
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/disabled/modes/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+          done
+
+          for smx in dist/plugins/optional/*.smx; do
+            [ -e "$smx" ] || continue
+            printf 'put "%s" "tf/addons/sourcemod/plugins/optional/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
           done
 
           sftp -b /tmp/sftp_batch \
@@ -138,4 +167,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/plugins
+          files: dist/plugins/**/*.smx
