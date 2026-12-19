@@ -126,4 +126,6 @@ public int Handler_TeleportMenu(Menu menu, MenuAction action, int client, int se
 	{
 		delete menu;
 	}
+
+	return 0;
 }

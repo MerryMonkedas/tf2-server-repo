@@ -2,7 +2,9 @@
 #pragma newdecls required // Force new syntax
 // ====[ INCLUDES ]====================================================
 #include <sourcemod>
+#if !defined REQUIRE_EXTENSIONS
 #define REQUIRE_EXTENSIONS
+#endif
 #include <tf2items>
 
 // ====[ CONSTANTS ]===================================================

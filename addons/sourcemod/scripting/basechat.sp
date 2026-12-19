@@ -402,17 +402,20 @@ void SendChatToAdmins(int from, const char[] message)
 
 void SendDialogToOne(int client, int color, const char[] text, any ...)
 {
+	#pragma unused color, g_Colors
 	char message[100];
 	FormatEx(message, sizeof(message), text, ...);
-	
-	KeyValues kv = new KeyValues("Stuff", "title", message);
-	kv.SetColor("color", g_Colors[color][0], g_Colors[color][1], g_Colors[color][2], 255);
-	kv.SetNum("level", 1);
-	kv.SetNum("time", 10);
-	
-	CreateDialog(client, kv, DialogType_Msg);
 
-	delete kv;
+	Panel panel = new Panel();
+	panel.SetTitle("Notice");
+	panel.DrawItem("", ITEMDRAW_SPACER);
+	panel.DrawText(message);
+	panel.DrawItem("", ITEMDRAW_SPACER);
+	panel.CurrentKey = GetMaxPageItems(panel.Style);
+	panel.DrawItem("Exit", ITEMDRAW_CONTROL);
+	panel.Send(client, Handler_DoNothing, 10);
+
+	delete panel;
 }
 
 void SendPrivateChat(int client, int target, const char[] message)

@@ -1427,6 +1427,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 		SetEntProp(iTFViewModel, Prop_Send, "m_nSequence", view_as<PhysicsGunSequence>(IDLE));
 		SetEntPropFloat(iTFViewModel, Prop_Send, "m_flPlaybackRate", 0.0);
 	}
+	return Plugin_Continue;
 }
 
 stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])

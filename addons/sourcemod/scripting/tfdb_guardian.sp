@@ -70,7 +70,7 @@ enum struct GuardianClass
 // ============================================================================
 
 // Configuration
-bool          enabled;
+bool 		  g_bGuardianEnabled;
 int           selectionChance;
 float         hudX;
 float         hudY;
@@ -326,7 +326,7 @@ public void OnLibraryRemoved(const char[] name)
 	if (StrEqual(name, "tfdb"))
 	{
 		LogMessage("[Guardian] tfdb core unloaded — disabling Guardian.");
-		enabled      = false;
+		g_bGuardianEnabled = false;
 		guardianActive = false;
 	}
 
@@ -659,7 +659,7 @@ void ParseGuardianConfig()
 	// Shared settings
 	if (kv.JumpToKey("guardian"))
 	{
-		enabled         = kv.GetNum("enabled", 1) != 0;
+		g_bGuardianEnabled = kv.GetNum("enabled", 1) != 0;
 		selectionChance = kv.GetNum("selection chance", 25);
 		optOutMinPlayers = kv.GetNum("opt out min players", 0);
 		hudX            = kv.GetFloat("hud x", -1.0);
@@ -726,7 +726,7 @@ void ParseGuardianConfig()
 	delete kv;
 
 	LogMessage("[Guardian] Loaded %d class(es). Enabled: %s, Chance: %d%%",
-		guardianClassCount, enabled ? "yes" : "no", selectionChance);
+		guardianClassCount, g_bGuardianEnabled ? "yes" : "no", selectionChance);
 }
 
 // ============================================================================
@@ -850,9 +850,9 @@ bool IsFFAActive()
 
 bool CanActivateGuardian()
 {
-	if (!enabled || guardianClassCount == 0)
+	if (!g_bGuardianEnabled || guardianClassCount == 0)
 	{
-		GuardianLog("CanActivateGuardian - false: enabled=%d classCount=%d", enabled, guardianClassCount);
+		GuardianLog("CanActivateGuardian - false: enabled=%d classCount=%d", g_bGuardianEnabled, guardianClassCount);
 		return false;
 	}
 
@@ -936,7 +936,7 @@ bool CanActivateGuardian()
 
 public Action Command_ForceGuardian(int client, int args)
 {
-	if (!enabled || guardianClassCount == 0)
+	if (!g_bGuardianEnabled || guardianClassCount == 0)
 	{
 		CReplyToCommand(client, "%t", "Guardian_Disabled");
 		return Plugin_Handled;
@@ -1002,7 +1002,7 @@ public Action Command_ForceGuardian(int client, int args)
 
 public Action Command_GuardianClass(int client, int args)
 {
-	if (!enabled || guardianClassCount == 0)
+	if (!g_bGuardianEnabled || guardianClassCount == 0)
 	{
 		CReplyToCommand(client, "%t", "Guardian_Disabled");
 		return Plugin_Handled;

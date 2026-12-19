@@ -629,6 +629,8 @@ public int Native_SetLimit(Handle hPlugin, int iNumParams)
 		g_iPhysCurrent[client] = 0;
 	if (g_iServerCurrent < 0)
 		g_iServerCurrent = 0;
+
+	return 0;
 }
 
 public int Native_AllowToUse(Handle hPlugin, int iNumParams) 
