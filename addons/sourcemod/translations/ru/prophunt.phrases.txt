@@ -1,0 +1,138 @@
+"Phrases"
+{
+	"PH_Target_Props"
+	{
+		"ru"		"Объекты"
+	}
+	
+	"PH_Target_Hunters"
+	{
+		"ru"		"Охотники"
+	}
+
+	"PH_Tip_Prefix"
+	{
+		"ru"		"{green}Совет: {default}"
+	}
+
+	"PH_Tip_01"
+	{
+		"#format"	"{1:s}"
+		"ru"		"Вы играете в {darkorange}PropHunt Neu {default}({1}). Автор: {gold}Mikusch{default}."
+	}
+
+	"PH_Tip_02"
+	{
+		"ru"		"За {blue}охотника{default}, используйте оружие, вызывающее кровотечение, \"Банкате\" или \"Зломолоко\", чтобы не дать объектам сменить маскировку."
+	}
+
+	"PH_Tip_03"
+	{
+		"ru"		"За {red}объект{default}, используйте \"Фиксатор объекта™\", чтобы заморозить себя в воздухе."
+	}
+
+	"PH_Tip_04"
+	{
+		"ru"		"Бонус контольной точки лечит вас и ближайших союзников и отталкивает ближайших врагов."
+	}
+
+	"PH_Tip_05"
+	{
+		"ru"		"За {blue}охотника{default}, абордажный крюк позволяет вам преследовать объекты и проникать в труднодоступные места."
+	}
+
+	"PH_Tip_06"
+	{
+		"ru"		"За {red}объект{default}, у вас есть способность дышать под водой."
+	}
+
+	"PH_PropLock_Enabled"
+	{
+		"ru"		"Фиксатор объекта™ включён"
+	}
+	
+	"PH_PropLock_Unavailable"
+	{
+		"ru"		"Фиксатор объекта™ недоступен"
+	}
+	
+	"PH_Disguise_Changed"
+	{
+		"ru"		"Теперь вы замаскированы под: {lightgreen}{1}"
+	}
+	
+	"PH_Disguise_Reset"
+	{
+		"ru"		"Ваша маскировка сброшена."
+	}
+	
+	"PH_PropSelect_CannotDisguise"
+	{
+		"ru"		"Невозможно замаскироваться под: {red}{1} {default}({2})"
+	}
+	
+	"PH_PropSelect_TooSmall"
+	{
+		"ru"		"объект слишком мал"
+	}
+	
+	"PH_PropSelect_TooBig"
+	{
+		"ru"		"объект слишком большой"
+	}
+	
+	"PH_PropSelect_Blacklisted"
+	{
+		"ru"		"объект занесён в чёрный список"
+	}
+	
+	"PH_PropSelect_NotAllowed"
+	{
+		"ru"		"{red}Вам не разрешается менять объект, находясь под негативными эффектами."
+	}
+	
+	"PH_ConVarQuery_DisallowedValue"
+	{
+		"ru"		"Переменная сервера \"{1}\" не может быть установлена на \"{2}\"."
+	}
+	
+	"PH_ConVarQuery_QueryNotOkay"
+	{
+		"ru"		"Не удалось запросить у клиента значение параметра \"{1}\"."
+	}
+	
+	"PH_PropControls"
+	{
+		"ru"		"%%+attack%% ВЫБРАТЬ ОБЪЕКТ %%+attack2%% ФИКСАЦИЯ ОБЪЕКТА %%+attack3%% НАСМЕШКА %%+reload%% ПЕРЕКЛЮЧИТЬ ТРЕТЬЕ ЛИЦО"
+	}
+	
+	"PH_Bonus_Refreshed"
+	{
+		"ru"		"Бонус контрольной точки обновлён!"
+	}
+	
+	"PH_Bonus_Received"
+	{
+		"ru"		"Бонус контрольной точки получен! {lightgreen}Здоровье восстановлено."
+	}
+	
+	"PH_Command_GetModel_Success"
+	{
+		"ru"		"Текущая модель игрока {1}: {lightgreen}{2}"
+	}
+	
+	"PH_Command_GetModel_NoModelSet"
+	{
+		"ru"		"Ни один подходящий клиент не имеет данной установленной пользовательской модели."
+	}
+	
+	"PH_Command_SetModel_Success"
+	{
+		"ru"		"Применена модель {lightgreen}{1} {default}для {2}."
+	}
+
+	"PH_Command_ReloadConfig_Success"
+	{
+		"ru"		"Кэш конфигурации обновлён."
+	}
+}

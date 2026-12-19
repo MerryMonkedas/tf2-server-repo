@@ -1,0 +1,2097 @@
+#pragma semicolon 1
+
+#define DEBUG
+
+#define PLUGIN_AUTHOR "BattlefieldDuck, Maintained by Yuuki795"
+#define PLUGIN_VERSION "7"
+
+#include <sourcemod>
+#include <clientprefs>
+#include <sdkhooks>
+#include <sdktools>
+#include <build>
+#include <tf2_stocks>
+#include <vphysics>
+
+#pragma newdecls required
+
+public Plugin myinfo =
+{
+	name = "[TF2] Sandbox - Physics Gun",
+	author = PLUGIN_AUTHOR,
+	description = "Brings physics gun feature to tf2! (Sandbox version)",
+	version = PLUGIN_VERSION,
+	url = "https://github.com/TF2-Sandbox-Studio/Module-PhysicsGun"
+};
+
+public const float ZERO_VECTOR[3] = {0.0, 0.0, 0.0};
+
+//Hide ammo count & weapon selection
+#define HIDEHUD_WEAPONSELECTION	( 1<<0 )
+
+#define EF_NODRAW (1 << 5)
+
+//Impluse
+#define IN_SPRAY 201
+
+//Physics Gun Settings
+#define WEAPON_SLOT 1
+#define MAX_TRACE_DISTANCE 999999.9
+
+#define SOUND_MODE "buttons/button15.wav"
+#define SOUND_COPY "weapons/physcannon/physcannon_pickup.wav"
+
+#define MODEL_PHYSICSLASER "materials/sprites/physbeam.vmt"
+#define MODEL_HALOINDEX	"materials/sprites/halo01.vmt"
+char g_strPhysGunVM[2][] =
+{
+	"models/weapons/v_physcannon.mdl",
+	"models/weapons/v_superphyscannon.mdl"
+};
+#define MODEL_PHYSICSGUNWM "models/tf2sandbox/w_physicsgun.mdl" //"models/weapons/w_superphyscannon.mdl" <- broken world model
+
+static const int g_iPhysicsGunWeaponIndex = 423;//Choose Saxxy(423) because the player movement won't become a villager
+static const int g_iPhysicsGunQuality = 1;
+static const int g_iPhysicsGunLevel = 99-128;	//Level displays as 99 but negative level ensures this is unique
+int g_iPhysicsGunColor[2][4] = { {255, 50, 0, 255}, {0, 191, 255, 255} };
+
+enum PhysicsGunSequence
+{
+	IDLE = 0,
+	HOLD_IDLE,
+	DRAW,
+	HOLSTER,
+	FIRE,
+	ALTFIRE,
+	CHARGEUP
+}
+
+#define BEAM_SEGMENTS 10
+#define BEAM_NODES (BEAM_SEGMENTS - 1)
+
+Handle g_hSyncHints;
+Handle g_hCookieOutline = INVALID_HANDLE;
+
+ConVar g_cvbCanGrabBuild;
+ConVar g_cvbFullDuplicate;
+ConVar g_cvbOutlineDefault;
+ConVar g_cvbCurvedBeam;
+ConVar g_cvbGrabLight;
+
+Handle g_hCvarClPropLimit;
+Handle g_hCvarClPhysLimit;
+
+int g_iModelIndex;
+int g_iHaloIndex;
+int g_iPhysicsGunVM[2];
+int g_iPhysicsGunWM;
+int g_iCvarClPropLimit;
+int g_iCvarClPhysLimit;
+
+
+
+bool g_bPhysGunMode[MAXPLAYERS + 1];
+bool g_bShowHints[MAXPLAYERS + 1];
+bool g_bPropOutline[MAXPLAYERS + 1];
+bool g_bIN_ATTACK[MAXPLAYERS + 1];
+bool g_bIN_ATTACK2[MAXPLAYERS + 1];
+bool g_bIN_ATTACK3[MAXPLAYERS + 1];
+
+int g_iAimingEntityRef[MAXPLAYERS + 1]; //Aimming entity ref
+int g_iGrabEntityRef[MAXPLAYERS + 1]; //Grabbing entity ref
+int g_iGrabGlowRef[MAXPLAYERS + 1]; //Grabbing entity glow ref
+int g_iGrabOutlineRef[MAXPLAYERS + 1]; //Grabbing entity outline ref
+int g_iGrabPointRef[MAXPLAYERS + 1]; //Entity grabbing point
+int g_iClientVMRef[MAXPLAYERS + 1]; //Client physics gun viewmodel ref
+float g_fGrabDistance[MAXPLAYERS + 1]; //Distance between the client eye and entity grabbing point
+
+float g_oldfEntityPos[MAXPLAYERS + 1][3];
+float g_fEntityPos[MAXPLAYERS + 1][3];
+float g_fSmoothedGrabPos[MAXPLAYERS + 1][3];
+float g_fLastPhysTick[MAXPLAYERS + 1];
+
+int g_iBeamFPRef[MAXPLAYERS + 1];
+int g_iBeamTPRef[MAXPLAYERS + 1];
+int g_iBeamSegRef[MAXPLAYERS + 1][BEAM_SEGMENTS];
+int g_iBeamNodeRef[MAXPLAYERS + 1][BEAM_NODES];
+int g_iBeamOwner[2049];
+bool g_bBeamModeCurved[MAXPLAYERS + 1];
+bool g_bBeamActive[MAXPLAYERS + 1];
+bool g_bHookedWeaponSwitch[MAXPLAYERS + 1];
+bool g_bWasHoldingPhysGun[MAXPLAYERS + 1];
+float g_fClientVMFov[MAXPLAYERS + 1];
+bool g_bClientFlipVM[MAXPLAYERS + 1];
+
+MoveType g_mtOriginal[MAXPLAYERS + 1];
+
+float g_fRotateCD[MAXPLAYERS + 1];
+float g_fCopyCD[MAXPLAYERS + 1];
+
+public void OnPluginStart()
+{
+	CreateConVar("sm_tf2sb_physgun_version", PLUGIN_VERSION, "", FCVAR_SPONLY|FCVAR_NOTIFY);
+	
+	RegAdminCmd("sm_physgun", Command_EquipPhysicsGun, 0, "Equip a Physics Gun");
+	RegAdminCmd("sm_physicsgun", Command_EquipPhysicsGun, 0, "Equip a Physics Gun");
+	RegAdminCmd("sm_pg", Command_EquipPhysicsGun, 0, "Equip a Physics Gun");
+	RegAdminCmd("sm_pgoutline", Command_ToggleOutline, 0, "Toggle Physics Gun prop see-through outline");
+	RegAdminCmd("sm_physgunoutline", Command_ToggleOutline, 0, "Toggle Physics Gun prop see-through outline");
+	
+	RegAdminCmd("sm_physguncredits", Command_PhysicsGunCredits, 0, "Open physgun credits menu");
+	
+	g_cvbCanGrabBuild = CreateConVar("sm_tf2sb_physgun_cangrabbuild", "0", "Enable/disable grabbing buildings", 0, true, 0.0, true, 1.0);
+	g_cvbFullDuplicate = CreateConVar("sm_tf2sb_physgun_fullduplicate", "0", "Enable/disable full duplicate feature - Disable = Only prop_dynamic", 0, true, 0.0, true, 1.0);
+	g_cvbOutlineDefault = CreateConVar("sm_tf2sb_physgun_outline", "0", "Default state for Physics Gun prop see-through outline (0 = off, 1 = on)", 0, true, 0.0, true, 1.0);
+	g_cvbCurvedBeam = CreateConVar("sm_tf2sb_physgun_curvedbeam", "1", "Enable/disable Garry's Mod style curved Physics Gun beam", 0, true, 0.0, true, 1.0);
+	g_cvbGrabLight = CreateConVar("sm_tf2sb_physgun_light", "0", "Enable/disable dynamic light around player while grabbing a prop", 0, true, 0.0, true, 1.0);
+	
+	g_hCookieOutline = RegClientCookie("tf2sb_physgun_outline", "Physics Gun prop see-through outline", CookieAccess_Protected);
+	
+	HookEvent("player_spawn", Event_PlayerSpawn);
+	
+	AddNormalSoundHook(SoundHook);
+	
+	g_hSyncHints = CreateHudSynchronizer();
+
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsClientInGame(client))
+		{
+			g_bPropOutline[client] = g_cvbOutlineDefault.BoolValue;
+			g_fClientVMFov[client] = 70.0;
+			g_bClientFlipVM[client] = false;
+			RefreshClientViewmodelCvars(client);
+			if (AreClientCookiesCached(client))
+			{
+				OnClientCookiesCached(client);
+			}
+		}
+	}
+}
+
+void CleanupClientPhysGun(int client)
+{
+	KillClientPhysBeams(client);
+
+	if (g_bHookedWeaponSwitch[client])
+	{
+		if (IsClientInGame(client))
+		{
+			SDKUnhook(client, SDKHook_WeaponSwitch, BlockWeaponSwitch);
+			SetEntProp(client, Prop_Send, "m_iHideHUD", GetEntProp(client, Prop_Send, "m_iHideHUD") & ~HIDEHUD_WEAPONSELECTION);
+		}
+		g_bHookedWeaponSwitch[client] = false;
+	}
+	g_bWasHoldingPhysGun[client] = false;
+
+	int iGrabbed = EntRefToEntIndex(g_iGrabEntityRef[client]);
+	if (iGrabbed != INVALID_ENT_REFERENCE && IsValidEntity(iGrabbed))
+	{
+		AcceptEntityInput(iGrabbed, "ClearParent");
+		if (iGrabbed >= 1 && iGrabbed <= MaxClients && IsClientInGame(iGrabbed))
+		{
+			SetEntityMoveType(iGrabbed, g_mtOriginal[iGrabbed] != MOVETYPE_NONE ? g_mtOriginal[iGrabbed] : MOVETYPE_WALK);
+		}
+	}
+	g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
+
+	int iVM = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (iVM != INVALID_ENT_REFERENCE && iVM != 0 && IsValidEntity(iVM))
+	{
+		AcceptEntityInput(iVM, "Kill");
+	}
+	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+
+	if (IsClientInGame(client))
+	{
+		int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+		if (IsValidEntity(iViewModel))
+		{
+			SetEntProp(iViewModel, Prop_Send, "m_fEffects", GetEntProp(iViewModel, Prop_Send, "m_fEffects") & ~EF_NODRAW);
+		}
+	}
+
+	int iGrabPoint = EntRefToEntIndex(g_iGrabPointRef[client]);
+	if (iGrabPoint != INVALID_ENT_REFERENCE && iGrabPoint != 0 && IsValidEntity(iGrabPoint))
+	{
+		AcceptEntityInput(iGrabPoint, "Kill");
+	}
+	g_iGrabPointRef[client] = INVALID_ENT_REFERENCE;
+	
+	int iGrabOutline = EntRefToEntIndex(g_iGrabOutlineRef[client]);
+	if (iGrabOutline != INVALID_ENT_REFERENCE && iGrabOutline != 0 && IsValidEntity(iGrabOutline))
+	{
+		AcceptEntityInput(iGrabOutline, "Kill");
+	}
+	g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+	
+	int iGrabGlow = EntRefToEntIndex(g_iGrabGlowRef[client]);
+	if (iGrabGlow != INVALID_ENT_REFERENCE && iGrabGlow != 0 && IsValidEntity(iGrabGlow))
+	{
+		AcceptEntityInput(iGrabGlow, "Kill");
+	}
+	g_iGrabGlowRef[client] = INVALID_ENT_REFERENCE;
+}
+
+public void OnPluginEnd()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		CleanupClientPhysGun(client);
+	}
+}
+
+public void OnAllPluginsLoaded()
+{
+	ConVar cvPropLimit = FindConVar("sbox_maxpropsperplayer");
+	ConVar cvPhysLimit = FindConVar("sbox_maxphyspropsperplayer");
+	g_iCvarClPropLimit = (cvPropLimit != null) ? cvPropLimit.IntValue : 120;
+	g_iCvarClPhysLimit = (cvPhysLimit != null) ? cvPhysLimit.IntValue : 50;
+}
+
+public void OnMapStart()
+{
+	g_iModelIndex = PrecacheModel(MODEL_PHYSICSLASER);
+	g_iHaloIndex = PrecacheModel(MODEL_HALOINDEX);
+	g_iPhysicsGunVM[0] = PrecacheModel(g_strPhysGunVM[0]);
+	g_iPhysicsGunVM[1] = PrecacheModel(g_strPhysGunVM[1]);
+	g_iPhysicsGunWM = PrecacheModel(MODEL_PHYSICSGUNWM);
+
+	
+	AddFileToDownloadsTable("models/tf2sandbox/w_physicsgun.dx80.vtx");
+	AddFileToDownloadsTable("models/tf2sandbox/w_physicsgun.dx90.vtx");
+	AddFileToDownloadsTable("models/tf2sandbox/w_physicsgun.sw.vtx");
+	AddFileToDownloadsTable("models/tf2sandbox/w_physicsgun.vvd");
+	AddFileToDownloadsTable("models/tf2sandbox/w_physicsgun.mdl");
+
+	PrecacheSound(SOUND_MODE);
+	PrecacheSound(SOUND_COPY);
+
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if(IsClientInGame(client))
+		{
+			OnClientPutInServer(client);
+		}
+	}
+}
+
+public void OnClientPutInServer(int client)
+{
+	g_bPhysGunMode[client] = false;
+	g_bShowHints[client] = true;
+	g_bPropOutline[client] = g_cvbOutlineDefault.BoolValue;
+	if (AreClientCookiesCached(client))
+	{
+		OnClientCookiesCached(client);
+	}
+	
+	g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+	g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
+	g_iGrabGlowRef[client] = INVALID_ENT_REFERENCE;
+	g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+	g_iGrabPointRef[client] = INVALID_ENT_REFERENCE;
+	g_iGrabPointRef[client] = EntIndexToEntRef(CreateGrabPoint());
+	g_fGrabDistance[client] = MAX_TRACE_DISTANCE;
+	
+	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+	
+	g_fRotateCD[client] = 0.0;
+	g_fCopyCD[client] = 0.0;
+	g_fLastPhysTick[client] = 0.0;
+	g_iBeamFPRef[client] = INVALID_ENT_REFERENCE;
+	g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
+	for (int s = 0; s < BEAM_SEGMENTS; s++)
+	{
+		g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
+	}
+	for (int n = 0; n < BEAM_NODES; n++)
+	{
+		g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
+	}
+	g_bBeamModeCurved[client] = false;
+	g_bBeamActive[client] = false;
+	g_bHookedWeaponSwitch[client] = false;
+	g_bWasHoldingPhysGun[client] = false;
+	g_fClientVMFov[client] = 70.0;
+	g_bClientFlipVM[client] = false;
+	RefreshClientViewmodelCvars(client);
+}
+
+public void OnClientSettingsChanged(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientConnected(client) || IsFakeClient(client))
+		return;
+
+	char szFlip[8];
+	if (GetClientInfo(client, "cl_flipviewmodels", szFlip, sizeof(szFlip)))
+	{
+		g_bClientFlipVM[client] = (StringToInt(szFlip) != 0);
+	}
+	if (IsClientInGame(client))
+	{
+		QueryClientConVar(client, "viewmodel_fov", ConVarQuery_VMFov);
+	}
+}
+
+void RefreshClientViewmodelCvars(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	char szFlip[8];
+	if (GetClientInfo(client, "cl_flipviewmodels", szFlip, sizeof(szFlip)))
+	{
+		g_bClientFlipVM[client] = (StringToInt(szFlip) != 0);
+	}
+	QueryClientConVar(client, "viewmodel_fov", ConVarQuery_VMFov);
+}
+
+public void ConVarQuery_VMFov(QueryCookie cookie, int client, ConVarQueryResult result, const char[] cvarName, const char[] cvarValue, any value)
+{
+	if (result != ConVarQuery_Okay || client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	float fov = StringToFloat(cvarValue);
+	if (fov >= 40.0 && fov <= 110.0)
+	{
+		g_fClientVMFov[client] = fov;
+	}
+}
+
+public void OnClientCookiesCached(int client)
+{
+	if (g_hCookieOutline == INVALID_HANDLE || IsFakeClient(client))
+		return;
+
+	char szVal[8];
+	GetClientCookie(client, g_hCookieOutline, szVal, sizeof(szVal));
+	if (StrEqual(szVal, "1"))
+	{
+		g_bPropOutline[client] = true;
+	}
+	else if (StrEqual(szVal, "0"))
+	{
+		g_bPropOutline[client] = false;
+	}
+	else
+	{
+		g_bPropOutline[client] = g_cvbOutlineDefault.BoolValue;
+	}
+}
+
+public Action Command_ToggleOutline(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	g_bPropOutline[client] = !g_bPropOutline[client];
+	if (g_hCookieOutline != INVALID_HANDLE && AreClientCookiesCached(client))
+	{
+		SetClientCookie(client, g_hCookieOutline, g_bPropOutline[client] ? "1" : "0");
+	}
+
+	int iGrabOutline = EntRefToEntIndex(g_iGrabOutlineRef[client]);
+	if (!g_bPropOutline[client])
+	{
+		if (iGrabOutline != INVALID_ENT_REFERENCE && iGrabOutline > 0)
+		{
+			AcceptEntityInput(iGrabOutline, "Kill");
+		}
+		g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+	}
+	else
+	{
+		int iGrabEnt = EntRefToEntIndex(g_iGrabEntityRef[client]);
+		if (iGrabEnt != INVALID_ENT_REFERENCE && IsValidEntity(iGrabEnt) && iGrabOutline == INVALID_ENT_REFERENCE)
+		{
+			int iNewOutline = CreateOutline(client, iGrabEnt);
+			if (IsValidEntity(iNewOutline))
+			{
+				g_iGrabOutlineRef[client] = EntIndexToEntRef(iNewOutline);
+			}
+		}
+	}
+
+	Build_PrintToChat(client, "Physics Gun prop see-through outline %s", g_bPropOutline[client] ? "ON" : "OFF");
+	return Plugin_Handled;
+}
+
+public void OnClientDisconnect(int client)
+{
+	CleanupClientPhysGun(client);
+}
+
+//Block sound when client IN_ATTACK
+#define SOUND_BLOCK "common/wpn_denyselect.wav"
+public Action SoundHook(int clients[64], int& numClients, char sample[PLATFORM_MAX_PATH], int& entity, int& channel, float& volume, int& level, int& pitch, int& flags, char soundEntry[PLATFORM_MAX_PATH], int& seed)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsPlayerAlive(i) && IsHoldingPhysicsGun(i))
+		{
+			if (StrEqual(sample, SOUND_BLOCK))
+			{
+				return Plugin_Stop;
+			}
+		}
+	}
+	
+	return Plugin_Continue;
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (StrEqual(classname, "tf_dropped_weapon"))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, BlockPhysicsGunDrop);
+	}
+}
+
+public void BlockPhysicsGunDrop(int entity)
+{
+	if(IsValidEntity(entity) && IsPhysicsGun(entity))
+	{
+		AcceptEntityInput(entity, "Kill");
+	}
+}
+
+public Action Command_EquipPhysicsGun(int client, int args)
+{
+	if(client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+	{
+		return Plugin_Continue;
+	}
+
+	if (!Build_AllowToUse(client) || Build_IsBlacklisted(client))
+	{
+		return Plugin_Handled;
+	}
+
+	if (IsClientInVehicle(client))
+	{
+		Build_PrintToChat(client, "You cannot equip the Physics Gun while inside a vehicle!");
+		return Plugin_Handled;
+	}
+	
+	//Credits: FlaminSarge
+	int weapon = CreateEntityByName("tf_weapon_builder");
+	if (IsValidEntity(weapon))
+	{
+		int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
+		if (IsValidEntity(iTFViewModel))
+		{
+			AcceptEntityInput(iTFViewModel, "Kill");
+		}
+		
+		SetEntityModel(weapon, MODEL_PHYSICSGUNWM);
+		SetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex", g_iPhysicsGunWeaponIndex);
+		SetEntProp(weapon, Prop_Send, "m_bInitialized", 1);
+		//Player crashes if quality and level aren't set with both methods, for some reason
+		SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityQuality", true), g_iPhysicsGunQuality);
+		SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityLevel", true), g_iPhysicsGunLevel);
+		SetEntProp(weapon, Prop_Send, "m_iEntityQuality", g_iPhysicsGunQuality);
+		SetEntProp(weapon, Prop_Send, "m_iEntityLevel", g_iPhysicsGunLevel);
+		SetEntProp(weapon, Prop_Send, "m_iObjectType", 3);
+		SetEntProp(weapon, Prop_Data, "m_iSubType", 3);
+		SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 0);
+		SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 1);
+		SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 2);
+		SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 1, _, 3);
+		SetEntProp(weapon, Prop_Send, "m_nSkin", 1);
+		SetEntProp(weapon, Prop_Send, "m_iWorldModelIndex", g_iPhysicsGunWM);
+		SetEntProp(weapon, Prop_Send, "m_nModelIndexOverrides", g_iPhysicsGunWM, _, 0);
+		SetEntProp(weapon, Prop_Send, "m_nSequence", 0);
+		
+		TF2_RemoveWeaponSlot(client, WEAPON_SLOT);
+		DispatchSpawn(weapon);
+		
+		EquipPlayerWeapon(client, weapon);
+		
+		//Set physics gun as Active Weapon
+		SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
+		RefreshClientViewmodelCvars(client);
+		
+		Build_PrintToChat(client, "You have equipped a Physics Gun (Sandbox version)!");
+	}
+
+	return Plugin_Continue;
+}
+
+public Action Command_PhysicsGunCredits(int client, int args)
+{
+	if (!Build_IsClientValid(client, client, true) || !Build_AllowToUse(client) || Build_IsBlacklisted(client))
+		return Plugin_Handled;
+
+	char menuinfo[1024];
+	Menu menu = new Menu(Handler_PhysicsGunCredits);
+	
+	Format(menuinfo, sizeof(menuinfo), "TF2 Physics Gun - Credits\n \nDeveloper: BattlefieldDuck, LeadKiller\n \nEaster EGG:");
+	menu.SetTitle(menuinfo);
+	
+	Format(menuinfo, sizeof(menuinfo), "Orange Physgun");
+	menu.AddItem("ORANGE", menuinfo);
+	
+	menu.ExitBackButton = false;
+	menu.ExitButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+	return Plugin_Handled;
+}
+
+public int Handler_PhysicsGunCredits(Menu menu, MenuAction action, int client, int selection)
+{
+	if (action == MenuAction_Select)
+	{
+		if (!Build_IsClientValid(client, client, true) || !Build_AllowToUse(client) || Build_IsBlacklisted(client))
+			return 0;
+
+		char info[32];
+		menu.GetItem(selection, info, sizeof(info));
+		
+		if (StrEqual(info, "ORANGE"))
+		{
+			Command_EquipPhysicsGun(client, -1);
+			
+			int weapon = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+			if (IsValidEntity(weapon) && IsPhysicsGun(weapon))
+			{
+				SetEntProp(weapon, Prop_Send, "m_nSkin", 0);
+			}
+		}
+		
+		Command_PhysicsGunCredits(client, -1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if(client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		ConVar cvEnable = FindConVar("sbox_enable");
+		if (cvEnable != null && cvEnable.IntValue == 2)
+		{
+			TF2_RegeneratePlayer(client);
+		}
+		g_mtOriginal[client] = GetEntityMoveType(client);
+	}
+}
+
+public Action BlockWeaponSwitch(int client, int entity)
+{
+	return Plugin_Handled;
+}
+
+public void TF2_OnConditionRemoved(int client, TFCond condition)
+{
+	if (condition == TFCond_Taunting && client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		if (IsHoldingPhysicsGun(client))
+		{
+			int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+			
+			//Hide Original viewmodel
+			if (IsValidEntity(iViewModel))
+			{
+				SetEntProp(iViewModel, Prop_Send, "m_fEffects", GetEntProp(iViewModel, Prop_Send, "m_fEffects") | EF_NODRAW);
+			}
+		}
+	}
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
+{
+	ClientSettings(client, buttons, impulse, vel, angles, weapon, subtype, cmdnum, tickcount, seed, mouse);
+	PhysGunSettings(client, buttons, impulse, vel, angles, weapon, subtype, cmdnum, tickcount, seed, mouse);
+	
+	return Plugin_Continue;
+}
+
+/********************
+		Stock
+*********************/
+bool IsClientInVehicle(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+	{
+		return false;
+	}
+	return HasEntProp(client, Prop_Data, "m_hVehicle") && GetEntPropEnt(client, Prop_Data, "m_hVehicle") != -1;
+}
+
+bool IsEntityVehicle(int entity)
+{
+	if (entity <= MaxClients || !IsValidEntity(entity))
+	{
+		return false;
+	}
+	char classname[32];
+	return GetEntityClassname(entity, classname, sizeof(classname)) && StrEqual(classname, "prop_vehicle_driveable");
+}
+
+bool IsHoldingPhysicsGun(int client)
+{
+	if (IsClientInVehicle(client))
+	{
+		return false;
+	}
+
+	int iWeapon = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+	int iActiveWeapon = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+
+	return (IsValidEntity(iWeapon) && iWeapon == iActiveWeapon && IsPhysicsGun(iActiveWeapon));
+}
+
+//Credits: FlaminSarge
+bool IsPhysicsGun(int entity) 
+{
+	if (GetEntSendPropOffs(entity, "m_iItemDefinitionIndex", true) <= 0) 
+	{
+		return false;
+	}
+	return GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex") == g_iPhysicsGunWeaponIndex
+		&& GetEntProp(entity, Prop_Send, "m_iEntityQuality") == g_iPhysicsGunQuality
+		&& GetEntProp(entity, Prop_Send, "m_iEntityLevel") == g_iPhysicsGunLevel;
+}
+
+bool IsEntityBuild(int entity)
+{
+	char classname[64];
+	GetEntityClassname(entity, classname, sizeof(classname));
+	
+	return (StrContains(classname, "obj_") != -1);
+}
+
+/* Physics gun function */
+float[] GetClientEyePositionEx(int client)
+{
+	float pos[3]; 
+	GetClientEyePosition(client, pos);
+	
+	return pos;
+}
+
+float[] GetClientEyeAnglesEx(int client)
+{
+	float angles[3]; 
+	GetClientEyeAngles(client, angles);
+	
+	return angles;
+}
+
+float[] GetPointAimPosition(float pos[3], float angles[3], float maxtracedistance, int client)
+{
+	Handle trace = TR_TraceRayFilterEx(pos, angles, MASK_SOLID, RayType_Infinite, TraceEntityFilter, client);
+
+	if(TR_DidHit(trace))
+	{
+		int entity = TR_GetEntityIndex(trace);
+		if (entity > 0 && (Build_ReturnEntityOwner(entity) == client || CheckCommandAccess(client, "sm_sbox_admin", ADMFLAG_ROOT, true)))
+		{
+			g_iAimingEntityRef[client] = EntIndexToEntRef(entity);
+			
+			if (IsEntityBuild(entity) && !g_cvbCanGrabBuild.BoolValue)
+			{
+				g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+			}
+			else if (IsEntityVehicle(entity) && GetEntPropEnt(entity, Prop_Data, "m_hPlayer") != -1)
+			{
+				// Never grab an occupied vehicle (causes physics desync/lag)
+				g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+			}
+		}
+		else
+		{
+			g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+		}
+		
+		float endpos[3];
+		TR_GetEndPosition(endpos, trace);
+		
+		if(!((GetVectorDistance(pos, endpos) <= maxtracedistance) || maxtracedistance <= 0))
+		{
+			float eyeanglevector[3];
+			GetAngleVectors(angles, eyeanglevector, NULL_VECTOR, NULL_VECTOR);
+			NormalizeVector(eyeanglevector, eyeanglevector);
+			ScaleVector(eyeanglevector, maxtracedistance);
+			AddVectors(pos, eyeanglevector, endpos);
+		}
+		
+		CloseHandle(trace);
+		return endpos;
+	}
+	
+	CloseHandle(trace);
+	return pos;
+}
+
+public bool TraceEntityFilter(int entity, int mask, int client)
+{
+	return (IsValidEntity(entity)
+			&& entity != client
+			&& entity != EntRefToEntIndex(g_iGrabEntityRef[client])
+			&& entity != EntRefToEntIndex(g_iGrabPointRef[client]));
+}
+
+float[] GetAngleYOnly(const float angles[3])
+{
+	float fAngles[3];
+	fAngles[1] = angles[1];
+
+	return fAngles;
+}
+
+int CreateGrabPoint()
+{
+	int iGrabPoint = CreateEntityByName("prop_dynamic_override");
+	DispatchKeyValue(iGrabPoint, "model", MODEL_PHYSICSGUNWM);
+	SetEntPropFloat(iGrabPoint, Prop_Send, "m_flModelScale", 0.0);
+	DispatchSpawn(iGrabPoint);
+	
+	AcceptEntityInput(iGrabPoint, "DisableShadow");
+	
+	return iGrabPoint;
+}
+
+//Credits: Alienmario
+void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, int StartFrame, int FrameRate, float Life, float Width, float EndWidth, int FadeLength, float Amplitude, const int Color[4], int Speed, int flags)
+{
+	TE_Start("BeamEnts");
+	TE_WriteEncodedEnt("m_nStartEntity", ent1);
+	TE_WriteEncodedEnt("m_nEndEntity", ent2);
+	TE_WriteNum("m_nModelIndex", ModelIndex);
+	TE_WriteNum("m_nHaloIndex", HaloIndex);
+	TE_WriteNum("m_nStartFrame", StartFrame);
+	TE_WriteNum("m_nFrameRate", FrameRate);
+	TE_WriteFloat("m_fLife", Life);
+	TE_WriteFloat("m_fWidth", Width);
+	TE_WriteFloat("m_fEndWidth", EndWidth);
+	TE_WriteFloat("m_fAmplitude", Amplitude);
+	TE_WriteNum("r", Color[0]);
+	TE_WriteNum("g", Color[1]);
+	TE_WriteNum("b", Color[2]);
+	TE_WriteNum("a", Color[3]);
+	TE_WriteNum("m_nSpeed", Speed);
+	TE_WriteNum("m_nFadeLength", FadeLength);
+	TE_WriteNum("m_nFlags", flags);
+}
+
+void EvaluateQuadBezier(const float p0[3], const float p1[3], const float p2[3], float t, float out[3])
+{
+	float u = 1.0 - t;
+	float uu = u * u;
+	float twoUT = 2.0 * u * t;
+	float tt = t * t;
+	out[0] = uu * p0[0] + twoUT * p1[0] + tt * p2[0];
+	out[1] = uu * p0[1] + twoUT * p1[1] + tt * p2[1];
+	out[2] = uu * p0[2] + twoUT * p1[2] + tt * p2[2];
+}
+
+int CreateBeamNode()
+{
+	int node = CreateEntityByName("prop_dynamic_override");
+	if (!IsValidEntity(node))
+		return -1;
+	DispatchKeyValue(node, "model", MODEL_PHYSICSGUNWM);
+	SetEntPropFloat(node, Prop_Send, "m_flModelScale", 0.0);
+	SetEntProp(node, Prop_Send, "m_nSolidType", 0);
+	SetEntProp(node, Prop_Data, "m_nSolidType", 0);
+	SetEntProp(node, Prop_Send, "m_CollisionGroup", 2);
+	DispatchSpawn(node);
+	AcceptEntityInput(node, "DisableShadow");
+	return node;
+}
+
+public Action Hook_BeamTransmitFP(int entity, int client)
+{
+	if (entity > 0 && entity < sizeof(g_iBeamOwner) && client == g_iBeamOwner[entity])
+		return Plugin_Continue;
+	return Plugin_Handled;
+}
+
+public Action Hook_BeamTransmitTP(int entity, int client)
+{
+	if (entity > 0 && entity < sizeof(g_iBeamOwner) && client != g_iBeamOwner[entity])
+		return Plugin_Continue;
+	return Plugin_Handled;
+}
+
+int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart, float widthEnd, float speed, const int color[4], int transmitMode)
+{
+	int beam = CreateEntityByName("beam");
+	if (!IsValidEntity(beam))
+		return -1;
+
+	SetEntityModel(beam, MODEL_PHYSICSLASER);
+	DispatchSpawn(beam);
+
+	SetEntProp(beam, Prop_Send, "m_nBeamType", 2); // BEAM_ENTS
+	SetEntProp(beam, Prop_Send, "m_nNumBeamEnts", 2);
+	SetEntPropEnt(beam, Prop_Send, "m_hAttachEntity", entStart, 0);
+	SetEntPropEnt(beam, Prop_Send, "m_hAttachEntity", entEnd, 1);
+	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 0);
+	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 1);
+	SetEntProp(beam, Prop_Send, "m_nHaloIndex", g_iHaloIndex);
+	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fWidth", widthStart);
+	SetEntPropFloat(beam, Prop_Send, "m_fEndWidth", widthEnd);
+	SetEntPropFloat(beam, Prop_Send, "m_fFadeLength", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fAmplitude", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 10.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fStartFrame", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fSpeed", speed);
+	SetEntProp(beam, Prop_Send, "m_nBeamFlags", 0);
+	SetEntityRenderMode(beam, RENDER_TRANSADD);
+	SetEntityRenderColor(beam, color[0], color[1], color[2], color[3]);
+
+	if (beam > 0 && beam < sizeof(g_iBeamOwner))
+	{
+		g_iBeamOwner[beam] = owner;
+	}
+
+	if (transmitMode == 1)
+	{
+		SDKHook(beam, SDKHook_SetTransmit, Hook_BeamTransmitFP);
+	}
+	else if (transmitMode == 2)
+	{
+		SDKHook(beam, SDKHook_SetTransmit, Hook_BeamTransmitTP);
+	}
+
+	return beam;
+}
+
+void KillClientPhysBeams(int client)
+{
+	int ent = EntRefToEntIndex(g_iBeamFPRef[client]);
+	if (ent != INVALID_ENT_REFERENCE && ent > 0)
+	{
+		AcceptEntityInput(ent, "Kill");
+	}
+	g_iBeamFPRef[client] = INVALID_ENT_REFERENCE;
+
+	ent = EntRefToEntIndex(g_iBeamTPRef[client]);
+	if (ent != INVALID_ENT_REFERENCE && ent > 0)
+	{
+		AcceptEntityInput(ent, "Kill");
+	}
+	g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
+
+	for (int s = 0; s < BEAM_SEGMENTS; s++)
+	{
+		ent = EntRefToEntIndex(g_iBeamSegRef[client][s]);
+		if (ent != INVALID_ENT_REFERENCE && ent > 0)
+		{
+			AcceptEntityInput(ent, "Kill");
+		}
+		g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
+	}
+
+	for (int n = 0; n < BEAM_NODES; n++)
+	{
+		ent = EntRefToEntIndex(g_iBeamNodeRef[client][n]);
+		if (ent != INVALID_ENT_REFERENCE && ent > 0)
+		{
+			AcceptEntityInput(ent, "Kill");
+		}
+		g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
+	}
+
+	g_bBeamModeCurved[client] = false;
+	g_bBeamActive[client] = false;
+}
+
+void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, const float fEnd[3])
+{
+	bool bWantCurved = (bGrabbing && g_cvbCurvedBeam.BoolValue);
+	if (g_bBeamActive[client] && g_bBeamModeCurved[client] != bWantCurved)
+	{
+		KillClientPhysBeams(client);
+	}
+
+	float vEyePos[3], vEyeAng[3], vFwd[3], vRight[3], vUp[3];
+	GetClientEyePosition(client, vEyePos);
+	GetClientEyeAngles(client, vEyeAng);
+	GetAngleVectors(vEyeAng, vFwd, vRight, vUp);
+
+	int iWeaponWM = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+	int iTPStart = IsValidEntity(iWeaponWM) ? iWeaponWM : client;
+
+	int color[4];
+	color = GetPhysGunColor(client);
+	float speed = bGrabbing ? 20.0 : 10.0;
+
+	if (!bWantCurved)
+	{
+		float width = bGrabbing ? 1.2 : 0.4;
+		int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
+		if (beamFP == INVALID_ENT_REFERENCE)
+		{
+			beamFP = CreatePhysBeamSegment(client, clientvm, iGrabPoint, width, width, speed, color, 1);
+			if (beamFP != -1)
+				g_iBeamFPRef[client] = EntIndexToEntRef(beamFP);
+		}
+		if (beamFP != INVALID_ENT_REFERENCE && beamFP != -1)
+		{
+			SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", clientvm, 0);
+			SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
+			TeleportEntity(beamFP, vEyePos, NULL_VECTOR, NULL_VECTOR);
+			SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", fEnd);
+		}
+
+		int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
+		if (beamTP == INVALID_ENT_REFERENCE)
+		{
+			beamTP = CreatePhysBeamSegment(client, iTPStart, iGrabPoint, width, width, speed, color, 2);
+			if (beamTP != -1)
+				g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
+		}
+		if (beamTP != INVALID_ENT_REFERENCE && beamTP != -1)
+		{
+			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
+			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
+			TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
+			SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", fEnd);
+		}
+
+		g_bBeamModeCurved[client] = false;
+		g_bBeamActive[client] = true;
+		return;
+	}
+
+	// Curved Garry's Mod / HL2 style persistent spline chain (zero temp-entity lag)
+	// Align p0 with the viewmodel muzzle's projected screen ray (scaled by world FOV vs
+	// viewmodel FOV and cl_flipviewmodels), and aim p1 strictly forward from p0 along vFwd
+	// so the beam leaves the barrel cleanly with no mid-beam kink when stationary or turning.
+	float worldFov = float(GetEntProp(client, Prop_Send, "m_iFOV"));
+	if (worldFov < 54.0 || worldFov > 120.0)
+	{
+		worldFov = float(GetEntProp(client, Prop_Send, "m_iDefaultFOV"));
+	}
+	if (worldFov < 54.0 || worldFov > 120.0)
+	{
+		worldFov = 90.0;
+	}
+	float vmFov = g_fClientVMFov[client];
+	if (vmFov < 40.0 || vmFov > 110.0)
+	{
+		vmFov = 70.0;
+	}
+	float fovRatio = Tangent(DegToRad(worldFov * 0.5)) / Tangent(DegToRad(vmFov * 0.5));
+	float rightSign = g_bClientFlipVM[client] ? -1.0 : 1.0;
+
+	float dist = GetVectorDistance(vEyePos, fEnd);
+	float z0 = dist * 0.35;
+	if (z0 < 8.0) z0 = 8.0;
+	if (z0 > 20.0) z0 = 20.0;
+
+	float muzzleRight = rightSign * z0 * 0.0933 * fovRatio;
+	float muzzleUp = -z0 * 0.2100 * fovRatio;
+
+	float p0[3], p1[3];
+	for (int k = 0; k < 3; k++)
+	{
+		p0[k] = vEyePos[k] + vFwd[k] * z0 + vRight[k] * muzzleRight + vUp[k] * muzzleUp;
+	}
+
+	float ctrlDist = (dist - z0) * 0.48;
+	if (ctrlDist < 8.0) ctrlDist = 8.0;
+	for (int k = 0; k < 3; k++)
+	{
+		p1[k] = p0[k] + vFwd[k] * ctrlDist;
+	}
+
+	// Perspective-weighted blended harmonic spacing keeps the first joint close to the
+	// muzzle in screen space instead of halfway down the beam, while preserving smooth
+	// subdivision along the full curve.
+	float z1 = dist;
+	if (z1 < z0 + 5.0) z1 = z0 + 5.0;
+
+	float pts[BEAM_NODES][3];
+	int nodes[BEAM_NODES];
+	for (int n = 0; n < BEAM_NODES; n++)
+	{
+		float u = float(n + 1) / float(BEAM_SEGMENTS);
+		float tHarmonic = (u * z0) / (z1 - u * (z1 - z0));
+		float t = 0.45 * u + 0.55 * tHarmonic;
+		EvaluateQuadBezier(p0, p1, fEnd, t, pts[n]);
+
+		int node = EntRefToEntIndex(g_iBeamNodeRef[client][n]);
+		if (node == INVALID_ENT_REFERENCE)
+		{
+			node = CreateBeamNode();
+			if (node != -1)
+				g_iBeamNodeRef[client][n] = EntIndexToEntRef(node);
+		}
+		if (node != INVALID_ENT_REFERENCE && node != -1)
+		{
+			TeleportEntity(node, pts[n], NULL_VECTOR, NULL_VECTOR);
+		}
+		nodes[n] = node;
+	}
+
+	if (nodes[0] == INVALID_ENT_REFERENCE || nodes[0] == -1)
+		return;
+
+	// Segment 0: Viewmodel (FP) / Worldmodel (TP) -> Node 0
+	float w0 = 1.4;
+	float w1 = 1.4 - 0.5 * (1.0 / float(BEAM_SEGMENTS));
+
+	int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
+	if (beamFP == INVALID_ENT_REFERENCE)
+	{
+		beamFP = CreatePhysBeamSegment(client, clientvm, nodes[0], w0, w1, speed, color, 1);
+		if (beamFP != -1)
+			g_iBeamFPRef[client] = EntIndexToEntRef(beamFP);
+	}
+	if (beamFP != INVALID_ENT_REFERENCE && beamFP != -1)
+	{
+		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", clientvm, 0);
+		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", nodes[0], 1);
+		TeleportEntity(beamFP, vEyePos, NULL_VECTOR, NULL_VECTOR);
+		SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", pts[0]);
+	}
+
+	int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
+	if (beamTP == INVALID_ENT_REFERENCE)
+	{
+		beamTP = CreatePhysBeamSegment(client, iTPStart, nodes[0], w0, w1, speed, color, 2);
+		if (beamTP != -1)
+			g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
+	}
+	if (beamTP != INVALID_ENT_REFERENCE && beamTP != -1)
+	{
+		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
+		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", nodes[0], 1);
+		TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
+		SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", pts[0]);
+	}
+
+	// Segments 1 .. BEAM_SEGMENTS-1: Node[s-1] -> Node[s] (or iGrabPoint for the last segment)
+	for (int s = 1; s < BEAM_SEGMENTS; s++)
+	{
+		int entA = nodes[s - 1];
+		int entB = (s < BEAM_NODES) ? nodes[s] : iGrabPoint;
+		if (entA == INVALID_ENT_REFERENCE || entA == -1 || entB == INVALID_ENT_REFERENCE || entB == -1)
+			continue;
+
+		float u0 = float(s) / float(BEAM_SEGMENTS);
+		float u1 = float(s + 1) / float(BEAM_SEGMENTS);
+		float segW0 = 1.4 - 0.5 * u0;
+		float segW1 = 1.4 - 0.5 * u1;
+
+		int seg = EntRefToEntIndex(g_iBeamSegRef[client][s]);
+		if (seg == INVALID_ENT_REFERENCE)
+		{
+			seg = CreatePhysBeamSegment(client, entA, entB, segW0, segW1, speed, color, 0);
+			if (seg != -1)
+				g_iBeamSegRef[client][s] = EntIndexToEntRef(seg);
+		}
+		if (seg != INVALID_ENT_REFERENCE && seg != -1)
+		{
+			SetEntPropEnt(seg, Prop_Send, "m_hAttachEntity", entA, 0);
+			SetEntPropEnt(seg, Prop_Send, "m_hAttachEntity", entB, 1);
+			TeleportEntity(seg, pts[s - 1], NULL_VECTOR, NULL_VECTOR);
+			if (s < BEAM_NODES)
+			{
+				SetEntPropVector(seg, Prop_Send, "m_vecEndPos", pts[s]);
+			}
+			else
+			{
+				SetEntPropVector(seg, Prop_Send, "m_vecEndPos", fEnd);
+			}
+		}
+	}
+
+	g_bBeamModeCurved[client] = true;
+	g_bBeamActive[client] = true;
+}
+
+//Credits: FlaminSarge
+#define EF_BONEMERGE			(1 << 0)
+#define EF_BONEMERGE_FASTCULL	(1 << 7)
+int CreateVM(int client, int modelindex)
+{
+	int ent = CreateEntityByName("tf_wearable_vm");
+	if (!IsValidEntity(ent)) return -1;
+	SetEntProp(ent, Prop_Send, "m_nModelIndex", modelindex);
+	SetEntProp(ent, Prop_Send, "m_fEffects", EF_BONEMERGE|EF_BONEMERGE_FASTCULL);
+	SetEntProp(ent, Prop_Send, "m_iTeamNum", GetClientTeam(client));
+	SetEntProp(ent, Prop_Send, "m_usSolidFlags", 4);
+	SetEntProp(ent, Prop_Send, "m_CollisionGroup", 11);
+	DispatchSpawn(ent);
+	SetVariantString("!activator");
+	ActivateEntity(ent);
+	TF2_EquipWearable(client, ent);
+	
+	return ent;
+}
+
+//Credits: FlaminSarge
+Handle g_hSdkEquipWearable;
+int TF2_EquipWearable(int client, int entity)
+{
+	if (g_hSdkEquipWearable == INVALID_HANDLE)
+	{
+		Handle hGameConf = LoadGameConfigFile("tf2items.randomizer");
+		if (hGameConf == INVALID_HANDLE)
+		{
+			SetFailState("Couldn't load SDK functions. Could not locate tf2items.randomizer.txt in the gamedata folder.");
+			return 0;
+		}
+		
+		StartPrepSDKCall(SDKCall_Player);
+		PrepSDKCall_SetFromConf(hGameConf, SDKConf_Virtual, "CTFPlayer::EquipWearable");
+		PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+		g_hSdkEquipWearable = EndPrepSDKCall();
+		CloseHandle(hGameConf);
+		if (g_hSdkEquipWearable == INVALID_HANDLE)
+		{
+			SetFailState("Could not initialize call for CTFPlayer::EquipWearable");
+			return 0;
+		}
+	}
+	
+	if (g_hSdkEquipWearable != INVALID_HANDLE) SDKCall(g_hSdkEquipWearable, client, entity);
+	return 0;
+}
+
+int CreateOutline(int client, int entity)
+{
+	int ent = CreateEntityByName("tf_glow");
+	if(IsValidEntity(ent))
+	{
+		char oldEntName[256];
+		GetEntPropString(entity, Prop_Data, "m_iName", oldEntName, sizeof(oldEntName));
+		
+		char strName[128], strClass[64];
+		GetEntityClassname(entity, strClass, sizeof(strClass));
+		Format(strName, sizeof(strName), "%s%i", strClass, EntIndexToEntRef(entity));
+		DispatchKeyValue(entity, "targetname", strName);
+		DispatchKeyValue(ent, "target", strName);
+		
+		DispatchKeyValue(ent, "Mode", "0");
+		
+		if (GetPhysGunWorldModelSkin(client))
+		{
+			DispatchKeyValue(ent, "GlowColor", "135 224 230 255"); 
+		}
+		else
+		{
+			DispatchKeyValue(ent, "GlowColor", "255 170 0 255"); 
+		}
+		
+		DispatchSpawn(ent);
+
+		AcceptEntityInput(ent, "Enable");
+		
+		SetEntPropString(entity, Prop_Data, "m_iName", oldEntName);
+		
+		return ent;
+	}
+	
+	return -1;
+}
+
+int CreateGlow(int client)
+{
+	int ent = CreateEntityByName("light_dynamic");
+	if(IsValidEntity(ent))
+	{
+		SetVariantString("300");
+		AcceptEntityInput(ent, "distance");
+		
+		SetVariantString("4");
+		AcceptEntityInput(ent, "brightness");
+		
+		int color = GetPhysGunWorldModelSkin(client);
+		char strColor[32];
+		Format(strColor, sizeof(strColor), "%i %i %i %i", g_iPhysicsGunColor[color][0], g_iPhysicsGunColor[color][1], g_iPhysicsGunColor[color][2], g_iPhysicsGunColor[color][3]);
+		SetVariantString(strColor);
+		AcceptEntityInput(ent, "color");
+
+		DispatchSpawn(ent);
+		
+		float fpos[3];
+		GetClientEyePosition(client, fpos);
+		fpos[2] -= 30.0;
+		TeleportEntity(ent, fpos, NULL_VECTOR, NULL_VECTOR);
+		
+		SetVariantString("!activator");
+		AcceptEntityInput(ent, "SetParent", client);
+		
+		AcceptEntityInput(ent, "turnon", client, client);
+
+		return ent;
+	}
+	
+	return -1;
+}
+
+int Duplicator(int iEntity)
+{
+	//Get Value
+	float fOrigin[3], fAngles[3];
+	char szModel[128], szName[128], szClass[32];
+	int iRed, iGreen, iBlue, iAlpha;
+	
+	GetEntityClassname(iEntity, szClass, sizeof(szClass));
+	
+	if (StrEqual(szClass, "prop_dynamic"))
+	{
+		szClass = "prop_dynamic_override";
+	}
+	else if (StrEqual(szClass, "prop_physics"))
+	{
+		szClass = "prop_physics_override";
+	}
+	
+	if (!g_cvbFullDuplicate.BoolValue)
+	{
+		szClass = "prop_dynamic_override";
+	}
+	
+	GetEntPropString(iEntity, Prop_Data, "m_ModelName", szModel, sizeof(szModel));
+	GetEntPropVector(iEntity, Prop_Send, "m_vecOrigin", fOrigin);
+	GetEntPropVector(iEntity, Prop_Data, "m_angRotation", fAngles);
+	GetEntityRenderColor(iEntity, iRed, iGreen, iBlue, iAlpha);
+	GetEntPropString(iEntity, Prop_Data, "m_iName", szName, sizeof(szName));
+	
+	int iNewEntity = CreateEntityByName(szClass);
+	if (iNewEntity > MaxClients && IsValidEntity(iNewEntity))
+	{
+		SetEntProp(iNewEntity, Prop_Send, "m_nSolidType", 6);
+		SetEntProp(iNewEntity, Prop_Data, "m_nSolidType", 6);
+
+		if (!IsModelPrecached(szModel))
+		{
+			PrecacheModel(szModel);
+		}
+
+		SetEntityModel(iNewEntity, szModel);
+		TeleportEntity(iNewEntity, fOrigin, fAngles, NULL_VECTOR);
+		DispatchSpawn(iNewEntity);
+		SetEntData(iNewEntity, FindSendPropInfo("CBaseEntity", "m_CollisionGroup"), GetEntProp(iEntity, Prop_Data, "m_CollisionGroup", 4), 4, true);
+		SetEntPropFloat(iNewEntity, Prop_Send, "m_flModelScale", GetEntPropFloat(iEntity, Prop_Send, "m_flModelScale"));
+		(iAlpha < 255) ? SetEntityRenderMode(iNewEntity, RENDER_TRANSCOLOR) : SetEntityRenderMode(iNewEntity, RENDER_NORMAL);
+		SetEntityRenderColor(iNewEntity, iRed, iGreen, iBlue, iAlpha);
+		SetEntityRenderFx(iNewEntity, GetEntityRenderFx(iEntity));
+		SetEntProp(iNewEntity, Prop_Send, "m_nSkin", GetEntProp(iEntity, Prop_Send, "m_nSkin"));
+		SetEntPropString(iNewEntity, Prop_Data, "m_iName", szName);
+		SetEntProp(iNewEntity, Prop_Send, "m_nSequence", GetEntProp(iEntity, Prop_Send, "m_nSequence"));
+		SetEntPropFloat(iNewEntity, Prop_Send, "m_flPlaybackRate", GetEntPropFloat(iEntity, Prop_Send, "m_flPlaybackRate"));
+		
+		return iNewEntity;
+	}
+	
+	return -1;
+}
+
+stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
+{
+	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+	bool bHolding = IsHoldingPhysicsGun(client) && Build_AllowToUse(client) && !Build_IsBlacklisted(client);
+	if (bHolding && EntRefToEntIndex(g_iClientVMRef[client]) == INVALID_ENT_REFERENCE)
+	{
+		//Hide Original viewmodel
+		if (IsValidEntity(iViewModel))
+		{
+			SetEntProp(iViewModel, Prop_Send, "m_fEffects", GetEntProp(iViewModel, Prop_Send, "m_fEffects") | EF_NODRAW);
+		}
+		 
+		//Create client physics gun viewmodel
+		g_iClientVMRef[client] = EntIndexToEntRef(CreateVM(client, g_iPhysicsGunVM[GetPhysGunWorldModelSkin(client)]));
+		
+		int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
+		if (IsValidEntity(iTFViewModel))
+		{
+			SetEntProp(iTFViewModel, Prop_Send, "m_nSequence", view_as<PhysicsGunSequence>(DRAW));
+			SetEntPropFloat(iTFViewModel, Prop_Send, "m_flPlaybackRate", 2.0);
+			
+			CreateTimer(1.0, ResetPhysGunPlaybackRate, client, TIMER_FLAG_NO_MAPCHANGE);
+		}
+	}
+	//Remove client physics gun viewmodel
+	else if (!bHolding && EntRefToEntIndex(g_iClientVMRef[client]) != INVALID_ENT_REFERENCE)
+	{
+		AcceptEntityInput(EntRefToEntIndex(g_iClientVMRef[client]), "Kill");
+		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+		if (IsValidEntity(iViewModel) && !IsClientInVehicle(client))
+		{
+			SetEntProp(iViewModel, Prop_Send, "m_fEffects", GetEntProp(iViewModel, Prop_Send, "m_fEffects") & ~EF_NODRAW);
+		}
+	}
+
+	if (!bHolding && g_bWasHoldingPhysGun[client])
+	{
+		ClearSyncHud(client, g_hSyncHints);
+		g_bIN_ATTACK[client] = false;
+		g_bIN_ATTACK2[client] = false;
+		g_bIN_ATTACK3[client] = false;
+	}
+	g_bWasHoldingPhysGun[client] = bHolding;
+	
+	if (bHolding)
+	{
+		int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
+		
+		if (buttons & IN_ATTACK)
+		{
+			if (IsValidEntity(iTFViewModel))
+			{
+				if (!g_bIN_ATTACK[client])
+				{
+					g_bIN_ATTACK[client] = true;
+					
+					SetEntProp(iTFViewModel, Prop_Send, "m_nSequence", view_as<PhysicsGunSequence>(FIRE));
+					SetEntPropFloat(iTFViewModel, Prop_Send, "m_flPlaybackRate", 1.5);
+				}
+			}
+		}
+		else
+		{
+			if (IsValidEntity(iTFViewModel))
+			{
+				if (g_bIN_ATTACK[client])
+				{
+					SetEntProp(iTFViewModel, Prop_Send, "m_nSequence", view_as<PhysicsGunSequence>(IDLE));
+					SetEntPropFloat(iTFViewModel, Prop_Send, "m_flPlaybackRate", 0.0);
+				}
+			}
+			
+			g_bIN_ATTACK[client] = false;
+		}
+	}
+	
+	if (bHolding && (buttons & IN_ATTACK))
+	{
+		//Block weapon switch (hook once instead of stacking every tick)
+		if (!g_bHookedWeaponSwitch[client])
+		{
+			SDKHook(client, SDKHook_WeaponCanSwitchTo, BlockWeaponSwitch);
+			g_bHookedWeaponSwitch[client] = true;
+		}
+		SetEntProp(client, Prop_Send, "m_iHideHUD", GetEntProp(client, Prop_Send, "m_iHideHUD") | HIDEHUD_WEAPONSELECTION);	
+		
+		//Fix client eyes angles
+		int EntityFlags = GetEntityFlags(client);
+		
+		if (buttons & IN_RELOAD || buttons & IN_ATTACK2 || buttons & IN_ATTACK3)
+		{
+			if(!(EntityFlags & FL_FROZEN))
+			{
+				SetEntityFlags(client, EntityFlags | FL_FROZEN);
+			}
+		}
+		else
+		{
+			if(EntityFlags & FL_FROZEN)
+			{
+				SetEntityFlags(client, EntityFlags & ~FL_FROZEN);
+			}
+		}
+	}
+	//Reset all
+	else
+	{
+		if (g_bHookedWeaponSwitch[client])
+		{
+			SDKUnhook(client, SDKHook_WeaponCanSwitchTo, BlockWeaponSwitch);
+			g_bHookedWeaponSwitch[client] = false;
+		}
+		
+		int iHideHUD = GetEntProp(client, Prop_Send, "m_iHideHUD");
+		if(iHideHUD & HIDEHUD_WEAPONSELECTION)
+		{
+			SetEntProp(client, Prop_Send, "m_iHideHUD", iHideHUD & ~HIDEHUD_WEAPONSELECTION);
+		}
+		
+		int EntityFlags = GetEntityFlags(client);
+		if(EntityFlags & FL_FROZEN)
+		{
+			SetEntityFlags(client, EntityFlags & ~FL_FROZEN);
+		}
+	}
+}
+
+public Action ResetPhysGunPlaybackRate(Handle timer, int client)
+{
+	int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (IsValidEntity(iTFViewModel))
+	{
+		SetEntProp(iTFViewModel, Prop_Send, "m_nSequence", view_as<PhysicsGunSequence>(IDLE));
+		SetEntPropFloat(iTFViewModel, Prop_Send, "m_flPlaybackRate", 0.0);
+	}
+}
+
+stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
+{
+	float fPrintAngle[3];
+	
+	//Enter when client is holding physics gun and mouse1
+	if (IsHoldingPhysicsGun(client) && (buttons & IN_ATTACK))
+	{
+		ConVar cvSboxEnable = FindConVar("sbox_enable");
+		if (cvSboxEnable != null && cvSboxEnable.IntValue < 2 && (cvSboxEnable.IntValue == 0 || !CheckCommandAccess(client, "sm_sbox_admin", ADMFLAG_ROOT, true)))
+		{
+			return;
+		}
+		int iEntity = EntRefToEntIndex(g_iGrabEntityRef[client]);
+		if (iEntity != INVALID_ENT_REFERENCE && IsEntityVehicle(iEntity) && GetEntPropEnt(iEntity, Prop_Data, "m_hPlayer") != -1)
+		{
+			// Someone entered the vehicle we were holding — release immediately
+			AcceptEntityInput(iEntity, "ClearParent");
+			g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
+			iEntity = INVALID_ENT_REFERENCE;
+		}
+		if (iEntity == INVALID_ENT_REFERENCE)
+		{
+			//Set Grab Distance to MAX if not grabbing prop
+			g_fGrabDistance[client] = MAX_TRACE_DISTANCE;
+		}
+		
+		float fAimpos[3];
+		fAimpos = GetPointAimPosition(GetClientEyePositionEx(client), GetClientEyeAnglesEx(client), g_fGrabDistance[client], client);
+		
+		//Get datas after GetPointAimPosition
+		int iGrabPoint = EntRefToEntIndex(g_iGrabPointRef[client]);
+		int iAimEntity = EntRefToEntIndex(g_iAimingEntityRef[client]);
+		
+		//Enter once when client grab a prop
+		if (iAimEntity != INVALID_ENT_REFERENCE && iEntity == INVALID_ENT_REFERENCE && iGrabPoint != INVALID_ENT_REFERENCE)
+		{
+			//Save the aimming entity to grabbing entity
+			g_iGrabEntityRef[client] = g_iAimingEntityRef[client];
+			
+			//Set the aimming entity to grabbing entity
+			iEntity = iAimEntity;
+			
+			//Set Grab Point position and angle
+			if (g_bPhysGunMode[client])
+			{
+				TeleportEntity(iGrabPoint, fAimpos, GetAngleYOnly(angles), NULL_VECTOR);
+			}
+			else
+			{
+				float fAngles[3];
+				GetEntPropVector(iEntity, Prop_Data, "m_angRotation", fAngles);
+				
+				TeleportEntity(iGrabPoint, fAimpos, fAngles, NULL_VECTOR);
+			}
+			
+			//Set entity velocity to 0
+			char szClass[32];
+			GetEdictClassname(iEntity, szClass, sizeof(szClass));
+			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "tf_dropped_weapon") || (iEntity > 0 && iEntity <= MaxClients))
+			{
+				TeleportEntity(iEntity, NULL_VECTOR, NULL_VECTOR, ZERO_VECTOR);
+
+				if(iEntity > 0 && iEntity <= MaxClients && IsClientInGame(iEntity) && IsPlayerAlive(iEntity))
+				{
+					g_mtOriginal[iEntity] = GetEntityMoveType(iEntity);
+					SetEntityMoveType(iEntity, MOVETYPE_NONE);
+				}
+			}
+			
+			//Set entity Outline (only when toggled on by player)
+			int iGrabOutline = EntRefToEntIndex(g_iGrabOutlineRef[client]);
+			if (IsValidEntity(iGrabOutline))
+			{
+				AcceptEntityInput(iGrabOutline, "Kill");
+			}
+			g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+			
+			if (g_bPropOutline[client])
+			{
+				iGrabOutline = CreateOutline(client, iEntity);
+				if (IsValidEntity(iGrabOutline))
+				{
+					g_iGrabOutlineRef[client] = EntIndexToEntRef(iGrabOutline);
+				}
+			}
+			
+			//Set physgun dynamic light (disabled by default so it doesn't light up nearby map geometry)
+			int iGrabGlow = EntRefToEntIndex(g_iGrabGlowRef[client]); 
+			if (g_cvbGrabLight.BoolValue && iGrabGlow == INVALID_ENT_REFERENCE)
+			{
+				g_iGrabGlowRef[client] = EntIndexToEntRef(CreateGlow(client));
+			}
+			
+			//Set Grab Distance
+			g_fGrabDistance[client] = GetVectorDistance(GetClientEyePositionEx(client), fAimpos);
+			
+			//Initialize smoothed grab position (for GMod/HL2 curved beam & smooth movement)
+			g_fSmoothedGrabPos[client] = fAimpos;
+			g_fLastPhysTick[client] = GetGameTime();
+			
+			//Set Entity Position (For throwing prop physics)
+			g_fEntityPos[client] = fAimpos;
+			
+			//Set grabbing entity parent to grabbing point
+			SetVariantString("!activator");
+			AcceptEntityInput(iEntity, "SetParent", iGrabPoint);
+		}
+
+		//When the player grabbing prop
+		else if (iEntity != INVALID_ENT_REFERENCE && iGrabPoint != INVALID_ENT_REFERENCE)
+		{
+			if (g_cvbCurvedBeam.BoolValue)
+			{
+				float now = GetGameTime();
+				float dt = now - g_fLastPhysTick[client];
+				g_fLastPhysTick[client] = now;
+				if (dt < 0.001) dt = 0.001;
+				if (dt > 0.1) dt = 0.1;
+				float lerp = 1.0 - Pow(2.7182818, -14.0 * dt);
+				g_fSmoothedGrabPos[client][0] += (fAimpos[0] - g_fSmoothedGrabPos[client][0]) * lerp;
+				g_fSmoothedGrabPos[client][1] += (fAimpos[1] - g_fSmoothedGrabPos[client][1]) * lerp;
+				g_fSmoothedGrabPos[client][2] += (fAimpos[2] - g_fSmoothedGrabPos[client][2]) * lerp;
+			}
+			else
+			{
+				g_fSmoothedGrabPos[client] = fAimpos;
+			}
+			TeleportEntity(iGrabPoint, g_fSmoothedGrabPos[client], NULL_VECTOR, NULL_VECTOR);
+			
+			if (buttons & IN_RELOAD || buttons & IN_ATTACK2 || buttons & IN_ATTACK3)
+			{
+				//Rotate + Push and pull
+				if (buttons & IN_RELOAD)
+				{
+					float fAngle[3];
+					GetEntPropVector(iGrabPoint, Prop_Send, "m_angRotation", fAngle);
+					
+					//Rotate in 45'
+					if (buttons & IN_DUCK) 
+					{
+						if (g_fRotateCD[client] <= GetGameTime())
+						{
+							if (g_bPhysGunMode[client])
+							{
+								//Get the magnitude
+								int mousex = (mouse[0] < 0) ? mouse[0] * -1 : mouse[0];
+								int mousey = (mouse[1] < 0) ? mouse[1] * -1 : mouse[1];
+								
+								//Rotate in GMOD mode
+								if (mousex > mousey && mousex > 5)
+								{
+									(mouse[0] > 0) ? (fAngle[1] += 45.0) : (fAngle[1] -= 45.0);
+									
+									g_fRotateCD[client] = GetGameTime() + 0.5;
+								}
+								else if (mousey > mousex && mousey > 5)
+								{
+									(mouse[1] > 0) ? (fAngle[0] -= 45.0) : (fAngle[0] += 45.0);
+									
+									g_fRotateCD[client] = GetGameTime() + 0.5;
+								}
+							}
+							else
+							{
+								//Get the magnitude
+								int mousex = (mouse[0] < 0) ? mouse[0] * -1 : mouse[0];
+								int mousey = (mouse[1] < 0) ? mouse[1] * -1 : mouse[1];
+								
+								//Rotate Z
+								if (buttons & IN_ATTACK3)
+								{
+									if(mouse[1] < 0)		fAngle[2] -= 45.0; //left
+									else if(mouse[1] > 0)	fAngle[2] += 45.0; //right
+									
+									SetAdjustedAngleZ(fAngle);
+
+									g_fRotateCD[client] = GetGameTime() + 0.25;
+								}
+								//Rotate XY
+								else
+								{
+									if (mousex > mousey && mousex > 5)
+									{
+										if(mouse[0] < 0)		fAngle[1] -= 45.0; //left
+										else if(mouse[0] > 0)	fAngle[1] += 45.0; //right
+										
+										SetAdjustedAngleY(fAngle);
+	
+										g_fRotateCD[client] = GetGameTime() + 0.5;
+									}
+									else if (mousey > mousex && mousey > 5)
+									{
+										if(mouse[1] < 0) fAngle[0] -= 45.0; //Up
+										else if(mouse[1] > 0) fAngle[0] += 45.0; //Down
+										
+										SetAdjustedAngleX(fAngle);
+										
+										g_fRotateCD[client] = GetGameTime() + 0.5;
+									}
+								}
+								
+								//Rotate left
+								if (buttons & IN_MOVELEFT && !(buttons & IN_MOVERIGHT))
+								{
+									fAngle[1] -= 45.0;
+									
+									SetAdjustedAngleY(fAngle);
+									
+									g_fRotateCD[client] = GetGameTime() + 0.5;
+								}
+								//Rotate right
+								else if (buttons & IN_MOVERIGHT && !(buttons & IN_MOVELEFT))
+								{
+									fAngle[1] += 45.0;
+									
+									SetAdjustedAngleY(fAngle);
+
+									g_fRotateCD[client] = GetGameTime() + 0.5;
+								}
+							}							
+						}
+					}
+					//Normal rotation
+					else
+					{
+						//Rotate Left
+						if (buttons & IN_MOVELEFT && !(buttons & IN_MOVERIGHT))
+						{
+							fAngle[1] -= 1.0;
+						}
+						//Rotate Right
+						else if (buttons & IN_MOVERIGHT && !(buttons & IN_MOVELEFT))
+						{
+							fAngle[1] += 1.0;
+						}
+						
+						//Rotate Z
+						if (!g_bPhysGunMode[client] && buttons & IN_ATTACK3)
+						{
+							fAngle[2] -= float(mouse[1]) / 6.0;
+						}
+						//Rotate XY
+						else
+						{
+							fAngle[0] -= float(mouse[1]) / 6.0;
+							fAngle[1] += float(mouse[0]) / 6.0;
+						}
+					}
+					
+					AnglesNormalize(fAngle);
+					
+					if (g_bPhysGunMode[client])
+					{
+						//Set Grab point angles
+						DispatchKeyValueVector(iGrabPoint, "angles", fAngle);
+						
+						//Unstick
+						AcceptEntityInput(iEntity, "ClearParent");
+						
+						//Get angles after ClearParent
+						GetEntPropVector(iEntity, Prop_Send, "m_angRotation", fPrintAngle);
+						
+						//Reset angles
+						DispatchKeyValueVector(iGrabPoint, "angles", GetAngleYOnly(angles));
+						
+						//Stick
+						SetVariantString("!activator");
+						AcceptEntityInput(iEntity, "SetParent", iGrabPoint);
+					}
+					else
+					{
+						//Set Grab point angles
+						DispatchKeyValueVector(iGrabPoint, "angles", fAngle);
+						
+						//Get Grab point angles
+						GetEntPropVector(iGrabPoint, Prop_Send, "m_angRotation", fPrintAngle);
+					}
+					
+					//Push and pull
+					if(buttons & IN_FORWARD)
+					{
+						g_fGrabDistance[client] += 1.0;
+					}				
+					if(buttons & IN_BACK)
+					{
+						g_fGrabDistance[client] -= 1.0;
+						
+						if (g_fGrabDistance[client] < 50.0)
+						{
+							g_fGrabDistance[client] = 50.0;
+						}
+					}
+				}
+				//Freeze unfreeze
+				else if (buttons & IN_ATTACK2)
+				{
+
+				if (!g_bIN_ATTACK2[client])
+					{
+						g_bIN_ATTACK2[client] = true;
+
+						char strClassnameFreezeUnfreeze[64];
+						GetEntityClassname(iEntity, strClassnameFreezeUnfreeze, sizeof(strClassnameFreezeUnfreeze));
+						if(StrEqual(strClassnameFreezeUnfreeze, "player"))
+						{
+							//freeze players
+							if (GetEntProp(iEntity, Prop_Send, "m_fFlags") & FL_FROZEN)
+							{
+								SetEntProp(iEntity, Prop_Send, "m_fFlags", GetEntProp(iEntity, Prop_Send, "m_fFlags") & ~FL_FROZEN);
+							}
+							else
+							{
+								SetEntProp(iEntity, Prop_Send, "m_fFlags", GetEntProp(iEntity, Prop_Send, "m_fFlags") | FL_FROZEN);
+							}
+						}
+						else if (Phys_IsPhysicsObject(iEntity))
+						{
+							if (Phys_IsGravityEnabled(iEntity))
+							{
+								if (Build_GetCurrentProps(client) < g_iCvarClPropLimit)
+								{
+									Build_RemoveFromPropCount(client, true);
+									Build_AddToPropCount(client, false);
+									Phys_EnableCollisions(iEntity, false);
+									Phys_EnableGravity(iEntity, false);
+									Phys_EnableDrag(iEntity, false);
+									Phys_EnableMotion(iEntity, false);
+								}
+							}
+							else
+							{
+								ConVar cvPhys = FindConVar("sbox_enablephysprops");
+								bool bCanUnfreeze = Build_IsAdmin(client) || (cvPhys != null && cvPhys.BoolValue && Build_GetCurrentPhysProps(client) < g_iCvarClPhysLimit);
+								if (bCanUnfreeze)
+								{
+									Build_RemoveFromPropCount(client, false);
+									Build_AddToPropCount(client, true);
+									Phys_EnableCollisions(iEntity, true);
+									Phys_EnableGravity(iEntity, true);
+									Phys_EnableDrag(iEntity, true);
+									Phys_EnableMotion(iEntity, true);
+									Phys_Wake(iEntity);
+								}
+							}
+						}
+					
+						EmitSoundToClient(client, SOUND_MODE);
+					}
+
+				}
+				//Push and pull
+				else if (buttons & IN_ATTACK3)
+				{
+					g_fGrabDistance[client] -= mouse[1] / 2.0;
+					
+					if (g_fGrabDistance[client] < 50.0)
+					{
+						g_fGrabDistance[client] = 50.0;
+					}
+				}
+			}
+			else
+			{
+				//Set GrabPoint face the same direction to client
+				if (g_bPhysGunMode[client])
+				{
+					DispatchKeyValueVector(iGrabPoint, "angles", GetAngleYOnly(angles));
+				}
+			}
+		}
+		
+		//Set beam
+		if (iGrabPoint == INVALID_ENT_REFERENCE)
+		{
+			//Create Grab Point
+			g_iGrabPointRef[client] = EntIndexToEntRef(CreateGrabPoint());
+		}
+		else
+		{
+			bool bGrabbing = (iEntity != INVALID_ENT_REFERENCE);
+			float fBeamEnd[3];
+			if (bGrabbing)
+			{
+				fBeamEnd = g_fSmoothedGrabPos[client];
+			}
+			else
+			{
+				fBeamEnd = fAimpos;
+				g_fSmoothedGrabPos[client] = fAimpos;
+			}
+
+			//Teleport Grab Point to current beam/grab position
+			TeleportEntity(iGrabPoint, fBeamEnd, NULL_VECTOR, NULL_VECTOR);
+			
+			//Set beam (persistent client-interpolated CBeam entities — zero lag/jitter)
+			int clientvm = EntRefToEntIndex(g_iClientVMRef[client]);	
+			if (clientvm != INVALID_ENT_REFERENCE)
+			{
+				UpdatePhysBeam(client, clientvm, iGrabPoint, bGrabbing, fBeamEnd);
+			}
+			
+			//Set Entity Position (For throwing prop physics)
+			g_oldfEntityPos[client] = g_fEntityPos[client];
+			g_fEntityPos[client] = fBeamEnd;
+		}
+	}
+	//Enter when client is not holding physics gun or release prop
+	else
+	{
+		if (g_bBeamActive[client])
+		{
+			KillClientPhysBeams(client);
+		}
+
+		int entity = EntRefToEntIndex(g_iGrabEntityRef[client]);
+		if(entity != INVALID_ENT_REFERENCE)
+		{
+			//Unstick
+			AcceptEntityInput(entity, "ClearParent");
+			
+			//Apply velocity
+			char szClass[32];
+			GetEdictClassname(entity, szClass, sizeof(szClass));
+			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "tf_dropped_weapon") || (entity > 0 && entity <= MaxClients))
+			{
+				if(entity > 0 && entity <= MaxClients && IsClientInGame(entity) && IsPlayerAlive(entity))
+				{
+					SetEntityMoveType(entity, g_mtOriginal[entity]);
+				}
+
+				float vector[3];
+				MakeVectorFromPoints(g_oldfEntityPos[client], g_fEntityPos[client], vector);
+				
+				//TODO: ScaleVector base on their mass!
+				ScaleVector(vector, StrEqual(szClass, "prop_physics") ? 30.0 : 30.0);
+				
+				TeleportEntity(entity, NULL_VECTOR, NULL_VECTOR, vector);
+			}
+
+			if (Phys_IsPhysicsObject(entity) && Phys_IsMotionEnabled(entity))
+			{
+				Phys_Wake(entity);
+			}
+			
+			//Set client grabbing null
+			g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
+		}
+		
+		//Kill Grab Outline
+		int iGrabOutline = EntRefToEntIndex(g_iGrabOutlineRef[client]);
+		if (iGrabOutline != INVALID_ENT_REFERENCE)
+		{
+			AcceptEntityInput(iGrabOutline, "Kill");
+			g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+		}
+		
+		//Kill Grab Glow
+		int iGrabGlow = EntRefToEntIndex(g_iGrabGlowRef[client]);
+		if (iGrabGlow != INVALID_ENT_REFERENCE)
+		{
+			AcceptEntityInput(iGrabGlow, "Kill");
+			g_iGrabGlowRef[client] = INVALID_ENT_REFERENCE;
+		}
+	}
+	 
+	if (IsHoldingPhysicsGun(client))
+	{
+		//Toggle PhysGun Mode (false: tf2, true: gmod)
+		if (!(buttons & IN_ATTACK))
+		{
+			if (buttons & IN_ATTACK2)
+			{
+				if (!g_bIN_ATTACK2[client])
+				{
+					g_bIN_ATTACK2[client] = true;
+					
+					g_bPhysGunMode[client] = !g_bPhysGunMode[client];
+					
+					EmitSoundToClient(client, SOUND_MODE);
+				}
+			}
+			else
+			{
+				g_bIN_ATTACK2[client] = false;
+			}
+		}
+		
+		//Physgun Hints
+		if (!(buttons & IN_SCORE))
+		{
+			char strMode[50], strHints[256];
+			strMode = (g_bPhysGunMode[client]) ? "Garry's Mod" : "TF2Sandbox";
+			
+			int color = GetPhysGunWorldModelSkin(client);
+			SetHudTextParams(0.73, 0.43, 0.1, g_iPhysicsGunColor[color][0], g_iPhysicsGunColor[color][1], g_iPhysicsGunColor[color][2], g_iPhysicsGunColor[color][3], 0, 0.0, 0.0, 0.0);
+			
+			int iEntity = EntRefToEntIndex(g_iGrabEntityRef[client]);
+			if (iEntity != INVALID_ENT_REFERENCE)
+			{
+				if (buttons & IN_RELOAD)
+				{
+					if (g_bShowHints[client])
+					{
+						Format(strHints, sizeof(strHints), "\n\n[W] Push\n[S] Pull\n[A] Rotate\n[D] Rotate%s", (g_bPhysGunMode[client]) ? "" : "\n[MOUSE3] Rotate Z-axis");
+					}
+					
+					ShowSyncHudText(client, g_hSyncHints, "MODE: %s\n\nAngles: %i %i %i%s", strMode, RoundFloat(fPrintAngle[0]), RoundFloat(fPrintAngle[1]), RoundFloat(fPrintAngle[2]), strHints);
+				}
+				else
+				{
+					char strClassname[64];
+					GetEntityClassname(iEntity, strClassname, sizeof(strClassname));
+					if(StrEqual(strClassname, "player"))
+					{
+						char strUserNamePhys[128];
+						strUserNamePhys = "Unknown";
+						if (iEntity > 0 && iEntity <= MaxClients && IsClientInGame(iEntity))
+						{
+							GetClientName(iEntity, strUserNamePhys, sizeof(strUserNamePhys));
+						}
+
+						int r, g, b, a;
+						GetEntityRenderColor(iEntity, r, g, b, a);
+						
+						char strUserName[64];
+						strUserName = "Unknown";
+						
+						int owner = Build_ReturnEntityOwner(iEntity);
+						if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+						{
+							GetClientName(owner, strUserName, sizeof(strUserName));
+						}
+						
+						if (g_bShowHints[client])
+						{
+							Format(strHints, sizeof(strHints), "\n\n[MOUSE2] Freeze/Unfreeze\n[MOUSE3] Pull/Push\n[R] Rotate");
+						}
+						
+						ShowSyncHudText(client, g_hSyncHints, "MODE: %s\n\nPlayer: %s%s", strMode, strUserNamePhys, strHints);
+					}
+					else
+					{
+						int r, g, b, a;
+						GetEntityRenderColor(iEntity, r, g, b, a);
+						
+						char strUserName[64];
+						strUserName = "Unknown";
+						
+						int owner = Build_ReturnEntityOwner(iEntity);
+						if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+						{
+							GetClientName(owner, strUserName, sizeof(strUserName));
+						}
+						
+						if (g_bShowHints[client])
+						{
+							Format(strHints, sizeof(strHints), "\n\n[MOUSE2] Freeze/Unfreeze\n[MOUSE3] Pull/Push\n[R] Rotate");
+						}
+						
+						ShowSyncHudText(client, g_hSyncHints, "MODE: %s\n\nObject: %s\nColor: %i %i %i %i\nName: %s\nOwner: %s%s", strMode, strClassname, r, g, b, a, GetEntityName(iEntity), strUserName, strHints);
+					}
+				}
+			}
+			else
+			{
+				//Toggle Show Hints
+				if (buttons & IN_ATTACK3)
+				{
+					if (!g_bIN_ATTACK3[client])
+					{
+						g_bShowHints[client] = !g_bShowHints[client];
+					}
+					
+					g_bIN_ATTACK3[client] = true;
+				}
+				else
+				{
+					g_bIN_ATTACK3[client] = false;
+				}
+				
+				strHints = (g_bShowHints[client]) ? "[MOUSE1] Grab\n[MOUSE2] Change Mode\n[MOUSE3] Hide Hints" : "[MOUSE3] Show Hints";
+				
+				ShowSyncHudText(client, g_hSyncHints, "MODE: %s\n\n%s", strMode, strHints);
+			}
+		}
+	}
+}
+
+char[] GetEntityName(int entity)
+{
+	char strName[128];
+	GetEntPropString(entity, Prop_Data, "m_iName", strName, sizeof(strName));
+	ReplaceString(strName, sizeof(strName), "\n", "");
+
+	return strName;
+}
+
+int GetPhysGunWorldModelSkin(int client)
+{
+	int weapon = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+	return GetEntProp(weapon, Prop_Send, "m_nSkin");
+}
+
+int[] GetPhysGunColor(int client)
+{
+	int color = GetPhysGunWorldModelSkin(client);
+	int acolor[4];
+	acolor[0] = g_iPhysicsGunColor[color][0];
+	acolor[1] = g_iPhysicsGunColor[color][1];
+	acolor[2] = g_iPhysicsGunColor[color][2];
+	acolor[3] = g_iPhysicsGunColor[color][3];
+	
+	return acolor;
+}
+
+void SetAdjustedAngleX(float fAngle[3])
+{
+	AnglesNormalize(fAngle);
+	
+	if(0.0 < fAngle[0] && fAngle[0] < 45.0)				fAngle[0] = 0.0;
+	else if(45.0 < fAngle[0] && fAngle[0] < 90.0)		fAngle[0] = 45.0;
+	else if(90.0 < fAngle[0] && fAngle[0] < 135.0)		fAngle[0] = 90.0;
+	else if(135.0 < fAngle[0] && fAngle[0] < 180.0)		fAngle[0] = 135.0;
+	else if(180.0 < fAngle[0] && fAngle[0] < 225.0)		fAngle[0] = 180.0;
+	else if(225.0 < fAngle[0] && fAngle[0] < 270.0)		fAngle[0] = 225.0;
+	else if(0.0 > fAngle[0] && fAngle[0] > -45.0)		fAngle[0] = -45.0;
+	else if(-45.0 > fAngle[0] && fAngle[0] > -90.0)		fAngle[0] = -90.0;
+}
+
+void SetAdjustedAngleY(float fAngle[3])
+{
+	AnglesNormalize(fAngle);
+	
+	if(0.0 < fAngle[1] && fAngle[1] < 45.0)				fAngle[1] = 0.0;
+	else if(45.0 < fAngle[1] && fAngle[1] < 90.0)		fAngle[1] = 45.0;
+	else if(90.0 < fAngle[1] && fAngle[1] < 135.0)		fAngle[1] = 90.0;
+	else if(135.0 < fAngle[1] && fAngle[1] < 180.0)		fAngle[1] = 135.0;
+	else if(0.0 > fAngle[1] && fAngle[1] > -45.0)		fAngle[1] = -45.0;
+	else if(-45.0 > fAngle[1] && fAngle[1] > -90.0)		fAngle[1] = -90.0;
+	else if(-90.0 > fAngle[1] && fAngle[1] > -135.0)	fAngle[1] = -135.0;
+	else if(-135.0 > fAngle[1] && fAngle[1] > -180.0)	fAngle[1] = -180.0;
+}
+
+void SetAdjustedAngleZ(float fAngle[3])
+{
+	AnglesNormalize(fAngle);
+	
+	if(0.0 < fAngle[2] && fAngle[2] < 45.0)				fAngle[2] = 0.0;
+	else if(45.0 < fAngle[2] && fAngle[2] < 90.0)		fAngle[2] = 45.0;
+	else if(90.0 < fAngle[2] && fAngle[2] < 135.0)		fAngle[2] = 90.0;
+	else if(135.0 < fAngle[2] && fAngle[2] < 180.0)		fAngle[2] = 135.0;
+	else if(0.0 > fAngle[2] && fAngle[2] > -45.0)		fAngle[2] = -45.0;
+	else if(-45.0 > fAngle[2] && fAngle[2] > -90.0)		fAngle[2] = -90.0;
+	else if(-90.0 > fAngle[2] && fAngle[2] > -135.0)	fAngle[2] = -135.0;
+	else if(-135.0 > fAngle[2] && fAngle[2] > -180.0)	fAngle[2] = -180.0;
+}
+
+void AnglesNormalize(float vAngles[3])
+{
+	while (vAngles[0] > 89.0) vAngles[0] -= 360.0;
+	while (vAngles[0] < -89.0) vAngles[0] += 360.0;
+	while (vAngles[1] > 180.0) vAngles[1] -= 360.0;
+	while (vAngles[1] < -180.0) vAngles[1] += 360.0;
+	while (vAngles[2] > 180.0) vAngles[2] -= 360.0;
+	while (vAngles[2] < -180.0) vAngles[2] += 360.0;
+}

@@ -1,0 +1,73 @@
+"Phrases"
+{
+	"Gag/Mute player"
+	{
+		"tr"		"Oyuncuyu sustur"
+	}
+
+	"Choose Type"
+	{
+		"tr"		"Tür seç"
+	}
+
+	"Gagged target"
+	{
+		"tr"		"{1} adlı oyuncu sesli sohbette susturuldu."
+	}
+
+	"Ungagged target"
+	{
+		"tr"		"{1} adlı oyuncunun sesli sohbetteki susturması kaldırıldı."
+	}
+
+	"Muted target"
+	{
+		"tr"		"{1} adlı oyuncu yazılı sohbette susturuldu."
+	}
+
+	"Unmuted target"
+	{
+		"tr"		"{1} adlı oyuncunun yazılı sohbetteki susturması kaldırıldı."
+	}
+
+	"Silenced target"
+	{
+		"tr"		"{1} adlı oyuncu sesli ve yazılı sohbette susturuldu."
+	}
+
+	"Unsilenced target"
+	{
+		"tr"		"{1} adlı oyuncunun sesli ve yazılı sohbetteki susturması kaldırıldı."
+	}
+
+	"Mute Player"
+	{
+		"tr"		"Oyuncuyu yazılı sohbette sustur"
+	}
+
+	"UnMute Player"
+	{
+		"tr"		"Oyuncunun yazılı sohbetteki susturmasını kaldır"
+	}
+
+	"Gag Player"
+	{
+		"tr"		"Oyuncuyu sesli sohbette sustur"
+	}
+
+	"UnGag Player"
+	{
+		"tr"		"Oyuncunun sesli sohbetteki susturmasını kaldır"
+	}
+
+	"Silence Player"
+	{
+		"tr"		"Oyuncuyu sesli ve yazılı sohbette sustur"
+	}
+
+	"UnSilence Player"
+	{
+		"tr"		"Oyuncunun sesli ve yazılı sohbetteki susturmasını kaldır"
+	}
+
+}

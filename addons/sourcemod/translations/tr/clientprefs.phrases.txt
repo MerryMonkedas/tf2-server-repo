@@ -1,0 +1,48 @@
+"Phrases"
+{
+	"Cookie List"
+	{
+		"tr"		"SourceMod Çerez Listesi"
+	}
+
+	"Printing Cookie List"
+	{
+		"tr"		"Çerez listesi konsola yazdırılıyor"
+	}
+
+	"Cookie not Found"
+	{
+		"tr"		"\"{1}\" adlı çerez bulunamadı"
+	}
+
+	"Cookie Value"
+	{
+		"tr"		"{1} adlı çerezin değeri: {2}"
+	}
+
+	"Protected Cookie"
+	{
+		"tr"		"\"{1}\" adlı çerez korumalı olduğu için değeri değiştirilemez"
+	}
+
+	"Cookie Changed Value"
+	{
+		"tr"		"\"{1}\" adlı çerezin değeri \"{2}\" olarak değiştirildi"
+	}
+
+	"No Console"
+	{
+		"tr"		"Ayarlar menüsü konsola görüntülenemiyor"
+	}
+
+	"Choose Option"
+	{
+		"tr"		"Seçenek Seç"
+	}
+
+	"Client Settings"
+	{
+		"tr"		"Alıcı Ayarları"
+	}
+
+}

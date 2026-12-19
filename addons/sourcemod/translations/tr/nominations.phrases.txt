@@ -1,0 +1,72 @@
+"Phrases"
+{
+	"Already Nominated"
+	{
+		"tr"		"Zaten bir haritayı aday olarak gösterdiniz."
+	}
+
+	"Max Nominations"
+	{
+		"tr"		"İzin verilen en fazla aday sayısına ulaşıldı."
+	}
+
+	"Map Already In Vote"
+	{
+		"tr"		"'{1}' adlı harita zaten adaylar listesinde."
+	}
+
+	"Map Inserted"
+	{
+		"tr"		"'{1}' adlı harita adaylar listesine eklendi."
+	}
+
+	"Map Already Nominated"
+	{
+		"tr"		"Seçtiğiniz harita zaten aday olarak gösterildi."
+	}
+
+	"Map Nominated"
+	{
+		"tr"		"{1}, {2} adlı haritayı aday gösterdi."
+	}
+
+	"Map Nomination Changed"
+	{
+		"tr"		"{1} adayını {2} olarak değiştirdi."
+	}
+
+	"Nominate Title"
+	{
+		"tr"		"Haritayı Aday Göster:"
+	}
+
+	"Can't Nominate Current Map"
+	{
+		"tr"		"Seçtiğiniz haritayı mevcut harita olduğu için aday gösteremezsiniz"
+	}
+
+	"Map in Exclude List"
+	{
+		"tr"		"Seçtiğiniz haritayı yakın zamanda oynandığı için aday gösteremezsiniz"
+	}
+
+	"Current Map"
+	{
+		"tr"		"Mevcut Harita"
+	}
+
+	"Recently Played"
+	{
+		"tr"		"Yakın Zamanda Oynandı"
+	}
+
+	"Nominated"
+	{
+		"tr"		"Aday Gösterildi"
+	}
+
+	"Map Not In Pool"
+	{
+		"tr"		"'{1}' adlı harita adaylar seçenekleri arasında bulunamadı."
+	}
+}

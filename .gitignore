@@ -1,0 +1,15 @@
+﻿*.smx
+*.log
+*.dmp
+*.vpk
+*.bsp
+*.mdl
+*.wav
+*.mp3
+addons/metamod/bin/
+addons/sourcemod/bin/
+addons/sourcemod/extensions/*.so
+addons/sourcemod/extensions/*.dll
+cfg/*secret*
+cfg/*rcon*
+cfg/server.cfg

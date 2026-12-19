@@ -1,0 +1,96 @@
+"Games"
+{
+	"tf"
+	{
+		"Offsets"
+		{
+			// Byte offset of CBaseEntity::m_pPhysicsObject on TF2 Windows x64 (0x2F0 = 752).
+			"CBaseEntity::m_pPhysicsObject"
+			{
+				"windows64"	"752"
+			}
+
+			// Source SDK 2013 IPhysicsObject vtable indices (verified against server.dll x64:
+			// EnableMotion = 15 [0x78], Wake = 24 [0xC0], Sleep = 25 [0xC8];
+			// Linux Itanium C++ ABI adds +1 slot for the second virtual destructor entry).
+			"IPhysicsObject::IsStatic"
+			{
+				"windows64"	"1"
+				"linux64"	"2"
+				"linux"		"2"
+			}
+			"IPhysicsObject::IsAsleep"
+			{
+				"windows64"	"2"
+				"linux64"	"3"
+				"linux"		"3"
+			}
+			"IPhysicsObject::IsHinged"
+			{
+				"windows64"	"5"
+				"linux64"	"6"
+				"linux"		"6"
+			}
+			"IPhysicsObject::IsCollisionEnabled"
+			{
+				"windows64"	"6"
+				"linux64"	"7"
+				"linux"		"7"
+			}
+			"IPhysicsObject::IsGravityEnabled"
+			{
+				"windows64"	"7"
+				"linux64"	"8"
+				"linux"		"8"
+			}
+			"IPhysicsObject::IsDragEnabled"
+			{
+				"windows64"	"8"
+				"linux64"	"9"
+				"linux"		"9"
+			}
+			"IPhysicsObject::IsMotionEnabled"
+			{
+				"windows64"	"9"
+				"linux64"	"10"
+				"linux"		"10"
+			}
+			"IPhysicsObject::EnableCollisions"
+			{
+				"windows64"	"12"
+				"linux64"	"13"
+				"linux"		"13"
+			}
+			"IPhysicsObject::EnableGravity"
+			{
+				"windows64"	"13"
+				"linux64"	"14"
+				"linux"		"14"
+			}
+			"IPhysicsObject::EnableDrag"
+			{
+				"windows64"	"14"
+				"linux64"	"15"
+				"linux"		"15"
+			}
+			"IPhysicsObject::EnableMotion"
+			{
+				"windows64"	"15"
+				"linux64"	"16"
+				"linux"		"16"
+			}
+			"IPhysicsObject::Wake"
+			{
+				"windows64"	"24"
+				"linux64"	"25"
+				"linux"		"25"
+			}
+			"IPhysicsObject::Sleep"
+			{
+				"windows64"	"25"
+				"linux64"	"26"
+				"linux"		"26"
+			}
+		}
+	}
+}

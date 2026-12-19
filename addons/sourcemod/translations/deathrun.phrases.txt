@@ -1,0 +1,107 @@
+"Phrases"
+{
+	"Selected As Activator"
+	{
+		"en"		"You are an {blue}ACTIVATOR{default}! Activate the traps and eliminate all the {red}RUNNERS{default}!"
+	}
+	"Selected As Runner"
+	{
+		"en"		"You are a {red}RUNNER{default}! Avoid the traps and reach the end of the map!"
+	}
+	"Activator Cannot Suicide"
+	{
+		"en"		"You cannot suicide as the ACTIVATOR!"
+	}
+	"Menu Header"
+	{
+		"en"		"DEATHRUN NEU"
+	}
+	"Main Menu: Title"
+	{
+		"en"		"➤ Main Menu"
+	}
+	"Main Menu: Queue"
+	{
+		"en"		"View activator queue (!queue)"
+	}
+	"Main Menu: Preferences"
+	{
+		"en"		"Edit user preferences (!settings)"
+	}
+	"Main Menu: Hide Players"
+	{
+		"en"		"Toggle teammate visibility (!hide)"
+	}
+	"Queue Menu: Title"
+	{
+		"en"		"➤ Activator Queue"
+	}
+	"Your Queue Points"
+	{
+		"#format"	"{1:d}"
+		"en"		"Your queue points: {1}"
+	}
+	"No Players In Queue"
+	{
+		"en"		"There are no players in the queue"
+	}
+	"Preferences Menu: Title"
+	{
+		"en"		"➤ User Preferences"
+	}
+	"Preference: Disable Activator Queue"
+	{
+		"en"		"Don't select me as the activator"
+	}
+	"Preference: Disable Activator Speed Buff"
+	{
+		"en"		"Disable activator speed boost"
+	}
+	"Preference: Disable Chat Hints"
+	{
+		"en"		"Disable chat hints"
+	}
+	"Queue Points Earned"
+	{
+		"#format"	"{1:d},{2:d}"
+		"en"		"You have been awarded {green}{1}{default} queue points (Total: {green}{2}{default})."
+	}
+	"Added Queue Points"
+	{
+		"#format"	"{1:d},{2:t}"
+		"en"		"Added {green}{1}{default} queue points to {lightgreen}{2}{default}."
+	}
+	"Teammate Visiblity Off"
+	{
+		"en"		"Your teammates are now {gray}invisible{default} to you."
+	}
+	"Teammate Visiblity On"
+	{
+		"en"		"Your teammates are now {lightgreen}visible{default} to you."
+	}
+	"Chat Hint Prefix"
+	{
+		"en"	"{green}PROTIP: {default}"
+	}
+	"Chat Hint Credits"
+	{
+		"#format"	"{1:s}"
+		"en"		"You are currently playing {royalblue}Deathrun Neu{default} ({1}) by {lightgreen}Mikusch{default}."
+	}
+	"Chat Hint 1"
+	{
+		"en"		"As an {blue}ACTIVATOR{default}, you can utilize ranged weapons to activate traps from a distance."
+	}
+	"Chat Hint 2"
+	{
+		"en"		"You can check the current activator queue using the {cyan}/queue{default} command."
+	}
+	"Chat Hint 3"
+	{
+		"en"		"You can edit your user preferences using the {cyan}/settings{default} command."
+	}
+	"Chat Hint 4"
+	{
+		"en"		"Can't see in crowded areas? Hide other players using the {cyan}/settings{default} menu or by binding a key to the {cyan}+sm_hide{default} command."
+	}
+}

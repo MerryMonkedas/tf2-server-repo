@@ -1,0 +1,34 @@
+"Games"
+{
+	"tf"
+	{
+		"Signatures"
+		{
+			"TF_IsHolidayActive"
+			{
+				"library"	"server"
+				"linux"		"@_Z18TF_IsHolidayActivei"
+				"linux64"	"@_Z18TF_IsHolidayActivei"
+				"windows"	"\x55\x8B\xEC\xA1\x2A\x2A\x2A\x2A\x83\x78\x30\x00\x74\x2A\x32\xC0"
+				"windows64"	"\x48\x83\xEC\x28\x48\x8B\x05\x3D\x7D\x9B\x00"
+			}
+		}
+		"Functions"
+		{
+			"TF_IsHolidayActive"
+			{
+				"signature"	"TF_IsHolidayActive"
+				"callconv"	"cdecl"
+				"return"	"bool"
+				"this"		"ignore"
+				"arguments"
+				{
+					"eHoliday"
+					{
+						"type"	"int"
+					}
+				}
+			}
+		}
+	}
+}

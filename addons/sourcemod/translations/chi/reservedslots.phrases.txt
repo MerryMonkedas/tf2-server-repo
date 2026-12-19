@@ -1,0 +1,8 @@
+"Phrases"
+{
+	"Slot reserved"
+	{
+		"chi"		"因为预留位置被踢出"
+	}
+
+}

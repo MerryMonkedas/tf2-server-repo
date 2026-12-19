@@ -1,0 +1,1457 @@
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <sdktools>
+#include <nextmap>
+
+#define PLUGIN_VERSION "1.0.0"
+
+public Plugin myinfo =
+{
+	name = "TF2 Multi-Mode Manager & Tiered Vote",
+	author = "Monkedas / Antigravity",
+	description = "UMC-inspired two-stage Gamemode -> Map voting, plugin/cfg isolation, and Sandbox layer control for SM 1.13+",
+	version = PLUGIN_VERSION,
+	url = ""
+};
+
+enum struct GamemodeInfo
+{
+	char id[64];
+	char name[64];
+	char description[128];
+	char cfg[PLATFORM_MAX_PATH];
+	char plugins[1024];
+	char prefixes[128];
+	bool enabled;
+	bool sandboxPublic;
+	bool funToysPublic;
+	int cooldown;
+	int mapsInVote;
+	ArrayList mapNames;
+	ArrayList mapDisplays;
+}
+
+ArrayList g_Modes;
+ArrayList g_LoadedModePlugins;
+ArrayList g_ModeHistory;
+
+char g_sActiveMode[64] = "sandbox";
+char g_sPendingMode[64] = "";
+char g_sPendingMap[PLATFORM_MAX_PATH] = "";
+
+bool g_bVoteInProgress = false;
+bool g_bVoteCompletedThisMap = false;
+bool g_bRtvChangePending = false;
+bool g_bRtvVoted[MAXPLAYERS + 1];
+int g_iRtvVotes = 0;
+int g_iStage1WinningMode = -1;
+int g_iRoundsPlayed = 0;
+
+ConVar g_cvDefaultMode;
+ConVar g_cvRtvNeeded;
+ConVar g_cvRtvMinPlayers;
+ConVar g_cvRtvInitialDelay;
+ConVar g_cvEndVoteTime;
+ConVar g_cvVoteDuration;
+
+bool g_bBotCheatsPendingRestore = false;
+int g_iOrigSvCheats = 0;
+int g_iOrigSvCheatsFlags = 0;
+int g_iOrigBotCmdFlags = INVALID_FCVAR_FLAGS;
+
+public void OnPluginStart()
+{
+	CreateConVar("sm_multimode_version", PLUGIN_VERSION, "TF2 Multi-Mode Manager version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
+	g_cvDefaultMode = CreateConVar("sm_multimode_default", "sandbox", "Default gamemode ID on cold server boot");
+	g_cvRtvNeeded = CreateConVar("sm_multimode_rtv_needed", "0.60", "Fraction of players needed to pass RTV (0.05 - 1.0)", _, true, 0.05, true, 1.0);
+	g_cvRtvMinPlayers = CreateConVar("sm_multimode_rtv_minplayers", "1", "Minimum human players required for RTV", _, true, 0.0);
+	g_cvRtvInitialDelay = CreateConVar("sm_multimode_rtv_delay", "15.0", "Seconds after map start before RTV is allowed", _, true, 0.0);
+	g_cvEndVoteTime = CreateConVar("sm_multimode_endvote_time", "180.0", "Seconds before map timelimit to start end-of-map vote (0 = disabled)", _, true, 0.0);
+	g_cvVoteDuration = CreateConVar("sm_multimode_vote_duration", "20", "Seconds each vote stage stays open", _, true, 5.0, true, 60.0);
+
+	g_Modes = new ArrayList(sizeof(GamemodeInfo));
+	g_LoadedModePlugins = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+	g_ModeHistory = new ArrayList(ByteCountToCells(64));
+
+	RegConsoleCmd("sm_rtv", Command_RTV, "Vote to rock the vote (Gamemode -> Map)");
+	RegConsoleCmd("sm_mode", Command_Modes, "View available gamemodes and current mode (Admins can click to switch)");
+	RegConsoleCmd("sm_modes", Command_Modes, "View available gamemodes and current mode (Admins can click to switch)");
+	RegConsoleCmd("sm_nextmode", Command_NextMode, "Show current mode, next mode, and next map");
+
+	RegAdminCmd("sm_votemode", Command_ForceVote, ADMFLAG_ROOT, "Force a two-stage Gamemode -> Map vote");
+	RegAdminCmd("sm_setmode", Command_SetMode, ADMFLAG_ROOT, "Switch gamemode: sm_setmode <mode_id> [map]");
+	RegAdminCmd("sm_sboxtoggle", Command_SboxToggle, ADMFLAG_ROOT, "Toggle public Sandbox on the current map");
+	RegAdminCmd("sm_multimode_reload", Command_ReloadConfig, ADMFLAG_ROOT, "Reload gamemodes.cfg");
+	RegAdminCmd("sm_bots", Command_SpawnTFBots, ADMFLAG_ROOT, "Spawn AI TFBots for testing: sm_bots [count] [red|blue]");
+	RegAdminCmd("sm_puppets", Command_SpawnPuppetBots, ADMFLAG_ROOT, "Spawn puppet bots (works without .nav): sm_puppets [count] [red|blue]");
+	RegAdminCmd("sm_kickbots", Command_KickBots, ADMFLAG_ROOT, "Kick all AI and puppet bots");
+	RegAdminCmd("sm_botcmd", Command_BotCmd, ADMFLAG_ROOT, "Make bots run a command: sm_botcmd <@bots|red|blue|name> <cmd>");
+
+	AddCommandListener(CommandListener_Say, "say");
+	AddCommandListener(CommandListener_Say, "say_team");
+
+	HookEvent("teamplay_round_win", Event_RoundWin);
+	HookEvent("arena_win_panel", Event_RoundWin);
+	HookEvent("teamplay_game_over", Event_GameOver);
+	HookEvent("tf_game_over", Event_GameOver);
+
+	LoadGamemodesConfig();
+	LoadStateFile();
+}
+
+public void OnMapStart()
+{
+	g_bVoteInProgress = false;
+	g_bVoteCompletedThisMap = false;
+	g_bRtvChangePending = false;
+	g_iStage1WinningMode = -1;
+	g_iRoundsPlayed = 0;
+	g_iRtvVotes = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_bRtvVoted[i] = false;
+	}
+
+	LoadGamemodesConfig();
+}
+
+public void OnConfigsExecuted()
+{
+	bool explicitTransition = false;
+
+	// Promote pending mode if we just transitioned maps via vote or !setmode
+	if (g_sPendingMode[0] != '\0')
+	{
+		if (g_sActiveMode[0] != '\0')
+		{
+			PushModeHistory(g_sActiveMode);
+		}
+		strcopy(g_sActiveMode, sizeof(g_sActiveMode), g_sPendingMode);
+		g_sPendingMode[0] = '\0';
+		g_sPendingMap[0] = '\0';
+		explicitTransition = true;
+		SaveStateFile();
+	}
+
+	int modeIdx = FindModeIndex(g_sActiveMode);
+	if (modeIdx == -1)
+	{
+		char defMode[64];
+		g_cvDefaultMode.GetString(defMode, sizeof(defMode));
+		modeIdx = FindModeIndex(defMode);
+		if (modeIdx != -1)
+		{
+			strcopy(g_sActiveMode, sizeof(g_sActiveMode), defMode);
+		}
+	}
+
+	// If map changed manually (e.g. cold boot or sm_map) and current map does not belong to g_sActiveMode,
+	// auto-match the mode that owns this map; if none owns it, leave modeIdx = -1 so Sandbox stays Admin-Only.
+	if (!explicitTransition)
+	{
+		char currentMap[PLATFORM_MAX_PATH];
+		GetCurrentMap(currentMap, sizeof(currentMap));
+
+		bool activeOwnsMap = (modeIdx != -1 && ModeContainsMap(modeIdx, currentMap));
+		if (!activeOwnsMap)
+		{
+			int detectedIdx = FindModeIndexByMap(currentMap);
+			if (detectedIdx != -1)
+			{
+				GamemodeInfo detected;
+				g_Modes.GetArray(detectedIdx, detected, sizeof(detected));
+				strcopy(g_sActiveMode, sizeof(g_sActiveMode), detected.id);
+				modeIdx = detectedIdx;
+				SaveStateFile();
+			}
+			else
+			{
+				modeIdx = -1;
+			}
+		}
+	}
+
+	// Unload any plugins from the previous gamemode
+	UnloadActiveModePlugins();
+
+	// Reset shared cvars first, AFTER server.cfg has run
+	ServerCommand("exec gamemodes/base_reset.cfg");
+	ServerExecute();
+
+	if (modeIdx != -1)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+
+		LoadModePlugins(mode.plugins);
+
+		if (mode.cfg[0] != '\0')
+		{
+			char cfgPath[PLATFORM_MAX_PATH];
+			Format(cfgPath, sizeof(cfgPath), "cfg/%s", mode.cfg);
+			if (FileExists(cfgPath))
+			{
+				ServerCommand("exec %s", mode.cfg);
+				ServerExecute();
+			}
+		}
+
+		ConVar cvSbox = FindConVar("sbox_enable");
+		if (cvSbox != null)
+		{
+			cvSbox.IntValue = mode.sandboxPublic ? 2 : 1;
+		}
+
+		ConVar cvAiaAll = FindConVar("sm_aia_all");
+		ConVar cvAiaAdmin = FindConVar("sm_aia_adminonly");
+		if (cvAiaAll != null && cvAiaAdmin != null)
+		{
+			cvAiaAll.IntValue = mode.funToysPublic ? 1 : 0;
+			cvAiaAdmin.IntValue = mode.funToysPublic ? 0 : 1;
+		}
+	}
+	else
+	{
+		strcopy(g_sActiveMode, sizeof(g_sActiveMode), "none");
+		ConVar cvSbox = FindConVar("sbox_enable");
+		if (cvSbox != null)
+		{
+			cvSbox.IntValue = 1;
+		}
+	}
+
+	if (g_cvEndVoteTime.FloatValue > 0.0)
+	{
+		CreateTimer(15.0, Timer_CheckEndMapVote, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public void OnClientDisconnect(int client)
+{
+	if (g_bRtvVoted[client])
+	{
+		g_bRtvVoted[client] = false;
+		g_iRtvVotes = (g_iRtvVotes > 0) ? (g_iRtvVotes - 1) : 0;
+	}
+}
+
+public Action CommandListener_Say(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	char text[64];
+	GetCmdArgString(text, sizeof(text));
+	StripQuotes(text);
+	TrimString(text);
+
+	if (StrEqual(text, "rtv", false) || StrEqual(text, "rockthevote", false))
+	{
+		Command_RTV(client, 0);
+	}
+	else if (StrEqual(text, "nextmode", false))
+	{
+		Command_NextMode(client, 0);
+	}
+	return Plugin_Continue;
+}
+
+public Action Command_RTV(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (g_bVoteInProgress)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 A gamemode/map vote is already in progress.");
+		return Plugin_Handled;
+	}
+
+	if (g_bVoteCompletedThisMap || g_bRtvChangePending)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Next mode is already chosen: \x03%s\x01 (%s).", g_sPendingMode, g_sPendingMap);
+		return Plugin_Handled;
+	}
+
+	if (GetGameTime() < g_cvRtvInitialDelay.FloatValue)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Rock The Vote is not available yet.");
+		return Plugin_Handled;
+	}
+
+	int humans = CountHumanPlayers();
+	if (humans < g_cvRtvMinPlayers.IntValue)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 At least %d player(s) required for RTV.", g_cvRtvMinPlayers.IntValue);
+		return Plugin_Handled;
+	}
+
+	if (g_bRtvVoted[client])
+	{
+		int needed = CalculateRtvNeeded(humans);
+		PrintToChat(client, "\x04[MultiMode]\x01 You already voted to RTV (%d/%d needed).", g_iRtvVotes, needed);
+		return Plugin_Handled;
+	}
+
+	g_bRtvVoted[client] = true;
+	g_iRtvVotes++;
+	int needed = CalculateRtvNeeded(humans);
+	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 wants to Rock The Vote! (%d/%d votes)", client, g_iRtvVotes, needed);
+
+	if (g_iRtvVotes >= needed)
+	{
+		g_bRtvChangePending = true;
+		PrintToChatAll("\x04[MultiMode]\x01 RTV passed! Starting Gamemode -> Map vote...");
+		StartGamemodeVote();
+	}
+
+	return Plugin_Handled;
+}
+
+public Action Command_Modes(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	bool isAdmin = CheckCommandAccess(client, "sm_setmode", ADMFLAG_ROOT);
+
+	Menu menu = new Menu(MenuHandler_ModesInfo);
+	char curName[64];
+	GetModeDisplayName(g_sActiveMode, curName, sizeof(curName));
+	if (isAdmin)
+	{
+		menu.SetTitle("Server Gamemodes (Click to Switch)\nActive: %s\n ", curName);
+	}
+	else
+	{
+		menu.SetTitle("Server Gamemodes\nActive: %s\n ", curName);
+	}
+
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (!mode.enabled)
+			continue;
+
+		char line[160];
+		Format(line, sizeof(line), "%s (%d maps)%s", mode.name, mode.mapNames.Length, StrEqual(mode.id, g_sActiveMode, false) ? " [ACTIVE]" : "");
+		int style = (isAdmin && mode.mapNames.Length > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED;
+		menu.AddItem(mode.id, line, style);
+	}
+
+	menu.Display(client, 20);
+	return Plugin_Handled;
+}
+
+public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
+			return 0;
+
+		char modeId[64];
+		menu.GetItem(param2, modeId, sizeof(modeId));
+		int modeIdx = FindModeIndex(modeId);
+		if (modeIdx == -1)
+			return 0;
+
+		GamemodeInfo mode;
+		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+		if (mode.mapNames.Length == 0)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 Mode \x03%s\x01 has no valid maps installed.", mode.name);
+			return 0;
+		}
+
+		Menu mapMenu = new Menu(MenuHandler_AdminSelectMap);
+		mapMenu.SetTitle("Switch to %s — Pick Map\n ", mode.name);
+		mapMenu.ExitBackButton = true;
+		for (int i = 0; i < mode.mapNames.Length; i++)
+		{
+			char mapName[PLATFORM_MAX_PATH], dispName[PLATFORM_MAX_PATH], info[PLATFORM_MAX_PATH + 72];
+			mode.mapNames.GetString(i, mapName, sizeof(mapName));
+			mode.mapDisplays.GetString(i, dispName, sizeof(dispName));
+			Format(info, sizeof(info), "%s|%s", mode.id, mapName);
+			mapMenu.AddItem(info, dispName);
+		}
+		mapMenu.Display(param1, 20);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public int MenuHandler_AdminSelectMap(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
+			return 0;
+
+		char info[PLATFORM_MAX_PATH + 72];
+		menu.GetItem(param2, info, sizeof(info));
+
+		int sep = StrContains(info, "|");
+		if (sep <= 0)
+			return 0;
+
+		char modeId[64], mapName[PLATFORM_MAX_PATH];
+		strcopy(modeId, (sep + 1 < sizeof(modeId)) ? (sep + 1) : sizeof(modeId), info);
+		strcopy(mapName, sizeof(mapName), info[sep + 1]);
+
+		int modeIdx = FindModeIndex(modeId);
+		if (modeIdx == -1 || !IsMapValid(mapName))
+			return 0;
+
+		GamemodeInfo mode;
+		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+
+		strcopy(g_sPendingMode, sizeof(g_sPendingMode), mode.id);
+		strcopy(g_sPendingMap, sizeof(g_sPendingMap), mapName);
+		SaveStateFile();
+		SetNextMap(mapName);
+
+		ShowActivity2(param1, "[MultiMode] ", "switched mode to %s (%s).", mode.name, mapName);
+		ForceChangeLevel(mapName, "Admin !mode menu");
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		Command_Modes(param1, 0);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public Action Command_NextMode(int client, int args)
+{
+	char curName[64];
+	GetModeDisplayName(g_sActiveMode, curName, sizeof(curName));
+
+	if (g_sPendingMode[0] != '\0')
+	{
+		char nextName[64];
+		GetModeDisplayName(g_sPendingMode, nextName, sizeof(nextName));
+		ReplyToCommand(client, "[MultiMode] Current: %s | Next: %s on %s", curName, nextName, g_sPendingMap);
+	}
+	else
+	{
+		ReplyToCommand(client, "[MultiMode] Current: %s | Next mode not voted yet (use !rtv).", curName);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_ForceVote(int client, int args)
+{
+	if (g_bVoteInProgress)
+	{
+		ReplyToCommand(client, "[MultiMode] A vote is already in progress.");
+		return Plugin_Handled;
+	}
+
+	g_bRtvChangePending = true;
+	ShowActivity2(client, "[MultiMode] ", "started a Gamemode -> Map vote.");
+	StartGamemodeVote();
+	return Plugin_Handled;
+}
+
+public Action Command_SetMode(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[MultiMode] Usage: sm_setmode <mode_id> [map]");
+		return Plugin_Handled;
+	}
+
+	char modeId[64], mapArg[PLATFORM_MAX_PATH];
+	GetCmdArg(1, modeId, sizeof(modeId));
+	int modeIdx = FindModeIndex(modeId);
+	if (modeIdx == -1)
+	{
+		ReplyToCommand(client, "[MultiMode] Unknown gamemode '%s'.", modeId);
+		return Plugin_Handled;
+	}
+
+	GamemodeInfo mode;
+	g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+
+	if (args >= 2)
+	{
+		GetCmdArg(2, mapArg, sizeof(mapArg));
+	}
+	else if (mode.mapNames.Length > 0)
+	{
+		mode.mapNames.GetString(0, mapArg, sizeof(mapArg));
+	}
+	else
+	{
+		ReplyToCommand(client, "[MultiMode] Mode '%s' has no valid maps configured.", mode.name);
+		return Plugin_Handled;
+	}
+
+	if (!IsMapValid(mapArg))
+	{
+		ReplyToCommand(client, "[MultiMode] Map '%s' is invalid or not installed.", mapArg);
+		return Plugin_Handled;
+	}
+
+	strcopy(g_sPendingMode, sizeof(g_sPendingMode), mode.id);
+	strcopy(g_sPendingMap, sizeof(g_sPendingMap), mapArg);
+	SaveStateFile();
+	SetNextMap(mapArg);
+
+	ShowActivity2(client, "[MultiMode] ", "switched mode to %s (%s).", mode.name, mapArg);
+	ForceChangeLevel(mapArg, "Admin sm_setmode");
+	return Plugin_Handled;
+}
+
+public Action Command_SboxToggle(int client, int args)
+{
+	ConVar cvSbox = FindConVar("sbox_enable");
+	if (cvSbox == null)
+	{
+		ReplyToCommand(client, "[MultiMode] TF2Sandbox (sbox_enable) is not loaded.");
+		return Plugin_Handled;
+	}
+
+	int newVal = (cvSbox.IntValue == 2) ? 1 : 2;
+	cvSbox.IntValue = newVal;
+	PrintToChatAll("\x04[MultiMode]\x01 Public Sandbox is now \x03%s\x01 for this map.", (newVal == 2) ? "ENABLED for everyone" : "ADMIN-ONLY");
+	return Plugin_Handled;
+}
+
+public Action Command_ReloadConfig(int client, int args)
+{
+	LoadGamemodesConfig();
+	ReplyToCommand(client, "[MultiMode] Reloaded gamemodes.cfg (%d modes).", g_Modes.Length);
+	return Plugin_Handled;
+}
+
+static int ClampBotSpawnCount(int requested)
+{
+	if (requested < 1)
+		requested = 1;
+	if (requested > 20)
+		requested = 20;
+
+	int freeSlots = MaxClients - GetClientCount(false);
+	if (freeSlots < 0)
+		freeSlots = 0;
+	if (requested > freeSlots)
+		requested = freeSlots;
+
+	return requested;
+}
+
+public Action Command_SpawnTFBots(int client, int args)
+{
+	int count = 4;
+	char teamArg[16] = "";
+
+	if (args >= 1)
+	{
+		char arg1[16];
+		GetCmdArg(1, arg1, sizeof(arg1));
+		if (StrEqual(arg1, "red", false) || StrEqual(arg1, "blue", false) || StrEqual(arg1, "blu", false))
+		{
+			strcopy(teamArg, sizeof(teamArg), StrEqual(arg1, "red", false) ? "red" : "blue");
+		}
+		else
+		{
+			count = StringToInt(arg1);
+		}
+	}
+
+	if (args >= 2)
+	{
+		char arg2[16];
+		GetCmdArg(2, arg2, sizeof(arg2));
+		if (StrEqual(arg2, "red", false))
+			strcopy(teamArg, sizeof(teamArg), "red");
+		else if (StrEqual(arg2, "blue", false) || StrEqual(arg2, "blu", false))
+			strcopy(teamArg, sizeof(teamArg), "blue");
+	}
+
+	count = ClampBotSpawnCount(count);
+	if (count <= 0)
+	{
+		ReplyToCommand(client, "[MultiMode] Server is full — no free slots for bots.");
+		return Plugin_Handled;
+	}
+
+	ServerCommand("tf_bot_quota 0");
+	ServerCommand("tf_bot_join_after_player 0");
+	if (teamArg[0] != '\0')
+	{
+		ServerCommand("tf_bot_add %d %s", count, teamArg);
+		ReplyToCommand(client, "[MultiMode] Spawning %d AI TFBot(s) on %s.", count, teamArg);
+	}
+	else
+	{
+		ServerCommand("tf_bot_add %d", count);
+		ReplyToCommand(client, "[MultiMode] Spawning %d AI TFBot(s).", count);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_SpawnPuppetBots(int client, int args)
+{
+	static const char sClasses[][] = {
+		"scout", "soldier", "pyro", "demoman", "heavyweapons",
+		"engineer", "medic", "sniper", "spy"
+	};
+
+	int count = 4;
+	char teamArg[16] = "";
+
+	if (args >= 1)
+	{
+		char arg1[16];
+		GetCmdArg(1, arg1, sizeof(arg1));
+		if (StrEqual(arg1, "red", false) || StrEqual(arg1, "blue", false) || StrEqual(arg1, "blu", false))
+		{
+			strcopy(teamArg, sizeof(teamArg), StrEqual(arg1, "red", false) ? "red" : "blue");
+		}
+		else
+		{
+			count = StringToInt(arg1);
+		}
+	}
+
+	if (args >= 2)
+	{
+		char arg2[16];
+		GetCmdArg(2, arg2, sizeof(arg2));
+		if (StrEqual(arg2, "red", false))
+			strcopy(teamArg, sizeof(teamArg), "red");
+		else if (StrEqual(arg2, "blue", false) || StrEqual(arg2, "blu", false))
+			strcopy(teamArg, sizeof(teamArg), "blue");
+	}
+
+	count = ClampBotSpawnCount(count);
+	if (count <= 0)
+	{
+		ReplyToCommand(client, "[MultiMode] Server is full — no free slots for puppet bots.");
+		return Plugin_Handled;
+	}
+
+	ConVar cvCheats = FindConVar("sv_cheats");
+	if (!g_bBotCheatsPendingRestore)
+	{
+		if (cvCheats != null)
+		{
+			g_iOrigSvCheats = cvCheats.IntValue;
+			g_iOrigSvCheatsFlags = cvCheats.Flags;
+		}
+		g_iOrigBotCmdFlags = GetCommandFlags("bot");
+		g_bBotCheatsPendingRestore = true;
+	}
+
+	if (cvCheats != null)
+	{
+		cvCheats.Flags = g_iOrigSvCheatsFlags & ~FCVAR_NOTIFY;
+		cvCheats.IntValue = 1;
+	}
+
+	if (g_iOrigBotCmdFlags != INVALID_FCVAR_FLAGS)
+	{
+		SetCommandFlags("bot", g_iOrigBotCmdFlags & ~FCVAR_CHEAT);
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		char team[8];
+		if (teamArg[0] != '\0')
+		{
+			strcopy(team, sizeof(team), teamArg);
+		}
+		else
+		{
+			strcopy(team, sizeof(team), (i % 2 == 0) ? "red" : "blue");
+		}
+
+		int cls = GetRandomInt(0, sizeof(sClasses) - 1);
+		ServerCommand("bot -team %s -class %s", team, sClasses[cls]);
+	}
+
+	// Restore sv_cheats and bot command flags on the next tick after the command buffer flushes
+	CreateTimer(0.2, Timer_RestoreBotCheats, _, TIMER_FLAG_NO_MAPCHANGE);
+
+	if (teamArg[0] != '\0')
+		ReplyToCommand(client, "[MultiMode] Spawning %d puppet bot(s) on %s.", count, teamArg);
+	else
+		ReplyToCommand(client, "[MultiMode] Spawning %d puppet bot(s) across RED/BLU.", count);
+
+	return Plugin_Handled;
+}
+
+public Action Timer_RestoreBotCheats(Handle timer)
+{
+	if (!g_bBotCheatsPendingRestore)
+		return Plugin_Stop;
+
+	if (g_iOrigBotCmdFlags != INVALID_FCVAR_FLAGS)
+	{
+		SetCommandFlags("bot", g_iOrigBotCmdFlags);
+	}
+
+	ConVar cvCheats = FindConVar("sv_cheats");
+	if (cvCheats != null)
+	{
+		cvCheats.IntValue = g_iOrigSvCheats;
+		cvCheats.Flags = g_iOrigSvCheatsFlags;
+	}
+
+	g_bBotCheatsPendingRestore = false;
+	return Plugin_Stop;
+}
+
+public Action Command_KickBots(int client, int args)
+{
+	ServerCommand("tf_bot_quota 0");
+	ServerCommand("tf_bot_kick all");
+
+	int kicked = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientConnected(i) && IsFakeClient(i) && !IsClientSourceTV(i) && !IsClientReplay(i))
+		{
+			KickClient(i, "Test bot removed");
+			kicked++;
+		}
+	}
+
+	ReplyToCommand(client, "[MultiMode] Kicked %d bot(s).", kicked);
+	return Plugin_Handled;
+}
+
+public Action Command_BotCmd(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[MultiMode] Usage: sm_botcmd <@bots|red|blue|name> <command>");
+		return Plugin_Handled;
+	}
+
+	char target[64], fullArgs[256];
+	GetCmdArg(1, target, sizeof(target));
+	GetCmdArgString(fullArgs, sizeof(fullArgs));
+
+	// Strip the first argument (target) to preserve the rest of the command verbatim
+	int idx = 0;
+	while (fullArgs[idx] == ' ' || fullArgs[idx] == '\t')
+		idx++;
+	if (fullArgs[idx] == '"')
+	{
+		idx++;
+		while (fullArgs[idx] != '\0' && fullArgs[idx] != '"')
+			idx++;
+		if (fullArgs[idx] == '"')
+			idx++;
+	}
+	else
+	{
+		while (fullArgs[idx] != '\0' && fullArgs[idx] != ' ' && fullArgs[idx] != '\t')
+			idx++;
+	}
+	while (fullArgs[idx] == ' ' || fullArgs[idx] == '\t')
+		idx++;
+
+	char cmdStr[256];
+	strcopy(cmdStr, sizeof(cmdStr), fullArgs[idx]);
+	TrimString(cmdStr);
+	StripQuotes(cmdStr);
+	TrimString(cmdStr);
+	if (cmdStr[0] == '\0')
+	{
+		ReplyToCommand(client, "[MultiMode] Missing command to run on bots.");
+		return Plugin_Handled;
+	}
+
+	bool isChatTrigger = (cmdStr[0] == '!' || cmdStr[0] == '/');
+	bool matchAll = (StrEqual(target, "@bots", false) || StrEqual(target, "@all", false) || StrEqual(target, "all", false));
+	bool matchRed = (StrEqual(target, "red", false) || StrEqual(target, "@red", false));
+	bool matchBlue = (StrEqual(target, "blue", false) || StrEqual(target, "blu", false) || StrEqual(target, "@blue", false) || StrEqual(target, "@blu", false));
+
+	int matched = 0;
+	char botName[MAX_NAME_LENGTH];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || !IsFakeClient(i) || IsClientSourceTV(i) || IsClientReplay(i))
+			continue;
+
+		bool ok = false;
+		if (matchAll)
+		{
+			ok = true;
+		}
+		else if (matchRed)
+		{
+			ok = (GetClientTeam(i) == 2);
+		}
+		else if (matchBlue)
+		{
+			ok = (GetClientTeam(i) == 3);
+		}
+		else
+		{
+			GetClientName(i, botName, sizeof(botName));
+			ok = (StrContains(botName, target, false) != -1);
+		}
+
+		if (ok)
+		{
+			if (isChatTrigger)
+				FakeClientCommand(i, "say %s", cmdStr);
+			else
+				FakeClientCommand(i, "%s", cmdStr);
+			matched++;
+		}
+	}
+
+	ReplyToCommand(client, "[MultiMode] Ran '%s' on %d bot(s).", cmdStr, matched);
+	return Plugin_Handled;
+}
+
+public Action Timer_CheckEndMapVote(Handle timer)
+{
+	if (g_bVoteInProgress || g_bVoteCompletedThisMap)
+		return Plugin_Continue;
+
+	int timeLeft = 0;
+	if (GetMapTimeLeft(timeLeft) && timeLeft > 0 && timeLeft <= RoundToNearest(g_cvEndVoteTime.FloatValue))
+	{
+		PrintToChatAll("\x04[MultiMode]\x01 Map time running low — starting next Gamemode -> Map vote!");
+		StartGamemodeVote();
+	}
+	return Plugin_Continue;
+}
+
+public void Event_RoundWin(Event event, const char[] name, bool dontBroadcast)
+{
+	g_iRoundsPlayed++;
+
+	if (g_bRtvChangePending && g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap))
+	{
+		CreateTimer(3.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
+		return;
+	}
+
+	if (!g_bVoteInProgress && !g_bVoteCompletedThisMap)
+	{
+		ConVar cvMaxRounds = FindConVar("mp_maxrounds");
+		if (cvMaxRounds != null && cvMaxRounds.IntValue > 1 && g_iRoundsPlayed >= (cvMaxRounds.IntValue - 1))
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 Final round approaching — starting next Gamemode -> Map vote!");
+			StartGamemodeVote();
+		}
+	}
+}
+
+public void Event_GameOver(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap))
+	{
+		SetNextMap(g_sPendingMap);
+	}
+}
+
+public Action Timer_ExecutePendingLevelChange(Handle timer)
+{
+	if (g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap))
+	{
+		ForceChangeLevel(g_sPendingMap, "TF2MultiMode round-end transition");
+	}
+	return Plugin_Stop;
+}
+
+void StartGamemodeVote()
+{
+	if (g_bVoteInProgress)
+		return;
+
+	ArrayList candidates = new ArrayList();
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (!mode.enabled || mode.mapNames.Length == 0)
+			continue;
+		if (!IsModeOnCooldown(mode))
+			candidates.Push(i);
+	}
+
+	// Fallback if all modes are on cooldown (e.g. only 1-2 modes currently enabled)
+	if (candidates.Length == 0)
+	{
+		for (int i = 0; i < g_Modes.Length; i++)
+		{
+			GamemodeInfo mode;
+			g_Modes.GetArray(i, mode, sizeof(mode));
+			if (mode.enabled && mode.mapNames.Length > 0)
+				candidates.Push(i);
+		}
+	}
+
+	if (candidates.Length == 0)
+	{
+		delete candidates;
+		PrintToChatAll("\x04[MultiMode]\x01 No enabled gamemodes with valid maps found!");
+		g_bRtvChangePending = false;
+		return;
+	}
+
+	if (candidates.Length == 1)
+	{
+		int onlyIdx = candidates.Get(0);
+		delete candidates;
+		StartMapVoteForMode(onlyIdx);
+		return;
+	}
+
+	g_bVoteInProgress = true;
+	Menu vote = new Menu(MenuHandler_Stage1Vote);
+	vote.SetTitle("Stage 1/2: Vote Next Gamemode");
+	vote.ExitButton = false;
+
+	for (int i = 0; i < candidates.Length; i++)
+	{
+		int idx = candidates.Get(i);
+		GamemodeInfo mode;
+		g_Modes.GetArray(idx, mode, sizeof(mode));
+		char info[16];
+		IntToString(idx, info, sizeof(info));
+		vote.AddItem(info, mode.name);
+	}
+	delete candidates;
+
+	vote.DisplayVoteToAll(g_cvVoteDuration.IntValue);
+}
+
+public int MenuHandler_Stage1Vote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_VoteEnd)
+	{
+		char info[16];
+		menu.GetItem(param1, info, sizeof(info));
+		g_iStage1WinningMode = StringToInt(info);
+
+		GamemodeInfo mode;
+		g_Modes.GetArray(g_iStage1WinningMode, mode, sizeof(mode));
+		PrintToChatAll("\x04[MultiMode]\x01 Stage 1 winner: \x03%s\x01! Voting map next...", mode.name);
+
+		CreateTimer(1.5, Timer_StartStage2Vote, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
+	else if (action == MenuAction_VoteCancel)
+	{
+		g_bVoteInProgress = false;
+		g_bRtvChangePending = false;
+		g_iRtvVotes = 0;
+		for (int i = 1; i <= MaxClients; i++) g_bRtvVoted[i] = false;
+		PrintToChatAll("\x04[MultiMode]\x01 Gamemode vote cancelled (no votes cast).");
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public Action Timer_StartStage2Vote(Handle timer)
+{
+	if (g_iStage1WinningMode >= 0 && g_iStage1WinningMode < g_Modes.Length)
+	{
+		g_bVoteInProgress = false;
+		StartMapVoteForMode(g_iStage1WinningMode);
+	}
+	else
+	{
+		g_bVoteInProgress = false;
+	}
+	return Plugin_Stop;
+}
+
+void StartMapVoteForMode(int modeIdx)
+{
+	GamemodeInfo mode;
+	g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+
+	char currentMap[PLATFORM_MAX_PATH];
+	GetCurrentMap(currentMap, sizeof(currentMap));
+
+	ArrayList mapIndices = new ArrayList();
+	for (int i = 0; i < mode.mapNames.Length; i++)
+	{
+		char m[PLATFORM_MAX_PATH];
+		mode.mapNames.GetString(i, m, sizeof(m));
+		if (mode.mapNames.Length > 1 && StrEqual(m, currentMap, false))
+			continue;
+		mapIndices.Push(i);
+	}
+
+	if (mapIndices.Length == 0 && mode.mapNames.Length > 0)
+	{
+		mapIndices.Push(0);
+	}
+
+	if (mapIndices.Length == 1)
+	{
+		int onlyMapIdx = mapIndices.Get(0);
+		delete mapIndices;
+		char mapName[PLATFORM_MAX_PATH];
+		mode.mapNames.GetString(onlyMapIdx, mapName, sizeof(mapName));
+		FinalizeVoteSelection(mode, mapName);
+		return;
+	}
+
+	// Shuffle candidates
+	for (int i = mapIndices.Length - 1; i > 0; i--)
+	{
+		int j = GetRandomInt(0, i);
+		int tmp = mapIndices.Get(i);
+		mapIndices.Set(i, mapIndices.Get(j));
+		mapIndices.Set(j, tmp);
+	}
+
+	g_bVoteInProgress = true;
+	g_iStage1WinningMode = modeIdx;
+	Menu vote = new Menu(MenuHandler_Stage2Vote);
+	vote.SetTitle("Stage 2/2: Vote Map (%s)", mode.name);
+	vote.ExitButton = false;
+
+	int maxItems = (mode.mapsInVote > 0) ? mode.mapsInVote : 5;
+	for (int i = 0; i < mapIndices.Length && i < maxItems; i++)
+	{
+		int idx = mapIndices.Get(i);
+		char mapName[PLATFORM_MAX_PATH], dispName[PLATFORM_MAX_PATH];
+		mode.mapNames.GetString(idx, mapName, sizeof(mapName));
+		mode.mapDisplays.GetString(idx, dispName, sizeof(dispName));
+		vote.AddItem(mapName, dispName);
+	}
+	delete mapIndices;
+
+	vote.DisplayVoteToAll(g_cvVoteDuration.IntValue);
+}
+
+public int MenuHandler_Stage2Vote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_VoteEnd)
+	{
+		g_bVoteInProgress = false;
+		char mapName[PLATFORM_MAX_PATH];
+		menu.GetItem(param1, mapName, sizeof(mapName));
+
+		GamemodeInfo mode;
+		g_Modes.GetArray(g_iStage1WinningMode, mode, sizeof(mode));
+		FinalizeVoteSelection(mode, mapName);
+	}
+	else if (action == MenuAction_VoteCancel)
+	{
+		g_bVoteInProgress = false;
+		g_bRtvChangePending = false;
+		g_iRtvVotes = 0;
+		for (int i = 1; i <= MaxClients; i++) g_bRtvVoted[i] = false;
+		PrintToChatAll("\x04[MultiMode]\x01 Map vote cancelled (no votes cast).");
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void FinalizeVoteSelection(const GamemodeInfo mode, const char[] mapName)
+{
+	g_bVoteCompletedThisMap = true;
+	strcopy(g_sPendingMode, sizeof(g_sPendingMode), mode.id);
+	strcopy(g_sPendingMap, sizeof(g_sPendingMap), mapName);
+	SaveStateFile();
+	SetNextMap(mapName);
+
+	if (g_bRtvChangePending)
+	{
+		// Wait for round end if a round timer exists; on roundless Sandbox maps, change after 5s
+		if (FindEntityByClassname(-1, "team_round_timer") != -1)
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 — changing at round end!", mode.name, mapName);
+		}
+		else
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 — changing in 5 seconds!", mode.name, mapName);
+			CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
+		}
+	}
+	else
+	{
+		PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 (at map end).", mode.name, mapName);
+	}
+}
+
+void LoadGamemodesConfig()
+{
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo oldMode;
+		g_Modes.GetArray(i, oldMode, sizeof(oldMode));
+		delete oldMode.mapNames;
+		delete oldMode.mapDisplays;
+	}
+	g_Modes.Clear();
+
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "configs/gamemodes.cfg");
+	if (!FileExists(path))
+	{
+		LogError("Missing configs/gamemodes.cfg");
+		return;
+	}
+
+	KeyValues kv = new KeyValues("Gamemodes");
+	if (!kv.ImportFromFile(path))
+	{
+		delete kv;
+		LogError("Failed to parse configs/gamemodes.cfg");
+		return;
+	}
+
+	if (kv.GotoFirstSubKey())
+	{
+		do
+		{
+			GamemodeInfo mode;
+			kv.GetSectionName(mode.id, sizeof(mode.id));
+			mode.enabled = (kv.GetNum("enabled", 1) != 0);
+			kv.GetString("name", mode.name, sizeof(mode.name), mode.id);
+			kv.GetString("description", mode.description, sizeof(mode.description), "");
+			kv.GetString("cfg", mode.cfg, sizeof(mode.cfg), "");
+			kv.GetString("plugins", mode.plugins, sizeof(mode.plugins), "");
+			kv.GetString("prefixes", mode.prefixes, sizeof(mode.prefixes), "");
+			mode.sandboxPublic = (kv.GetNum("sandbox_public", 0) != 0);
+			mode.funToysPublic = (kv.GetNum("fun_toys_public", 0) != 0);
+			mode.cooldown = kv.GetNum("cooldown", 1);
+			mode.mapsInVote = kv.GetNum("maps_invote", 5);
+			mode.mapNames = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+			mode.mapDisplays = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+
+			if (kv.JumpToKey("maps"))
+			{
+				if (kv.GotoFirstSubKey(false))
+				{
+					do
+					{
+						char mapName[PLATFORM_MAX_PATH], dispName[PLATFORM_MAX_PATH];
+						kv.GetSectionName(mapName, sizeof(mapName));
+						kv.GetString(NULL_STRING, dispName, sizeof(dispName), mapName);
+						if (IsMapValid(mapName))
+						{
+							mode.mapNames.PushString(mapName);
+							mode.mapDisplays.PushString(dispName);
+						}
+					}
+					while (kv.GotoNextKey(false));
+					kv.GoBack();
+				}
+				kv.GoBack();
+			}
+
+			if (mode.prefixes[0] != '\0')
+			{
+				DiscoverMapsByPrefixes(mode);
+			}
+
+			g_Modes.PushArray(mode, sizeof(mode));
+		}
+		while (kv.GotoNextKey());
+	}
+
+	delete kv;
+}
+
+void DiscoverMapsByPrefixes(GamemodeInfo mode)
+{
+	char prefixList[16][32];
+	int numPrefixes = ExplodeString(mode.prefixes, ";", prefixList, sizeof(prefixList), sizeof(prefixList[]));
+
+	DirectoryListing dir = OpenDirectory("maps");
+	if (dir == null)
+		return;
+
+	char entry[PLATFORM_MAX_PATH];
+	FileType type;
+	while (dir.GetNext(entry, sizeof(entry), type))
+	{
+		if (type != FileType_File)
+			continue;
+		int len = strlen(entry);
+		if (len <= 4 || !StrEqual(entry[len - 4], ".bsp", false))
+			continue;
+
+		entry[len - 4] = '\0';
+		for (int p = 0; p < numPrefixes; p++)
+		{
+			TrimString(prefixList[p]);
+			if (prefixList[p][0] == '\0')
+				continue;
+			if (StrContains(entry, prefixList[p], false) == 0 && IsMapValid(entry) && mode.mapNames.FindString(entry) == -1)
+			{
+				mode.mapNames.PushString(entry);
+				mode.mapDisplays.PushString(entry);
+				break;
+			}
+		}
+	}
+	delete dir;
+}
+
+void NormalizeSlashes(char[] path)
+{
+	ReplaceString(path, PLATFORM_MAX_PATH, "\\", "/");
+}
+
+bool FindLoadedModePluginExactName(const char[] targetNormalized, char[] exactOut, int maxlen)
+{
+	Handle iter = GetPluginIterator();
+	while (MorePlugins(iter))
+	{
+		Handle pl = ReadPlugin(iter);
+		char fname[PLATFORM_MAX_PATH], norm[PLATFORM_MAX_PATH];
+		GetPluginFilename(pl, fname, sizeof(fname));
+		strcopy(norm, sizeof(norm), fname);
+		NormalizeSlashes(norm);
+		if (StrEqual(norm, targetNormalized, false))
+		{
+			strcopy(exactOut, maxlen, fname);
+			delete iter;
+			return true;
+		}
+	}
+	delete iter;
+	return false;
+}
+
+void UnloadActiveModePlugins()
+{
+	// 1. Unload tracked plugins in reverse order so subplugins unload before their core dependency,
+	//    using the OS-exact filename reported by GetPluginFilename (fixes Windows '\' vs '/' mismatch).
+	for (int i = g_LoadedModePlugins.Length - 1; i >= 0; i--)
+	{
+		char pluginPath[PLATFORM_MAX_PATH], exactName[PLATFORM_MAX_PATH];
+		g_LoadedModePlugins.GetString(i, pluginPath, sizeof(pluginPath));
+		if (pluginPath[0] == '\0')
+			continue;
+
+		NormalizeSlashes(pluginPath);
+		if (FindLoadedModePluginExactName(pluginPath, exactName, sizeof(exactName)))
+		{
+			ServerCommand("sm plugins unload \"%s\"", exactName);
+			ServerExecute();
+		}
+	}
+	if (g_LoadedModePlugins.Length > 0)
+	{
+		g_LoadedModePlugins.Clear();
+	}
+
+	// 2. Safety sweep: unload any leftover plugin loaded from disabled/modes/ (e.g. after TF2MultiMode reload)
+	ArrayList leftovers = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
+	Handle iter = GetPluginIterator();
+	while (MorePlugins(iter))
+	{
+		Handle pl = ReadPlugin(iter);
+		char fname[PLATFORM_MAX_PATH], norm[PLATFORM_MAX_PATH];
+		GetPluginFilename(pl, fname, sizeof(fname));
+		strcopy(norm, sizeof(norm), fname);
+		NormalizeSlashes(norm);
+		if (StrContains(norm, "disabled/modes/", false) == 0)
+		{
+			leftovers.PushString(fname);
+		}
+	}
+	delete iter;
+
+	for (int i = leftovers.Length - 1; i >= 0; i--)
+	{
+		char exactName[PLATFORM_MAX_PATH];
+		leftovers.GetString(i, exactName, sizeof(exactName));
+		ServerCommand("sm plugins unload \"%s\"", exactName);
+		ServerExecute();
+	}
+	delete leftovers;
+}
+
+void LoadModePlugins(const char[] pluginsStr)
+{
+	if (pluginsStr[0] == '\0')
+		return;
+
+	char list[24][PLATFORM_MAX_PATH];
+	int count = ExplodeString(pluginsStr, ";", list, sizeof(list), sizeof(list[]));
+	for (int i = 0; i < count; i++)
+	{
+		TrimString(list[i]);
+		if (list[i][0] == '\0')
+			continue;
+
+		char fullPath[PLATFORM_MAX_PATH];
+		BuildPath(Path_SM, fullPath, sizeof(fullPath), "plugins/%s", list[i]);
+		if (FileExists(fullPath))
+		{
+			ServerCommand("sm plugins load %s", list[i]);
+			ServerExecute();
+			g_LoadedModePlugins.PushString(list[i]);
+		}
+		else
+		{
+			LogError("Mode plugin not found: %s", fullPath);
+		}
+	}
+}
+
+int FindModeIndex(const char[] modeId)
+{
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (StrEqual(mode.id, modeId, false))
+			return i;
+	}
+	return -1;
+}
+
+void GetModeDisplayName(const char[] modeId, char[] out, int maxlen)
+{
+	int idx = FindModeIndex(modeId);
+	if (idx != -1)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(idx, mode, sizeof(mode));
+		strcopy(out, maxlen, mode.name);
+	}
+	else
+	{
+		strcopy(out, maxlen, modeId);
+	}
+}
+
+bool ModeContainsMap(int modeIdx, const char[] mapName)
+{
+	if (modeIdx < 0 || modeIdx >= g_Modes.Length)
+		return false;
+
+	GamemodeInfo mode;
+	g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+	for (int i = 0; i < mode.mapNames.Length; i++)
+	{
+		char m[PLATFORM_MAX_PATH];
+		mode.mapNames.GetString(i, m, sizeof(m));
+		if (StrEqual(m, mapName, false))
+			return true;
+	}
+	return false;
+}
+
+int FindModeIndexByMap(const char[] mapName)
+{
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (!mode.enabled)
+			continue;
+		if (ModeContainsMap(i, mapName))
+			return i;
+	}
+	return -1;
+}
+
+void PushModeHistory(const char[] modeId)
+{
+	if (g_ModeHistory.Length == 0)
+	{
+		g_ModeHistory.PushString(modeId);
+	}
+	else
+	{
+		g_ModeHistory.ShiftUp(0);
+		g_ModeHistory.SetString(0, modeId);
+	}
+	while (g_ModeHistory.Length > 8)
+	{
+		g_ModeHistory.Erase(g_ModeHistory.Length - 1);
+	}
+}
+
+bool IsModeOnCooldown(const GamemodeInfo mode)
+{
+	if (mode.cooldown <= 0)
+		return false;
+
+	if (StrEqual(mode.id, g_sActiveMode, false))
+		return true;
+
+	// History[0] is the mode played 1 map ago, so cooldown 2 blocks active + history[0]
+	for (int i = 0; i < (mode.cooldown - 1) && i < g_ModeHistory.Length; i++)
+	{
+		char pastId[64];
+		g_ModeHistory.GetString(i, pastId, sizeof(pastId));
+		if (StrEqual(pastId, mode.id, false))
+			return true;
+	}
+	return false;
+}
+
+int CountHumanPlayers()
+{
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i))
+			count++;
+	}
+	return count;
+}
+
+int CalculateRtvNeeded(int humans)
+{
+	int needed = RoundToCeil(float(humans) * g_cvRtvNeeded.FloatValue);
+	return (needed < 1) ? 1 : needed;
+}
+
+void SaveStateFile()
+{
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/multimode_state.cfg");
+
+	KeyValues kv = new KeyValues("MultiModeState");
+	kv.SetString("active_mode", g_sActiveMode);
+	kv.SetString("pending_mode", g_sPendingMode);
+	kv.SetString("pending_map", g_sPendingMap);
+	kv.ExportToFile(path);
+	delete kv;
+}
+
+void LoadStateFile()
+{
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/multimode_state.cfg");
+	if (!FileExists(path))
+		return;
+
+	KeyValues kv = new KeyValues("MultiModeState");
+	if (kv.ImportFromFile(path))
+	{
+		kv.GetString("active_mode", g_sActiveMode, sizeof(g_sActiveMode), "sandbox");
+		kv.GetString("pending_mode", g_sPendingMode, sizeof(g_sPendingMode), "");
+		kv.GetString("pending_map", g_sPendingMap, sizeof(g_sPendingMap), "");
+	}
+	delete kv;
+}

@@ -1,0 +1,313 @@
+"Games"
+{
+	"tf"
+	{
+		"Functions"
+		{
+			// Note: dummy int argument works around a SourceMod 1.12 Windows x64 DHooks bug where
+			// zero-parameter thiscall DynamicDetours crash UpdateRegisterArgumentSizes() on Enable().
+			// On Win64 ABI the first argument is register-only (RDX, volatile), so it has zero stack impact.
+			"CObjectDispenser::GetDispenserRadius"
+			{
+				"signature"		"CObjectDispenser::GetDispenserRadius"
+				"callconv"		"thiscall"
+				"return"		"float"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectSentrygun::FindTarget"
+			{
+				"signature"		"CObjectSentrygun::FindTarget"
+				"callconv"		"thiscall"
+				"return"		"bool"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			// Void-returning callers of FindTarget, used on Windows x64 to avoid a SM 1.12.0.7265
+			// DHooks x64 bug that corrupts RAX on bool/int-returning DynamicDetours.
+			"CObjectSentrygun::Attack"
+			{
+				"signature"		"CObjectSentrygun::Attack"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectSentrygun::SentryRotate"
+			{
+				"signature"		"CObjectSentrygun::SentryRotate"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectDispenser::GetHealRate"
+			{
+				"signature"		"CObjectDispenser::GetHealRate"
+				"callconv"		"thiscall"
+				"return"		"float"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectDispenser::RefillThink"
+			{
+				"signature"		"CObjectDispenser::RefillThink"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectTeleporter::TeleporterThink"
+			{
+				"signature"		"CObjectTeleporter::TeleporterThink"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"dummy"
+					{
+						"type"	"int"
+					}
+				}
+			}
+			"CObjectSentrygun::StudioFrameAdvance_Virtual"
+			{
+				"offset"		"CObjectSentrygun::StudioFrameAdvance"
+				"hooktype"		"entity"
+				"return"		"void"
+				"this"			"entity"
+			}
+			"CObjectDispenser::GetDispenserRadius_Virtual"
+			{
+				"offset"		"CObjectDispenser::GetDispenserRadius"
+				"hooktype"		"entity"
+				"return"		"float"
+				"this"			"entity"
+			}
+			"CObjectDispenser::GetHealRate_Virtual"
+			{
+				"offset"		"CObjectDispenser::GetHealRate"
+				"hooktype"		"entity"
+				"return"		"float"
+				"this"			"entity"
+			}
+			"CObjectDispenser::RefillThink_Virtual"
+			{
+				"offset"		"CObjectDispenser::RefillThink"
+				"hooktype"		"entity"
+				"return"		"void"
+				"this"			"entity"
+			}
+			// Non-virtual CBaseObject::SetHealth(float). Authoritative health writer: sets the
+			// m_flHealth float (which OnTakeDamage decrements and is NOT a netprop) and derives
+			// m_iHealth = ceil(m_flHealth). SDKCall this to set building health that survives the
+			// first hit -- writing only the m_iHealth/m_iMaxHealth SendProps leaves m_flHealth stale.
+			"CBaseObject::SetHealth"
+			{
+				"signature"		"CBaseObject::SetHealth"
+				"callconv"		"thiscall"
+				"return"		"void"
+				"this"			"entity"
+				"arguments"
+				{
+					"health"
+					{
+						"type"	"float"
+					}
+				}
+			}
+		}
+
+		// Byte offset of CObjectSentrygun::m_flSentryRange (the computed targeting range, base
+		// 1100.0). No SendProp/datamap name exists, so the plugin reads this raw offset that
+		// SentryThink writes each think. Windows value verified against server.dll (0xB2C / x64 0xD9C).
+		"Offsets"
+		{
+			"CObjectSentrygun::m_flSentryRange"
+			{
+				"windows"	"2860"
+				"windows64"	"3484"
+			}
+			// Byte offset of CObjectSentrygun::m_flNextAttack (next bullet fire timestamp, 0xD3C on x64).
+			"CObjectSentrygun::m_flNextAttack"
+			{
+				"windows64"	"3388"
+			}
+			// Byte offsets of CBaseObject construction timers (0xC68 m_flTotalTime, 0xC70 m_flStartTime on x64).
+			"CBaseObject::m_flTotalTime"
+			{
+				"windows64"	"3176"
+			}
+			"CBaseObject::m_flStartTime"
+			{
+				"windows64"	"3184"
+			}
+
+			// Vtable indices of CObjectSentrygun & CObjectDispenser virtual methods on Windows x64
+			// (used via DynamicHook to avoid SM 1.13 x64 DynamicDetour heap corruption).
+			"CObjectSentrygun::StudioFrameAdvance"
+			{
+				"linux"		"202"
+				"linux64"	"202"
+				"windows64"	"201"
+			}
+			"CObjectDispenser::RefillThink"
+			{
+				"linux"		"407"
+				"linux64"	"407"
+				"windows64"	"406"
+			}
+			"CObjectDispenser::GetHealRate"
+			{
+				"linux"		"416"
+				"linux64"	"416"
+				"windows64"	"415"
+			}
+			"CObjectDispenser::GetDispenserRadius"
+			{
+				"linux"		"418"
+				"linux64"	"418"
+				"windows64"	"417"
+			}
+
+			// Vtable index (not a byte offset) of the virtual CBaseObject::GetUpgradeMetalRequired.
+			// UNUSED: Spawn() caches the getter's result into the m_iUpgradeMetalRequired SendProp
+			// and only the member is read afterwards, so the plugin writes that netprop instead.
+			"CBaseObject::GetUpgradeMetalRequired"
+			{
+				"windows"	"401"
+				"windows64"	"401"
+			}
+
+			// CBaseEntity::m_aThinkFunctions layout (32-bit fallback; x64 uses CBaseEntity::SetNextThink SDKCall).
+			"CBaseEntity::m_aThinkFunctions"
+			{
+				"windows"	"164"
+			}
+			"CBaseEntity::m_aThinkFunctionsCount"
+			{
+				"windows"	"176"
+			}
+
+			// Sentry spy-detection (cloak). m_flInvisibility inside CTFPlayerShared:
+			// x86: +0x140 (320), m_nPlayerCond +0xCC (204).
+			// x64: +0x170 (368), m_nPlayerCond +0xEC (236).
+			"CTFPlayerShared::m_flInvisibility"
+			{
+				"windows"	"320"
+				"windows64"	"368"
+			}
+			"CTFPlayerShared::m_nPlayerCond_offset"
+			{
+				"windows"	"204"
+				"windows64"	"236"
+			}
+		}
+
+		"Signatures"
+		{
+			"CObjectDispenser::GetDispenserRadius"
+			{
+				"library"	"server"
+				"linux"		"@_ZN16CObjectDispenser18GetDispenserRadiusEv"
+				"linux64"	"@_ZN16CObjectDispenser18GetDispenserRadiusEv"
+				"windows"	"\x55\x8B\xEC\x51\x56\x8B\xF1\xC7\x45\xFC\x00\x00\x80\x42\x8B\x06\xFF\x90\x38\x05\x00\x00\x85\xC0\x74\x2B\x8B\x06\x8B\xCE\x6A\x01\x6A\x00\xFF\x90\x38\x05\x00\x00\xD9\x05\x2A\x2A\x2A\x2A"
+				"windows64"	"\x40\x53\x48\x83\xEC\x30\x48\x8B\x01\x48\x8B\xD9\xFF\x90\x70\x0A\x00\x00\x48\x85\xC0\x74\x31\x48\x8B\x03\x48\x8B\xCB\xFF\x90\x70\x0A\x00\x00\xF3\x0F\x10\x05\x2A\x2A\x2A\x2A"
+			}
+			"CObjectSentrygun::FindTarget"
+			{
+				"library"	"server"
+				"linux"		"@_ZN16CObjectSentrygun10FindTargetEv"
+				"linux64"	"@_ZN16CObjectSentrygun10FindTargetEv"
+				"windows"	"\x55\x8B\xEC\x81\xEC\xD0\x00\x00\x00\x53\x56\x57\x8B\xF9\x80\xBF\x30\x0B\x00\x00\x00\x8D\x9F\x30\x0B\x00\x00\x74\x23\xA1\x2A\x2A\x2A\x2A\x53\xF3\x0F\x10\x40\x0C"
+				"windows64"	"\x40\x55\x56\x41\x57\x48\x8D\xAC\x24\x10\xFF\xFF\xFF\x48\x81\xEC\xF0\x01\x00\x00\x4C\x8D\xB9\xA0\x0D\x00\x00\x48\x8B\xF1\x41\x80\x3F\x00\x74\x28\x48\x8B\x05\x2A\x2A\x2A\x2A"
+			}
+			"CObjectSentrygun::Attack"
+			{
+				"library"	"server"
+				"windows64"	"\x48\x89\x5C\x24\x10\x57\x48\x83\xEC\x70\x48\x8B\x01\x48\x8B\xD9\xFF\x90\x48\x06\x00\x00\x48\x8B\xCB\xE8\x2A\x2A\x2A\x2A\x0F\x57\xC9\x0F\x2E\xC1\x0F\x8A\x2A\x2A\x2A\x2A\x0F\x85\x2A\x2A\x2A\x2A\x48\x8B\xCB\xE8\x2A\x2A\x2A\x2A\x84\xC0"
+			}
+			"CObjectSentrygun::SentryRotate"
+			{
+				"library"	"server"
+				"windows64"	"\x40\x53\x48\x83\xEC\x30\x0F\x29\x74\x24\x20\x48\x8B\xD9\xE8\x2A\x2A\x2A\x2A\x0F\x57\xF6\x0F\x2E\xC6\x0F\x8A\x2A\x2A\x2A\x2A\x0F\x85\x2A\x2A\x2A\x2A\xBA\x10\x00\x00\x00\x48\x8B\xCB"
+			}
+			"CObjectDispenser::GetHealRate"
+			{
+				"library"	"server"
+				"linux"		"@_ZNK16CObjectDispenser11GetHealRateEv"
+				"linux64"	"@_ZNK16CObjectDispenser11GetHealRateEv"
+				"windows"	"\x55\x8B\xEC\x51\x56\x8B\xF1\x8B\x06\xFF\x90\x08\x06\x00\x00\x6A\x01\x6A\x00\x8B\xCE\xD9\x04\x85\x2A\x2A\x2A\x2A\x8B\x06\xD9\x5D\xFC\xFF\x90\x9C\x05\x00\x00\xD9"
+				"windows64"	"\x40\x53\x48\x83\xEC\x40\x48\x8B\x01\x48\x8B\xD9\x0F\x29\x74\x24\x30\xFF\x90\x10\x0C\x00\x00\x48\x63\xD0\x48\x8B\xCB\x48\x8D\x05\x2A\x2A\x2A\x2A\xF3\x0F\x10\x34\x90"
+			}
+			"CObjectDispenser::RefillThink"
+			{
+				"library"	"server"
+				"linux"		"@_ZN16CObjectDispenser11RefillThinkEv"
+				"linux64"	"@_ZN16CObjectDispenser11RefillThinkEv"
+				"windows"	"\x55\x8B\xEC\x51\x57\x8B\xF9\x80\xBF\x30\x0A\x00\x00\x00\x0F\x85\xE6\x00\x00\x00\xA1\x2A\x2A\x2A\x2A\x68\x2A\x2A\x2A\x2A\x51\xF3\x0F\x10\x40\x0C\xF3\x0F\x58\x05"
+				"windows64"	"\x40\x57\x48\x83\xEC\x30\x80\xB9\x74\x0C\x00\x00\x00\x48\x8B\xF9\x0F\x85\x0E\x01\x00\x00\x48\x8B\x05\x2A\x2A\x2A\x2A\x4C\x8D\x0D\x2A\x2A\x2A\x2A\x48\x8D\x15\x2A\x2A\x2A\x2A\xF3\x0F\x10\x50\x0C"
+			}
+			"CObjectTeleporter::TeleporterThink"
+			{
+				"library"	"server"
+				"linux"		"@_ZN17CObjectTeleporter15TeleporterThinkEv"
+				"linux64"	"@_ZN17CObjectTeleporter15TeleporterThinkEv"
+				"windows"	"\x55\x8B\xEC\x83\xEC\x0C\x57\x8B\xF9\x80\xBF\x30\x0A\x00\x00\x00\x0F\x85\x3F\x02\x00\x00\xA1\x2A\x2A\x2A\x2A\x56\x68\x2A\x2A\x2A\x2A\x51\xD9\x40\x0C\xDC\x05\x2A"
+				"windows64"	"\x40\x57\x48\x81\xEC\x80\x00\x00\x00\x80\xB9\x74\x0C\x00\x00\x00\x48\x8B\xF9\x0F\x85\x36\x03\x00\x00\x48\x8B\x05\x2A\x2A\x2A\x2A\x4C\x8D\x0D\x2A\x2A\x2A\x2A\x48\x8D\x15"
+			}
+			"CBaseObject::SetHealth"
+			{
+				"library"	"server"
+				"linux"		"@_ZN11CBaseObject9SetHealthEf"
+				"linux64"	"@_ZN11CBaseObject9SetHealthEf"
+				"windows"	"\x55\x8B\xEC\xF3\x0F\x10\x4D\x08\x53\x56\x57\x8B\xF9\x80\xBF\x31\x0A\x00\x00\x00\x74\x15\xF3\x0F\x2A\x87\x3C\x0A\x00\x00\x0F\x2F\xC8\x76\x08\x0F\x28\xC8\xF3\x0F"
+				"windows64"	"\x48\x89\x5C\x24\x08\x48\x89\x6C\x24\x18\x48\x89\x74\x24\x20\x57\x48\x83\xEC\x50\x80\xB9\x75\x0C\x00\x00\x00\x48\x8B\xF9\x74\x12\x66\x0F\x6E\x81\x80\x0C\x00\x00\x0F\x5B\xC0"
+			}
+			"CBaseEntity::SetNextThink"
+			{
+				"library"	"server"
+				"linux"		"@_ZN11CBaseEntity12SetNextThinkEfPKc"
+				"linux64"	"@_ZN11CBaseEntity12SetNextThinkEfPKc"
+				"windows64"	"\x48\x89\x5C\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xEC\x20\x0F\x2E\x0D\x2A\x2A\x2A\x2A\x49\x8B\xF0\x48\x8B\xD9\x7A\x09\x75\x07\xBF\xFF\xFF\xFF\xFF"
+			}
+		}
+	}
+}
