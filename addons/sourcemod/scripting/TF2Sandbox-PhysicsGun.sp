@@ -80,6 +80,7 @@ ConVar g_cvbGrabLight;
 
 Handle g_hCvarClPropLimit;
 Handle g_hCvarClPhysLimit;
+#pragma unused g_hCvarClPhysLimit
 
 int g_iModelIndex;
 #pragma unused g_hCvarClPropLimit, g_hCvarClPhysLimit, g_iModelIndex
@@ -253,6 +254,10 @@ public void OnAllPluginsLoaded()
 public void OnMapStart()
 {
 	g_iModelIndex = PrecacheModel(MODEL_PHYSICSLASER);
+	if (g_iModelIndex <= 0)
+    {
+        LogError("[PhysicsGun] Failed to precache %s", MODEL_PHYSICSLASER);
+    }
 	g_iHaloIndex = PrecacheModel(MODEL_HALOINDEX);
 	g_iPhysicsGunVM[0] = PrecacheModel(g_strPhysGunVM[0]);
 	g_iPhysicsGunVM[1] = PrecacheModel(g_strPhysGunVM[1]);
