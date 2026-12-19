@@ -123,6 +123,7 @@ stock any RunScript(const char[] sScript, HSCRIPT pScope = HSCRIPT_RootTable)
 
 stock void JBGameEvent(int eventType,int client = -1)
 {
+    #pragma unused eventType, client
     if(vscript)
     {
 #if defined _vscript_included

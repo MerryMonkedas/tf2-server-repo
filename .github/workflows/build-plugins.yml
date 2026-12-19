@@ -39,6 +39,7 @@ jobs:
 
           # Patch stock halflife.inc AFTER repo includes are copied so it cannot be overwritten
           sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);/' "$INC_DIR/halflife.inc"
+          sed -i '/stock void DisplayAskConnectBox(/,/^}/ s/^\([[:space:]]*\)return;/\1#pragma unused client\n\1return;/' "$INC_DIR/halflife.inc"
 
           found=0
           while IFS= read -r -d '' sp; do
