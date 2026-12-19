@@ -79,11 +79,11 @@ ConVar g_cvbCurvedBeam;
 ConVar g_cvbGrabLight;
 
 Handle g_hCvarClPropLimit;
+#pragma unused g_hCvarClPropLimit
 Handle g_hCvarClPhysLimit;
 #pragma unused g_hCvarClPhysLimit
 
 int g_iModelIndex;
-#pragma unused g_hCvarClPropLimit, g_hCvarClPhysLimit, g_iModelIndex
 int g_iHaloIndex;
 int g_iPhysicsGunVM[2];
 int g_iPhysicsGunWM;
