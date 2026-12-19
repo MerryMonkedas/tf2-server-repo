@@ -7,12 +7,15 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   compile:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Download SourceMod 1.13 (Linux)
         run: |
@@ -23,26 +26,44 @@ jobs:
 
       - name: Copy repo includes into SourceMod SDK
         run: |
-          cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
+          if [ -d "addons/sourcemod/scripting/include" ]; then
+            cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
+          fi
 
-      - name: Compile plugins
+      - name: Compile all .sp plugins (fail on warnings)
         run: |
+          set -euo pipefail
           mkdir -p dist/plugins
-          for sp in \
-            addons/sourcemod/scripting/server_core.sp \
-            addons/sourcemod/scripting/TF2Sandbox-SaveSystem.sp; do
-            if [ -f "$sp" ]; then
-              name=$(basename "$sp" .sp)
-              echo "Compiling $sp..."
-              /tmp/sm/addons/sourcemod/scripting/spcomp "$sp" -o "dist/plugins/${name}.smx"
+          SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
+          INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
+
+          found=0
+          while IFS= read -r -d '' sp; do
+            found=1
+            base=$(basename "$sp" .sp)
+            rel_dir=$(dirname "${sp#addons/sourcemod/scripting/}")
+            if [ "$rel_dir" = "." ]; then
+              out_name="${base}.smx"
+            else
+              safe_prefix=$(echo "$rel_dir" | tr '/\\' '_')
+              out_name="${safe_prefix}__${base}.smx"
             fi
-          done
+
+            echo "Compiling $sp -> dist/plugins/${out_name}"
+            "$SPCOMP" "$sp" -i"$INC_DIR" -E -o"dist/plugins/${out_name}"
+          done < <(find addons/sourcemod/scripting -type f -name '*.sp' -print0 | sort -z)
+
+          if [ "$found" -eq 0 ]; then
+            echo "No .sp files found under addons/sourcemod/scripting"
+            exit 1
+          fi
 
       - name: Upload compiled artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smx-plugins
           path: dist/plugins/*.smx
+          if-no-files-found: error
 
       - name: Attach binaries to tag release
         if: startsWith(github.ref, 'refs/tags/')
