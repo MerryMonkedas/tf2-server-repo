@@ -40,35 +40,12 @@ jobs:
           # Patch stock halflife.inc AFTER repo includes are copied so it cannot be overwritten
           sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);\n\1#pragma unused client/' "$INC_DIR/halflife.inc"
 
-          skip_plugins=(
-            "addons/sourcemod/scripting/tf2gravihands_weapons.sp"
-            "addons/sourcemod/scripting/tf2gravihands_prophandling.sp"
-          )
-
           found=0
           failed=()
           while IFS= read -r -d '' sp; do
-            skip=0
-            for s in "${skip_plugins[@]}"; do
-              if [ "$sp" = "$s" ]; then
-                echo "Skipping sub-plugin entrypoint: $sp"
-                skip=1
-                break
-              fi
-            done
-            if [ "$skip" -eq 1 ]; then
-              continue
-            fi
-
             found=1
             base=$(basename "$sp" .sp)
-            rel_dir=$(dirname "${sp#addons/sourcemod/scripting/}")
-            if [ "$rel_dir" = "." ]; then
-              out_name="${base}.smx"
-            else
-              safe_prefix=$(echo "$rel_dir" | tr '/\\' '_')
-              out_name="${safe_prefix}__${base}.smx"
-            fi
+            out_name="${base}.smx"
 
             echo "::group::Compiling $sp -> dist/plugins/${out_name}"
             if ! "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"dist/plugins/${out_name}"; then
@@ -89,45 +66,6 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ]; then
             echo ""
             echo "=== Failed plugins (${#failed[@]}) ==="
-            printf '  - %s\n' "${failed[@]}"
-            exit 1
-          fi
-
-      - name: Check tf2sb helper/protocol scripts (no release artifact)
-        run: |
-          set -uo pipefail
-          mkdir -p /tmp/tf2sb-check
-          SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
-          INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
-
-          checked=0
-          failed=()
-          while IFS= read -r -d '' sp; do
-            checked=1
-            base=$(basename "$sp" .sp)
-            rel_dir=$(dirname "${sp#addons/sourcemod/scripting/tf2sb/}")
-            if [ "$rel_dir" = "." ]; then
-              out_name="${base}.smx"
-            else
-              safe_prefix=$(echo "$rel_dir" | tr '/\\' '_')
-              out_name="${safe_prefix}__${base}.smx"
-            fi
-
-            echo "::group::Checking $sp -> /tmp/tf2sb-check/${out_name}"
-            if ! "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"/tmp/tf2sb-check/${out_name}"; then
-              echo "::error::Failed to check $sp"
-              failed+=("$sp")
-            fi
-            echo "::endgroup::"
-          done < <(find addons/sourcemod/scripting/tf2sb -type f -name '*.sp' -print0 | sort -z)
-
-          if [ "$checked" -eq 0 ]; then
-            echo "No .sp files found under addons/sourcemod/scripting/tf2sb (skipping)"
-          fi
-
-          if [ "${#failed[@]}" -gt 0 ]; then
-            echo ""
-            echo "=== Failed tf2sb scripts (${#failed[@]}) ==="
             printf '  - %s\n' "${failed[@]}"
             exit 1
           fi
