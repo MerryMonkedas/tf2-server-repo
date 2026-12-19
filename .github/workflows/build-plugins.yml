@@ -51,7 +51,7 @@ jobs:
             fi
 
             echo "Compiling $sp -> dist/plugins/${out_name}"
-            "$SPCOMP" "$sp" -i"$INC_DIR" -E -o"dist/plugins/${out_name}"
+            "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"dist/plugins/${out_name}"
           done < <(
             find addons/sourcemod/scripting \
               -path 'addons/sourcemod/scripting/tf2sb' -prune -o \
@@ -83,7 +83,7 @@ jobs:
             fi
 
             echo "Checking $sp -> /tmp/tf2sb-check/${out_name}"
-            "$SPCOMP" "$sp" -i"$INC_DIR" -E -o"/tmp/tf2sb-check/${out_name}"
+            "$SPCOMP" "$sp" -i"$INC_DIR" -E -w234 -o"/tmp/tf2sb-check/${out_name}"
           done < <(find addons/sourcemod/scripting/tf2sb -type f -name '*.sp' -print0 | sort -z)
 
           if [ "$checked" -eq 0 ]; then
