@@ -76,6 +76,7 @@ ConVar CvarSeeBotsAsPlayers;
 // FFA cache — FFA is allowed to coexist; NER switches behavior when it's on.
 // Retried on null so late-load order is handled cleanly.
 ConVar FFACvar = null;
+#pragma unused FFACvar
 
 // ============================================================================
 //  Plugin lifecycle

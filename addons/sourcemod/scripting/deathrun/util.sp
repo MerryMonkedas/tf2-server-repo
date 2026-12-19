@@ -13,6 +13,7 @@ ArrayList GetEntityChildren(int entity)
 	ArrayList list = new ArrayList();
 	
 	int count = 0;
+	#pragma unused count
 	int child = GetEntPropEnt(entity, Prop_Data, "m_hMoveChild");
 	while (child != -1)
 	{

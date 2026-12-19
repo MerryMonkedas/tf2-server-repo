@@ -91,6 +91,7 @@ char selectedMod[16] = "default";
 
 ConVar cvarEnabled;
 ConVar cvarGameDesc;
+#pragma unused cvarGameDesc
 ConVar cvarAutoUpdate;
 //ConVar cvarHeadCap;
 ConVar cvarHeadScaling;

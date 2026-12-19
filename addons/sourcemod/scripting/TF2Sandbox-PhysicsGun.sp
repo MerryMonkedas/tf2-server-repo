@@ -82,6 +82,7 @@ Handle g_hCvarClPropLimit;
 Handle g_hCvarClPhysLimit;
 
 int g_iModelIndex;
+#pragma unused g_hCvarClPropLimit, g_hCvarClPhysLimit, g_iModelIndex
 int g_iHaloIndex;
 int g_iPhysicsGunVM[2];
 int g_iPhysicsGunWM;
@@ -781,6 +782,8 @@ void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, int Sta
 	TE_WriteNum("m_nFlags", flags);
 }
 
+#pragma unused TE_SetupBeamEnts;
+
 void EvaluateQuadBezier(const float p0[3], const float p1[3], const float p2[3], float t, float out[3])
 {
 	float u = 1.0 - t;
@@ -1292,8 +1295,11 @@ int Duplicator(int iEntity)
 	return -1;
 }
 
+#pragma unused Duplicator;
+
 stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
+	#pragma unused vel, angles, mouse
 	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
 	bool bHolding = IsHoldingPhysicsGun(client) && Build_AllowToUse(client) && !Build_IsBlacklisted(client);
 	if (bHolding && EntRefToEntIndex(g_iClientVMRef[client]) == INVALID_ENT_REFERENCE)
@@ -1432,6 +1438,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 
 stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
+	#pragma unused vel, angles, mouse
 	float fPrintAngle[3];
 	
 	//Enter when client is holding physics gun and mouse1

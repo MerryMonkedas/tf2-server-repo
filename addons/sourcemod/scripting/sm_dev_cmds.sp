@@ -2363,6 +2363,7 @@ Action CmdFind(int client, int args)
 	char class[64], sName[64], sTemp[16];
 	float vPos[3], vMe[3], maxdist, dist;
 	int offset, count, parent, entity = -1;
+	#pragma unused count
 	GetCmdArg(1, class, sizeof(class));
 
 	if( args > 1 && client )

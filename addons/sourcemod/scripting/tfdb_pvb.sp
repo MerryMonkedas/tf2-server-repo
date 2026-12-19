@@ -173,6 +173,7 @@ Handle ClassVoteTimer = null;
 // Training mode
 bool TrainingMode = false;    // Are we in training mode (bots on both teams)?
 int TrainingBotCount = 0;     // Number of training bots spawned
+#pragma unused TrainingBotCount
 
 // --- League-style self-play diversity ---------------------------------------
 // Tracks per-type win rate so we can detect when one bot class dominates the

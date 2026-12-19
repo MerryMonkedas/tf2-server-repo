@@ -40,6 +40,7 @@ enum PhysicsGunSequence
 bool g_bIN_ATTACK[MAXPLAYERS + 1];
 bool g_bIN_ATTACK2[MAXPLAYERS + 1];
 bool g_bIN_ATTACK3[MAXPLAYERS + 1];
+#pragma unused g_bIN_ATTACK2, g_bIN_ATTACK3
 
 #define MODEL_TOOLLASER	"materials/sprites/physbeam.vmt"
 #define MODEL_HALOINDEX	"materials/sprites/halo01.vmt"
