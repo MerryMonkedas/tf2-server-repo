@@ -1,0 +1,51 @@
+name: Build SourceMod 1.13 Plugins
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download SourceMod 1.13 (Linux)
+        run: |
+          mkdir -p /tmp/sm
+          SM_URL=$(curl -s https://sm.alliedmods.net/smdrop/1.13/sourcemod-latest-linux)
+          curl -sSL "https://sm.alliedmods.net/smdrop/1.13/${SM_URL}" | tar -xz -C /tmp/sm
+          chmod +x /tmp/sm/addons/sourcemod/scripting/spcomp
+
+      - name: Copy repo includes into SourceMod SDK
+        run: |
+          cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
+
+      - name: Compile plugins
+        run: |
+          mkdir -p dist/plugins
+          for sp in \
+            addons/sourcemod/scripting/server_core.sp \
+            addons/sourcemod/scripting/TF2Sandbox-SaveSystem.sp; do
+            if [ -f "$sp" ]; then
+              name=$(basename "$sp" .sp)
+              echo "Compiling $sp..."
+              /tmp/sm/addons/sourcemod/scripting/spcomp "$sp" -o "dist/plugins/${name}.smx"
+            fi
+          done
+
+      - name: Upload compiled artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: smx-plugins
+          path: dist/plugins/*.smx
+
+      - name: Attach binaries to tag release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/plugins/*.smx
