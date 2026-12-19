@@ -9,9 +9,10 @@
 
 #undef REQUIRE_PLUGIN
 #tryinclude <server_core>
+#tryinclude <ccprocessor>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.2.0"
+#define PLUGIN_VERSION "0.3.0"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
@@ -21,6 +22,7 @@ enum StyleTargetKind
 };
 
 bool g_bHasServerCore = false;
+bool g_bHasCCP = false;
 
 StylePreset g_NameStyle[MAXPLAYERS + 1];
 StylePreset g_ChatStyle[MAXPLAYERS + 1];
@@ -40,7 +42,7 @@ public Plugin myinfo =
 {
 	name = "TF2 Server Styles & Tag Menu",
 	author = "Dylan & Assistant",
-	description = "Compact hex name/chat color menu with live chat previews, mode/role tags, and ClientPrefs persistence",
+	description = "Compact hex name/chat color menu with live chat previews, mode/role tags, ClientPrefs persistence, and ccprocessor integration",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -50,6 +52,23 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	#if defined _server_core_included
 	MarkNativeAsOptional("Core_GetActiveMode");
 	#endif
+
+	#if defined _ccprocessor_included
+	MarkNativeAsOptional("cc_get_APIKey");
+	MarkNativeAsOptional("cc_is_APIEqual");
+	MarkNativeAsOptional("cc_drop_palette");
+	MarkNativeAsOptional("ccp_replaceColors");
+	MarkNativeAsOptional("ccp_SkipColors");
+	MarkNativeAsOptional("ccp_ChangeMode");
+	MarkNativeAsOptional("ccp_GetMessageID");
+	MarkNativeAsOptional("ccp_Translate");
+	MarkNativeAsOptional("ccp_StartNewMessage");
+	MarkNativeAsOptional("ccp_RebuildMessage");
+	MarkNativeAsOptional("ccp_RenderEngineCtx");
+	MarkNativeAsOptional("ccp_EndMessage");
+	MarkNativeAsOptional("ccp_EngineMsgRequest");
+	#endif
+
 	return APLRes_Success;
 }
 
@@ -72,11 +91,12 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_namecolor", Command_NameColorMenu, "Open the name color picker");
 	RegConsoleCmd("sm_chatcolor", Command_ChatColorMenu, "Open the chat text color picker");
 
-	AddCommandListener(CommandListener_Say, "say");
-	AddCommandListener(CommandListener_SayTeam, "say_team");
-
 	#if defined _server_core_included
 	g_bHasServerCore = LibraryExists("server_core");
+	#endif
+
+	#if defined _ccprocessor_included
+	g_bHasCCP = LibraryExists("ccprocessor");
 	#endif
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -89,11 +109,29 @@ public void OnPluginStart()
 	}
 }
 
+public void OnAllPluginsLoaded()
+{
+	#if defined _ccprocessor_included
+	g_bHasCCP = LibraryExists("ccprocessor");
+	if (g_bHasCCP && GetFeatureStatus(FeatureType_Native, "cc_is_APIEqual") == FeatureStatus_Available)
+	{
+		if (!cc_is_APIEqual(API_KEY))
+		{
+			LogError("[server_tags] ccprocessor API_KEY mismatch (expected %d).", API_KEY);
+		}
+	}
+	#endif
+}
+
 public void OnLibraryAdded(const char[] name)
 {
 	if (StrEqual(name, "server_core", false))
 	{
 		g_bHasServerCore = true;
+	}
+	else if (StrEqual(name, "ccprocessor", false))
+	{
+		g_bHasCCP = true;
 	}
 }
 
@@ -102,6 +140,10 @@ public void OnLibraryRemoved(const char[] name)
 	if (StrEqual(name, "server_core", false))
 	{
 		g_bHasServerCore = false;
+	}
+	else if (StrEqual(name, "ccprocessor", false))
+	{
+		g_bHasCCP = false;
 	}
 }
 
@@ -145,7 +187,6 @@ void ResetClientDefaults(int client)
 
 StyleMode NormalizeSupportedMode(StyleMode rawMode)
 {
-	// Only Default and SolidHex remain so chat lines don't get bloated or truncated
 	if (rawMode == StyleMode_SolidHex)
 	{
 		return StyleMode_SolidHex;
@@ -496,66 +537,66 @@ void BuildFormattedChatLine(int client, const char[] rawMessage, char[] out, int
 	Style_FormatChatLine(vipTag, roleTag, styledName, styledMsg, out, maxlen);
 }
 
-void BroadcastSayText2(int sender, const char[] formattedLine, bool teamOnly, TFTeam senderTeam)
+#if defined _ccprocessor_included
+public Processing cc_proc_OnRebuildString(const int[] props, int part, ArrayList params, int &level, char[] value, int size)
 {
-	UserMsg msgId = GetUserMessageId("SayText2");
-	if (msgId == INVALID_MESSAGE_ID)
+	if (!g_bHasCCP || params == null || params.Length < 4)
+		return Proc_Continue;
+
+	int sender = SENDER_INDEX(props[1]);
+	if (sender <= 0 || sender > MaxClients || !IsClientInGame(sender) || IsFakeClient(sender))
+		return Proc_Continue;
+
+	if (part == BIND_PREFIX)
 	{
-		PrintToChatAll("%s", formattedLine);
-		return;
+		char vipTag[PREFIX_LENGTH], roleTag[PREFIX_LENGTH];
+		GetVipTagForClient(sender, vipTag, sizeof(vipTag));
+
+		if (g_bShowRoleTag[sender])
+		{
+			char activeMode[64];
+			ResolveCurrentModeName(activeMode, sizeof(activeMode));
+			Style_GetModeRoleTag(sender, activeMode, roleTag, sizeof(roleTag), false, false);
+		}
+
+		if (vipTag[0] != '\0' || roleTag[0] != '\0')
+		{
+			char combined[PREFIX_LENGTH];
+			FormatEx(combined, sizeof(combined), "%s%s%s",
+				vipTag,
+				(vipTag[0] != '\0' && roleTag[0] != '\0') ? " " : "",
+				roleTag);
+
+			if (value[0] != '\0')
+			{
+				Format(value, size, "%s %s", combined, value);
+			}
+			else
+			{
+				strcopy(value, size, combined);
+			}
+
+			level = 1;
+			return Proc_Change;
+		}
+	}
+	else if (part == BIND_NAME && NormalizeSupportedMode(g_NameStyle[sender].mode) == StyleMode_SolidHex)
+	{
+		char playerName[MAX_NAME_LENGTH];
+		GetClientName(sender, playerName, sizeof(playerName));
+		Style_ApplyHex(g_NameStyle[sender].hexA, playerName, value, size);
+		level = 1;
+		return Proc_Change;
+	}
+	else if (part == BIND_MSG && NormalizeSupportedMode(g_ChatStyle[sender].mode) == StyleMode_SolidHex)
+	{
+		char rawMsg[MESSAGE_LENGTH];
+		params.GetString(3, rawMsg, sizeof(rawMsg));
+		Style_ApplyHex(g_ChatStyle[sender].hexA, rawMsg, value, size);
+		level = 1;
+		return Proc_Change;
 	}
 
-	for (int i = 1; i <= MaxClients; i++)
-	{
-		if (!IsClientInGame(i) || IsFakeClient(i))
-			continue;
-
-		if (teamOnly && TF2_GetClientTeam(i) != senderTeam)
-			continue;
-
-		BfWrite bf = view_as<BfWrite>(StartMessageOne("SayText2", i, USERMSG_RELIABLE | USERMSG_BLOCKHOOKS));
-		bf.WriteByte(sender);
-		bf.WriteByte(1);
-		bf.WriteString(formattedLine);
-		EndMessage();
-	}
+	return Proc_Continue;
 }
-
-public Action CommandListener_Say(int client, const char[] command, int argc)
-{
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
-		return Plugin_Continue;
-
-	char text[256];
-	GetCmdArgString(text, sizeof(text));
-	StripQuotes(text);
-	TrimString(text);
-
-	if (text[0] == '\0' || text[0] == '/' || text[0] == '!')
-		return Plugin_Continue;
-
-	char formatted[STYLES_MAX_CHAT_BYTES];
-	BuildFormattedChatLine(client, text, formatted, sizeof(formatted));
-	BroadcastSayText2(client, formatted, false, TF2_GetClientTeam(client));
-	return Plugin_Handled;
-}
-
-public Action CommandListener_SayTeam(int client, const char[] command, int argc)
-{
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
-		return Plugin_Continue;
-
-	char text[256];
-	GetCmdArgString(text, sizeof(text));
-	StripQuotes(text);
-	TrimString(text);
-
-	if (text[0] == '\0' || text[0] == '/' || text[0] == '!')
-		return Plugin_Continue;
-
-	char teamPrefix[96], formatted[STYLES_MAX_CHAT_BYTES];
-	BuildFormattedChatLine(client, text, formatted, sizeof(formatted));
-	FormatEx(teamPrefix, sizeof(teamPrefix), "\x01(TEAM) %s", formatted);
-	BroadcastSayText2(client, teamPrefix, true, TF2_GetClientTeam(client));
-	return Plugin_Handled;
-}
+#endif
