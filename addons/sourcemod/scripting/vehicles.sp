@@ -27,12 +27,14 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.4"
+#define PLUGIN_VERSION	"2.4.5"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
 #define VEHICLE_CLASSNAME	"prop_vehicle_driveable"
 
+#define COLLISION_GROUP_DEBRIS_TRIGGER	2
+#define COLLISION_GROUP_PLAYER			5
 #define COLLISION_GROUP_VEHICLE			7
 #define TFCOLLISION_GROUP_RESPAWNROOMS	25
 
@@ -84,6 +86,8 @@ bool g_ClientInUse[MAXPLAYERS + 1];
 bool g_ClientIsUsingHorn[MAXPLAYERS + 1];
 bool g_ClientHiddenInVehicle[MAXPLAYERS + 1];
 float g_ClientEnterTime[MAXPLAYERS + 1];
+int g_ClientSavedCollisionGroup[MAXPLAYERS + 1];
+int g_ClientSavedSolidType[MAXPLAYERS + 1];
 
 enum struct VehicleConfig
 {
@@ -257,6 +261,8 @@ methodmap Player
 		this.IsUsingHorn = false;
 		g_ClientHiddenInVehicle[this._client] = false;
 		g_ClientEnterTime[this._client] = 0.0;
+		g_ClientSavedCollisionGroup[this._client] = COLLISION_GROUP_PLAYER;
+		g_ClientSavedSolidType[this._client] = 2; // SOLID_BBOX
 	}
 }
 
@@ -958,6 +964,13 @@ void OnClientEnteredVehicle(int client, int vehicle)
 		return;
 
 	g_ClientEnterTime[client] = GetGameTime();
+
+	// Save and disable driver collision so the player's hull never bumps or blocks steering
+	g_ClientSavedCollisionGroup[client] = GetEntProp(client, Prop_Send, "m_CollisionGroup");
+	g_ClientSavedSolidType[client] = GetEntProp(client, Prop_Send, "m_nSolidType");
+	SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_DEBRIS_TRIGGER);
+	SetEntProp(client, Prop_Send, "m_nSolidType", 0); // SOLID_NONE
+
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
 
 	// Disable client prediction for less jittery movement
@@ -988,6 +1001,11 @@ void OnClientLeftVehicle(int client, int vehicle)
 	{
 		Player(client).IsUsingHorn = false;
 		g_ClientEnterTime[client] = 0.0;
+
+		// Restore driver collision on exit
+		SetEntProp(client, Prop_Send, "m_CollisionGroup", g_ClientSavedCollisionGroup[client]);
+		SetEntProp(client, Prop_Send, "m_nSolidType", g_ClientSavedSolidType[client]);
+
 		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", true);
 
 		if (g_ClientHiddenInVehicle[client])
@@ -1015,10 +1033,8 @@ bool EnterVehicleInstant(int client, int vehicle)
 			g_ClientEnterTime[client] = GetGameTime();
 			OnClientEnteredVehicle(client, vehicle);
 
-			// Snap the driver's view where the vehicle is facing
-			float origin[3], angles[3];
-			if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
-				TeleportEntity(client, .angles = angles);
+			// Do not snap angles using GetAttachmentLocal (it returns model-local angles rotated 90 deg on HL2 buggies).
+			// Let the engine handle the driver's camera orientation naturally.
 
 			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
 			return true;
