@@ -367,7 +367,7 @@ Processing BuildMessage(const int[] props, int propsCount, ArrayList params) {
 }
 
 void RenderEngineCtx(const int[] props, int propsCount, ArrayList params) {
-    static const int compile;
+    static const int compile = 0;
     
     char szMessage[MESSAGE_LENGTH];
     params.GetString(compile, SZ(szMessage));

@@ -55,7 +55,7 @@ stock int BreakPoint(int iBindType, char[] szValue)
 */
 stock int stock_NewMessage(ArrayList a, int s, int r, const char[] t, const char[] m, char[] ind, int l) {
     static const int propsCount = 2;
-    static const int rw;
+    static const int rw = 0;
 
     int[] props = new int[propsCount]
     props[0] = s;
