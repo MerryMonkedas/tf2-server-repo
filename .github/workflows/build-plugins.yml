@@ -61,8 +61,7 @@ jobs:
             echo "::endgroup::"
           done < <(
             find addons/sourcemod/scripting \
-              -path 'addons/sourcemod/scripting/tf2sb' -prune -o \
-              -type f -name '*.sp' -print0 | sort -z
+              -maxdepth 1 -type f -name '*.sp' -print0 | sort -z
           )
 
           if [ "$found" -eq 0 ]; then
