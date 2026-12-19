@@ -12,7 +12,7 @@
 #tryinclude <ccprocessor>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.0"
+#define PLUGIN_VERSION "0.4.1"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
@@ -83,7 +83,7 @@ public Plugin myinfo =
 {
 	name = "TF2 Server Styles & Tag Menu",
 	author = "Dylan & Assistant",
-	description = "100-color family-grouped hex menu, personal tags, staff policy, impersonation filter, and ccprocessor integration",
+	description = "100-color family-grouped hex menu, VIP+ personal tags, staff policy, impersonation filter, and ccprocessor integration",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -153,15 +153,15 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_textcolor", Command_ChatColorMenu, "Open the chat text color picker");
 	RegConsoleCmd("sm_textcolour", Command_ChatColorMenu, "Open the chat text color picker");
 
-	// Personal Tag & Tag Color Commands
-	RegConsoleCmd("sm_tag", Command_SetCustomTag, "Set your personal chat tag (or 'clear' to remove)");
+	// Personal Tag & Tag Color Commands (VIP+ gated inside handlers for friendly feedback)
+	RegConsoleCmd("sm_tag", Command_SetCustomTag, "Set your personal chat tag (VIP+ only)");
 	RegConsoleCmd("sm_tags", Command_TagMenu, "Open the personal tag & staff policy menu");
 	RegConsoleCmd("sm_tagmenu", Command_TagMenu, "Open the personal tag & staff policy menu");
-	RegConsoleCmd("sm_customtag", Command_SetCustomTag, "Set your personal chat tag");
-	RegConsoleCmd("sm_tagcolor", Command_TagColorMenu, "Open the personal tag color picker");
-	RegConsoleCmd("sm_tagcolour", Command_TagColorMenu, "Open the personal tag color picker");
-	RegConsoleCmd("sm_tagcolors", Command_TagColorMenu, "Open the personal tag color picker");
-	RegConsoleCmd("sm_tagcolours", Command_TagColorMenu, "Open the personal tag color picker");
+	RegConsoleCmd("sm_customtag", Command_SetCustomTag, "Set your personal chat tag (VIP+ only)");
+	RegConsoleCmd("sm_tagcolor", Command_TagColorMenu, "Open the personal tag color picker (VIP+ only)");
+	RegConsoleCmd("sm_tagcolour", Command_TagColorMenu, "Open the personal tag color picker (VIP+ only)");
+	RegConsoleCmd("sm_tagcolors", Command_TagColorMenu, "Open the personal tag color picker (VIP+ only)");
+	RegConsoleCmd("sm_tagcolours", Command_TagColorMenu, "Open the personal tag color picker (VIP+ only)");
 
 	// Swatch preview command
 	RegConsoleCmd("sm_swatches", Command_ShowSwatches, "Print sample color swatches in chat");
@@ -287,6 +287,21 @@ bool IsStaffClient(int client)
 	return (GetAdminFlag(admin, Admin_Root) || GetAdminFlag(admin, Admin_Ban));
 }
 
+bool CanUseCustomTag(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return false;
+
+	AdminId admin = GetUserAdmin(client);
+	if (admin == INVALID_ADMIN_ID)
+		return false;
+
+	return (GetAdminFlag(admin, Admin_Root)
+		|| GetAdminFlag(admin, Admin_Ban)
+		|| GetAdminFlag(admin, Admin_Reservation)
+		|| GetAdminFlag(admin, Admin_Custom1));
+}
+
 bool IsTagImpersonation(const char[] tag, int client)
 {
 	if (IsStaffClient(client))
@@ -349,7 +364,7 @@ void LoadClientStyleCookies(int client)
 	}
 
 	GetClientCookie(client, g_hCookieCustomTag, g_sCustomTag[client], sizeof(g_sCustomTag[]));
-	if (g_sCustomTag[client][0] != '\0' && IsTagImpersonation(g_sCustomTag[client], client))
+	if (g_sCustomTag[client][0] != '\0' && (!CanUseCustomTag(client) || IsTagImpersonation(g_sCustomTag[client], client)))
 	{
 		g_sCustomTag[client][0] = '\0';
 	}
@@ -368,6 +383,11 @@ void LoadClientStyleCookies(int client)
 		{
 			g_iTagDisplayMode[client] = view_as<TagDisplayMode>(rawMode);
 		}
+	}
+
+	if (!CanUseCustomTag(client) && (g_iTagDisplayMode[client] == TagMode_CustomOnly || g_iTagDisplayMode[client] == TagMode_Both))
+	{
+		g_iTagDisplayMode[client] = TagMode_RoleOnly;
 	}
 }
 
@@ -443,6 +463,12 @@ public Action Command_TagColorMenu(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
+	if (!CanUseCustomTag(client))
+	{
+		PrintToChat(client, "%s Personal tag colors are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
 	DisplayFamilyMenu(client, TargetKind_Tag);
 	return Plugin_Handled;
 }
@@ -471,6 +497,12 @@ public Action Command_SetCustomTag(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
+	if (!CanUseCustomTag(client))
+	{
+		PrintToChat(client, "%s Personal tags are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+		return Plugin_Handled;
+	}
+
 	if (args < 1)
 	{
 		PrintToChat(client, "%s Usage: \x03!tag <text|clear>\x01 (max 16 chars) or open \x03!tagmenu\x01.", TAGS_PREFIX);
@@ -491,7 +523,7 @@ public Action Command_SetCustomTag(int client, int args)
 		return Plugin_Handled;
 	}
 
-	// Strip raw control bytes to prevent hex injection / formatting exploits
+	// Strip raw control bytes and bracket/brace characters to prevent injection/spoofing
 	char clean[24];
 	int j = 0;
 	for (int i = 0; input[i] != '\0' && j < sizeof(clean) - 1; i++)
@@ -557,7 +589,7 @@ void DisplayMainMenu(int client)
 
 	menu.AddItem("name_picker", "Name Color... (/namecolour)");
 	menu.AddItem("chat_picker", "Chat Text Color... (/chatcolour)");
-	menu.AddItem("tag_picker", "Personal Tag Color... (/tagcolour)");
+	menu.AddItem("tag_picker", CanUseCustomTag(client) ? "Personal Tag Color... (/tagcolour)" : "Personal Tag Color (VIP+ Only)", CanUseCustomTag(client) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("tag_menu", "Personal Tag & Staff Policy...");
 	menu.AddItem("swatches", "Print Color Swatches in Chat");
 	menu.AddItem("preview", "Send Live Chat Preview");
@@ -583,6 +615,12 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 		}
 		else if (StrEqual(info, "tag_picker"))
 		{
+			if (!CanUseCustomTag(param1))
+			{
+				PrintToChat(param1, "%s Personal tag colors are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+				DisplayMainMenu(param1);
+				return 0;
+			}
 			DisplayFamilyMenu(param1, TargetKind_Tag);
 		}
 		else if (StrEqual(info, "tag_menu"))
@@ -619,9 +657,10 @@ void DisplayTagMenu(int client)
 	Menu menu = new Menu(MenuHandler_TagMenu);
 	menu.ExitBackButton = true;
 
+	bool canCustom = CanUseCustomTag(client);
 	char tagModeLabel[48], currentTag[32];
 	GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
-	FormatEx(currentTag, sizeof(currentTag), "%s", g_sCustomTag[client][0] != '\0' ? g_sCustomTag[client] : "(none)");
+	FormatEx(currentTag, sizeof(currentTag), "%s", (canCustom && g_sCustomTag[client][0] != '\0') ? g_sCustomTag[client] : "(none)");
 
 	menu.SetTitle("Personal Tag & Staff Policy\nCustom Tag: [%s] (#%s)\nDisplay Mode: %s\n ",
 		currentTag, g_sCustomTagHex[client], tagModeLabel);
@@ -632,11 +671,11 @@ void DisplayTagMenu(int client)
 	FormatEx(vipLine, sizeof(vipLine), "Show VIP/Staff Flag: %s", g_bShowVipTag[client] ? "ON" : "OFF");
 
 	menu.AddItem("cycle_mode", modeLine);
-	menu.AddItem("tag_color", "Change Personal Tag Color...");
+	menu.AddItem("tag_color", canCustom ? "Change Personal Tag Color..." : "Personal Tag Color (VIP+ Only)", canCustom ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("toggle_role", roleLine);
 	menu.AddItem("toggle_vip", vipLine);
-	menu.AddItem("how_to", "How to set tag (!tag <text>)");
-	menu.AddItem("clear_tag", "Clear Personal Tag");
+	menu.AddItem("how_to", canCustom ? "How to set tag (!tag <text>)" : "Custom tags require VIP or above");
+	menu.AddItem("clear_tag", "Clear Personal Tag", canCustom ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
 	menu.Display(client, 30);
 }
@@ -650,8 +689,16 @@ public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int par
 
 		if (StrEqual(info, "cycle_mode"))
 		{
+			bool canCustom = CanUseCustomTag(param1);
 			int next = (view_as<int>(g_iTagDisplayMode[param1]) + 1) % 4;
-			g_iTagDisplayMode[param1] = view_as<TagDisplayMode>(next);
+			TagDisplayMode nextMode = view_as<TagDisplayMode>(next);
+
+			if (!canCustom && (nextMode == TagMode_CustomOnly || nextMode == TagMode_Both))
+			{
+				nextMode = TagMode_Off;
+			}
+
+			g_iTagDisplayMode[param1] = nextMode;
 			SaveClientStyleCookies(param1);
 			char label[48];
 			GetTagDisplayModeLabel(g_iTagDisplayMode[param1], label, sizeof(label));
@@ -661,6 +708,12 @@ public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int par
 		}
 		else if (StrEqual(info, "tag_color"))
 		{
+			if (!CanUseCustomTag(param1))
+			{
+				PrintToChat(param1, "%s Personal tag colors are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+				DisplayTagMenu(param1);
+				return 0;
+			}
 			DisplayFamilyMenu(param1, TargetKind_Tag);
 		}
 		else if (StrEqual(info, "toggle_role"))
@@ -679,7 +732,14 @@ public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int par
 		}
 		else if (StrEqual(info, "how_to"))
 		{
-			PrintToChat(param1, "%s Type \x03!tag MyTag\x01 in chat to set your personal tag (max 16 chars).", TAGS_PREFIX);
+			if (CanUseCustomTag(param1))
+			{
+				PrintToChat(param1, "%s Type \x03!tag MyTag\x01 in chat to set your personal tag (max 16 chars).", TAGS_PREFIX);
+			}
+			else
+			{
+				PrintToChat(param1, "%s Personal tags are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+			}
 			DisplayTagMenu(param1);
 		}
 		else if (StrEqual(info, "clear_tag"))
@@ -704,6 +764,12 @@ public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int par
 
 void DisplayFamilyMenu(int client, StyleTargetKind kind)
 {
+	if (kind == TargetKind_Tag && !CanUseCustomTag(client))
+	{
+		PrintToChat(client, "%s Personal tag colors are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+		return;
+	}
+
 	Menu menu = new Menu(MenuHandler_FamilyPicker);
 	menu.ExitBackButton = true;
 
@@ -769,7 +835,7 @@ public int MenuHandler_FamilyPicker(Menu menu, MenuAction action, int param1, in
 				strcopy(g_ChatStyle[param1].hexB, sizeof(g_ChatStyle[].hexB), "FFFFFF");
 				strcopy(g_ChatStyle[param1].name, sizeof(g_ChatStyle[].name), "Default");
 			}
-			else
+			else if (CanUseCustomTag(param1))
 			{
 				strcopy(g_sCustomTagHex[param1], sizeof(g_sCustomTagHex[]), "FFD700");
 			}
@@ -847,6 +913,12 @@ public int MenuHandler_TargetPicker(Menu menu, MenuAction action, int param1, in
 
 		if (kind == TargetKind_Tag)
 		{
+			if (!CanUseCustomTag(param1))
+			{
+				PrintToChat(param1, "%s Personal tag colors are restricted to \x03VIP and above\x01.", TAGS_PREFIX);
+				DisplayMainMenu(param1);
+				return 0;
+			}
 			strcopy(g_sCustomTagHex[param1], sizeof(g_sCustomTagHex[]), safeHex);
 		}
 		else
@@ -964,8 +1036,9 @@ void BuildCombinedPrefix(int client, char[] out, int maxlen)
 		}
 	}
 
+	bool canCustom = CanUseCustomTag(client);
 	char customTag[64] = "";
-	if (g_sCustomTag[client][0] != '\0')
+	if (canCustom && g_sCustomTag[client][0] != '\0')
 	{
 		char safeHex[STYLES_HEX_LEN];
 		Style_SanitizeHex(g_sCustomTagHex[client], safeHex, sizeof(safeHex), "FFD700");

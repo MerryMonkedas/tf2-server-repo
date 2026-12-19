@@ -179,7 +179,7 @@ stock void Style_ApplyHex(const char[] rawHex, const char[] text, char[] out, in
 stock void Style_GetModeRoleTag(int client, const char[] activeMode, char[] out, int maxlen, bool includeTeam = false, bool includeMode = false)
 {
 	out[0] = '\0';
-	#pragma unused client, activeMode, includeTeam, includeMode
+	#pragma unused client, activeMode, maxlen, includeTeam, includeMode
 }
 
 stock void Style_FormatChatLine(const char[] vipTag, const char[] roleTag, const char[] styledName, const char[] styledMsg, char[] out, int maxlen)
