@@ -30,10 +30,11 @@ jobs:
             cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
           fi
 
-      - name: Compile all .sp plugins (fail on warnings)
+      - name: Compile all .sp plugins and route modes to disabled/modes
         run: |
           set -uo pipefail
-          mkdir -p dist/plugins
+          rm -rf dist/plugins
+          mkdir -p dist/plugins/disabled/modes
           SPCOMP="/tmp/sm/addons/sourcemod/scripting/spcomp"
           INC_DIR="/tmp/sm/addons/sourcemod/scripting/include"
 
@@ -70,11 +71,24 @@ jobs:
             exit 1
           fi
 
+          # Move gamemode plugins into disabled/modes after compilation
+          shopt -s nullglob
+          mode_files=(
+            dist/plugins/deathrun.smx
+            dist/plugins/dodgeball.smx
+            dist/plugins/JailbreakFromScratch*.smx
+            dist/plugins/tf2x10.smx
+            dist/plugins/tfdb_*.smx
+          )
+          if [ "${#mode_files[@]}" -gt 0 ]; then
+            mv -f "${mode_files[@]}" dist/plugins/disabled/modes/
+          fi
+
       - name: Upload compiled artifact
         uses: actions/upload-artifact@v7
         with:
           name: smx-plugins
-          path: dist/plugins/*.smx
+          path: dist/plugins/**/*.smx
           if-no-files-found: error
 
       - name: Deploy compiled .smx to Pterodactyl SFTP
@@ -96,9 +110,19 @@ jobs:
           -mkdir tf/addons
           -mkdir tf/addons/sourcemod
           -mkdir tf/addons/sourcemod/plugins
-          cd tf/addons/sourcemod/plugins
-          put -r dist/plugins/*.smx
+          -mkdir tf/addons/sourcemod/plugins/disabled
+          -mkdir tf/addons/sourcemod/plugins/disabled/modes
           EOF
+
+          for smx in dist/plugins/*.smx; do
+            [ -e "$smx" ] || continue
+            printf 'put "%s" "tf/addons/sourcemod/plugins/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+          done
+
+          for smx in dist/plugins/disabled/modes/*.smx; do
+            [ -e "$smx" ] || continue
+            printf 'put "%s" "tf/addons/sourcemod/plugins/disabled/modes/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+          done
 
           sftp -b /tmp/sftp_batch \
             -i ~/.ssh/id_deploy \
@@ -113,4 +137,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/plugins/*.smx
+          files: dist/plugins
