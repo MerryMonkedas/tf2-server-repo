@@ -531,7 +531,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
 	if (vehicle != -1)
 	{
-		// Enforce non-solid driver state per-tick while seated so TF2 never resets it and bumps the car
+		// Keep driver parented to the vehicle and non-solid so TF2 never detaches or bumps the car
+		if (GetEntPropEnt(client, Prop_Data, "m_hParent") != vehicle)
+			AttachClientToVehicleSeat(client, vehicle);
 		if (GetEntProp(client, Prop_Send, "m_nSolidType") != 0)
 			SetEntProp(client, Prop_Send, "m_nSolidType", 0);
 		int solidFlags = GetEntProp(client, Prop_Send, "m_usSolidFlags");
@@ -983,21 +985,18 @@ void LocalToWorldVector(const float localVec[3], const float fwd[3], const float
 	worldVec[2] = localVec[0] * fwd[2] - localVec[1] * right[2] + localVec[2] * up[2];
 }
 
-void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float eyeAngles[3])
+void GetVehicleEyeAngles(int vehicle, float eyeAngles[3])
 {
-	float vehOrigin[3], vehAngles[3];
-	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
+	float vehAngles[3];
 	GetEntPropVector(vehicle, Prop_Data, "m_angAbsRotation", vehAngles);
 
-	float fwd[3], right[3], up[3];
-	GetAngleVectors(vehAngles, fwd, right, up);
-
-	float localOrigin[3], localAngles[3], worldOffset[3];
+	float localOrigin[3], localAngles[3];
 	int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
-	bool hasEyes = attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles);
-
-	if (hasEyes)
+	if (attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles))
 	{
+		float fwd[3], right[3], up[3];
+		GetAngleVectors(vehAngles, fwd, right, up);
+
 		float attLocalFwd[3], worldFwd[3];
 		GetAngleVectors(localAngles, attLocalFwd, NULL_VECTOR, NULL_VECTOR);
 		LocalToWorldVector(attLocalFwd, fwd, right, up, worldFwd);
@@ -1011,26 +1010,44 @@ void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float
 		eyeAngles[1] += 90.0;
 		eyeAngles[2] = 0.0;
 	}
+}
+
+void GetVehicleLocalSeatOrigin(int vehicle, int client, float localSeatOrigin[3])
+{
+	float localOrigin[3], localAngles[3];
+	int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
+	if (attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles))
+	{
+		float viewOffset[3];
+		GetEntPropVector(client, Prop_Data, "m_vecViewOffset", viewOffset);
+
+		localSeatOrigin[0] = localOrigin[0];
+		localSeatOrigin[1] = localOrigin[1];
+		localSeatOrigin[2] = localOrigin[2] - viewOffset[2];
+		return;
+	}
 
 	int attFeet = LookupEntityAttachment(vehicle, "vehicle_feet_passenger0");
 	if (attFeet > 0 && SDKCall_GetAttachmentLocal(vehicle, attFeet, localOrigin, localAngles))
 	{
-		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
-		AddVectors(vehOrigin, worldOffset, seatOrigin);
+		localSeatOrigin = localOrigin;
+		return;
 	}
-	else if (hasEyes)
-	{
-		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
-		AddVectors(vehOrigin, worldOffset, seatOrigin);
 
-		float viewOffset[3];
-		GetEntPropVector(client, Prop_Data, "m_vecViewOffset", viewOffset);
-		seatOrigin[2] -= viewOffset[2];
-	}
-	else
+	localSeatOrigin = view_as<float>({0.0, 0.0, 0.0});
+}
+
+void AttachClientToVehicleSeat(int client, int vehicle)
+{
+	if (GetEntPropEnt(client, Prop_Data, "m_hParent") != vehicle)
 	{
-		seatOrigin = vehOrigin;
+		SetVariantString("!activator");
+		AcceptEntityInput(client, "SetParent", vehicle);
 	}
+
+	float localSeatOrigin[3];
+	GetVehicleLocalSeatOrigin(vehicle, client, localSeatOrigin);
+	SetEntPropVector(client, Prop_Send, "m_vecOrigin", localSeatOrigin);
 }
 
 void SaveClientPreVehicleState(int client)
@@ -1057,17 +1074,11 @@ public void Frame_FixVehicleCamera(int userid)
 	if (vehicle == -1)
 		return;
 
-	float seatOrigin[3], eyeAngles[3];
-	GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
-	TeleportEntity(client, seatOrigin, eyeAngles, NULL_VECTOR);
+	AttachClientToVehicleSeat(client, vehicle);
 
-	float actualOrigin[3];
-	GetClientAbsOrigin(client, actualOrigin);
-	int parent = GetEntPropEnt(client, Prop_Data, "m_hParent");
-	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) eyeAng=(%.1f, %.1f, %.1f)",
-		client, vehicle, parent, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2], eyeAngles[0], eyeAngles[1], eyeAngles[2]);
-	PrintToConsole(client, "[Vehicles] Frame_FixVehicleCamera veh=%d parent=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) eyeAng=(%.1f, %.1f, %.1f)",
-		vehicle, parent, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2], eyeAngles[0], eyeAngles[1], eyeAngles[2]);
+	float eyeAngles[3];
+	GetVehicleEyeAngles(vehicle, eyeAngles);
+	TeleportEntity(client, NULL_VECTOR, eyeAngles, NULL_VECTOR);
 }
 
 void OnClientEnteredVehicle(int client, int vehicle)
@@ -1087,19 +1098,11 @@ void OnClientEnteredVehicle(int client, int vehicle)
 	{
 		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", client);
 
-		float seatOrigin[3], eyeAngles[3];
-		GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
-		TeleportEntity(client, seatOrigin, eyeAngles, view_as<float>({0.0, 0.0, 0.0}));
+		AttachClientToVehicleSeat(client, vehicle);
 
-		int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
-		int attFeet = LookupEntityAttachment(vehicle, "vehicle_feet_passenger0");
-		int parent = GetEntPropEnt(client, Prop_Data, "m_hParent");
-		float actualOrigin[3];
-		GetClientAbsOrigin(client, actualOrigin);
-		LogMessage("[Vehicles] OnClientEnteredVehicle client=%d veh=%d parent=%d attEyes=%d attFeet=%d sdkAtt=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f)",
-			client, vehicle, parent, attEyes, attFeet, g_SDKCallGetAttachmentLocal != null, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2]);
-		PrintToConsole(client, "[Vehicles] OnClientEnteredVehicle veh=%d parent=%d attEyes=%d attFeet=%d sdkAtt=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f)",
-			vehicle, parent, attEyes, attFeet, g_SDKCallGetAttachmentLocal != null, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2]);
+		float eyeAngles[3];
+		GetVehicleEyeAngles(vehicle, eyeAngles);
+		TeleportEntity(client, NULL_VECTOR, eyeAngles, view_as<float>({0.0, 0.0, 0.0}));
 	}
 
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
@@ -1138,7 +1141,10 @@ void OnClientLeftVehicle(int client, int vehicle)
 		Player(client).IsUsingHorn = false;
 		g_ClientEnterTime[client] = 0.0;
 
-		// Restore driver collision and movement on exit
+		// Clear parent if still attached, then restore driver collision and movement on exit
+		if (IsEntityVehicle(vehicle) && GetEntPropEnt(client, Prop_Data, "m_hParent") == vehicle)
+			AcceptEntityInput(client, "ClearParent");
+
 		SetEntProp(client, Prop_Send, "m_CollisionGroup", g_ClientSavedCollisionGroup[client]);
 		SetEntProp(client, Prop_Send, "m_nSolidType", g_ClientSavedSolidType[client]);
 		SetEntProp(client, Prop_Send, "m_usSolidFlags", g_ClientSavedSolidFlags[client]);
