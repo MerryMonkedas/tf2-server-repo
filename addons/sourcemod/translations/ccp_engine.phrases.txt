@@ -8,8 +8,8 @@
         // {2} message
         // {3} location
 
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
     }
 
     "#Game_Chat_Public"
@@ -18,8 +18,8 @@
         // {2} message
         // {3} location
 
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
     }
 
     // Username was changed
@@ -36,26 +36,26 @@
     // Templates: RadioText
     "#Cstrike_TitlesTXT_Game_radio"
     {
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
     }
 
     "#Game_radio"
     {
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
     }
 
     "#Game_radio_location"
     {
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
     }
 
     "#Game_Chat_Radio"
     {
-        "ru"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{STATUSCO}{STATUS} {TEAMCO}{TEAM} {PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
+        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"   
     }
 
     // Templates ALL: TextMsg && SayText

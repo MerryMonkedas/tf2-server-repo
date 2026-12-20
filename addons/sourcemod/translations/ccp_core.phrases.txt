@@ -36,25 +36,25 @@
     // Status: Alive
     "DEF_STATUS_A"
     {
-        "ru"                "•"
-        "en"                "•"
-        "pl"                "•"
+        "ru"                ""
+        "en"                ""
+        "pl"                ""
     }
 
     // Status: Died
     "DEF_STATUS_D"
     {
-        "ru"                "•"
-        "en"                "•"
-        "pl"                "•"
+        "ru"                ""
+        "en"                ""
+        "pl"                ""
     }
 
     // Status: Server
     "DEF_STATUS_D_S"
     {
-        "ru"                "•"
-        "en"                "•"
-        "pl"                "•"
+        "ru"                ""
+        "en"                ""
+        "pl"                ""
     }
 
     // ---------- Team colors: {BIND_TEAM_CO} --------- //
@@ -209,25 +209,25 @@
         // if team is Blue
         "DEF_TEAM_STP_B"
         {
-            "ru"                "(BLU)"
-            "en"                "(BLU)"
-            "pl"                "(BLU)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // if team is Red
         "DEF_TEAM_STP_R"
         {
-            "ru"                "(RED)"
-            "en"                "(RED)"
-            "pl"                "(RED)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // if team is Spectator
         "DEF_TEAM_STP_S"
         {
-            "ru"                "(SPEC)"
-            "en"                "(SPEC)"
-            "pl"                "(SPEC)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // ------ Public chat: (STA) ----- //
@@ -235,25 +235,25 @@
         // if team is Blue
         "DEF_TEAM_STA_B"
         {
-            "ru"                "(BLU)"
-            "en"                "(BLU)"
-            "pl"                "(BLU)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // if team is Red
         "DEF_TEAM_STA_R"
         {
-            "ru"                "(RED)"
-            "en"                "(RED)"
-            "pl"                "(RED)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // if team is Spectator
         "DEF_TEAM_STA_S"
         {
-            "ru"                "(SPEC)"
-            "en"                "(SPEC)"
-            "pl"                "(SPEC)"
+            "ru"                ""
+            "en"                ""
+            "pl"                ""
         }
 
         // ------ Radio chat: (RT) ----- //

@@ -12,7 +12,7 @@
 #tryinclude <ccprocessor>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.1"
+#define PLUGIN_VERSION "0.4.2"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
@@ -32,6 +32,7 @@ enum TagDisplayMode
 
 bool g_bHasServerCore = false;
 bool g_bHasCCP = false;
+bool g_bAdminChecked[MAXPLAYERS + 1];
 
 StylePreset g_NameStyle[MAXPLAYERS + 1];
 StylePreset g_ChatStyle[MAXPLAYERS + 1];
@@ -241,6 +242,15 @@ public void OnClientCookiesCached(int client)
 	}
 }
 
+public void OnClientPostAdminCheck(int client)
+{
+	g_bAdminChecked[client] = true;
+	if (IsClientInGame(client) && AreClientCookiesCached(client))
+	{
+		LoadClientStyleCookies(client);
+	}
+}
+
 public void OnClientDisconnect(int client)
 {
 	ResetClientDefaults(client);
@@ -248,6 +258,7 @@ public void OnClientDisconnect(int client)
 
 void ResetClientDefaults(int client)
 {
+	g_bAdminChecked[client] = false;
 	strcopy(g_NameStyle[client].name, sizeof(g_NameStyle[].name), "Default");
 	g_NameStyle[client].mode = StyleMode_Default;
 	strcopy(g_NameStyle[client].hexA, sizeof(g_NameStyle[].hexA), "FFFFFF");
@@ -364,7 +375,7 @@ void LoadClientStyleCookies(int client)
 	}
 
 	GetClientCookie(client, g_hCookieCustomTag, g_sCustomTag[client], sizeof(g_sCustomTag[]));
-	if (g_sCustomTag[client][0] != '\0' && (!CanUseCustomTag(client) || IsTagImpersonation(g_sCustomTag[client], client)))
+	if (g_sCustomTag[client][0] != '\0' && g_bAdminChecked[client] && (!CanUseCustomTag(client) || IsTagImpersonation(g_sCustomTag[client], client)))
 	{
 		g_sCustomTag[client][0] = '\0';
 	}
@@ -385,7 +396,7 @@ void LoadClientStyleCookies(int client)
 		}
 	}
 
-	if (!CanUseCustomTag(client) && (g_iTagDisplayMode[client] == TagMode_CustomOnly || g_iTagDisplayMode[client] == TagMode_Both))
+	if (g_bAdminChecked[client] && !CanUseCustomTag(client) && (g_iTagDisplayMode[client] == TagMode_CustomOnly || g_iTagDisplayMode[client] == TagMode_Both))
 	{
 		g_iTagDisplayMode[client] = TagMode_RoleOnly;
 	}
