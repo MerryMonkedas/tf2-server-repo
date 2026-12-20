@@ -110,7 +110,7 @@ public OnPluginStart()
 	HookConVarChange(g_hDisabledWeapons, CvarChange_DisabledWeapons);
 	HookConVarChange(g_hMvM, CvarChange_MvMCash);
 
-	RegAdminCmd("sm_aia", Command_SetAIA, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) - Usage: sm_aia \"target\" \"1/0\"");
+	RegConsoleCmd("sm_aia", Command_SetAIA, "Give Advanced Infinite Ammo to the target(s) - Usage: sm_aia \"target\" \"1/0\"");
 	RegAdminCmd("sm_aia2", Command_SetAIATimed, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time - Usage: sm_aia2 \"target\" \"time(in seconds)\"");
 	RegAdminCmd("sm_aia3", Command_SetAIAAlternate, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s), but works opposite to your sm_aia_ammoonly cvar - Usage: sm_aia3 \"target\" \"1/0\"");
 	RegAdminCmd("sm_aia4", Command_SetAIATimedAlternate, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time, but works opposite to your sm_aia_ammoonly cvar - Usage: sm_aia4 \"target\" \"time(in seconds)\"");
@@ -417,7 +417,7 @@ public Action:Command_SetAIASelf(client, args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	new bool:allowed = CheckCommandAccess(client, "sm_aia", ADMFLAG_SLAY);
+	new bool:allowed = CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_SLAY);
 	#if defined _server_core_included
 	if (!allowed && LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available && Core_IsLowPopActive())
 	{
@@ -449,6 +449,17 @@ public Action:Command_SetAIASelf(client, args)
 
 public Action:Command_SetAIA(client, args)
 {
+	if (args == 0)
+	{
+		return Command_SetAIASelf(client, args);
+	}
+
+	if (client > 0 && !CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_SLAY))
+	{
+		ReplyToCommand(client, "[SM] You do not have access to this command.");
+		return Plugin_Handled;
+	}
+
 	switch(args)
 	{
 		case 0:

@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.2"
+#define PLUGIN_VERSION "0.3.3"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -53,6 +53,7 @@ bool g_bRegenMode[MAXPLAYERS + 1];
 float g_fLastFriendlyToggle[MAXPLAYERS + 1];
 float g_fLastRespawnMe[MAXPLAYERS + 1];
 float g_fLastYeet[MAXPLAYERS + 1];
+float g_fLastSpawnBounceNotice[MAXPLAYERS + 1];
 int g_iRainbowStep[MAXPLAYERS + 1];
 
 int g_iMenuTargetUserId[MAXPLAYERS + 1];
@@ -166,8 +167,8 @@ public void OnPluginStart()
 
 	RegAdminCmd("sm_grapple", Command_AdminGrapple, ADMFLAG_GENERIC, "Toggle or set grappling hooks: sm_grapple [0|1|toggle]");
 	RegAdminCmd("sm_x10", Command_AdminX10, ADMFLAG_GENERIC, "Toggle or set x10: sm_x10 [0|1|toggle]");
-	RegAdminCmd("sm_god", Command_God, ADMFLAG_GENERIC, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
-	RegAdminCmd("sm_buddha", Command_Buddha, ADMFLAG_GENERIC, "Toggle or set buddha mode on self or target(s): sm_buddha [target] [0|1|toggle]");
+	RegConsoleCmd("sm_god", Command_God, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
+	RegConsoleCmd("sm_buddha", Command_Buddha, "Toggle or set buddha mode on self or target(s): sm_buddha [target] [0|1|toggle]");
 	RegAdminCmd("sm_hp", Command_HP, ADMFLAG_GENERIC, "Give or set player health: sm_hp <target> <amount> [seconds] [exact=0|1]");
 	RegAdminCmd("sm_corestatus", Command_CoreStatus, ADMFLAG_GENERIC, "Show active mode, map, grapple, and x10 status");
 
@@ -482,6 +483,7 @@ public void OnClientDisconnect(int client)
 	g_fLastFriendlyToggle[client] = 0.0;
 	g_fLastRespawnMe[client] = 0.0;
 	g_fLastYeet[client] = 0.0;
+	g_fLastSpawnBounceNotice[client] = 0.0;
 	g_iMenuTargetUserId[client] = 0;
 
 	RequestFrame(Frame_EvaluateLowPop);
@@ -1320,6 +1322,18 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 
 public Action Command_God(int client, int args)
 {
+	if (args == 0 && g_bLowPopFreedomActive && IsValidHumanOrBot(client))
+	{
+		ApplyGodToPattern(client, "@me", "toggle");
+		return Plugin_Handled;
+	}
+
+	if (client > 0 && !CheckCommandAccess(client, "sm_god", ADMFLAG_ROOT))
+	{
+		ReplyToCommand(client, "%s God mode is only available to admins or during low-pop (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
+		return Plugin_Handled;
+	}
+
 	char targetArg[MAX_TARGET_LENGTH], stateArg[16];
 	if (!ResolveTargetArgOrSelf(client, args, targetArg, sizeof(targetArg), stateArg, sizeof(stateArg), "toggle"))
 		return Plugin_Handled;
@@ -1330,6 +1344,18 @@ public Action Command_God(int client, int args)
 
 public Action Command_Buddha(int client, int args)
 {
+	if (args == 0 && g_bLowPopFreedomActive && IsValidHumanOrBot(client))
+	{
+		ApplyBuddhaToPattern(client, "@me", "toggle");
+		return Plugin_Handled;
+	}
+
+	if (client > 0 && !CheckCommandAccess(client, "sm_buddha", ADMFLAG_ROOT))
+	{
+		ReplyToCommand(client, "%s Buddha mode is only available to admins or during low-pop (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
+		return Plugin_Handled;
+	}
+
 	char targetArg[MAX_TARGET_LENGTH], stateArg[16];
 	if (!ResolveTargetArgOrSelf(client, args, targetArg, sizeof(targetArg), stateArg, sizeof(stateArg), "toggle"))
 		return Plugin_Handled;
@@ -1431,8 +1457,38 @@ public Action Hook_RespawnRoomTouch(int room, int other)
 	int clientTeam = GetClientTeam(other);
 	if (roomTeam > 1 && clientTeam > 1 && roomTeam != clientTeam)
 	{
-		SetEntityMoveType(other, MOVETYPE_WALK);
-		PrintToChat(other, "%s Noclip is disabled inside enemy spawn rooms.", CORE_TAG);
+		float mins[3], maxs[3], roomOrigin[3], roomCenter[3], clientPos[3], pushDir[3], newPos[3], vel[3];
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+		GetEntPropVector(room, Prop_Data, "m_vecAbsOrigin", roomOrigin);
+		roomCenter[0] = roomOrigin[0] + (mins[0] + maxs[0]) * 0.5;
+		roomCenter[1] = roomOrigin[1] + (mins[1] + maxs[1]) * 0.5;
+		roomCenter[2] = roomOrigin[2] + (mins[2] + maxs[2]) * 0.5;
+
+		GetClientAbsOrigin(other, clientPos);
+		SubtractVectors(clientPos, roomCenter, pushDir);
+		pushDir[2] = 0.0;
+		if (GetVectorLength(pushDir, true) < 1.0)
+		{
+			pushDir[0] = 1.0;
+			pushDir[1] = 0.0;
+		}
+		NormalizeVector(pushDir, pushDir);
+
+		newPos[0] = clientPos[0] + pushDir[0] * 48.0;
+		newPos[1] = clientPos[1] + pushDir[1] * 48.0;
+		newPos[2] = clientPos[2];
+		vel[0] = pushDir[0] * 400.0;
+		vel[1] = pushDir[1] * 400.0;
+		vel[2] = 0.0;
+		TeleportEntity(other, newPos, NULL_VECTOR, vel);
+
+		float now = GetGameTime();
+		if (now - g_fLastSpawnBounceNotice[other] >= 0.75)
+		{
+			g_fLastSpawnBounceNotice[other] = now;
+			PrintToChat(other, "%s You cannot noclip into enemy spawn rooms.", CORE_TAG);
+		}
 	}
 
 	return Plugin_Continue;
@@ -1474,6 +1530,16 @@ void EvaluateLowPopFreedom(bool announce)
 	{
 		if (!isSandboxMode && cvSbox != null) cvSbox.SetInt(1);
 		if (cvVeh != null) cvVeh.SetInt(0);
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsValidHumanOrBot(i))
+			{
+				if (!CheckCommandAccess(i, "sm_god", ADMFLAG_ROOT))
+					g_bGodMode[i] = false;
+				if (!CheckCommandAccess(i, "sm_buddha", ADMFLAG_ROOT))
+					g_bBuddhaMode[i] = false;
+			}
+		}
 		if (announce && humans >= threshold && threshold > 0)
 			PrintToChatAll("%s Low-pop freedom \x03DISABLED\x01 (%d+ players): restored standard permissions.", CORE_TAG, threshold);
 	}
