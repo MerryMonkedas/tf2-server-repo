@@ -53,6 +53,7 @@ bool g_bRtvVoted[MAXPLAYERS + 1];
 int g_iRtvVotes = 0;
 int g_iStage1WinningMode = -1;
 int g_iRoundsPlayed = 0;
+int g_iExtendsUsed = 0;
 
 ConVar g_cvDefaultMode;
 ConVar g_cvRtvNeeded;
@@ -62,6 +63,8 @@ ConVar g_cvEndVoteTime;
 ConVar g_cvVoteDuration;
 ConVar g_cvBossChance;
 ConVar g_cvBossDelay;
+ConVar g_cvExtendTime;
+ConVar g_cvExtendMax;
 
 bool g_bBotCheatsPendingRestore = false;
 int g_iOrigSvCheats = 0;
@@ -79,6 +82,8 @@ public void OnPluginStart()
 	g_cvVoteDuration = CreateConVar("sm_multimode_vote_duration", "20", "Seconds each vote stage stays open", _, true, 5.0, true, 60.0);
 	g_cvBossChance = CreateConVar("sm_multimode_boss_chance", "0.01", "Chance to trigger rare Boss Fight event instead of voting (0.01 = 1/100)", _, true, 0.0, true, 1.0);
 	g_cvBossDelay = CreateConVar("sm_multimode_boss_delay", "4.0", "Seconds to show BOSS FIGHT INCOMING fade before changing map", _, true, 1.0, true, 30.0);
+	g_cvExtendTime = CreateConVar("sm_multimode_extend_time", "15", "Minutes added to mp_timelimit when Extend Map wins", _, true, 1.0, true, 120.0);
+	g_cvExtendMax = CreateConVar("sm_multimode_extend_max", "3", "Maximum map extensions per map (0 = unlimited)", _, true, 0.0);
 
 	g_Modes = new ArrayList(sizeof(GamemodeInfo));
 	g_LoadedModePlugins = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
@@ -118,6 +123,7 @@ public void OnMapStart()
 	g_bVoteCompletedThisMap = false;
 	g_bRtvChangePending = false;
 	g_bBossEventPending = false;
+	g_iExtendsUsed = 0;
 	g_iStage1WinningMode = -1;
 	g_iRoundsPlayed = 0;
 	g_iRtvVotes = 0;
@@ -1041,6 +1047,26 @@ void StartGamemodeVote()
 	vote.SetTitle("Stage 1/2: Vote Next Gamemode");
 	vote.ExitButton = false;
 
+	int activeIdx = FindActiveModeIndex();
+	if (activeIdx != -1)
+	{
+		if (CanExtendMap())
+		{
+			char extLabel[64];
+			FormatEx(extLabel, sizeof(extLabel), "Extend Current Map (+%d min)", g_cvExtendTime.IntValue);
+			vote.AddItem("__extend_map__", extLabel);
+		}
+
+		GamemodeInfo activeMode;
+		g_Modes.GetArray(activeIdx, activeMode, sizeof(activeMode));
+		if (activeMode.enabled && activeMode.mapNames.Length > 0)
+		{
+			char modeLabel[96];
+			FormatEx(modeLabel, sizeof(modeLabel), "Extend Current Gamemode (%s)", activeMode.name);
+			vote.AddItem("__extend_mode__", modeLabel);
+		}
+	}
+
 	for (int i = 0; i < candidates.Length; i++)
 	{
 		int idx = candidates.Get(i);
@@ -1059,8 +1085,29 @@ public int MenuHandler_Stage1Vote(Menu menu, MenuAction action, int param1, int 
 {
 	if (action == MenuAction_VoteEnd)
 	{
-		char info[16];
+		char info[32];
 		menu.GetItem(param1, info, sizeof(info));
+
+		if (StrEqual(info, "__extend_map__"))
+		{
+			ExtendCurrentMap();
+			return 0;
+		}
+
+		if (StrEqual(info, "__extend_mode__"))
+		{
+			int activeIdx = FindActiveModeIndex();
+			if (activeIdx != -1)
+			{
+				g_iStage1WinningMode = activeIdx;
+				GamemodeInfo activeMode;
+				g_Modes.GetArray(activeIdx, activeMode, sizeof(activeMode));
+				PrintToChatAll("\x04[MultiMode]\x01 Extending \x03%s\x01! Voting next map...", activeMode.name);
+				CreateTimer(1.5, Timer_StartStage2Vote, _, TIMER_FLAG_NO_MAPCHANGE);
+				return 0;
+			}
+		}
+
 		g_iStage1WinningMode = StringToInt(info);
 
 		GamemodeInfo mode;
@@ -1145,6 +1192,13 @@ void StartMapVoteForMode(int modeIdx)
 	vote.SetTitle("Stage 2/2: Vote Map (%s)", mode.name);
 	vote.ExitButton = false;
 
+	if (modeIdx == FindActiveModeIndex() && CanExtendMap())
+	{
+		char extLabel[64];
+		FormatEx(extLabel, sizeof(extLabel), "Extend Current Map (+%d min)", g_cvExtendTime.IntValue);
+		vote.AddItem("__extend_map__", extLabel);
+	}
+
 	int maxItems = (mode.mapsInVote > 0) ? mode.mapsInVote : 5;
 	for (int i = 0; i < mapIndices.Length && i < maxItems; i++)
 	{
@@ -1166,6 +1220,12 @@ public int MenuHandler_Stage2Vote(Menu menu, MenuAction action, int param1, int 
 		g_bVoteInProgress = false;
 		char mapName[PLATFORM_MAX_PATH];
 		menu.GetItem(param1, mapName, sizeof(mapName));
+
+		if (StrEqual(mapName, "__extend_map__"))
+		{
+			ExtendCurrentMap();
+			return 0;
+		}
 
 		GamemodeInfo mode;
 		g_Modes.GetArray(g_iStage1WinningMode, mode, sizeof(mode));
@@ -1567,4 +1627,42 @@ void LoadStateFile()
 		kv.GetString("pending_map", g_sPendingMap, sizeof(g_sPendingMap), "");
 	}
 	delete kv;
+}
+
+int FindActiveModeIndex()
+{
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (StrEqual(mode.id, g_sActiveMode, false))
+			return i;
+	}
+	return -1;
+}
+
+bool CanExtendMap()
+{
+	return (g_cvExtendMax.IntValue == 0 || g_iExtendsUsed < g_cvExtendMax.IntValue);
+}
+
+void ExtendCurrentMap()
+{
+	g_bVoteInProgress = false;
+	g_bRtvChangePending = false;
+	g_bVoteCompletedThisMap = false;
+	g_iRtvVotes = 0;
+	for (int i = 1; i <= MaxClients; i++) g_bRtvVoted[i] = false;
+
+	g_iExtendsUsed++;
+	int addMins = g_cvExtendTime.IntValue;
+
+	ConVar cvTimeLimit = FindConVar("mp_timelimit");
+	if (cvTimeLimit != null)
+	{
+		int current = cvTimeLimit.IntValue;
+		cvTimeLimit.SetInt((current > 0 ? current : 0) + addMins);
+	}
+
+	PrintToChatAll("\x04[MultiMode]\x01 Extending current map by \x03%d minutes\x01!", addMins);
 }
