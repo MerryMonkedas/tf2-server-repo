@@ -23,20 +23,26 @@
 #pragma semicolon 1
 #pragma newdecls required
 
-#undef REQUIRE_EXTENSIONS
+//#undef REQUIRE_EXTENSIONS
 #tryinclude <loadsoundscript>
-#define REQUIRE_EXTENSIONS
+//#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.3"
+#define PLUGIN_VERSION	"2.4.7"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
 #define VEHICLE_CLASSNAME	"prop_vehicle_driveable"
 
+#define COLLISION_GROUP_DEBRIS_TRIGGER	2
+#define COLLISION_GROUP_PLAYER			5
 #define COLLISION_GROUP_VEHICLE			7
+#define COLLISION_GROUP_IN_VEHICLE		10
 #define TFCOLLISION_GROUP_RESPAWNROOMS	25
 
 #define ACTIVITY_NOT_AVAILABLE	-1
+#define FSOLID_NOT_SOLID		(1 << 2)
+#define EF_NODRAW				(1 << 5)
+#define VEHICLE_ENTER_COOLDOWN	0.35
 
 enum PassengerRole
 {
@@ -62,11 +68,6 @@ ConVar vehicle_enable_entry_exit_anims;
 ConVar vehicle_enable_horns;
 
 DynamicHook g_DHookShouldCollide;
-DynamicHook g_DHookSetPassenger;
-DynamicHook g_DHookIsPassengerVisible;
-DynamicHook g_DHookHandlePassengerEntry;
-DynamicHook g_DHookGetExitAnimToUse;
-DynamicHook g_DHookGetInVehicle;
 DynamicHook g_DHookLeaveVehicle;
 
 Handle g_SDKCallVehicleSetupMove;
@@ -85,6 +86,12 @@ ArrayList g_ConVars;
 
 bool g_ClientInUse[MAXPLAYERS + 1];
 bool g_ClientIsUsingHorn[MAXPLAYERS + 1];
+bool g_ClientHiddenInVehicle[MAXPLAYERS + 1];
+float g_ClientEnterTime[MAXPLAYERS + 1];
+int g_ClientSavedCollisionGroup[MAXPLAYERS + 1];
+int g_ClientSavedSolidType[MAXPLAYERS + 1];
+int g_ClientSavedSolidFlags[MAXPLAYERS + 1];
+MoveType g_ClientSavedMoveType[MAXPLAYERS + 1];
 
 enum struct VehicleConfig
 {
@@ -256,6 +263,12 @@ methodmap Player
 	{
 		this.InUse = false;
 		this.IsUsingHorn = false;
+		g_ClientHiddenInVehicle[this._client] = false;
+		g_ClientEnterTime[this._client] = 0.0;
+		g_ClientSavedCollisionGroup[this._client] = COLLISION_GROUP_PLAYER;
+		g_ClientSavedSolidType[this._client] = 2; // SOLID_BBOX
+		g_ClientSavedSolidFlags[this._client] = 0;
+		g_ClientSavedMoveType[this._client] = MOVETYPE_WALK;
 	}
 }
 
@@ -287,15 +300,28 @@ methodmap Vehicle
 	{
 		public get()
 		{
-			if (this._listIndex != -1)
-				return g_VehicleProperties.Get(this._listIndex, VehicleProperties::owner);
+			int idx = this._listIndex;
+			if (idx != -1)
+			{
+				int serial = g_VehicleProperties.Get(idx, VehicleProperties::owner);
+				if (serial > 0)
+				{
+					int client = GetClientFromSerial(serial);
+					if (client > 0 && IsClientInGame(client))
+						return client;
+				}
+			}
 			
 			return -1;
 		}
 		public set(int value)
 		{
-			if (this._listIndex != -1)
-				g_VehicleProperties.Set(this._listIndex, value, VehicleProperties::owner);
+			int idx = this._listIndex;
+			if (idx != -1)
+			{
+				int serial = (value > 0 && value <= MaxClients && IsClientConnected(value)) ? GetClientSerial(value) : 0;
+				g_VehicleProperties.Set(idx, serial, VehicleProperties::owner);
+			}
 		}
 	}
 	
@@ -325,6 +351,9 @@ methodmap Vehicle
 	}
 };
 
+ConVar vehicle_public;
+ConVar vehicle_public_limit;
+
 public Plugin myinfo =
 {
 	name = "Driveable Vehicles",
@@ -350,10 +379,12 @@ public void OnPluginStart()
 	vehicle_passenger_damage_modifier = CreateConVar("vehicle_passenger_damage_modifier", "1.0", "Modifier of damage dealt to vehicle passengers.", _, true, 0.0);
 	vehicle_enable_entry_exit_anims = CreateConVar("vehicle_enable_entry_exit_anims", "0", "If set to 1, enables entry and exit animations.");
 	vehicle_enable_horns = CreateConVar("vehicle_enable_horns", "1", "If set to 1, enables vehicle horns.");
+	vehicle_public = CreateConVar("sm_vehicle_public", "0", "If set to 1, all players can spawn up to sm_vehicle_public_limit vehicles (for Sandbox).", _, true, 0.0, true, 1.0);
+	vehicle_public_limit = CreateConVar("sm_vehicle_public_limit", "1", "Maximum vehicles a regular player can own at once when sm_vehicle_public is 1.", _, true, 1.0);
 	
-	RegAdminCmd("sm_vehicle", ConCmd_OpenVehicleMenu, ADMFLAG_GENERIC, "Open vehicle menu");
-	RegAdminCmd("sm_vehicle_create", ConCmd_CreateVehicle, ADMFLAG_GENERIC, "Create new vehicle");
-	RegAdminCmd("sm_vehicle_removeaim", ConCmd_RemoveAimTargetVehicle, ADMFLAG_GENERIC, "Remove vehicle at crosshair");
+	RegAdminCmd("sm_vehicle", ConCmd_OpenVehicleMenu, 0, "Open vehicle menu");
+	RegAdminCmd("sm_vehicle_create", ConCmd_CreateVehicle, 0, "Create new vehicle");
+	RegAdminCmd("sm_vehicle_removeaim", ConCmd_RemoveAimTargetVehicle, 0, "Remove vehicle at crosshair");
 	RegAdminCmd("sm_vehicle_remove", ConCmd_RemovePlayerVehicles, ADMFLAG_GENERIC, "Remove player vehicles");
 	RegAdminCmd("sm_vehicle_removeall", ConCmd_RemoveAllVehicles, ADMFLAG_BAN, "Remove all vehicles");
 	RegAdminCmd("sm_vehicle_reload", ConCmd_ReloadVehicleConfig, ADMFLAG_CONFIG, "Reload vehicle configuration");
@@ -368,13 +399,22 @@ public void OnPluginStart()
 	if (!gamedata)
 		SetFailState("Could not find vehicles gamedata");
 	
-	CreateDynamicDetour(gamedata, "CPlayerMove::SetupMove", DHookCallback_SetupMovePre);
+	Address playerMoveInit = gamedata.GetMemSig("g_PlayerMove_Init");
+	if (playerMoveInit != Address_Null)
+	{
+		DynamicHook setupMoveHook = CreateDynamicHook(gamedata, "CPlayerMove::SetupMove_Virtual");
+		if (setupMoveHook)
+		{
+			int disp = LoadFromAddress(playerMoveInit + view_as<Address>(10), NumberType_Int32);
+			Address playerMove = playerMoveInit + view_as<Address>(14 + disp);
+			setupMoveHook.HookRaw(Hook_Pre, playerMove, DHookCallback_SetupMovePre);
+		}
+	}
+	else
+	{
+		CreateDynamicDetour(gamedata, "CPlayerMove::SetupMove", DHookCallback_SetupMovePre);
+	}
 	g_DHookShouldCollide = CreateDynamicHook(gamedata, "CGameRules::ShouldCollide");
-	g_DHookSetPassenger = CreateDynamicHook(gamedata, "CBaseServerVehicle::SetPassenger");
-	g_DHookIsPassengerVisible = CreateDynamicHook(gamedata, "CBaseServerVehicle::IsPassengerVisible");
-	g_DHookHandlePassengerEntry = CreateDynamicHook(gamedata, "CBaseServerVehicle::HandlePassengerEntry");
-	g_DHookGetExitAnimToUse = CreateDynamicHook(gamedata, "CBaseServerVehicle::GetExitAnimToUse");
-	g_DHookGetInVehicle = CreateDynamicHook(gamedata, "CBasePlayer::GetInVehicle");
 	g_DHookLeaveVehicle = CreateDynamicHook(gamedata, "CBasePlayer::LeaveVehicle");
 	
 	g_SDKCallVehicleSetupMove = PrepSDKCall_VehicleSetupMove(gamedata);
@@ -476,6 +516,7 @@ public void OnClientPutInServer(int client)
 {
 	DHookClient(client);
 	SDKHook(client, SDKHook_OnTakeDamage, SDKHookCB_Client_OnTakeDamage);
+	SDKHook(client, SDKHook_ShouldCollide, SDKHookCB_Client_ShouldCollide);
 	Player(client).Reset();
 }
 
@@ -488,10 +529,33 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		return Plugin_Changed;
 	}
 	
-	if (vehicle_enable_horns.BoolValue)
+	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+	if (vehicle != -1)
 	{
-		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
-		if (vehicle != -1)
+		// Keep driver parented to the vehicle and non-solid so TF2 never detaches or bumps the car
+		if (GetEntPropEnt(client, Prop_Data, "m_hParent") != vehicle)
+			AttachClientToVehicleSeat(client, vehicle);
+		if (GetEntProp(client, Prop_Send, "m_nSolidType") != 0)
+			SetEntProp(client, Prop_Send, "m_nSolidType", 0);
+		int solidFlags = GetEntProp(client, Prop_Send, "m_usSolidFlags");
+		if ((solidFlags & FSOLID_NOT_SOLID) == 0)
+			SetEntProp(client, Prop_Send, "m_usSolidFlags", solidFlags | FSOLID_NOT_SOLID);
+		if (GetEntProp(client, Prop_Send, "m_CollisionGroup") != COLLISION_GROUP_IN_VEHICLE)
+			SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_IN_VEHICLE);
+		if (GetEntityMoveType(client) != MOVETYPE_NONE)
+			SetEntityMoveType(client, MOVETYPE_NONE);
+		
+		// Prevent the same-tick IN_USE press from immediately ejecting the player after entering
+		if ((GetGameTime() - g_ClientEnterTime[client]) < VEHICLE_ENTER_COOLDOWN)
+		{
+			if (buttons & IN_USE)
+			{
+				buttons &= ~IN_USE;
+				return Plugin_Changed;
+			}
+		}
+		
+		if (vehicle_enable_horns.BoolValue)
 		{
 			VehicleConfig config;
 			if (GetConfigByVehicleEnt(vehicle, config) && config.horn_sound[0] != EOS)
@@ -537,8 +601,17 @@ public void OnEntityDestroyed(int entity)
 	
 	if (IsEntityVehicle(entity))
 	{
+		int driver = GetEntPropEnt(entity, Prop_Data, "m_hPlayer");
+		if (driver != -1)
+		{
+			OnClientLeftVehicle(driver, entity);
+		}
+
 		Vehicle(entity).Destroy();
-		SDKCall_HandleEntryExitFinish(GetServerVehicle(entity), true, true);
+		if (IsEntityClient(driver) && IsClientInGame(driver))
+		{
+			SDKCall_HandleEntryExitFinish(GetServerVehicle(entity), true, true);
+		}
 	}
 }
 
@@ -559,6 +632,8 @@ int CreateVehicle(VehicleConfig config, float origin[3], float angles[3], int ow
 int CreateVehicleNoSpawn(VehicleConfig config, float origin[3], float angles[3], int owner)
 {
 	int vehicle = CreateEntityByName(VEHICLE_CLASSNAME);
+	if (vehicle == -1)
+		return -1;
 	
 	char targetname[256];
 	Format(targetname, sizeof(targetname), "%s_%d", config.id, vehicle);
@@ -570,7 +645,8 @@ int CreateVehicleNoSpawn(VehicleConfig config, float origin[3], float angles[3],
 	DispatchKeyValueVector(vehicle, "origin", origin);
 	DispatchKeyValueVector(vehicle, "angles", angles);
 	
-	SetEntProp(vehicle, Prop_Data, "m_nSkin", config.skins.Get(GetRandomInt(0, config.skins.Length - 1)));
+	int skin = (config.skins != null && config.skins.Length > 0) ? config.skins.Get(GetRandomInt(0, config.skins.Length - 1)) : 0;
+	SetEntProp(vehicle, Prop_Data, "m_nSkin", skin);
 	SetEntProp(vehicle, Prop_Data, "m_nVehicleType", config.type);
 	
 	Vehicle(vehicle).Owner = owner;
@@ -613,7 +689,11 @@ void PrintKeyHintText(int client, const char[] format, any...)
 	SetGlobalTransTarget(client);
 	VFormat(buffer, sizeof(buffer), format, 3);
 	
-	BfWrite bf = UserMessageToBfWrite(StartMessageOne("KeyHintText", client));
+	Handle hMsg = StartMessageOne("KeyHintText", client);
+	if (hMsg == null)
+		return;
+	
+	BfWrite bf = UserMessageToBfWrite(hMsg);
 	bf.WriteByte(1);	// One message
 	bf.WriteString(buffer);
 	EndMessage();
@@ -646,7 +726,7 @@ Address GetServerVehicle(int vehicle)
 {
 	static int offset = -1;
 	if (offset == -1)
-		FindDataMapInfo(vehicle, "m_pServerVehicle", _, _, offset);
+		offset = FindDataMapInfo(vehicle, "m_pServerVehicle");
 	
 	if (offset == -1)
 	{
@@ -654,7 +734,11 @@ Address GetServerVehicle(int vehicle)
 		return Address_Null;
 	}
 	
-	return view_as<Address>(GetEntData(vehicle, offset));
+	Address entityAddr = GetEntityAddress(vehicle);
+	if (entityAddr == Address_Null)
+		return Address_Null;
+	
+	return LoadAddressFromAddress(entityAddr + view_as<Address>(offset));
 }
 
 bool IsOverturned(int vehicle)
@@ -691,6 +775,13 @@ bool CanEnterVehicle(int client, int vehicle)
 
 void ReadVehicleConfig()
 {
+	// Free nested skin ArrayList handles before clearing
+	for (int i = 0; i < g_AllVehicles.Length; i++)
+	{
+		VehicleConfig oldConfig;
+		g_AllVehicles.GetArray(i, oldConfig);
+		delete oldConfig.skins;
+	}
 	// Clear previously loaded vehicles
 	g_AllVehicles.Clear();
 	
@@ -887,6 +978,205 @@ public int NativeCall_VehicleGetId(Handle plugin, int numParams)
 	return false;
 }
 
+void LocalToWorldVector(const float localVec[3], const float fwd[3], const float right[3], const float up[3], float worldVec[3])
+{
+	// Source AngleVectors returns right = -Y, so local +Y maps to -right
+	worldVec[0] = localVec[0] * fwd[0] - localVec[1] * right[0] + localVec[2] * up[0];
+	worldVec[1] = localVec[0] * fwd[1] - localVec[1] * right[1] + localVec[2] * up[1];
+	worldVec[2] = localVec[0] * fwd[2] - localVec[1] * right[2] + localVec[2] * up[2];
+}
+
+void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float eyeAngles[3])
+{
+	float vehOrigin[3], vehAngles[3];
+	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
+	GetEntPropVector(vehicle, Prop_Data, "m_angAbsRotation", vehAngles);
+
+	float fwd[3], right[3], up[3];
+	GetAngleVectors(vehAngles, fwd, right, up);
+
+	float localOrigin[3], localAngles[3], worldOffset[3];
+	int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
+	if (attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles))
+	{
+		float attLocalFwd[3], worldFwd[3];
+		GetAngleVectors(localAngles, attLocalFwd, NULL_VECTOR, NULL_VECTOR);
+		LocalToWorldVector(attLocalFwd, fwd, right, up, worldFwd);
+		GetVectorAngles(worldFwd, eyeAngles);
+		eyeAngles[2] = 0.0;
+
+		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
+		AddVectors(vehOrigin, worldOffset, seatOrigin);
+
+		float viewOffset[3];
+		GetEntPropVector(client, Prop_Data, "m_vecViewOffset", viewOffset);
+		seatOrigin[2] -= viewOffset[2];
+		return;
+	}
+
+	eyeAngles = vehAngles;
+	eyeAngles[0] = 0.0;
+	eyeAngles[1] += 90.0;
+	eyeAngles[2] = 0.0;
+	seatOrigin = vehOrigin;
+}
+
+void AttachClientToVehicleSeat(int client, int vehicle)
+{
+	float seatOrigin[3], eyeAngles[3];
+	GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
+
+	// TeleportEntity treats origin as local when parented; clear parent first so SetAbsOrigin + SetParent update cleanly
+	if (GetEntPropEnt(client, Prop_Data, "m_hParent") != -1)
+		AcceptEntityInput(client, "ClearParent");
+
+	TeleportEntity(client, seatOrigin, eyeAngles, view_as<float>({0.0, 0.0, 0.0}));
+
+	SetVariantString("!activator");
+	AcceptEntityInput(client, "SetParent", vehicle);
+}
+
+void SaveClientPreVehicleState(int client)
+{
+	int collisionGroup = GetEntProp(client, Prop_Send, "m_CollisionGroup");
+	g_ClientSavedCollisionGroup[client] = (collisionGroup == COLLISION_GROUP_IN_VEHICLE || collisionGroup == COLLISION_GROUP_DEBRIS_TRIGGER) ? COLLISION_GROUP_PLAYER : collisionGroup;
+
+	int solidType = GetEntProp(client, Prop_Send, "m_nSolidType");
+	g_ClientSavedSolidType[client] = (solidType == 0) ? 2 : solidType;
+
+	g_ClientSavedSolidFlags[client] = GetEntProp(client, Prop_Send, "m_usSolidFlags") & ~FSOLID_NOT_SOLID;
+
+	MoveType moveType = GetEntityMoveType(client);
+	g_ClientSavedMoveType[client] = (moveType == MOVETYPE_NONE || moveType == MOVETYPE_NOCLIP) ? MOVETYPE_WALK : moveType;
+}
+
+public void Frame_FixVehicleCamera(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+	if (vehicle == -1)
+		return;
+
+	AttachClientToVehicleSeat(client, vehicle);
+
+	float vehOrigin[3], actualOrigin[3];
+	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
+	GetClientAbsOrigin(client, actualOrigin);
+	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d vehPos=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) cg=%d solid=%d flags=%d move=%d",
+		client, vehicle, GetEntPropEnt(client, Prop_Data, "m_hParent"),
+		vehOrigin[0], vehOrigin[1], vehOrigin[2],
+		actualOrigin[0], actualOrigin[1], actualOrigin[2],
+		GetEntProp(client, Prop_Send, "m_CollisionGroup"),
+		GetEntProp(client, Prop_Send, "m_nSolidType"),
+		GetEntProp(client, Prop_Send, "m_usSolidFlags"),
+		view_as<int>(GetEntityMoveType(client)));
+}
+
+void OnClientEnteredVehicle(int client, int vehicle)
+{
+	if (!IsEntityClient(client) || !IsClientInGame(client))
+		return;
+
+	g_ClientEnterTime[client] = GetGameTime();
+
+	// Disable driver collision & movement so the player sits in the seat and never bumps the vehicle hull
+	SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_IN_VEHICLE);
+	SetEntProp(client, Prop_Send, "m_nSolidType", 0); // SOLID_NONE
+	SetEntProp(client, Prop_Send, "m_usSolidFlags", GetEntProp(client, Prop_Send, "m_usSolidFlags") | FSOLID_NOT_SOLID);
+	SetEntityMoveType(client, MOVETYPE_NONE);
+
+	if (IsEntityVehicle(vehicle))
+	{
+		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", client);
+
+		AttachClientToVehicleSeat(client, vehicle);
+	}
+
+	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
+
+	// Disable client prediction for less jittery movement
+	if (!IsFakeClient(client))
+		SendConVarValue(client, FindConVar("sv_client_predict"), "0");
+
+	VehicleConfig config;
+	if (IsEntityVehicle(vehicle) && GetConfigByVehicleEnt(vehicle, config) && !config.is_passenger_visible)
+	{
+		SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") | EF_NODRAW);
+		g_ClientHiddenInVehicle[client] = true;
+	}
+
+	// Re-snap seat position and camera on the next frame after engine entry settles
+	RequestFrame(Frame_FixVehicleCamera, GetClientUserId(client));
+}
+
+void OnClientLeftVehicle(int client, int vehicle)
+{
+	// Stop any horn sounds and clear m_hOwnerEntity when the player leaves the vehicle
+	if (IsEntityVehicle(vehicle))
+	{
+		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", -1);
+
+		VehicleConfig config;
+		if (GetConfigByVehicleEnt(vehicle, config) && config.horn_sound[0] != EOS)
+		{
+			EmitSoundToAll(config.horn_sound, vehicle, SNDCHAN_STATIC, SNDLEVEL_AIRCRAFT, SND_STOP | SND_STOPLOOPING);
+		}
+	}
+
+	if (IsEntityClient(client) && IsClientInGame(client))
+	{
+		Player(client).IsUsingHorn = false;
+		g_ClientEnterTime[client] = 0.0;
+
+		// Clear parent if still attached, then restore driver collision and movement on exit
+		if (IsEntityVehicle(vehicle) && GetEntPropEnt(client, Prop_Data, "m_hParent") == vehicle)
+			AcceptEntityInput(client, "ClearParent");
+
+		SetEntProp(client, Prop_Send, "m_CollisionGroup", g_ClientSavedCollisionGroup[client]);
+		SetEntProp(client, Prop_Send, "m_nSolidType", g_ClientSavedSolidType[client]);
+		SetEntProp(client, Prop_Send, "m_usSolidFlags", g_ClientSavedSolidFlags[client]);
+		SetEntityMoveType(client, g_ClientSavedMoveType[client]);
+
+		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", true);
+
+		if (g_ClientHiddenInVehicle[client])
+		{
+			SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") & ~EF_NODRAW);
+			g_ClientHiddenInVehicle[client] = false;
+		}
+
+		// Re-enable client prediction
+		if (!IsFakeClient(client))
+			SendConVarValue(client, FindConVar("sv_client_predict"), "1");
+	}
+}
+
+bool EnterVehicleInstant(int client, int vehicle)
+{
+	Address serverVehicle = GetServerVehicle(vehicle);
+	if (serverVehicle == Address_Null)
+		return false;
+
+	if (CanEnterVehicle(client, vehicle) && SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+	{
+		SaveClientPreVehicleState(client);
+
+		if (SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
+		{
+			g_ClientEnterTime[client] = GetGameTime();
+			OnClientEnteredVehicle(client, vehicle);
+
+			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
+			return true;
+		}
+	}
+
+	return false;
+}
+
 public int NativeCall_VehicleForcePlayerIn(Handle plugin, int numParams)
 {
 	int vehicle = GetNativeCell(1);
@@ -901,7 +1191,14 @@ public int NativeCall_VehicleForcePlayerIn(Handle plugin, int numParams)
 	if (!IsClientInGame(client))
 		ThrowNativeError(SP_ERROR_NATIVE, "Client %d is not in game", client);
 	
-	SDKCall_HandlePassengerEntry(GetServerVehicle(vehicle), client, true);
+	if (!vehicle_enable_entry_exit_anims.BoolValue)
+	{
+		EnterVehicleInstant(client, vehicle);
+	}
+	else
+	{
+		SDKCall_HandlePassengerEntry(GetServerVehicle(vehicle), client, true);
+	}
 	
 	return 0;
 }
@@ -978,7 +1275,7 @@ public Action Timer_PrintVehicleKeyHint(Handle timer, int vehicleRef)
 	if (vehicle != -1)
 	{
 		int client = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
-		if (client != -1)
+		if (IsEntityClient(client) && IsClientInGame(client))
 		{
 			// Show different key hints based on vehicle
 			VehicleConfig config;
@@ -1008,11 +1305,56 @@ public bool TraceEntityFilter_DontHitEntity(int entity, int mask, any data)
 // Commands
 //-----------------------------------------------------------------------------
 
+bool IsVehicleAdmin(int client)
+{
+	return (client > 0 && client <= MaxClients && CheckCommandAccess(client, "sm_vehicle_admin", ADMFLAG_ROOT));
+}
+
+bool CanUsePublicVehicle(int client)
+{
+	return IsVehicleAdmin(client) || (vehicle_public != null && vehicle_public.BoolValue);
+}
+
+int CountPlayerVehicles(int client)
+{
+	int count = 0;
+	int vehicle = -1;
+	while ((vehicle = FindEntityByClassname(vehicle, VEHICLE_CLASSNAME)) != -1)
+	{
+		if (Vehicle(vehicle).Owner == client)
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
+public void OnClientDisconnect(int client)
+{
+	if (client <= 0 || client > MaxClients || IsVehicleAdmin(client))
+		return;
+
+	int vehicle = -1;
+	while ((vehicle = FindEntityByClassname(vehicle, VEHICLE_CLASSNAME)) != -1)
+	{
+		if (Vehicle(vehicle).Owner == client)
+		{
+			RemoveEntity(vehicle);
+		}
+	}
+}
+
 public Action ConCmd_OpenVehicleMenu(int client, int args)
 {
 	if (client == 0)
 	{
 		ReplyToCommand(client, "%t", "Command is in-game only");
+		return Plugin_Handled;
+	}
+
+	if (!CanUsePublicVehicle(client))
+	{
+		ReplyToCommand(client, "[SM] Vehicles are currently restricted to admins.");
 		return Plugin_Handled;
 	}
 	
@@ -1028,11 +1370,27 @@ public Action ConCmd_CreateVehicle(int client, int args)
 		ReplyToCommand(client, "%t", "Command is in-game only");
 		return Plugin_Handled;
 	}
+
+	if (!CanUsePublicVehicle(client))
+	{
+		ReplyToCommand(client, "[SM] Vehicles are currently restricted to admins.");
+		return Plugin_Handled;
+	}
 	
 	if (args == 0)
 	{
 		DisplayVehicleCreateMenu(client);
 		return Plugin_Handled;
+	}
+
+	if (!IsVehicleAdmin(client))
+	{
+		int limit = (vehicle_public_limit != null) ? vehicle_public_limit.IntValue : 1;
+		if (CountPlayerVehicles(client) >= limit)
+		{
+			ReplyToCommand(client, "[SM] You can only have %d vehicle(s) spawned at once. Remove yours first!", limit);
+			return Plugin_Handled;
+		}
 	}
 	
 	char id[256];
@@ -1073,12 +1431,18 @@ public Action ConCmd_RemoveAimTargetVehicle(int client, int args)
 		ReplyToCommand(client, "%t", "Command is in-game only");
 		return Plugin_Handled;
 	}
+
+	if (!CanUsePublicVehicle(client))
+	{
+		ReplyToCommand(client, "[SM] Vehicles are currently restricted to admins.");
+		return Plugin_Handled;
+	}
 	
 	int entity = GetClientAimTarget(client, false);
 	if (IsEntityVehicle(entity))
 	{
 		int owner = Vehicle(entity).Owner;
-		if (!IsEntityClient(owner) || CanUserTarget(client, owner))
+		if ((IsVehicleAdmin(client) && (!IsEntityClient(owner) || !IsClientInGame(owner) || CanUserTarget(client, owner))) || owner == client)
 		{
 			RemoveEntity(entity);
 			ShowActivity2(client, "[SM] ", "%t", "#Command_RemoveVehicle_Success");
@@ -1165,6 +1529,9 @@ public Action ConCmd_ReloadVehicleConfig(int client, int args)
 public Action CommandListener_VoiceMenu(int client, const char[] command, int args)
 {
 	char arg1[2], arg2[2];
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+	
 	GetCmdArg(1, arg1, sizeof(arg1));
 	GetCmdArg(2, arg2, sizeof(arg2));
 	
@@ -1182,6 +1549,14 @@ public Action CommandListener_VoiceMenu(int client, const char[] command, int ar
 //-----------------------------------------------------------------------------
 // SDKHooks
 //-----------------------------------------------------------------------------
+
+public bool SDKHookCB_Client_ShouldCollide(int client, int collisionGroup, int contentsMask, bool originalResult)
+{
+	if (IsInAVehicle(client))
+		return false;
+
+	return originalResult;
+}
 
 public Action SDKHookCB_Client_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
 {
@@ -1216,13 +1591,30 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 	
 	SDKCall_StudioFrameAdvance(vehicle);
 	
-	if ((sequence == 0 || sequenceFinished) && (enterAnimOn || exitAnimOn))
+	if (exitAnimOn)
+	{
+		int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
+		if (IsEntityClient(driver) && (GetGameTime() - g_ClientEnterTime[driver]) < VEHICLE_ENTER_COOLDOWN)
+		{
+			SetEntProp(vehicle, Prop_Data, "m_bExitAnimOn", 0);
+			return;
+		}
+	}
+	
+	if ((!vehicle_enable_entry_exit_anims.BoolValue || sequence == 0 || sequenceFinished) && (enterAnimOn || exitAnimOn))
 	{
 		if (enterAnimOn)
 		{
 			AcceptEntityInput(vehicle, "TurnOn");
+
+			int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
+			if (driver != -1)
+			{
+				SaveClientPreVehicleState(driver);
+				OnClientEnteredVehicle(driver, vehicle);
+			}
 			
-			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle));
+			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
 		}
 		
 		SDKCall_HandleEntryExitFinish(GetServerVehicle(vehicle), exitAnimOn, true);
@@ -1231,11 +1623,16 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 
 public Action SDKHookCB_PropVehicleDriveable_Use(int vehicle, int activator, int caller, UseType type, float value)
 {
-	// Prevent call to ResetUseKey and HandlePassengerEntry for the driving player
 	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
 	if (IsEntityClient(activator) && driver != -1 && driver == activator)
 		return Plugin_Handled;
-	
+
+	if (!vehicle_enable_entry_exit_anims.BoolValue && IsEntityClient(activator) && IsClientInGame(activator) && IsPlayerAlive(activator))
+	{
+		EnterVehicleInstant(activator, vehicle);
+		return Plugin_Handled;
+	}
+
 	return Plugin_Continue;
 }
 
@@ -1298,10 +1695,10 @@ void DisplayMainVehicleMenu(int client)
 	Menu menu = new Menu(MenuHandler_MainVehicleMenu, MenuAction_Select | MenuAction_DisplayItem | MenuAction_End);
 	menu.SetTitle("%T", "#Menu_Title_Main", client, PLUGIN_VERSION, PLUGIN_AUTHOR, PLUGIN_URL);
 	
-	if (CheckCommandAccess(client, "sm_vehicle_create", ADMFLAG_GENERIC))
+	if (CanUsePublicVehicle(client))
 		menu.AddItem("vehicle_create", "#Menu_Item_CreateVehicle");
 	
-	if (CheckCommandAccess(client, "sm_vehicle_removeaim", ADMFLAG_GENERIC))
+	if (CanUsePublicVehicle(client))
 		menu.AddItem("vehicle_removeaim", "#Menu_Item_RemoveAimTargetVehicle");
 	
 	if (CheckCommandAccess(client, "sm_vehicle_remove", ADMFLAG_GENERIC))
@@ -1515,26 +1912,20 @@ void DHookGamerulesObject()
 
 void DHookClient(int client)
 {
-	if (g_DHookGetInVehicle)
-		g_DHookGetInVehicle.HookEntity(Hook_Pre, client, DHookCallback_GetInVehiclePre);
-	
+	// Note: sv_client_predict is toggled in DHookCallback_SetPassengerPre instead of hooking
+	// CBasePlayer::GetInVehicle re-entrantly on x64 (avoids SourceHook crash when SDKCall_GetInVehicle runs).
 	if (g_DHookLeaveVehicle)
 		g_DHookLeaveVehicle.HookEntity(Hook_Pre, client, DHookCallback_LeaveVehiclePre);
 }
 
 void DHookVehicle(Address serverVehicle)
 {
-	if (g_DHookSetPassenger)
-		g_DHookSetPassenger.HookRaw(Hook_Pre, serverVehicle, DHookCallback_SetPassengerPre);
-	
-	if (g_DHookIsPassengerVisible)
-		g_DHookIsPassengerVisible.HookRaw(Hook_Post, serverVehicle, DHookCallback_IsPassengerVisiblePost);
-	
-	if (g_DHookHandlePassengerEntry)
-		g_DHookHandlePassengerEntry.HookRaw(Hook_Pre, serverVehicle, DHookCallback_HandlePassengerEntryPre);
-	
-	if (g_DHookGetExitAnimToUse)
-		g_DHookGetExitAnimToUse.HookRaw(Hook_Post, serverVehicle, DHookCallback_GetExitAnimToUsePost);
+	// Raw DHooks on heap-allocated CBaseServerVehicle sub-objects crash intermittently
+	// with 0xc0000005 on Windows x64 TF2. Entry, viewmodel hiding, prediction toggling,
+	// horn cleanup, and instant entry/exit are handled safely via SDKHook_Use,
+	// SDKHook_Think, OnEntityDestroyed, and CBasePlayer::LeaveVehicle instead.
+	if (serverVehicle == Address_Null)
+		return;
 }
 
 public MRESReturn DHookCallback_SetupMovePre(DHookParam params)
@@ -1544,11 +1935,15 @@ public MRESReturn DHookCallback_SetupMovePre(DHookParam params)
 	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
 	if (vehicle != -1)
 	{
-		Address ucmd = params.Get(2);
-		Address helper = params.Get(3);
-		Address move = params.Get(4);
-		
-		SDKCall_VehicleSetupMove(GetServerVehicle(vehicle), client, ucmd, helper, move);
+		Address serverVehicle = GetServerVehicle(vehicle);
+		if (serverVehicle != Address_Null)
+		{
+			Address ucmd = params.GetAddress(2);
+			Address helper = params.GetAddress(3);
+			Address move = params.GetAddress(4);
+			
+			SDKCall_VehicleSetupMove(serverVehicle, client, ucmd, helper, move);
+		}
 	}
 	
 	return MRES_Ignored;
@@ -1565,6 +1960,12 @@ public MRESReturn DHookCallback_ShouldCollide(DHookReturn ret, DHookParam params
 		V_swap(collisionGroup0, collisionGroup1);
 	}
 	
+	if (collisionGroup0 == COLLISION_GROUP_IN_VEHICLE || collisionGroup1 == COLLISION_GROUP_IN_VEHICLE)
+	{
+		ret.Value = false;
+		return MRES_Supercede;
+	}
+
 	if (GetEngineVersion() == Engine_TF2)
 	{
 		// Prevent vehicles from entering respawn rooms
@@ -1584,7 +1985,12 @@ public MRESReturn DHookCallback_SetPassengerPre(Address serverVehicle, DHookPara
 	
 	if (!params.IsNull(2))
 	{
-		SetEntProp(params.Get(2), Prop_Send, "m_bDrawViewmodel", false);
+		int client = params.Get(2);
+		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
+		
+		// Disable client prediction for less jittery movement
+		if (IsEntityClient(client) && IsClientInGame(client) && !IsFakeClient(client))
+			SendConVarValue(client, FindConVar("sv_client_predict"), "0");
 	}
 	else
 	{
@@ -1596,10 +2002,14 @@ public MRESReturn DHookCallback_SetPassengerPre(Address serverVehicle, DHookPara
 		}
 		
 		int client = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
-		if (client != -1)
+		if (IsEntityClient(client) && IsClientInGame(client))
 		{
 			Player(client).IsUsingHorn = false;
 			SetEntProp(client, Prop_Send, "m_bDrawViewmodel", true);
+			
+			// Re-enable client prediction
+			if (IsEntityClient(client) && IsClientInGame(client) && !IsFakeClient(client))
+				SendConVarValue(client, FindConVar("sv_client_predict"), "1");
 		}
 	}
 	
@@ -1636,7 +2046,7 @@ public MRESReturn DHookCallback_HandlePassengerEntryPre(Address serverVehicle, D
 				if (SDKCall_GetAttachmentLocal(vehicle, LookupEntityAttachment(vehicle, "vehicle_driver_eyes"), origin, angles))
 					TeleportEntity(client, .angles = angles);
 				
-				CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle));
+				CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
 			}
 		}
 		
@@ -1668,9 +2078,11 @@ public MRESReturn DHookCallback_GetInVehiclePre(int client)
 
 public MRESReturn DHookCallback_LeaveVehiclePre(int client)
 {
-	// Re-enable client prediction
-	if (!IsFakeClient(client))
-		SendConVarValue(client, FindConVar("sv_client_predict"), "1");
+	if (IsEntityClient(client) && IsClientInGame(client))
+	{
+		int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
+		OnClientLeftVehicle(client, vehicle);
+	}
 	
 	return MRES_Ignored;
 }
@@ -1684,9 +2096,9 @@ Handle PrepSDKCall_VehicleSetupMove(GameData gamedata)
 	StartPrepSDKCall(SDKCall_Raw);
 	PrepSDKCall_SetFromConf(gamedata, SDKConf_Virtual, "CBaseServerVehicle::SetupMove");
 	PrepSDKCall_AddParameter(SDKType_CBasePlayer, SDKPass_Pointer);
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain, VDECODE_FLAG_ALLOWNULL);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain, VDECODE_FLAG_ALLOWNULL);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain, VDECODE_FLAG_ALLOWNULL);
 	
 	Handle call = EndPrepSDKCall();
 	if (!call)
@@ -1699,7 +2111,7 @@ Handle PrepSDKCall_CanEnterVehicle(GameData gamedata)
 {
 	StartPrepSDKCall(SDKCall_Player);
 	PrepSDKCall_SetFromConf(gamedata, SDKConf_Signature, "CBasePlayer::CanEnterVehicle");
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
 	PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_ByValue);
 	
@@ -1797,7 +2209,7 @@ Handle PrepSDKCall_GetInVehicle(GameData gamedata)
 {
 	StartPrepSDKCall(SDKCall_Player);
 	PrepSDKCall_SetFromConf(gamedata, SDKConf_Virtual, "CBasePlayer::GetInVehicle");
-	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
+	PrepSDKCall_AddParameter(SDKType_Address, SDKPass_Plain);
 	PrepSDKCall_AddParameter(SDKType_PlainOldData, SDKPass_Plain);
 	PrepSDKCall_SetReturnInfo(SDKType_Bool, SDKPass_ByValue);
 	
@@ -1810,13 +2222,13 @@ Handle PrepSDKCall_GetInVehicle(GameData gamedata)
 
 void SDKCall_VehicleSetupMove(Address serverVehicle, int client, Address ucmd, Address helper, Address move)
 {
-	if (g_SDKCallVehicleSetupMove)
+	if (g_SDKCallVehicleSetupMove && serverVehicle != Address_Null)
 		SDKCall(g_SDKCallVehicleSetupMove, serverVehicle, client, ucmd, helper, move);
 }
 
 bool SDKCall_CanEnterVehicle(int client, Address serverVehicle, PassengerRole role)
 {
-	if (g_SDKCallCanEnterVehicle)
+	if (g_SDKCallCanEnterVehicle && serverVehicle != Address_Null)
 		return SDKCall(g_SDKCallCanEnterVehicle, client, serverVehicle, role);
 	
 	return false;
@@ -1832,7 +2244,7 @@ bool SDKCall_GetAttachmentLocal(int entity, int attachment, float origin[3], flo
 
 int SDKCall_GetVehicleEnt(Address serverVehicle)
 {
-	if (g_SDKCallGetVehicleEnt)
+	if (g_SDKCallGetVehicleEnt && serverVehicle != Address_Null)
 		return SDKCall(g_SDKCallGetVehicleEnt, serverVehicle);
 	
 	return -1;
@@ -1840,13 +2252,13 @@ int SDKCall_GetVehicleEnt(Address serverVehicle)
 
 void SDKCall_HandlePassengerEntry(Address serverVehicle, int passenger, bool allowEntryOutsideZone)
 {
-	if (g_SDKCallHandlePassengerEntry)
+	if (g_SDKCallHandlePassengerEntry && serverVehicle != Address_Null)
 		SDKCall(g_SDKCallHandlePassengerEntry, serverVehicle, passenger, allowEntryOutsideZone);
 }
 
 bool SDKCall_HandlePassengerExit(Address serverVehicle, int passenger)
 {
-	if (g_SDKCallHandlePassengerExit)
+	if (g_SDKCallHandlePassengerExit && serverVehicle != Address_Null)
 		return SDKCall(g_SDKCallHandlePassengerExit, serverVehicle, passenger);
 	
 	return false;
@@ -1854,7 +2266,7 @@ bool SDKCall_HandlePassengerExit(Address serverVehicle, int passenger)
 
 void SDKCall_HandleEntryExitFinish(Address serverVehicle, bool exitAnimOn, bool resetAnim)
 {
-	if (g_SDKCallHandleEntryExitFinish)
+	if (g_SDKCallHandleEntryExitFinish && serverVehicle != Address_Null)
 		SDKCall(g_SDKCallHandleEntryExitFinish, serverVehicle, exitAnimOn, resetAnim);
 }
 
@@ -1866,7 +2278,7 @@ void SDKCall_StudioFrameAdvance(int entity)
 
 bool SDKCall_GetInVehicle(int client, Address serverVehicle, PassengerRole role)
 {
-	if (g_SDKCallGetInVehicle)
+	if (g_SDKCallGetInVehicle && serverVehicle != Address_Null)
 		return SDKCall(g_SDKCallGetInVehicle, client, serverVehicle, role);
 	
 	return false;
