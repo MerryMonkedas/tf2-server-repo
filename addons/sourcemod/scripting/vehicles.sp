@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.6"
+#define PLUGIN_VERSION	"2.4.7"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -36,9 +36,11 @@
 #define COLLISION_GROUP_DEBRIS_TRIGGER	2
 #define COLLISION_GROUP_PLAYER			5
 #define COLLISION_GROUP_VEHICLE			7
+#define COLLISION_GROUP_IN_VEHICLE		10
 #define TFCOLLISION_GROUP_RESPAWNROOMS	25
 
 #define ACTIVITY_NOT_AVAILABLE	-1
+#define FSOLID_NOT_SOLID		(1 << 2)
 #define EF_NODRAW				(1 << 5)
 #define VEHICLE_ENTER_COOLDOWN	0.35
 
@@ -88,6 +90,8 @@ bool g_ClientHiddenInVehicle[MAXPLAYERS + 1];
 float g_ClientEnterTime[MAXPLAYERS + 1];
 int g_ClientSavedCollisionGroup[MAXPLAYERS + 1];
 int g_ClientSavedSolidType[MAXPLAYERS + 1];
+int g_ClientSavedSolidFlags[MAXPLAYERS + 1];
+MoveType g_ClientSavedMoveType[MAXPLAYERS + 1];
 
 enum struct VehicleConfig
 {
@@ -263,6 +267,8 @@ methodmap Player
 		g_ClientEnterTime[this._client] = 0.0;
 		g_ClientSavedCollisionGroup[this._client] = COLLISION_GROUP_PLAYER;
 		g_ClientSavedSolidType[this._client] = 2; // SOLID_BBOX
+		g_ClientSavedSolidFlags[this._client] = 0;
+		g_ClientSavedMoveType[this._client] = MOVETYPE_WALK;
 	}
 }
 
@@ -525,11 +531,16 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	int vehicle = GetEntPropEnt(client, Prop_Data, "m_hVehicle");
 	if (vehicle != -1)
 	{
-		// Enforce non-solid collision per-tick while seated so TF2 never resets it and bumps the car
+		// Enforce non-solid driver state per-tick while seated so TF2 never resets it and bumps the car
 		if (GetEntProp(client, Prop_Send, "m_nSolidType") != 0)
 			SetEntProp(client, Prop_Send, "m_nSolidType", 0);
-		if (GetEntProp(client, Prop_Send, "m_CollisionGroup") != COLLISION_GROUP_DEBRIS_TRIGGER)
-			SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_DEBRIS_TRIGGER);
+		int solidFlags = GetEntProp(client, Prop_Send, "m_usSolidFlags");
+		if ((solidFlags & FSOLID_NOT_SOLID) == 0)
+			SetEntProp(client, Prop_Send, "m_usSolidFlags", solidFlags | FSOLID_NOT_SOLID);
+		if (GetEntProp(client, Prop_Send, "m_CollisionGroup") != COLLISION_GROUP_IN_VEHICLE)
+			SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_IN_VEHICLE);
+		if (GetEntityMoveType(client) != MOVETYPE_NONE)
+			SetEntityMoveType(client, MOVETYPE_NONE);
 		
 		// Prevent the same-tick IN_USE press from immediately ejecting the player after entering
 		if ((GetGameTime() - g_ClientEnterTime[client]) < VEHICLE_ENTER_COOLDOWN)
@@ -964,6 +975,78 @@ public int NativeCall_VehicleGetId(Handle plugin, int numParams)
 	return false;
 }
 
+void LocalToWorldVector(const float localVec[3], const float fwd[3], const float right[3], const float up[3], float worldVec[3])
+{
+	// Source AngleVectors returns right = -Y, so local +Y maps to -right
+	worldVec[0] = localVec[0] * fwd[0] - localVec[1] * right[0] + localVec[2] * up[0];
+	worldVec[1] = localVec[0] * fwd[1] - localVec[1] * right[1] + localVec[2] * up[1];
+	worldVec[2] = localVec[0] * fwd[2] - localVec[1] * right[2] + localVec[2] * up[2];
+}
+
+void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float eyeAngles[3])
+{
+	float vehOrigin[3], vehAngles[3];
+	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
+	GetEntPropVector(vehicle, Prop_Data, "m_angAbsRotation", vehAngles);
+
+	float fwd[3], right[3], up[3];
+	GetAngleVectors(vehAngles, fwd, right, up);
+
+	float localOrigin[3], localAngles[3], worldOffset[3];
+	int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
+	bool hasEyes = attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles);
+
+	if (hasEyes)
+	{
+		float attLocalFwd[3], worldFwd[3];
+		GetAngleVectors(localAngles, attLocalFwd, NULL_VECTOR, NULL_VECTOR);
+		LocalToWorldVector(attLocalFwd, fwd, right, up, worldFwd);
+		GetVectorAngles(worldFwd, eyeAngles);
+		eyeAngles[2] = 0.0;
+	}
+	else
+	{
+		eyeAngles = vehAngles;
+		eyeAngles[0] = 0.0;
+		eyeAngles[1] += 90.0;
+		eyeAngles[2] = 0.0;
+	}
+
+	int attFeet = LookupEntityAttachment(vehicle, "vehicle_feet_passenger0");
+	if (attFeet > 0 && SDKCall_GetAttachmentLocal(vehicle, attFeet, localOrigin, localAngles))
+	{
+		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
+		AddVectors(vehOrigin, worldOffset, seatOrigin);
+	}
+	else if (hasEyes)
+	{
+		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
+		AddVectors(vehOrigin, worldOffset, seatOrigin);
+
+		float viewOffset[3];
+		GetEntPropVector(client, Prop_Data, "m_vecViewOffset", viewOffset);
+		seatOrigin[2] -= viewOffset[2];
+	}
+	else
+	{
+		seatOrigin = vehOrigin;
+	}
+}
+
+void SaveClientPreVehicleState(int client)
+{
+	int collisionGroup = GetEntProp(client, Prop_Send, "m_CollisionGroup");
+	g_ClientSavedCollisionGroup[client] = (collisionGroup == COLLISION_GROUP_IN_VEHICLE || collisionGroup == COLLISION_GROUP_DEBRIS_TRIGGER) ? COLLISION_GROUP_PLAYER : collisionGroup;
+
+	int solidType = GetEntProp(client, Prop_Send, "m_nSolidType");
+	g_ClientSavedSolidType[client] = (solidType == 0) ? 2 : solidType;
+
+	g_ClientSavedSolidFlags[client] = GetEntProp(client, Prop_Send, "m_usSolidFlags") & ~FSOLID_NOT_SOLID;
+
+	MoveType moveType = GetEntityMoveType(client);
+	g_ClientSavedMoveType[client] = (moveType == MOVETYPE_NONE || moveType == MOVETYPE_NOCLIP) ? MOVETYPE_WALK : moveType;
+}
+
 public void Frame_FixVehicleCamera(int userid)
 {
 	int client = GetClientOfUserId(userid);
@@ -974,13 +1057,9 @@ public void Frame_FixVehicleCamera(int userid)
 	if (vehicle == -1)
 		return;
 
-	float vehAngles[3];
-	GetEntPropVector(vehicle, Prop_Data, "m_angAbsRotation", vehAngles);
-	vehAngles[0] = 0.0;
-	vehAngles[1] += 90.0; // HL2 buggy forward offset (flip to -90.0 if facing rear)
-	vehAngles[2] = 0.0;
-
-	TeleportEntity(client, NULL_VECTOR, vehAngles, NULL_VECTOR);
+	float seatOrigin[3], eyeAngles[3];
+	GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
+	TeleportEntity(client, seatOrigin, eyeAngles, NULL_VECTOR);
 }
 
 void OnClientEnteredVehicle(int client, int vehicle)
@@ -990,15 +1069,19 @@ void OnClientEnteredVehicle(int client, int vehicle)
 
 	g_ClientEnterTime[client] = GetGameTime();
 
-	// Save and disable driver collision + set m_hOwnerEntity so the vehicle never collides with its own driver
-	g_ClientSavedCollisionGroup[client] = GetEntProp(client, Prop_Send, "m_CollisionGroup");
-	g_ClientSavedSolidType[client] = GetEntProp(client, Prop_Send, "m_nSolidType");
-	SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_DEBRIS_TRIGGER);
+	// Disable driver collision & movement so the player sits in the seat and never bumps the vehicle hull
+	SetEntProp(client, Prop_Send, "m_CollisionGroup", COLLISION_GROUP_IN_VEHICLE);
 	SetEntProp(client, Prop_Send, "m_nSolidType", 0); // SOLID_NONE
+	SetEntProp(client, Prop_Send, "m_usSolidFlags", GetEntProp(client, Prop_Send, "m_usSolidFlags") | FSOLID_NOT_SOLID);
+	SetEntityMoveType(client, MOVETYPE_NONE);
 
 	if (IsEntityVehicle(vehicle))
 	{
 		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", client);
+
+		float seatOrigin[3], eyeAngles[3];
+		GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
+		TeleportEntity(client, seatOrigin, eyeAngles, view_as<float>({0.0, 0.0, 0.0}));
 	}
 
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
@@ -1014,7 +1097,7 @@ void OnClientEnteredVehicle(int client, int vehicle)
 		g_ClientHiddenInVehicle[client] = true;
 	}
 
-	// Snap driver's camera to vehicle forward direction on the next frame
+	// Re-snap seat position and camera on the next frame after engine entry settles
 	RequestFrame(Frame_FixVehicleCamera, GetClientUserId(client));
 }
 
@@ -1037,9 +1120,11 @@ void OnClientLeftVehicle(int client, int vehicle)
 		Player(client).IsUsingHorn = false;
 		g_ClientEnterTime[client] = 0.0;
 
-		// Restore driver collision on exit
+		// Restore driver collision and movement on exit
 		SetEntProp(client, Prop_Send, "m_CollisionGroup", g_ClientSavedCollisionGroup[client]);
 		SetEntProp(client, Prop_Send, "m_nSolidType", g_ClientSavedSolidType[client]);
+		SetEntProp(client, Prop_Send, "m_usSolidFlags", g_ClientSavedSolidFlags[client]);
+		SetEntityMoveType(client, g_ClientSavedMoveType[client]);
 
 		SetEntProp(client, Prop_Send, "m_bDrawViewmodel", true);
 
@@ -1063,6 +1148,8 @@ bool EnterVehicleInstant(int client, int vehicle)
 
 	if (CanEnterVehicle(client, vehicle) && SDKCall_CanEnterVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 	{
+		SaveClientPreVehicleState(client);
+
 		if (SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 		{
 			g_ClientEnterTime[client] = GetGameTime();
@@ -1501,6 +1588,7 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 			int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
 			if (driver != -1)
 			{
+				SaveClientPreVehicleState(driver);
 				OnClientEnteredVehicle(driver, vehicle);
 			}
 			
@@ -1850,6 +1938,12 @@ public MRESReturn DHookCallback_ShouldCollide(DHookReturn ret, DHookParam params
 		V_swap(collisionGroup0, collisionGroup1);
 	}
 	
+	if (collisionGroup0 == COLLISION_GROUP_IN_VEHICLE || collisionGroup1 == COLLISION_GROUP_IN_VEHICLE)
+	{
+		ret.Value = false;
+		return MRES_Supercede;
+	}
+
 	if (GetEngineVersion() == Engine_TF2)
 	{
 		// Prevent vehicles from entering respawn rooms
