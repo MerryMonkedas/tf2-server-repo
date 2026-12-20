@@ -8,14 +8,14 @@ void ConVars_Init()
 	
 	dr_queue_points = CreateConVar("dr_queue_points", "5", "Amount of queue points being given to runners every round.");
 	dr_speed_multiplier[TFClass_Scout] = CreateConVar("dr_speed_multiplier_scout", "1.0", "Move speed multiplier for Scout.");
-	dr_speed_multiplier[TFClass_Sniper] = CreateConVar("dr_speed_multiplier_sniper", "1.0", "Move speed multiplier for Sniper.");
-	dr_speed_multiplier[TFClass_Soldier] = CreateConVar("dr_speed_multiplier_soldier", "1.0", "Move speed multiplier for Soldier.");
-	dr_speed_multiplier[TFClass_DemoMan] = CreateConVar("dr_speed_multiplier_demoman", "1.0", "Move speed multiplier for Demoman.");
+	dr_speed_multiplier[TFClass_Sniper] = CreateConVar("dr_speed_multiplier_sniper", "1.05", "Move speed multiplier for Sniper.");
+	dr_speed_multiplier[TFClass_Soldier] = CreateConVar("dr_speed_multiplier_soldier", "1.30", "Move speed multiplier for Soldier.");
+	dr_speed_multiplier[TFClass_DemoMan] = CreateConVar("dr_speed_multiplier_demoman", "1.12", "Move speed multiplier for Demoman.");
 	dr_speed_multiplier[TFClass_Medic] = CreateConVar("dr_speed_multiplier_medic", "1.0", "Move speed multiplier for Medic.");
-	dr_speed_multiplier[TFClass_Heavy] = CreateConVar("dr_speed_multiplier_heavy", "1.0", "Move speed multiplier for Heavy.");
-	dr_speed_multiplier[TFClass_Pyro] = CreateConVar("dr_speed_multiplier_pyro", "1.0", "Move speed multiplier for Pyro.");
+	dr_speed_multiplier[TFClass_Heavy] = CreateConVar("dr_speed_multiplier_heavy", "1.35", "Move speed multiplier for Heavy.");
+	dr_speed_multiplier[TFClass_Pyro] = CreateConVar("dr_speed_multiplier_pyro", "1.05", "Move speed multiplier for Pyro.");
 	dr_speed_multiplier[TFClass_Spy] = CreateConVar("dr_speed_multiplier_spy", "1.0", "Move speed multiplier for Spy.");
-	dr_speed_multiplier[TFClass_Engineer] = CreateConVar("dr_speed_multiplier_engineer", "1.0", "Move speed multiplier for Engineer.");
+	dr_speed_multiplier[TFClass_Engineer] = CreateConVar("dr_speed_multiplier_engineer", "1.05", "Move speed multiplier for Engineer.");
 	dr_backstab_damage = CreateConVar("dr_backstab_damage", "750", "Damage dealt to the activator by backstabs. Set to 0 to use the default damage calculation.", _, true, 0.0);
 	dr_runner_glow = CreateConVar("dr_runner_glow", "0", "Whether runners should have a glowing outline.");
 	dr_activator_speed_buff = CreateConVar("dr_activator_speed_buff", "0", "Whether activators should have a speed buff.");

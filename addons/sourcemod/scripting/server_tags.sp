@@ -10,9 +10,10 @@
 #undef REQUIRE_PLUGIN
 #tryinclude <server_core>
 #tryinclude <ccprocessor>
+#tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.3"
+#define PLUGIN_VERSION "0.4.4"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
@@ -59,7 +60,7 @@ Cookie g_hCookieTrail;
 
 int g_iFootprintId[MAXPLAYERS + 1];
 int g_iTrailId[MAXPLAYERS + 1];
-int g_iTrailSprite = -1;
+int g_iTrailEntRef[MAXPLAYERS + 1] = { INVALID_ENT_REFERENCE, ... };
 
 enum struct FootprintOption
 {
@@ -222,8 +223,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_trails", Command_TrailsMenu, "Open the player trail picker");
 
 	HookEvent("player_spawn", Event_StylePlayerSpawn, EventHookMode_Post);
+	HookEvent("player_death", Event_StylePlayerDeath, EventHookMode_Post);
 	HookEvent("post_inventory_application", Event_StylePlayerSpawn, EventHookMode_Post);
-	CreateTimer(0.8, Timer_RefreshTrails, _, TIMER_REPEAT);
 
 	#if defined _server_core_included
 	g_bHasServerCore = LibraryExists("server_core");
@@ -309,6 +310,7 @@ public void OnClientPostAdminCheck(int client)
 
 public void OnClientDisconnect(int client)
 {
+	DestroyClientTrail(client);
 	ResetClientDefaults(client);
 }
 
@@ -337,7 +339,7 @@ void ResetClientDefaults(int client)
 
 public void OnMapStart()
 {
-	g_iTrailSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	PrecacheModel("materials/sprites/laserbeam.vmt", true);
 }
 
 StyleMode NormalizeSupportedMode(StyleMode rawMode)
@@ -479,6 +481,7 @@ void LoadClientStyleCookies(int client)
 	}
 
 	ApplyClientFootprint(client);
+	ApplyClientTrail(client);
 }
 
 void SaveClientStyleCookies(int client)
@@ -1099,7 +1102,20 @@ void ApplyClientFootprint(int client)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
-	if (g_iFootprintId[client] <= 0 || IsVisualCosmeticBlockedMode())
+	bool clear = (g_iFootprintId[client] <= 0 || IsVisualCosmeticBlockedMode());
+
+	#if defined _tf2attributes_included
+	if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByDefIndex") == FeatureStatus_Available)
+	{
+		if (clear)
+			TF2Attrib_RemoveByDefIndex(client, 1006);
+		else
+			TF2Attrib_SetByDefIndex(client, 1006, float(g_iFootprintId[client]));
+		return;
+	}
+	#endif
+
+	if (clear)
 	{
 		SetVariantString("self.RemoveCustomAttribute(\"SPELL: set Halloween footstep type\")");
 		AcceptEntityInput(client, "RunScriptCode");
@@ -1113,44 +1129,80 @@ void ApplyClientFootprint(int client)
 	}
 }
 
+void DestroyClientTrail(int client)
+{
+	int ent = EntRefToEntIndex(g_iTrailEntRef[client]);
+	if (ent > MaxClients && IsValidEntity(ent))
+	{
+		AcceptEntityInput(ent, "Kill");
+	}
+	g_iTrailEntRef[client] = INVALID_ENT_REFERENCE;
+}
+
+void ApplyClientTrail(int client)
+{
+	DestroyClientTrail(client);
+
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	int tid = g_iTrailId[client];
+	if (tid <= 0 || tid >= sizeof(g_Trails) || IsVisualCosmeticBlockedMode())
+		return;
+
+	int ent = CreateEntityByName("env_spritetrail");
+	if (ent == -1)
+		return;
+
+	int rgba[4];
+	rgba = g_Trails[tid].rgba;
+	if (tid == 1)
+	{
+		if (GetClientTeam(client) == 2)      { rgba[0] = 255; rgba[1] = 65;  rgba[2] = 65; }
+		else if (GetClientTeam(client) == 3) { rgba[0] = 65;  rgba[1] = 140; rgba[2] = 255; }
+		else                                 { rgba[0] = 220; rgba[1] = 220; rgba[2] = 220; }
+	}
+
+	char colorStr[24];
+	FormatEx(colorStr, sizeof(colorStr), "%d %d %d", rgba[0], rgba[1], rgba[2]);
+
+	DispatchKeyValue(ent, "spritename", "materials/sprites/laserbeam.vmt");
+	DispatchKeyValue(ent, "rendermode", "5");
+	DispatchKeyValue(ent, "rendercolor", colorStr);
+	DispatchKeyValue(ent, "renderamt", "210");
+	DispatchKeyValue(ent, "lifetime", "0.9");
+	DispatchKeyValue(ent, "startwidth", "6.0");
+	DispatchKeyValue(ent, "endwidth", "1.5");
+	DispatchSpawn(ent);
+
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+	pos[2] += 8.0; // Attach at feet/ankles instead of head
+	TeleportEntity(ent, pos, NULL_VECTOR, NULL_VECTOR);
+
+	SetVariantString("!activator");
+	AcceptEntityInput(ent, "SetParent", client);
+
+	g_iTrailEntRef[client] = EntIndexToEntRef(ent);
+}
+
 public void Event_StylePlayerSpawn(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client > 0 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client))
 	{
 		ApplyClientFootprint(client);
+		ApplyClientTrail(client);
 	}
 }
 
-public Action Timer_RefreshTrails(Handle timer)
+public void Event_StylePlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
-	if (g_iTrailSprite == -1 || IsVisualCosmeticBlockedMode())
-		return Plugin_Continue;
-
-	for (int i = 1; i <= MaxClients; i++)
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && client <= MaxClients)
 	{
-		int tid = g_iTrailId[i];
-		if (tid <= 0 || tid >= sizeof(g_Trails) || !IsClientInGame(i) || !IsPlayerAlive(i))
-			continue;
-
-		float vel[3];
-		GetEntPropVector(i, Prop_Data, "m_vecVelocity", vel);
-		if (GetVectorLength(vel, true) < 100.0)
-			continue;
-
-		int rgba[4];
-		rgba = g_Trails[tid].rgba;
-		if (tid == 1) // Team Color
-		{
-			if (GetClientTeam(i) == 2)      { rgba[0] = 255; rgba[1] = 65;  rgba[2] = 65; }
-			else if (GetClientTeam(i) == 3) { rgba[0] = 65;  rgba[1] = 140; rgba[2] = 255; }
-			else                            { rgba[0] = 220; rgba[1] = 220; rgba[2] = 220; }
-		}
-
-		TE_SetupBeamFollow(i, g_iTrailSprite, 0, 0.9, 6.0, 1.5, 1, rgba);
-		TE_SendToAll();
+		DestroyClientTrail(client);
 	}
-	return Plugin_Continue;
 }
 
 #if defined _server_core_included
@@ -1161,6 +1213,7 @@ public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const
 		if (IsClientInGame(i) && !IsFakeClient(i))
 		{
 			ApplyClientFootprint(i);
+			ApplyClientTrail(i);
 		}
 	}
 }
@@ -1239,6 +1292,7 @@ public int MenuHandler_Trails(Menu menu, MenuAction action, int param1, int para
 		menu.GetItem(param2, info, sizeof(info), _, label, sizeof(label));
 		g_iTrailId[param1] = StringToInt(info);
 		SaveClientStyleCookies(param1);
+		ApplyClientTrail(param1);
 		PrintToChat(param1, "%s Player trail set to \x03%s\x01.", TAGS_PREFIX, label);
 		DisplayTrailsMenu(param1);
 	}
