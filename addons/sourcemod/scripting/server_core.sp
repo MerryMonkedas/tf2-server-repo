@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.2.4"
+#define PLUGIN_VERSION "0.3.0"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -44,6 +44,16 @@ bool g_bX10VoteInProgress = false;
 
 bool g_bGodMode[MAXPLAYERS + 1];
 bool g_bBuddhaMode[MAXPLAYERS + 1];
+bool g_bFriendlyMode[MAXPLAYERS + 1];
+bool g_bRobotMode[MAXPLAYERS + 1];
+bool g_bGhostMode[MAXPLAYERS + 1];
+bool g_bRainbowMode[MAXPLAYERS + 1];
+bool g_bRegenMode[MAXPLAYERS + 1];
+
+float g_fLastFriendlyToggle[MAXPLAYERS + 1];
+float g_fLastRespawnMe[MAXPLAYERS + 1];
+float g_fLastYeet[MAXPLAYERS + 1];
+int g_iRainbowStep[MAXPLAYERS + 1];
 
 int g_iMenuTargetUserId[MAXPLAYERS + 1];
 CoreMenuActionKind g_eMenuKind[MAXPLAYERS + 1];
@@ -116,6 +126,26 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_votegrapple", Command_VoteGrapple, "Vote to toggle grappling hooks on or off");
 	RegConsoleCmd("sm_votex10", Command_VoteX10, "Vote to toggle x10 on or off");
 
+	// Self-fun & folded utility commands (mode-gated)
+	RegConsoleCmd("sm_friendly", Command_Friendly, "Toggle Friendly Mode (no damage dealt or taken)");
+	RegConsoleCmd("sm_robot", Command_Robot, "Toggle MvM Robot model");
+	RegConsoleCmd("sm_robotize", Command_Robot, "Toggle MvM Robot model");
+	RegConsoleCmd("sm_ghost", Command_Ghost, "Toggle Halloween Ghost mode");
+	RegConsoleCmd("sm_spooky", Command_Ghost, "Toggle Halloween Ghost mode");
+	RegConsoleCmd("sm_rainbow", Command_Rainbow, "Toggle rainbow player glow/color");
+	RegConsoleCmd("sm_disco", Command_Rainbow, "Toggle rainbow player glow/color");
+	RegConsoleCmd("sm_regen", Command_Regen, "Toggle passive health regeneration");
+	RegConsoleCmd("sm_civilian", Command_Civilian, "Enter Civilian (A-pose) by stripping weapons");
+	RegConsoleCmd("sm_stripme", Command_StripMe, "Strip all your weapons");
+	RegConsoleCmd("sm_fireme", Command_FireMe, "Ignite yourself briefly");
+	RegConsoleCmd("sm_stunme", Command_StunMe, "Bonk-stun yourself briefly");
+	RegConsoleCmd("sm_scareme", Command_ScareMe, "Ghost-scare yourself briefly");
+	RegConsoleCmd("sm_yeet", Command_Yeet, "Launch yourself forward into the air");
+	RegConsoleCmd("sm_respawnme", Command_RespawnMe, "Respawn yourself immediately");
+	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy>");
+
+	CreateTimer(0.25, Timer_FunEffectsTick, _, TIMER_REPEAT);
+
 	RegAdminCmd("sm_grapple", Command_AdminGrapple, ADMFLAG_GENERIC, "Toggle or set grappling hooks: sm_grapple [0|1|toggle]");
 	RegAdminCmd("sm_x10", Command_AdminX10, ADMFLAG_GENERIC, "Toggle or set x10: sm_x10 [0|1|toggle]");
 	RegAdminCmd("sm_god", Command_God, ADMFLAG_GENERIC, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
@@ -141,8 +171,7 @@ public void OnPluginStart()
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_bGodMode[i] = false;
-		g_bBuddhaMode[i] = false;
+		ResetClientFunStates(i);
 		g_iMenuTargetUserId[i] = 0;
 		if (IsValidHumanOrBot(i))
 		{
@@ -412,6 +441,10 @@ public void OnClientDisconnect(int client)
 {
 	g_bGodMode[client] = false;
 	g_bBuddhaMode[client] = false;
+	ResetClientFunStates(client);
+	g_fLastFriendlyToggle[client] = 0.0;
+	g_fLastRespawnMe[client] = 0.0;
+	g_fLastYeet[client] = 0.0;
 	g_iMenuTargetUserId[client] = 0;
 }
 
@@ -419,6 +452,12 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 {
 	if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim))
 		return Plugin_Continue;
+
+	if (g_bFriendlyMode[victim] || (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker) && g_bFriendlyMode[attacker]))
+	{
+		damage = 0.0;
+		return Plugin_Changed;
+	}
 
 	if (g_bGodMode[victim])
 	{
@@ -493,8 +532,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client > 0 && client <= MaxClients)
 	{
-		g_bGodMode[client] = false;
-		g_bBuddhaMode[client] = false;
+		ResetClientFunStates(client);
 	}
 }
 
@@ -542,6 +580,11 @@ void RefreshModeAndRules(bool fireModeForward)
 
 	if (fireModeForward && !StrEqual(prevMode, g_sActiveMode, false))
 	{
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			ResetClientFunStates(i);
+		}
+
 		Call_StartForward(g_fwdOnModeChanged);
 		Call_PushString(prevMode);
 		Call_PushString(g_sActiveMode);
@@ -1349,6 +1392,367 @@ int CountHumanPlayers()
 bool IsValidHumanOrBot(int client)
 {
 	return (client > 0 && client <= MaxClients && IsClientInGame(client) && !IsClientSourceTV(client) && !IsClientReplay(client));
+}
+
+void ResetClientFunStates(int client)
+{
+	g_bGodMode[client] = false;
+	g_bBuddhaMode[client] = false;
+	g_bFriendlyMode[client] = false;
+	g_bRegenMode[client] = false;
+	g_iRainbowStep[client] = 0;
+
+	if (IsClientInGame(client))
+	{
+		if (g_bRobotMode[client])
+		{
+			SetVariantString("");
+			AcceptEntityInput(client, "SetCustomModel");
+		}
+		if (g_bGhostMode[client])
+		{
+			TF2_RemoveCondition(client, TFCond_HalloweenGhostMode);
+		}
+		if (g_bRainbowMode[client] || g_bFriendlyMode[client])
+		{
+			SetEntityRenderMode(client, RENDER_NORMAL);
+			SetEntityRenderColor(client, 255, 255, 255, 255);
+		}
+	}
+
+	g_bRobotMode[client] = false;
+	g_bGhostMode[client] = false;
+	g_bRainbowMode[client] = false;
+}
+
+bool IsRestrictedFunMode()
+{
+	return (IsBossContext(g_sActiveMode, g_sCurrentMap)
+		|| StrEqual(g_sActiveMode, "deathrun", false)
+		|| StrEqual(g_sActiveMode, "prophunt", false)
+		|| StrEqual(g_sActiveMode, "dodgeball", false)
+		|| StrEqual(g_sActiveMode, "jailbreak", false)
+		|| StrEqual(g_sActiveMode, "vsh", false));
+}
+
+bool CanRunSelfFunCommand(int client, bool allowCosmeticInRestricted = false, bool requireAlive = true)
+{
+	if (!IsValidHumanOrBot(client))
+		return false;
+
+	if (requireAlive && !IsPlayerAlive(client))
+	{
+		PrintToChat(client, "%s You must be alive to use that command.", CORE_TAG);
+		return false;
+	}
+
+	if (!allowCosmeticInRestricted && IsRestrictedFunMode())
+	{
+		PrintToChat(client, "%s That command is disabled during \x03%s\x01.", CORE_TAG, g_sActiveMode);
+		return false;
+	}
+
+	return true;
+}
+
+public Action Timer_FunEffectsTick(Handle timer)
+{
+	static int s_tick = 0;
+	s_tick++;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsValidHumanOrBot(i) || !IsPlayerAlive(i))
+			continue;
+
+		if (g_bRainbowMode[i])
+		{
+			static const int colors[][3] =
+			{
+				{255, 60, 60},
+				{255, 165, 0},
+				{255, 255, 60},
+				{60, 255, 60},
+				{60, 255, 255},
+				{80, 120, 255},
+				{220, 80, 255}
+			};
+			int idx = g_iRainbowStep[i] % sizeof(colors);
+			SetEntityRenderMode(i, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(i, colors[idx][0], colors[idx][1], colors[idx][2], 255);
+			g_iRainbowStep[i]++;
+		}
+
+		if (g_bRegenMode[i] && (s_tick % 2 == 0))
+		{
+			int maxHp = GetEntProp(i, Prop_Data, "m_iMaxHealth");
+			int hp = GetClientHealth(i);
+			if (hp < maxHp)
+			{
+				int nextHp = hp + 5;
+				if (nextHp > maxHp)
+					nextHp = maxHp;
+				SetEntityHealth(i, nextHp);
+			}
+		}
+	}
+
+	return Plugin_Continue;
+}
+
+public Action Command_Friendly(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	float now = GetGameTime();
+	if (now - g_fLastFriendlyToggle[client] < 5.0)
+	{
+		PrintToChat(client, "%s Please wait %.1fs before toggling Friendly Mode again.", CORE_TAG, 5.0 - (now - g_fLastFriendlyToggle[client]));
+		return Plugin_Handled;
+	}
+
+	g_fLastFriendlyToggle[client] = now;
+	g_bFriendlyMode[client] = !g_bFriendlyMode[client];
+
+	if (g_bFriendlyMode[client])
+	{
+		SetEntityRenderMode(client, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(client, 150, 255, 150, 255);
+	}
+	else if (!g_bRainbowMode[client])
+	{
+		SetEntityRenderMode(client, RENDER_NORMAL);
+		SetEntityRenderColor(client, 255, 255, 255, 255);
+	}
+
+	PrintToChat(client, "%s Friendly Mode \x03%s\x01 (you cannot deal or take damage).", CORE_TAG, g_bFriendlyMode[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Robot(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, true, true))
+		return Plugin_Handled;
+
+	g_bRobotMode[client] = !g_bRobotMode[client];
+	if (g_bRobotMode[client])
+	{
+		char model[PLATFORM_MAX_PATH];
+		switch (TF2_GetPlayerClass(client))
+		{
+			case TFClass_Scout:    strcopy(model, sizeof(model), "models/bots/scout/bot_scout.mdl");
+			case TFClass_Soldier:  strcopy(model, sizeof(model), "models/bots/soldier/bot_soldier.mdl");
+			case TFClass_Pyro:     strcopy(model, sizeof(model), "models/bots/pyro/bot_pyro.mdl");
+			case TFClass_DemoMan:  strcopy(model, sizeof(model), "models/bots/demo/bot_demo.mdl");
+			case TFClass_Heavy:    strcopy(model, sizeof(model), "models/bots/heavy/bot_heavy.mdl");
+			case TFClass_Engineer: strcopy(model, sizeof(model), "models/bots/engineer/bot_engineer.mdl");
+			case TFClass_Medic:    strcopy(model, sizeof(model), "models/bots/medic/bot_medic.mdl");
+			case TFClass_Sniper:   strcopy(model, sizeof(model), "models/bots/sniper/bot_sniper.mdl");
+			case TFClass_Spy:      strcopy(model, sizeof(model), "models/bots/spy/bot_spy.mdl");
+			default:               strcopy(model, sizeof(model), "models/bots/scout/bot_scout.mdl");
+		}
+		SetVariantString(model);
+		AcceptEntityInput(client, "SetCustomModel");
+		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 1);
+	}
+	else
+	{
+		SetVariantString("");
+		AcceptEntityInput(client, "SetCustomModel");
+	}
+
+	PrintToChat(client, "%s Robot mode \x03%s\x01.", CORE_TAG, g_bRobotMode[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Ghost(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	g_bGhostMode[client] = !g_bGhostMode[client];
+	if (g_bGhostMode[client])
+		TF2_AddCondition(client, TFCond_HalloweenGhostMode, TFCondDuration_Infinite);
+	else
+		TF2_RemoveCondition(client, TFCond_HalloweenGhostMode);
+
+	PrintToChat(client, "%s Spooky Ghost mode \x03%s\x01.", CORE_TAG, g_bGhostMode[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Rainbow(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, true, true))
+		return Plugin_Handled;
+
+	g_bRainbowMode[client] = !g_bRainbowMode[client];
+	if (!g_bRainbowMode[client])
+	{
+		SetEntityRenderMode(client, RENDER_NORMAL);
+		SetEntityRenderColor(client, 255, 255, 255, 255);
+	}
+
+	PrintToChat(client, "%s Rainbow glow \x03%s\x01.", CORE_TAG, g_bRainbowMode[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Regen(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	g_bRegenMode[client] = !g_bRegenMode[client];
+	PrintToChat(client, "%s Passive HP regen \x03%s\x01.", CORE_TAG, g_bRegenMode[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Civilian(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	TF2_RemoveAllWeapons(client);
+	PrintToChat(client, "%s You are now a \x03Civilian\x01 (A-pose).", CORE_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_StripMe(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	TF2_RemoveAllWeapons(client);
+	PrintToChat(client, "%s Stripped all weapons.", CORE_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_FireMe(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	TF2_IgnitePlayer(client, client, 5.0);
+	PrintToChat(client, "%s You set yourself on fire!", CORE_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_StunMe(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	float dur = 3.0;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		dur = StringToFloat(arg);
+		if (dur < 1.0) dur = 1.0;
+		if (dur > 8.0) dur = 8.0;
+	}
+
+	TF2_StunPlayer(client, dur, 0.0, TF_STUNFLAGS_SMALLBONK, 0);
+	PrintToChat(client, "%s Stunned yourself for \x03%.1fs\x01.", CORE_TAG, dur);
+	return Plugin_Handled;
+}
+
+public Action Command_ScareMe(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	float dur = 3.0;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		dur = StringToFloat(arg);
+		if (dur < 1.0) dur = 1.0;
+		if (dur > 8.0) dur = 8.0;
+	}
+
+	TF2_StunPlayer(client, dur, 0.0, TF_STUNFLAGS_GHOSTSCARE, 0);
+	PrintToChat(client, "%s Spooked yourself for \x03%.1fs\x01!", CORE_TAG, dur);
+	return Plugin_Handled;
+}
+
+public Action Command_Yeet(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	float now = GetGameTime();
+	if (now - g_fLastYeet[client] < 3.0)
+	{
+		PrintToChat(client, "%s Yeet cooldown: %.1fs.", CORE_TAG, 3.0 - (now - g_fLastYeet[client]));
+		return Plugin_Handled;
+	}
+
+	g_fLastYeet[client] = now;
+	float ang[3], fwd[3], vel[3];
+	GetClientEyeAngles(client, ang);
+	GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
+	vel[0] = fwd[0] * 750.0;
+	vel[1] = fwd[1] * 750.0;
+	vel[2] = 450.0;
+	TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vel);
+	PrintToChat(client, "%s YEET!", CORE_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_RespawnMe(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, false))
+		return Plugin_Handled;
+
+	float now = GetGameTime();
+	if (now - g_fLastRespawnMe[client] < 2.0)
+	{
+		PrintToChat(client, "%s Respawn cooldown: %.1fs.", CORE_TAG, 2.0 - (now - g_fLastRespawnMe[client]));
+		return Plugin_Handled;
+	}
+
+	g_fLastRespawnMe[client] = now;
+	TF2_RespawnPlayer(client);
+	return Plugin_Handled;
+}
+
+public Action Command_Class(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy>\x01", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	char arg[32];
+	GetCmdArg(1, arg, sizeof(arg));
+	TFClassType cls = TFClass_Unknown;
+
+	if (StrContains(arg, "scout", false) == 0) cls = TFClass_Scout;
+	else if (StrContains(arg, "sol", false) == 0) cls = TFClass_Soldier;
+	else if (StrContains(arg, "pyro", false) == 0) cls = TFClass_Pyro;
+	else if (StrContains(arg, "demo", false) == 0) cls = TFClass_DemoMan;
+	else if (StrContains(arg, "heav", false) == 0) cls = TFClass_Heavy;
+	else if (StrContains(arg, "eng", false) == 0) cls = TFClass_Engineer;
+	else if (StrContains(arg, "med", false) == 0) cls = TFClass_Medic;
+	else if (StrContains(arg, "snip", false) == 0) cls = TFClass_Sniper;
+	else if (StrContains(arg, "spy", false) == 0) cls = TFClass_Spy;
+
+	if (cls == TFClass_Unknown)
+	{
+		PrintToChat(client, "%s Unknown class '%s'.", CORE_TAG, arg);
+		return Plugin_Handled;
+	}
+
+	TF2_SetPlayerClass(client, cls, false, true);
+	TF2_RegeneratePlayer(client);
+	PrintToChat(client, "%s Switched class to \x03%s\x01.", CORE_TAG, arg);
+	return Plugin_Handled;
 }
 
 public int Native_GetActiveMode(Handle plugin, int numParams)
