@@ -27,7 +27,7 @@
 #tryinclude <loadsoundscript>
 //#define REQUIRE_EXTENSIONS
 
-#define PLUGIN_VERSION	"2.4.7"
+#define PLUGIN_VERSION	"2.4.8"
 #define PLUGIN_AUTHOR	"Mikusch"
 #define PLUGIN_URL		"https://github.com/Mikusch/source-vehicles"
 
@@ -1049,6 +1049,14 @@ void SaveClientPreVehicleState(int client)
 	g_ClientSavedMoveType[client] = (moveType == MOVETYPE_NONE || moveType == MOVETYPE_NOCLIP) ? MOVETYPE_WALK : moveType;
 }
 
+void ResetVehicleToIdle(int vehicle)
+{
+	SetEntProp(vehicle, Prop_Data, "m_bEnterAnimOn", 0);
+	SetEntProp(vehicle, Prop_Data, "m_bExitAnimOn", 0);
+	SetEntProp(vehicle, Prop_Send, "m_nSequence", 0);
+	SetEntPropFloat(vehicle, Prop_Send, "m_flCycle", 0.0);
+}
+
 public void Frame_FixVehicleCamera(int userid)
 {
 	int client = GetClientOfUserId(userid);
@@ -1059,19 +1067,16 @@ public void Frame_FixVehicleCamera(int userid)
 	if (vehicle == -1)
 		return;
 
+	int prevSeq = GetEntProp(vehicle, Prop_Send, "m_nSequence");
+	int prevExit = GetEntProp(vehicle, Prop_Data, "m_bExitAnimOn");
+	if (prevSeq != 0 || prevExit != 0)
+		ResetVehicleToIdle(vehicle);
+
 	AttachClientToVehicleSeat(client, vehicle);
 
-	float vehOrigin[3], actualOrigin[3];
-	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
-	GetClientAbsOrigin(client, actualOrigin);
-	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d vehPos=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) cg=%d solid=%d flags=%d move=%d",
+	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d prevSeq=%d prevExit=%d seq=%d",
 		client, vehicle, GetEntPropEnt(client, Prop_Data, "m_hParent"),
-		vehOrigin[0], vehOrigin[1], vehOrigin[2],
-		actualOrigin[0], actualOrigin[1], actualOrigin[2],
-		GetEntProp(client, Prop_Send, "m_CollisionGroup"),
-		GetEntProp(client, Prop_Send, "m_nSolidType"),
-		GetEntProp(client, Prop_Send, "m_usSolidFlags"),
-		view_as<int>(GetEntityMoveType(client)));
+		prevSeq, prevExit, GetEntProp(vehicle, Prop_Send, "m_nSequence"));
 }
 
 void OnClientEnteredVehicle(int client, int vehicle)
@@ -1090,6 +1095,9 @@ void OnClientEnteredVehicle(int client, int vehicle)
 	if (IsEntityVehicle(vehicle))
 	{
 		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", client);
+		ResetVehicleToIdle(vehicle);
+		AcceptEntityInput(vehicle, "TurnOn");
+		AcceptEntityInput(vehicle, "HandBrakeOff");
 
 		AttachClientToVehicleSeat(client, vehicle);
 	}
@@ -1117,6 +1125,7 @@ void OnClientLeftVehicle(int client, int vehicle)
 	if (IsEntityVehicle(vehicle))
 	{
 		SetEntPropEnt(vehicle, Prop_Data, "m_hOwnerEntity", -1);
+		ResetVehicleToIdle(vehicle);
 
 		VehicleConfig config;
 		if (GetConfigByVehicleEnt(vehicle, config) && config.horn_sound[0] != EOS)
@@ -1163,9 +1172,18 @@ bool EnterVehicleInstant(int client, int vehicle)
 	{
 		SaveClientPreVehicleState(client);
 
+		// Mirror CPropVehicleDriveable::ResetUseKey(pPlayer) so the entry IN_USE press never triggers HandlePassengerExit / exit1
+		SetEntProp(client, Prop_Data, "m_nButtons", GetEntProp(client, Prop_Data, "m_nButtons") & ~IN_USE);
+		SetEntProp(client, Prop_Data, "m_afButtonPressed", GetEntProp(client, Prop_Data, "m_afButtonPressed") & ~IN_USE);
+		SetEntProp(client, Prop_Data, "m_afButtonLast", GetEntProp(client, Prop_Data, "m_afButtonLast") | IN_USE);
+
 		if (SDKCall_GetInVehicle(client, serverVehicle, VEHICLE_ROLE_DRIVER))
 		{
 			g_ClientEnterTime[client] = GetGameTime();
+			SetEntProp(client, Prop_Data, "m_nButtons", GetEntProp(client, Prop_Data, "m_nButtons") & ~IN_USE);
+			SetEntProp(client, Prop_Data, "m_afButtonPressed", GetEntProp(client, Prop_Data, "m_afButtonPressed") & ~IN_USE);
+			SetEntProp(client, Prop_Data, "m_afButtonLast", GetEntProp(client, Prop_Data, "m_afButtonLast") | IN_USE);
+
 			OnClientEnteredVehicle(client, vehicle);
 
 			CreateTimer(1.5, Timer_PrintVehicleKeyHint, EntIndexToEntRef(vehicle), TIMER_FLAG_NO_MAPCHANGE);
@@ -1588,17 +1606,17 @@ public void SDKHookCB_PropVehicleDriveable_Think(int vehicle)
 	bool enterAnimOn = view_as<bool>(GetEntProp(vehicle, Prop_Data, "m_bEnterAnimOn"));
 	bool exitAnimOn = view_as<bool>(GetEntProp(vehicle, Prop_Data, "m_bExitAnimOn"));
 	
-	SDKCall_StudioFrameAdvance(vehicle);
-	
 	if (exitAnimOn)
 	{
 		int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
 		if (IsEntityClient(driver) && (GetGameTime() - g_ClientEnterTime[driver]) < VEHICLE_ENTER_COOLDOWN)
 		{
-			SetEntProp(vehicle, Prop_Data, "m_bExitAnimOn", 0);
+			ResetVehicleToIdle(vehicle);
 			return;
 		}
 	}
+	
+	SDKCall_StudioFrameAdvance(vehicle);
 	
 	if ((!vehicle_enable_entry_exit_anims.BoolValue || sequence == 0 || sequenceFinished) && (enterAnimOn || exitAnimOn))
 	{
