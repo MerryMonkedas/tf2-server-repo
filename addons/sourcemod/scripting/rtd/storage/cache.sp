@@ -246,6 +246,7 @@ enum struct SharedCache
 
 	bool IsCritBoosted(const int client)
 	{
+		#pragma unused client
 		return this._CritBoosted > 0;
 	}
 

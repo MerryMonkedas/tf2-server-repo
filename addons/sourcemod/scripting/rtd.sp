@@ -2003,6 +2003,7 @@ bool IsRollerDonator(int client)
 // `stock` to suppress unused parameter when neither Friendly or FriendlySimple are present.
 stock bool IsPlayerFriendly(const int client)
 {
+	#pragma unused client
 #if defined _friendly_included
 	if (g_bPluginFriendly)
 		if (TF2Friendly_IsFriendly(client))

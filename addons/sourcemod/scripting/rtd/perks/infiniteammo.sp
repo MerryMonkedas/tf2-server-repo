@@ -16,6 +16,18 @@
 * along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#if defined NoReload
+#undef NoReload
+#endif
+#if defined Weapon
+#undef Weapon
+#endif
+#if defined Clip
+#undef Clip
+#endif
+#if defined Ammo
+#undef Ammo
+#endif
 #define NoReload Int[0]
 #define Weapon Int[1]
 #define Clip Int[2]
@@ -100,6 +112,18 @@ public Action InfiniteAmmo_ResupplyAmmo(const int client)
 	return Plugin_Continue;
 }
 
+#if defined NoReload
+#undef NoReload
+#endif
+#if defined Weapon
+#undef Weapon
+#endif
+#if defined Clip
+#undef Clip
+#endif
+#if defined Ammo
+#undef Ammo
+#endif
 #define NoReload Int[0]
 #define Weapon Int[1]
 #define Clip Int[2]

@@ -313,6 +313,7 @@ methodmap RTDPerk{
 	// @param sToken	Token to bind the ID of
 	// @return			RTDPerk object
 	public RTDPerk(const char[] sToken){
+		#pragma unused sToken
 		return view_as<RTDPerk>(0);
 	}
 

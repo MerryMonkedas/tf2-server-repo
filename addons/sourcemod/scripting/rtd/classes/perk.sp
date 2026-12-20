@@ -411,6 +411,7 @@ methodmap Perk < StringMap
 
 	public void GetMapAsString(const char[] sProp, char[] sBuffer, int iLen)
 	{
+		#pragma unused sProp
 		StringMapSnapshot snap = this.Snapshot();
 		int i = snap.Length;
 		char sKey[16], sVal[32];
