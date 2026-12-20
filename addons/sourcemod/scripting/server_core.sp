@@ -90,15 +90,18 @@ bool g_bLowPopFreedomActive = false;
 
 GlobalForward g_fwdOnModeChanged;
 GlobalForward g_fwdOnGrappleStateChanged;
+GlobalForward g_fwdOnLowPopChanged;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	CreateNative("Core_GetActiveMode", Native_GetActiveMode);
 	CreateNative("Core_IsGrappleAllowed", Native_IsGrappleAllowed);
 	CreateNative("Core_IsGrappleEnabled", Native_IsGrappleEnabled);
+	CreateNative("Core_IsLowPopActive", Native_IsLowPopActive);
 
 	g_fwdOnModeChanged = CreateGlobalForward("Core_OnModeChanged", ET_Ignore, Param_String, Param_String, Param_String);
 	g_fwdOnGrappleStateChanged = CreateGlobalForward("Core_OnGrappleStateChanged", ET_Ignore, Param_Cell, Param_Cell);
+	g_fwdOnLowPopChanged = CreateGlobalForward("Core_OnLowPopChanged", ET_Ignore, Param_Cell);
 
 	RegPluginLibrary("server_core");
 	return APLRes_Success;
@@ -1447,6 +1450,10 @@ void EvaluateLowPopFreedom(bool announce)
 		if (announce && humans >= threshold && threshold > 0)
 			PrintToChatAll("%s Low-pop freedom \x03DISABLED\x01 (%d+ players): restored standard permissions.", CORE_TAG, threshold);
 	}
+
+	Call_StartForward(g_fwdOnLowPopChanged);
+	Call_PushCell(shouldEnable ? 1 : 0);
+	Call_Finish();
 }
 
 public Action Command_CoreStatus(int client, int args)
@@ -1855,4 +1862,9 @@ public int Native_IsGrappleAllowed(Handle plugin, int numParams)
 public int Native_IsGrappleEnabled(Handle plugin, int numParams)
 {
 	return g_bGrappleEnabled ? 1 : 0;
+}
+
+public int Native_IsLowPopActive(Handle plugin, int numParams)
+{
+	return g_bLowPopFreedomActive ? 1 : 0;
 }

@@ -5,6 +5,10 @@
 #define REQUIRE_EXTENSIONS
 #include <tf2_stocks>
 
+#undef REQUIRE_PLUGIN
+#tryinclude <server_core>
+#define REQUIRE_PLUGIN
+
 #pragma semicolon 1
 #pragma newdecls required
 
@@ -209,15 +213,15 @@ public void OnPluginStart()
 	HookEventEx("post_inventory_application", OnInventoryApplied);
 
 	RegAdminCmd("sm_resize",        OnResizeCmd,        TARGET_ADMIN_FLAG, "Toggles a client's size.");
-	RegAdminCmd("sm_resizeme",      OnResizeMeCmd,      SELF_ADMIN_FLAG,   "Toggles a client's size.");
+	RegConsoleCmd("sm_resizeme",      OnResizeMeCmd,      "Toggles a client's size.");
 	RegAdminCmd("sm_resizehead",    OnResizeHeadCmd,    TARGET_ADMIN_FLAG, "Toggles a client's head size.");
-	RegAdminCmd("sm_resizemyhead",  OnResizeMyHeadCmd,  SELF_ADMIN_FLAG,   "Toggles a client's head size.");
+	RegConsoleCmd("sm_resizemyhead",  OnResizeMyHeadCmd,  "Toggles a client's head size.");
 	RegAdminCmd("sm_resizetorso",   OnResizeTorsoCmd,   TARGET_ADMIN_FLAG, "Toggles a client's torso size.");
-	RegAdminCmd("sm_resizemytorso", OnResizeMyTorsoCmd, SELF_ADMIN_FLAG,   "Toggles a client's torso size.");
+	RegConsoleCmd("sm_resizemytorso", OnResizeMyTorsoCmd, "Toggles a client's torso size.");
 	RegAdminCmd("sm_resizehands",   OnResizeHandsCmd,   TARGET_ADMIN_FLAG, "Toggles a client's hand size.");
-	RegAdminCmd("sm_resizemyhands", OnResizeMyHandsCmd, SELF_ADMIN_FLAG,   "Toggles a client's hand size.");
+	RegConsoleCmd("sm_resizemyhands", OnResizeMyHandsCmd, "Toggles a client's hand size.");
 	RegAdminCmd("sm_resizereset",   OnResetCmd,         TARGET_ADMIN_FLAG, "Resets a client's size.");
-	RegAdminCmd("sm_resizeresetme", OnResetMeCmd,       SELF_ADMIN_FLAG,   "Resets a client's size.");
+	RegConsoleCmd("sm_resizeresetme", OnResetMeCmd,       "Resets a client's size.");
 
 	if (g_bLateLoaded)
 	{
@@ -758,16 +762,54 @@ bool IsClientOnCooldown(int client, int now, ResizeType type)
 	return false;
 }
 
+bool CanUseSelfResize(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return false;
+
+	if (CheckCommandAccess(client, "sm_resizeme", SELF_ADMIN_FLAG))
+		return true;
+
+	#if defined _server_core_included
+	if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available && Core_IsLowPopActive())
+		return true;
+	#endif
+
+	ReplyToCommand(client, "%s%T.", CHAT_TAG, "No Access", client);
+	return false;
+}
+
+public void Core_OnLowPopChanged(bool active)
+{
+	if (active)
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsValidTarget(i) || CheckCommandAccess(i, "sm_resizeme", SELF_ADMIN_FLAG))
+			continue;
+
+		for (int type = 0; type < view_as<int>(ResizeTypes); type++)
+		{
+			StopTimer(i, view_as<ResizeType>(type));
+			if (g_bIsAvailable[type] && g_fClientCurrentScale[type][i] != 1.0)
+			{
+				ResizePlayer(view_as<ResizeType>(type), i, "1.0");
+			}
+		}
+	}
+}
+
 public Action OnResizeCmd(int client, int args)        { if (g_bEnabled) ResizeProcess(ResizeType_Generic, false, client, args); return Plugin_Handled; }
 public Action OnResizeHeadCmd(int client, int args)    { if (g_bEnabled) ResizeProcess(ResizeType_Head,    false, client, args); return Plugin_Handled; }
 public Action OnResizeTorsoCmd(int client, int args)   { if (g_bEnabled) ResizeProcess(ResizeType_Torso,   false, client, args); return Plugin_Handled; }
 public Action OnResizeHandsCmd(int client, int args)   { if (g_bEnabled) ResizeProcess(ResizeType_Hands,   false, client, args); return Plugin_Handled; }
-public Action OnResizeMeCmd(int client, int args)      { if (g_bEnabled) ResizeProcess(ResizeType_Generic, true,  client, args); return Plugin_Handled; }
-public Action OnResizeMyHeadCmd(int client, int args)  { if (g_bEnabled) ResizeProcess(ResizeType_Head,    true,  client, args); return Plugin_Handled; }
-public Action OnResizeMyTorsoCmd(int client, int args) { if (g_bEnabled) ResizeProcess(ResizeType_Torso,   true,  client, args); return Plugin_Handled; }
-public Action OnResizeMyHandsCmd(int client, int args) { if (g_bEnabled) ResizeProcess(ResizeType_Hands,   true,  client, args); return Plugin_Handled; }
+public Action OnResizeMeCmd(int client, int args)      { if (g_bEnabled && CanUseSelfResize(client)) ResizeProcess(ResizeType_Generic, true,  client, args); return Plugin_Handled; }
+public Action OnResizeMyHeadCmd(int client, int args)  { if (g_bEnabled && CanUseSelfResize(client)) ResizeProcess(ResizeType_Head,    true,  client, args); return Plugin_Handled; }
+public Action OnResizeMyTorsoCmd(int client, int args) { if (g_bEnabled && CanUseSelfResize(client)) ResizeProcess(ResizeType_Torso,   true,  client, args); return Plugin_Handled; }
+public Action OnResizeMyHandsCmd(int client, int args) { if (g_bEnabled && CanUseSelfResize(client)) ResizeProcess(ResizeType_Hands,   true,  client, args); return Plugin_Handled; }
 public Action OnResetCmd(int client, int args)         { if (g_bEnabled) ResetProcess(false, client, args); return Plugin_Handled; }
-public Action OnResetMeCmd(int client, int args)       { if (g_bEnabled) ResetProcess(true,  client, args); return Plugin_Handled; }
+public Action OnResetMeCmd(int client, int args)       { if (g_bEnabled && CanUseSelfResize(client)) ResetProcess(true,  client, args); return Plugin_Handled; }
 
 void ResetProcess(bool bSelfCmd, int client, int args)
 {

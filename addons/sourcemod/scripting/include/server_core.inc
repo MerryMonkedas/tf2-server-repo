@@ -42,6 +42,20 @@ forward void Core_OnModeChanged(const char[] oldMode, const char[] newMode, cons
  */
 forward void Core_OnGrappleStateChanged(bool allowed, bool enabled);
 
+/**
+ * Returns whether low-pop freedom mode is currently active.
+ *
+ * @return          True if active, false otherwise.
+ */
+native bool Core_IsLowPopActive();
+
+/**
+ * Called when low-pop freedom state changes.
+ *
+ * @param active    True if low-pop freedom is active.
+ */
+forward void Core_OnLowPopChanged(bool active);
+
 public SharedPlugin __pl_server_core =
 {
 	name = "server_core",
@@ -59,5 +73,6 @@ public void __pl_server_core_SetNTVOptional()
 	MarkNativeAsOptional("Core_GetActiveMode");
 	MarkNativeAsOptional("Core_IsGrappleAllowed");
 	MarkNativeAsOptional("Core_IsGrappleEnabled");
+	MarkNativeAsOptional("Core_IsLowPopActive");
 }
 #endif

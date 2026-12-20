@@ -6,6 +6,7 @@
 
 #undef REQUIRE_PLUGIN
 //#include <friendly>   	//Give friendly players infinite ammo!
+#tryinclude <server_core>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0x01"
@@ -115,6 +116,8 @@ public OnPluginStart()
 	RegAdminCmd("sm_aia4", Command_SetAIATimedAlternate, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time, but works opposite to your sm_aia_ammoonly cvar - Usage: sm_aia4 \"target\" \"time(in seconds)\"");
 	RegAdminCmd("sm_advanced_infinite_ammo", Command_SetAIA, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) - Usage: sm_advanced_infinite_ammo \"target\" \"1/0\"");
 	RegAdminCmd("sm_advanced_infinite_ammo_timed", Command_SetAIATimed, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time - Usage: sm_advanced_infinite_ammo_timed \"target\" \"time(in seconds)\"");
+	RegConsoleCmd("sm_aiame", Command_SetAIASelf, "Toggle Advanced Infinite Ammo on yourself (admins or low-pop)");
+	RegConsoleCmd("sm_ammo", Command_SetAIASelf, "Toggle Advanced Infinite Ammo on yourself (admins or low-pop)");
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("teamplay_round_win", Event_RoundEnd, EventHookMode_PostNoCopy);
@@ -392,6 +395,57 @@ public CvarChange_DisabledWeapons(Handle:Cvar, const String:strOldValue[], const
 ////////////
 //Commands//
 ////////////
+
+public void Core_OnLowPopChanged(bool active)
+{
+	if (active)
+		return;
+
+	for (new i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !CheckCommandAccess(i, "sm_aia", ADMFLAG_SLAY))
+		{
+			g_bFlipAmmoOnly[i] = false;
+			g_bInfiniteAmmo[i] = false;
+			ResetAmmo(i);
+		}
+	}
+}
+
+public Action:Command_SetAIASelf(client, args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	new bool:allowed = CheckCommandAccess(client, "sm_aia", ADMFLAG_SLAY);
+	#if defined _server_core_included
+	if (!allowed && LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available && Core_IsLowPopActive())
+	{
+		allowed = true;
+	}
+	#endif
+
+	if (!allowed)
+	{
+		ReplyToCommand(client, "[SM] Self infinite ammo is only available to admins or during low-pop (< 3 players).");
+		return Plugin_Handled;
+	}
+
+	if (g_bInfiniteAmmo[client])
+	{
+		g_bFlipAmmoOnly[client] = false;
+		g_bInfiniteAmmo[client] = false;
+		ResetAmmo(client);
+		ReplyToCommand(client, "[SM] Advanced Infinite Ammo disabled.");
+	}
+	else
+	{
+		g_bFlipAmmoOnly[client] = false;
+		g_bInfiniteAmmo[client] = true;
+		ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled.");
+	}
+	return Plugin_Handled;
+}
 
 public Action:Command_SetAIA(client, args)
 {
