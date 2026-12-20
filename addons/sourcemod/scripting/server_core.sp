@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.0"
+#define PLUGIN_VERSION "0.3.1"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -84,6 +84,9 @@ ConVar g_cvX10VoteMinPlayers;
 ConVar g_cvX10VotePassRatio;
 ConVar g_cvX10VoteDuration;
 ConVar g_cvX10CreditInterval;
+ConVar g_cvLowPopThreshold;
+
+bool g_bLowPopFreedomActive = false;
 
 GlobalForward g_fwdOnModeChanged;
 GlobalForward g_fwdOnGrappleStateChanged;
@@ -119,6 +122,7 @@ public void OnPluginStart()
 	g_cvX10VotePassRatio    = CreateConVar("sm_core_x10_vote_ratio", "0.60", "Fraction of votes needed to pass an x10 vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
 	g_cvX10VoteDuration     = CreateConVar("sm_core_x10_vote_duration", "15", "Seconds an x10 vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
 	g_cvX10CreditInterval   = CreateConVar("sm_core_x10_credit_interval", "600.0", "Minimum seconds between x10 developer credit chat messages (0 = block)", FCVAR_NOTIFY, true, 0.0, false);
+	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "3", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
@@ -156,6 +160,8 @@ public void OnPluginStart()
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 	HookEvent("post_inventory_application", Event_PostInventoryApplication, EventHookMode_Post);
+
+	HookRespawnRooms();
 
 	UserMsg sayText2 = GetUserMessageId("SayText2");
 	if (sayText2 != INVALID_MESSAGE_ID)
@@ -409,7 +415,17 @@ public void OnMapStart()
 		g_bBuddhaMode[i] = false;
 	}
 
+	HookRespawnRooms();
 	RefreshModeAndRules(true);
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (StrEqual(classname, "func_respawnroom", false))
+	{
+		SDKHook(entity, SDKHook_StartTouch, Hook_RespawnRoomTouch);
+		SDKHook(entity, SDKHook_Touch, Hook_RespawnRoomTouch);
+	}
 }
 
 public void OnConfigsExecuted()
@@ -423,6 +439,7 @@ public void OnConfigsExecuted()
 		g_cvX10Enable = FindConVar("tf2x10_enabled");
 	}
 
+	HookRespawnRooms();
 	RefreshModeAndRules(true);
 }
 
@@ -435,6 +452,7 @@ public void OnClientPutInServer(int client)
 	{
 		SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	}
+	EvaluateLowPopFreedom(true);
 }
 
 public void OnClientDisconnect(int client)
@@ -446,6 +464,8 @@ public void OnClientDisconnect(int client)
 	g_fLastRespawnMe[client] = 0.0;
 	g_fLastYeet[client] = 0.0;
 	g_iMenuTargetUserId[client] = 0;
+
+	RequestFrame(Frame_EvaluateLowPop);
 }
 
 public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3], int damagecustom)
@@ -577,6 +597,7 @@ void RefreshModeAndRules(bool fireModeForward)
 
 	EnforceGrappleConVar();
 	EnforceX10ConVar();
+	EvaluateLowPopFreedom(false);
 
 	if (fireModeForward && !StrEqual(prevMode, g_sActiveMode, false))
 	{
@@ -1362,6 +1383,70 @@ public Action Timer_RestoreHP(Handle timer, DataPack pack)
 	}
 
 	return Plugin_Stop;
+}
+
+void HookRespawnRooms()
+{
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "func_respawnroom")) != -1)
+	{
+		SDKHook(ent, SDKHook_StartTouch, Hook_RespawnRoomTouch);
+		SDKHook(ent, SDKHook_Touch, Hook_RespawnRoomTouch);
+	}
+}
+
+public Action Hook_RespawnRoomTouch(int room, int other)
+{
+	if (!IsValidHumanOrBot(other) || !IsPlayerAlive(other))
+		return Plugin_Continue;
+
+	if (GetEntityMoveType(other) != MOVETYPE_NOCLIP)
+		return Plugin_Continue;
+
+	int roomTeam = GetEntProp(room, Prop_Data, "m_iTeamNum");
+	int clientTeam = GetClientTeam(other);
+	if (roomTeam > 1 && clientTeam > 1 && roomTeam != clientTeam)
+	{
+		SetEntityMoveType(other, MOVETYPE_WALK);
+		PrintToChat(other, "%s Noclip is disabled inside enemy spawn rooms.", CORE_TAG);
+	}
+
+	return Plugin_Continue;
+}
+
+public void Frame_EvaluateLowPop()
+{
+	EvaluateLowPopFreedom(true);
+}
+
+void EvaluateLowPopFreedom(bool announce)
+{
+	int threshold = (g_cvLowPopThreshold != null) ? g_cvLowPopThreshold.IntValue : 0;
+	int humans = CountHumanPlayers();
+	bool shouldEnable = (threshold > 0 && humans > 0 && humans < threshold && !IsRestrictedFunMode());
+
+	if (shouldEnable == g_bLowPopFreedomActive)
+		return;
+
+	g_bLowPopFreedomActive = shouldEnable;
+
+	ConVar cvSbox = FindConVar("sbox_enable");
+	ConVar cvVeh = FindConVar("sm_vehicle_public");
+
+	if (shouldEnable)
+	{
+		if (cvSbox != null) cvSbox.SetInt(2);
+		if (cvVeh != null) cvVeh.SetInt(1);
+		if (announce)
+			PrintToChatAll("%s Low-pop freedom \x03ENABLED\x01 (< %d players): Sandbox & vehicles unlocked!", CORE_TAG, threshold);
+	}
+	else
+	{
+		if (cvSbox != null) cvSbox.SetInt(1);
+		if (cvVeh != null) cvVeh.SetInt(0);
+		if (announce && humans >= threshold && threshold > 0)
+			PrintToChatAll("%s Low-pop freedom \x03DISABLED\x01 (%d+ players): restored standard permissions.", CORE_TAG, threshold);
+	}
 }
 
 public Action Command_CoreStatus(int client, int args)
