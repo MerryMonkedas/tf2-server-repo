@@ -986,7 +986,7 @@ void LocalToWorldVector(const float localVec[3], const float fwd[3], const float
 	worldVec[2] = localVec[0] * fwd[2] - localVec[1] * right[2] + localVec[2] * up[2];
 }
 
-void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float eyeAngles[3])
+void GetVehicleSeatTransform(int vehicle, float seatOrigin[3], float eyeAngles[3])
 {
 	float vehOrigin[3], vehAngles[3];
 	GetEntPropVector(vehicle, Prop_Data, "m_vecAbsOrigin", vehOrigin);
@@ -995,7 +995,7 @@ void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float
 	float fwd[3], right[3], up[3];
 	GetAngleVectors(vehAngles, fwd, right, up);
 
-	float localOrigin[3], localAngles[3], worldOffset[3];
+	float localOrigin[3], localAngles[3];
 	int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
 	if (attEyes > 0 && SDKCall_GetAttachmentLocal(vehicle, attEyes, localOrigin, localAngles))
 	{
@@ -1003,28 +1003,27 @@ void GetVehicleSeatTransform(int vehicle, int client, float seatOrigin[3], float
 		GetAngleVectors(localAngles, attLocalFwd, NULL_VECTOR, NULL_VECTOR);
 		LocalToWorldVector(attLocalFwd, fwd, right, up, worldFwd);
 		GetVectorAngles(worldFwd, eyeAngles);
+		if (eyeAngles[0] > 180.0)
+			eyeAngles[0] -= 360.0;
 		eyeAngles[2] = 0.0;
-
-		LocalToWorldVector(localOrigin, fwd, right, up, worldOffset);
-		AddVectors(vehOrigin, worldOffset, seatOrigin);
-
-		float viewOffset[3];
-		GetEntPropVector(client, Prop_Data, "m_vecViewOffset", viewOffset);
-		seatOrigin[2] -= viewOffset[2];
-		return;
+	}
+	else
+	{
+		eyeAngles = vehAngles;
+		eyeAngles[0] = 0.0;
+		eyeAngles[1] += 90.0;
+		eyeAngles[2] = 0.0;
 	}
 
-	eyeAngles = vehAngles;
-	eyeAngles[0] = 0.0;
-	eyeAngles[1] += 90.0;
-	eyeAngles[2] = 0.0;
+	// Center the driver inside the vehicle chassis rather than using attachment offsets
 	seatOrigin = vehOrigin;
+	seatOrigin[2] -= 16.0;
 }
 
 void AttachClientToVehicleSeat(int client, int vehicle)
 {
 	float seatOrigin[3], eyeAngles[3];
-	GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
+	GetVehicleSeatTransform(vehicle, seatOrigin, eyeAngles);
 
 	// TeleportEntity treats origin as local when parented; clear parent first so SetAbsOrigin + SetParent update cleanly
 	if (GetEntPropEnt(client, Prop_Data, "m_hParent") != -1)
