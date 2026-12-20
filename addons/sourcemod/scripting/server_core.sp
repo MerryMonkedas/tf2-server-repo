@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.1"
+#define PLUGIN_VERSION "0.3.2"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -85,8 +85,11 @@ ConVar g_cvX10VotePassRatio;
 ConVar g_cvX10VoteDuration;
 ConVar g_cvX10CreditInterval;
 ConVar g_cvLowPopThreshold;
+ConVar g_cvVoiceSpam;
+ConVar g_cvMaxVoiceDelay;
 
 bool g_bLowPopFreedomActive = false;
+int g_iNextSpeakTimeOffset = -1;
 
 GlobalForward g_fwdOnModeChanged;
 GlobalForward g_fwdOnGrappleStateChanged;
@@ -126,12 +129,20 @@ public void OnPluginStart()
 	g_cvX10VoteDuration     = CreateConVar("sm_core_x10_vote_duration", "15", "Seconds an x10 vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
 	g_cvX10CreditInterval   = CreateConVar("sm_core_x10_credit_interval", "600.0", "Minimum seconds between x10 developer credit chat messages (0 = block)", FCVAR_NOTIFY, true, 0.0, false);
 	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "3", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
+	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
+	g_cvMaxVoiceDelay = FindConVar("tf_max_voice_speak_delay");
+	ApplyVoiceSpamSetting();
 
 	RegConsoleCmd("sm_votegrapple", Command_VoteGrapple, "Vote to toggle grappling hooks on or off");
 	RegConsoleCmd("sm_votex10", Command_VoteX10, "Vote to toggle x10 on or off");
+	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
+	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
+	AddCommandListener(CommandListener_Help, "sm_help");
+	AddCommandListener(CommandListener_Voicemenu, "voicemenu");
 
 	// Self-fun & folded utility commands (mode-gated)
 	RegConsoleCmd("sm_friendly", Command_Friendly, "Toggle Friendly Mode (no damage dealt or taken)");
@@ -441,6 +452,11 @@ public void OnConfigsExecuted()
 	{
 		g_cvX10Enable = FindConVar("tf2x10_enabled");
 	}
+	if (g_cvMaxVoiceDelay == null)
+	{
+		g_cvMaxVoiceDelay = FindConVar("tf_max_voice_speak_delay");
+	}
+	ApplyVoiceSpamSetting();
 
 	HookRespawnRooms();
 	RefreshModeAndRules(true);
@@ -804,6 +820,11 @@ void EnforceX10ConVar()
 	{
 		g_cvX10Enable = FindConVar("tf2x10_enabled");
 	}
+	if (g_cvMaxVoiceDelay == null)
+	{
+		g_cvMaxVoiceDelay = FindConVar("tf_max_voice_speak_delay");
+	}
+	ApplyVoiceSpamSetting();
 
 	if (g_cvX10Enable != null)
 	{
@@ -1460,6 +1481,187 @@ void EvaluateLowPopFreedom(bool announce)
 	Call_StartForward(g_fwdOnLowPopChanged);
 	Call_PushCell(shouldEnable ? 1 : 0);
 	Call_Finish();
+}
+
+public void OnVoiceSpamChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	ApplyVoiceSpamSetting();
+}
+
+void ApplyVoiceSpamSetting()
+{
+	if (g_cvMaxVoiceDelay == null)
+		return;
+
+	if (g_cvVoiceSpam != null && g_cvVoiceSpam.BoolValue)
+	{
+		g_cvMaxVoiceDelay.SetBounds(ConVarBound_Lower, false);
+		g_cvMaxVoiceDelay.SetFloat(-1.0);
+	}
+	else
+	{
+		g_cvMaxVoiceDelay.SetBounds(ConVarBound_Lower, true, 0.1);
+		g_cvMaxVoiceDelay.SetFloat(0.5);
+	}
+}
+
+public Action CommandListener_Voicemenu(int client, const char[] command, int argc)
+{
+	if (g_cvVoiceSpam == null || !g_cvVoiceSpam.BoolValue)
+		return Plugin_Continue;
+
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	if (g_iNextSpeakTimeOffset == -1)
+		g_iNextSpeakTimeOffset = FindDataMapInfo(client, "m_flNextSpeakTime");
+
+	if (g_iNextSpeakTimeOffset != -1)
+		SetEntDataFloat(client, g_iNextSpeakTimeOffset, 0.0);
+
+	return Plugin_Continue;
+}
+
+bool IsHelpVIP(int client)
+{
+	AdminId admin = GetUserAdmin(client);
+	if (admin == INVALID_ADMIN_ID)
+		return false;
+	return (GetAdminFlag(admin, Admin_Reservation) || GetAdminFlag(admin, Admin_Custom1) || GetAdminFlag(admin, Admin_Generic) || GetAdminFlag(admin, Admin_Ban) || GetAdminFlag(admin, Admin_Root));
+}
+
+bool IsHelpAdmin(int client)
+{
+	AdminId admin = GetUserAdmin(client);
+	if (admin == INVALID_ADMIN_ID)
+		return false;
+	return (GetAdminFlag(admin, Admin_Generic) || GetAdminFlag(admin, Admin_Kick) || GetAdminFlag(admin, Admin_Ban) || GetAdminFlag(admin, Admin_Slay) || GetAdminFlag(admin, Admin_Root));
+}
+
+bool IsHelpRoot(int client)
+{
+	AdminId admin = GetUserAdmin(client);
+	if (admin == INVALID_ADMIN_ID)
+		return false;
+	return GetAdminFlag(admin, Admin_Root);
+}
+
+public Action CommandListener_Help(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	DisplayHelpMainMenu(client);
+	return Plugin_Stop;
+}
+
+public Action Command_Help(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	DisplayHelpMainMenu(client);
+	return Plugin_Handled;
+}
+
+void DisplayHelpMainMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_HelpMain);
+	menu.SetTitle("Server Commands (/help)");
+	menu.AddItem("regular", "Regular Player Commands");
+
+	if (IsHelpVIP(client))
+		menu.AddItem("vip", "VIP Commands");
+	if (IsHelpAdmin(client))
+		menu.AddItem("admin", "Admin Commands");
+	if (IsHelpRoot(client))
+		menu.AddItem("root", "Root Commands");
+
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_HelpMain(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[16];
+		menu.GetItem(param2, info, sizeof(info));
+		DisplayHelpCategoryMenu(param1, info);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void DisplayHelpCategoryMenu(int client, const char[] category)
+{
+	Menu menu = new Menu(MenuHandler_HelpCategory);
+	menu.ExitBackButton = true;
+
+	if (StrEqual(category, "regular"))
+	{
+		menu.SetTitle("Regular Player Commands");
+		menu.AddItem("", "!style / !colors - Name, chat, tag, trail & footprint menu", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!trail / !footprints - Player trails & Halloween footprints", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!model / !models - Stock TF2 player models", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!taunt / !taunts - Play any TF2 taunt", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!tp / !fp - Thirdperson / Firstperson toggle", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!rtd - Roll The Dice (when enabled in mode)", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!friendly - Toggle Friendly Mode (no damage)", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!robot / !ghost / !rainbow / !regen - Fun toggles", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!civilian / !stripme / !fireme / !stunme / !scareme / !yeet", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!respawnme / !class <name> - Self respawn & class switch", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!rtv / !mode / !nextmode - Gamemode & map voting", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!votegrapple / !votex10 - Vote grapple or x10", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!bhop - Auto-bunnyhop toggle (when enabled)", ITEMDRAW_DISABLED);
+		menu.AddItem("", "Low-Pop (<3 players) / Sandbox: !build, !fly, !resupply, !vehicle, !resizeme, !aiame", ITEMDRAW_DISABLED);
+	}
+	else if (StrEqual(category, "vip") && IsHelpVIP(client))
+	{
+		menu.SetTitle("VIP Commands");
+		menu.AddItem("", "!tag <text|clear> - Set personal chat tag", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!tagcolor / !tagmenu - Customize personal tag color & mode", ITEMDRAW_DISABLED);
+	}
+	else if (StrEqual(category, "admin") && IsHelpAdmin(client))
+	{
+		menu.SetTitle("Admin Commands");
+		menu.AddItem("", "!admin - Open SourceMod Admin Menu", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!hp / !givehp / !sethp <target> <amt> - Give or set HP", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!grapple [0|1|toggle] - Toggle grappling hooks", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!x10 [0|1|toggle] - Toggle x10 mode", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!mode - Switch gamemode via menu", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!kick / !ban / !slay / !slap / !mute / !gag - Moderation", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!resizeme / !resizemyhead / !resizemytorso / !resizemyhands", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!corestatus - Show active mode, map, grapple & x10", ITEMDRAW_DISABLED);
+	}
+	else if (StrEqual(category, "root") && IsHelpRoot(client))
+	{
+		menu.SetTitle("Root Commands");
+		menu.AddItem("", "!setmode <mode> [map] / !votemode - Force mode or vote", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!bossforce / !bossroll - Trigger Boss Fight event", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!god / !buddha [target] - God/Buddha mode", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!aia <target> <0|1> - Advanced Infinite Ammo", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!bring / !goto / !noclip - Teleport & noclip", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!bots / !puppets / !kickbots - Bot testing tools", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!vehicle_remove / !vehicle_removeall / !cvar / !rcon", ITEMDRAW_DISABLED);
+	}
+
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_HelpCategory(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayHelpMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
 }
 
 public Action Command_CoreStatus(int client, int args)
