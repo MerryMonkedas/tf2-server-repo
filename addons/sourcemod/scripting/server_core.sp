@@ -1426,14 +1426,20 @@ void EvaluateLowPopFreedom(bool announce)
 {
 	int threshold = (g_cvLowPopThreshold != null) ? g_cvLowPopThreshold.IntValue : 0;
 	int humans = CountHumanPlayers();
+	bool isSandboxMode = StrEqual(g_sActiveMode, "sandbox", false);
 	bool shouldEnable = (threshold > 0 && humans > 0 && humans < threshold && !IsRestrictedFunMode());
+
+	ConVar cvSbox = FindConVar("sbox_enable");
+	if (isSandboxMode && cvSbox != null && cvSbox.IntValue != 2)
+	{
+		cvSbox.SetInt(2);
+	}
 
 	if (shouldEnable == g_bLowPopFreedomActive)
 		return;
 
 	g_bLowPopFreedomActive = shouldEnable;
 
-	ConVar cvSbox = FindConVar("sbox_enable");
 	ConVar cvVeh = FindConVar("sm_vehicle_public");
 
 	if (shouldEnable)
@@ -1445,7 +1451,7 @@ void EvaluateLowPopFreedom(bool announce)
 	}
 	else
 	{
-		if (cvSbox != null) cvSbox.SetInt(1);
+		if (!isSandboxMode && cvSbox != null) cvSbox.SetInt(1);
 		if (cvVeh != null) cvVeh.SetInt(0);
 		if (announce && humans >= threshold && threshold > 0)
 			PrintToChatAll("%s Low-pop freedom \x03DISABLED\x01 (%d+ players): restored standard permissions.", CORE_TAG, threshold);
