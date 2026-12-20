@@ -11,7 +11,7 @@
 #include <adminmenu>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.3"
+#define PLUGIN_VERSION "0.3.4"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -55,6 +55,7 @@ float g_fLastRespawnMe[MAXPLAYERS + 1];
 float g_fLastYeet[MAXPLAYERS + 1];
 float g_fLastSpawnBounceNotice[MAXPLAYERS + 1];
 int g_iRainbowStep[MAXPLAYERS + 1];
+int g_iVoicePitch[MAXPLAYERS + 1];
 
 int g_iMenuTargetUserId[MAXPLAYERS + 1];
 CoreMenuActionKind g_eMenuKind[MAXPLAYERS + 1];
@@ -142,8 +143,11 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_votex10", Command_VoteX10, "Vote to toggle x10 on or off");
 	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
+	RegConsoleCmd("sm_pitch", Command_VoicePitch, "Set your character voice pitch (25-255, 100 = normal): sm_pitch [value|reset]");
+	RegConsoleCmd("sm_voicepitch", Command_VoicePitch, "Set your character voice pitch (25-255, 100 = normal): sm_voicepitch [value|reset]");
 	AddCommandListener(CommandListener_Help, "sm_help");
 	AddCommandListener(CommandListener_Voicemenu, "voicemenu");
+	AddNormalSoundHook(Hook_NormalSound);
 
 	// Self-fun & folded utility commands (mode-gated)
 	RegConsoleCmd("sm_friendly", Command_Friendly, "Toggle Friendly Mode (no damage dealt or taken)");
@@ -468,6 +472,7 @@ public void OnClientPutInServer(int client)
 	g_bGodMode[client] = false;
 	g_bBuddhaMode[client] = false;
 	g_iMenuTargetUserId[client] = 0;
+	g_iVoicePitch[client] = 100;
 	if (IsValidHumanOrBot(client))
 	{
 		SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
@@ -485,6 +490,7 @@ public void OnClientDisconnect(int client)
 	g_fLastYeet[client] = 0.0;
 	g_fLastSpawnBounceNotice[client] = 0.0;
 	g_iMenuTargetUserId[client] = 0;
+	g_iVoicePitch[client] = 100;
 
 	RequestFrame(Frame_EvaluateLowPop);
 }
@@ -1671,6 +1677,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.SetTitle("Regular Player Commands");
 		menu.AddItem("", "!style / !colors - Name, chat, tag, trail & footprint menu", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!trail / !footprints - Player trails & Halloween footprints", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!pitch [25-255] - Character voice pitch menu / custom value", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!model / !models - Stock TF2 player models", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!taunt / !taunts - Play any TF2 taunt", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!tp / !fp - Thirdperson / Firstperson toggle", ITEMDRAW_DISABLED);
@@ -1722,6 +1729,81 @@ public int MenuHandler_HelpCategory(Menu menu, MenuAction action, int param1, in
 	if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
 		DisplayHelpMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public Action Hook_NormalSound(int clients[MAXPLAYERS], int &numClients, char sample[PLATFORM_MAX_PATH], int &entity, int &channel, float &volume, int &level, int &pitch, int &flags, char soundEntry[PLATFORM_MAX_PATH], int &seed)
+{
+	if (entity > 0 && entity <= MaxClients && IsClientInGame(entity) && g_iVoicePitch[entity] != 100)
+	{
+		if (channel == SNDCHAN_VOICE || StrContains(sample, "vo/", false) == 0)
+		{
+			pitch = g_iVoicePitch[entity];
+			flags |= SND_CHANGEPITCH;
+			return Plugin_Changed;
+		}
+	}
+	return Plugin_Continue;
+}
+
+public Action Command_VoicePitch(int client, int args)
+{
+	if (!IsValidHumanOrBot(client))
+		return Plugin_Handled;
+
+	if (args == 0)
+	{
+		DisplayVoicePitchMenu(client);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false) || StrEqual(arg, "default", false))
+	{
+		g_iVoicePitch[client] = 100;
+		PrintToChat(client, "%s Voice pitch reset to \x03100\x01 (normal).", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	int val = StringToInt(arg);
+	if (val < 25) val = 25;
+	if (val > 255) val = 255;
+
+	g_iVoicePitch[client] = val;
+	PrintToChat(client, "%s Voice pitch set to \x03%d\x01 (25-255, 100 = normal).", CORE_TAG, val);
+	return Plugin_Handled;
+}
+
+void DisplayVoicePitchMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_VoicePitch);
+	menu.SetTitle("Voice Pitch (Current: %d)\nTip: !pitch <25-255>", g_iVoicePitch[client]);
+	menu.AddItem("25",  "25 - Ultra Deep");
+	menu.AddItem("50",  "50 - Deep");
+	menu.AddItem("75",  "75 - Low");
+	menu.AddItem("100", "100 - Normal (Reset)");
+	menu.AddItem("135", "135 - High");
+	menu.AddItem("180", "180 - Chipmunk");
+	menu.AddItem("255", "255 - Max Squeak");
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_VoicePitch(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[16];
+		menu.GetItem(param2, info, sizeof(info));
+		int val = StringToInt(info);
+		g_iVoicePitch[param1] = val;
+		PrintToChat(param1, "%s Voice pitch set to \x03%d\x01.", CORE_TAG, val);
+		DisplayVoicePitchMenu(param1);
 	}
 	else if (action == MenuAction_End)
 	{
