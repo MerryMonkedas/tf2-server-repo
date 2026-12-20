@@ -3466,7 +3466,10 @@ public int PlayerStuff(Handle menu, MenuAction action, int param1, int param2)
 		
 		if (StrEqual(item, "model"))
 		{
-			DisplayMenu(g_hModelMenu, param1, MENU_TIME_FOREVER);
+			if (CommandExists("sm_models"))
+				FakeClientCommand(param1, "sm_models");
+			else
+				DisplayMenu(g_hModelMenu, param1, MENU_TIME_FOREVER);
 		}
 		
 		if (StrEqual(item, "pitch"))

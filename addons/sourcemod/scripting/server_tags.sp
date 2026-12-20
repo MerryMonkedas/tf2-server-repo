@@ -12,7 +12,7 @@
 #tryinclude <ccprocessor>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.2"
+#define PLUGIN_VERSION "0.4.3"
 #define TAGS_PREFIX "\x04[Styles]\x01"
 
 enum StyleTargetKind
@@ -54,6 +54,50 @@ Cookie g_hCookieVipTag;
 Cookie g_hCookieCustomTag;
 Cookie g_hCookieCustomTagHex;
 Cookie g_hCookieTagMode;
+Cookie g_hCookieFootprint;
+Cookie g_hCookieTrail;
+
+int g_iFootprintId[MAXPLAYERS + 1];
+int g_iTrailId[MAXPLAYERS + 1];
+int g_iTrailSprite = -1;
+
+enum struct FootprintOption
+{
+	int id;
+	char label[32];
+}
+
+static FootprintOption g_Footprints[] =
+{
+	{ 0,        "Off (Default)" },
+	{ 1,        "Team Spirit" },
+	{ 2,        "Gangreen (Green)" },
+	{ 7777,     "Corpse Gray" },
+	{ 9333,     "Violent Violet" },
+	{ 8421376,  "Bruised Purple" },
+	{ 13595446, "Rotten Orange" },
+	{ 3100495,  "Headless Horseshoes" }
+};
+
+enum struct TrailOption
+{
+	char label[24];
+	int rgba[4];
+}
+
+static TrailOption g_Trails[] =
+{
+	{ "Off (Default)", { 0,   0,   0,   0   } },
+	{ "Team Color",    { 0,   0,   0,   200 } },
+	{ "White",         { 255, 255, 255, 200 } },
+	{ "Red",           { 255, 60,  60,  210 } },
+	{ "Gold",          { 255, 215, 0,   210 } },
+	{ "Lime",          { 50,  205, 50,  210 } },
+	{ "Cyan",          { 0,   191, 255, 210 } },
+	{ "Royal Blue",    { 65,  105, 225, 210 } },
+	{ "Violet",        { 138, 43,  226, 210 } },
+	{ "Hot Pink",      { 255, 105, 180, 210 } }
+};
 
 static const char g_sBlockedTagWords[][] =
 {
@@ -129,6 +173,8 @@ public void OnPluginStart()
 	g_hCookieCustomTag    = RegClientCookie("st_custom_tag", "Player custom chat tag", CookieAccess_Protected);
 	g_hCookieCustomTagHex = RegClientCookie("st_custom_tag_hex", "Player custom chat tag hex", CookieAccess_Protected);
 	g_hCookieTagMode      = RegClientCookie("st_tag_mode", "Tag display mode", CookieAccess_Protected);
+	g_hCookieFootprint    = RegClientCookie("st_footprint_id", "Player Halloween footprint ID", CookieAccess_Protected);
+	g_hCookieTrail        = RegClientCookie("st_trail_id", "Player beam trail preset", CookieAccess_Protected);
 
 	// Main Style Menu (US + UK + intuitive aliases)
 	RegConsoleCmd("sm_style", Command_MainStyleMenu, "Open the name/chat style and tag menu");
@@ -168,6 +214,16 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_swatches", Command_ShowSwatches, "Print sample color swatches in chat");
 	RegConsoleCmd("sm_swatch", Command_ShowSwatches, "Print sample color swatches in chat");
 	RegConsoleCmd("sm_palette", Command_ShowSwatches, "Print sample color swatches in chat");
+
+	// Footprints & Trails
+	RegConsoleCmd("sm_footprints", Command_FootprintsMenu, "Open the Halloween footprints picker");
+	RegConsoleCmd("sm_footprint", Command_FootprintsMenu, "Open the Halloween footprints picker");
+	RegConsoleCmd("sm_trail", Command_TrailsMenu, "Open the player trail picker");
+	RegConsoleCmd("sm_trails", Command_TrailsMenu, "Open the player trail picker");
+
+	HookEvent("player_spawn", Event_StylePlayerSpawn, EventHookMode_Post);
+	HookEvent("post_inventory_application", Event_StylePlayerSpawn, EventHookMode_Post);
+	CreateTimer(0.8, Timer_RefreshTrails, _, TIMER_REPEAT);
 
 	#if defined _server_core_included
 	g_bHasServerCore = LibraryExists("server_core");
@@ -275,6 +331,13 @@ void ResetClientDefaults(int client)
 	g_sCustomTag[client][0] = '\0';
 	strcopy(g_sCustomTagHex[client], sizeof(g_sCustomTagHex[]), "FFD700");
 	g_iTagDisplayMode[client] = TagMode_RoleOnly;
+	g_iFootprintId[client] = 0;
+	g_iTrailId[client] = 0;
+}
+
+public void OnMapStart()
+{
+	g_iTrailSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 }
 
 StyleMode NormalizeSupportedMode(StyleMode rawMode)
@@ -400,6 +463,22 @@ void LoadClientStyleCookies(int client)
 	{
 		g_iTagDisplayMode[client] = TagMode_RoleOnly;
 	}
+
+	g_hCookieFootprint.Get(client, buf, sizeof(buf));
+	if (buf[0] != '\0')
+	{
+		g_iFootprintId[client] = StringToInt(buf);
+	}
+
+	g_hCookieTrail.Get(client, buf, sizeof(buf));
+	if (buf[0] != '\0')
+	{
+		int tid = StringToInt(buf);
+		if (tid >= 0 && tid < sizeof(g_Trails))
+			g_iTrailId[client] = tid;
+	}
+
+	ApplyClientFootprint(client);
 }
 
 void SaveClientStyleCookies(int client)
@@ -428,6 +507,12 @@ void SaveClientStyleCookies(int client)
 	SetClientCookie(client, g_hCookieCustomTagHex, g_sCustomTagHex[client]);
 	IntToString(view_as<int>(g_iTagDisplayMode[client]), intBuf, sizeof(intBuf));
 	SetClientCookie(client, g_hCookieTagMode, intBuf);
+
+	IntToString(g_iFootprintId[client], intBuf, sizeof(intBuf));
+	SetClientCookie(client, g_hCookieFootprint, intBuf);
+
+	IntToString(g_iTrailId[client], intBuf, sizeof(intBuf));
+	SetClientCookie(client, g_hCookieTrail, intBuf);
 }
 
 void FormatPresetLabel(StylePreset preset)
@@ -602,6 +687,8 @@ void DisplayMainMenu(int client)
 	menu.AddItem("chat_picker", "Chat Text Color... (/chatcolour)");
 	menu.AddItem("tag_picker", CanUseCustomTag(client) ? "Personal Tag Color... (/tagcolour)" : "Personal Tag Color (VIP+ Only)", CanUseCustomTag(client) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("tag_menu", "Personal Tag & Staff Policy...");
+	menu.AddItem("footprints", "Halloween Footprints... (/footprints)");
+	menu.AddItem("trails", "Player Trail... (/trail)");
 	menu.AddItem("swatches", "Print Color Swatches in Chat");
 	menu.AddItem("preview", "Send Live Chat Preview");
 	menu.AddItem("reset_all", "Reset All to Default");
@@ -637,6 +724,14 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 		else if (StrEqual(info, "tag_menu"))
 		{
 			DisplayTagMenu(param1);
+		}
+		else if (StrEqual(info, "footprints"))
+		{
+			DisplayFootprintsMenu(param1);
+		}
+		else if (StrEqual(info, "trails"))
+		{
+			DisplayTrailsMenu(param1);
 		}
 		else if (StrEqual(info, "swatches"))
 		{
@@ -990,6 +1085,172 @@ void GetVipTagForClient(int client, char[] out, int maxlen)
 	{
 		strcopy(out, maxlen, "\x07FFD700[VIP]\x01");
 	}
+}
+
+bool IsVisualCosmeticBlockedMode()
+{
+	char mode[64];
+	ResolveCurrentModeName(mode, sizeof(mode));
+	return (StrEqual(mode, "prophunt", false) || StrEqual(mode, "deathrun", false) || StrEqual(mode, "boss", false));
+}
+
+void ApplyClientFootprint(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	if (g_iFootprintId[client] <= 0 || IsVisualCosmeticBlockedMode())
+	{
+		SetVariantString("self.RemoveCustomAttribute(\"SPELL: set Halloween footstep type\")");
+		AcceptEntityInput(client, "RunScriptCode");
+	}
+	else
+	{
+		char code[128];
+		FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"SPELL: set Halloween footstep type\", %d.0, -1.0)", g_iFootprintId[client]);
+		SetVariantString(code);
+		AcceptEntityInput(client, "RunScriptCode");
+	}
+}
+
+public void Event_StylePlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && client <= MaxClients && IsClientInGame(client) && !IsFakeClient(client))
+	{
+		ApplyClientFootprint(client);
+	}
+}
+
+public Action Timer_RefreshTrails(Handle timer)
+{
+	if (g_iTrailSprite == -1 || IsVisualCosmeticBlockedMode())
+		return Plugin_Continue;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		int tid = g_iTrailId[i];
+		if (tid <= 0 || tid >= sizeof(g_Trails) || !IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+
+		float vel[3];
+		GetEntPropVector(i, Prop_Data, "m_vecVelocity", vel);
+		if (GetVectorLength(vel, true) < 100.0)
+			continue;
+
+		int rgba[4];
+		rgba = g_Trails[tid].rgba;
+		if (tid == 1) // Team Color
+		{
+			if (GetClientTeam(i) == 2)      { rgba[0] = 255; rgba[1] = 65;  rgba[2] = 65; }
+			else if (GetClientTeam(i) == 3) { rgba[0] = 65;  rgba[1] = 140; rgba[2] = 255; }
+			else                            { rgba[0] = 220; rgba[1] = 220; rgba[2] = 220; }
+		}
+
+		TE_SetupBeamFollow(i, g_iTrailSprite, 0, 0.9, 6.0, 1.5, 1, rgba);
+		TE_SendToAll();
+	}
+	return Plugin_Continue;
+}
+
+#if defined _server_core_included
+public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i))
+		{
+			ApplyClientFootprint(i);
+		}
+	}
+}
+#endif
+
+public Action Command_FootprintsMenu(int client, int args)
+{
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		DisplayFootprintsMenu(client);
+	return Plugin_Handled;
+}
+
+public Action Command_TrailsMenu(int client, int args)
+{
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		DisplayTrailsMenu(client);
+	return Plugin_Handled;
+}
+
+void DisplayFootprintsMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_Footprints);
+	menu.SetTitle("Halloween Footprints");
+	menu.ExitBackButton = true;
+	for (int i = 0; i < sizeof(g_Footprints); i++)
+	{
+		char idStr[16];
+		IntToString(g_Footprints[i].id, idStr, sizeof(idStr));
+		menu.AddItem(idStr, g_Footprints[i].label);
+	}
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_Footprints(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[16], label[32];
+		menu.GetItem(param2, info, sizeof(info), _, label, sizeof(label));
+		g_iFootprintId[param1] = StringToInt(info);
+		SaveClientStyleCookies(param1);
+		ApplyClientFootprint(param1);
+		PrintToChat(param1, "%s Footprints set to \x03%s\x01.", TAGS_PREFIX, label);
+		DisplayFootprintsMenu(param1);
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void DisplayTrailsMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_Trails);
+	menu.SetTitle("Player Trail");
+	menu.ExitBackButton = true;
+	for (int i = 0; i < sizeof(g_Trails); i++)
+	{
+		char idStr[8];
+		IntToString(i, idStr, sizeof(idStr));
+		menu.AddItem(idStr, g_Trails[i].label);
+	}
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_Trails(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[8], label[24];
+		menu.GetItem(param2, info, sizeof(info), _, label, sizeof(label));
+		g_iTrailId[param1] = StringToInt(info);
+		SaveClientStyleCookies(param1);
+		PrintToChat(param1, "%s Player trail set to \x03%s\x01.", TAGS_PREFIX, label);
+		DisplayTrailsMenu(param1);
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
 }
 
 void ResolveCurrentModeName(char[] out, int maxlen)
