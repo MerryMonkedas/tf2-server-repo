@@ -112,7 +112,7 @@ public void OnPluginStart()
 	hOnJoin.AddChangeHook(ConVarOnJoinChanged);
 	g_iOnJoin = hOnJoin.IntValue;
 
-	ConVar hMenu = CreateConVar("sm_resize_menu", "0", "0 = Disable menus, 1 = Enable menus when no command parameters are given, 2 = Enable for self-commands only, 3 = Enable for target commands only.");
+	ConVar hMenu = CreateConVar("sm_resize_menu", "2", "0 = Disable menus, 1 = Enable menus when no command parameters are given, 2 = Enable for self-commands only, 3 = Enable for target commands only.");
 	hMenu.AddChangeHook(ConVarMenuChanged);
 	g_iMenu = hMenu.IntValue;
 
@@ -132,19 +132,19 @@ public void OnPluginStart()
 	hNotify.AddChangeHook(ConVarNotifyChanged);
 	g_iNotify = hNotify.IntValue;
 
-	ConVar hMenuItems = CreateConVar("sm_resize_menuitems", "0.1, Smallest; 0.25, Smaller; 0.50, Small; 1.00, Normal; 1.25, Large; 1.50, Larger; 2.00, Largest", "Resize menu's items.");
+	ConVar hMenuItems = CreateConVar("sm_resize_menuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 5.0, Colossal (5.0x)", "Resize menu's items.");
 	hMenuItems.AddChangeHook(ConVarMenuItemsChanged);
 	hMenuItems.GetString(g_szMenuItems[ResizeType_Generic], sizeof(g_szMenuItems[]));
 
-	ConVar hMenuHeadItems = CreateConVar("sm_resize_headmenuitems", "0.50, Smallest; 0.75, Small; 1.00, Normal; 2.00, Large; 3.00, Largest", "Head resize menu's items.");
+	ConVar hMenuHeadItems = CreateConVar("sm_resize_headmenuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 5.0, Colossal (5.0x)", "Head resize menu's items.");
 	hMenuHeadItems.AddChangeHook(ConVarMenuHeadItemsChanged);
 	hMenuHeadItems.GetString(g_szMenuItems[ResizeType_Head], sizeof(g_szMenuItems[]));
 
-	ConVar hMenuTorsoItems = CreateConVar("sm_resize_torsomenuitems", "0.50, Smallest; 0.75, Small; 1.00, Normal; 2.00, Large; 3.00, Largest", "Torso resize menu's items.");
+	ConVar hMenuTorsoItems = CreateConVar("sm_resize_torsomenuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 5.0, Colossal (5.0x)", "Torso resize menu's items.");
 	hMenuTorsoItems.AddChangeHook(ConVarMenuTorsoItemsChanged);
 	hMenuTorsoItems.GetString(g_szMenuItems[ResizeType_Torso], sizeof(g_szMenuItems[]));
 
-	ConVar hMenuHandsItems = CreateConVar("sm_resize_handsmenuitems", "0.50, Smallest; 0.75, Small; 1.00, Normal; 2.00, Large; 3.00, Largest", "Hand resize menu's items.");
+	ConVar hMenuHandsItems = CreateConVar("sm_resize_handsmenuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 5.0, Colossal (5.0x)", "Hand resize menu's items.");
 	hMenuHandsItems.AddChangeHook(ConVarMenuHandsItemsChanged);
 	hMenuHandsItems.GetString(g_szMenuItems[ResizeType_Hands], sizeof(g_szMenuItems[]));
 
@@ -164,19 +164,19 @@ public void OnPluginStart()
 	hCooldown.AddChangeHook(ConVarCooldownChanged);
 	g_iCooldown = hCooldown.IntValue;
 
-	g_hBound[ResizeType_Generic] = CreateConVar("sm_resize_bounds", "0.1, 3.0", "Lower (optional) and upper bounds for resizing, separated with a comma.");
+	g_hBound[ResizeType_Generic] = CreateConVar("sm_resize_bounds", "0.2, 5.0", "Lower (optional) and upper bounds for resizing, separated with a comma.");
 	g_hBound[ResizeType_Generic].AddChangeHook(ConVarBoundsChanged);
 	ParseConVarToLimits(g_hBound[ResizeType_Generic], g_szBound[ResizeType_Generic][0], sizeof(g_szBound[][]), g_fBound[ResizeType_Generic][0], g_szBound[ResizeType_Generic][1], sizeof(g_szBound[][]), g_fBound[ResizeType_Generic][1]);
 
-	g_hBound[ResizeType_Head] = CreateConVar("sm_resize_headbounds", "0.25, 3.0", "Lower (optional) and upper bounds for head resizing, separated with a comma.");
+	g_hBound[ResizeType_Head] = CreateConVar("sm_resize_headbounds", "0.2, 5.0", "Lower (optional) and upper bounds for head resizing, separated with a comma.");
 	g_hBound[ResizeType_Head].AddChangeHook(ConVarHeadBoundsChanged);
 	ParseConVarToLimits(g_hBound[ResizeType_Head], g_szBound[ResizeType_Head][0], sizeof(g_szBound[][]), g_fBound[ResizeType_Head][0], g_szBound[ResizeType_Head][1], sizeof(g_szBound[][]), g_fBound[ResizeType_Head][1]);
 
-	g_hBound[ResizeType_Torso] = CreateConVar("sm_resize_torsobounds", "0.25, 3.0", "Lower (optional) and upper bounds for torso resizing, separated with a comma.");
+	g_hBound[ResizeType_Torso] = CreateConVar("sm_resize_torsobounds", "0.2, 5.0", "Lower (optional) and upper bounds for torso resizing, separated with a comma.");
 	g_hBound[ResizeType_Torso].AddChangeHook(ConVarTorsoBoundsChanged);
 	ParseConVarToLimits(g_hBound[ResizeType_Torso], g_szBound[ResizeType_Torso][0], sizeof(g_szBound[][]), g_fBound[ResizeType_Torso][0], g_szBound[ResizeType_Torso][1], sizeof(g_szBound[][]), g_fBound[ResizeType_Torso][1]);
 
-	g_hBound[ResizeType_Hands] = CreateConVar("sm_resize_handsbounds", "0.25, 3.0", "Lower (optional) and upper bounds for hand resizing, separated with a comma.");
+	g_hBound[ResizeType_Hands] = CreateConVar("sm_resize_handsbounds", "0.2, 5.0", "Lower (optional) and upper bounds for hand resizing, separated with a comma.");
 	g_hBound[ResizeType_Hands].AddChangeHook(ConVarHandsBoundsChanged);
 	ParseConVarToLimits(g_hBound[ResizeType_Hands], g_szBound[ResizeType_Hands][0], sizeof(g_szBound[][]), g_fBound[ResizeType_Hands][0], g_szBound[ResizeType_Hands][1], sizeof(g_szBound[][]), g_fBound[ResizeType_Hands][1]);
 
