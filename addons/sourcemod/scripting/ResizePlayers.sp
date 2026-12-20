@@ -471,7 +471,7 @@ void ResizeProcess(ResizeType type, bool bSelfCmd, int client, int args)
 			return;
 		}
 
-		if (g_iMenu == 1 || (bSelfCmd && g_iMenu == 2) || (!bSelfCmd && g_iMenu == 3))
+		if (bSelfCmd || g_iMenu == 1 || (!bSelfCmd && g_iMenu == 3))
 		{
 			DisplayMenuSafely(g_hMenu[type], client);
 			return;
