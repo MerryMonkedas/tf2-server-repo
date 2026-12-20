@@ -1709,15 +1709,12 @@ bool LoadProps(int loader, char[] szLoadString)
 				DispatchKeyValue(Obj_LoadEntity, "OnHealthChanged", szFormatStr);
 			}
 
-			if (bAllowPhys && Phys_IsPhysicsObject(Obj_LoadEntity))
+			// Keep all loaded props frozen so saved builds and cache loads do not collapse
+			if (StrContains(szClass, "prop_physics") >= 0)
 			{
-				Phys_EnableCollisions(Obj_LoadEntity, true);
-				Phys_EnableGravity(Obj_LoadEntity, true);
-				Phys_EnableDrag(Obj_LoadEntity, true);
-				Phys_EnableMotion(Obj_LoadEntity, true);
-				Phys_Wake(Obj_LoadEntity);
+				AcceptEntityInput(Obj_LoadEntity, "DisableMotion");
 			}
-			else if (Phys_IsPhysicsObject(Obj_LoadEntity))
+			if (Phys_IsPhysicsObject(Obj_LoadEntity))
 			{
 				Phys_EnableGravity(Obj_LoadEntity, false);
 				Phys_EnableMotion(Obj_LoadEntity, false);

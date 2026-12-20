@@ -292,12 +292,17 @@ stock void ReconcilePropCounts()
 			continue;
 		}
 
+		char cls[64];
+		GetEntityClassname(ent, cls, sizeof(cls));
+		bool isPhys = (!g_bEntIsDoll[ent] && (g_bEntIsPhys[ent] || StrContains(cls, "prop_physics", false) == 0));
+		g_bEntIsPhys[ent] = isPhys;
+
 		if (g_bEntIsDoll[ent])
 		{
 			dollCount[owner]++;
 			propCount[owner]++;
 		}
-		else if (g_bEntIsPhys[ent])
+		else if (isPhys)
 		{
 			physCount[owner]++;
 		}
@@ -572,6 +577,8 @@ public Action Command_SpawnCount(int client, int args)
 		Format(szArgs, sizeof(szArgs), "%s %s", szArgs, szTemp);
 	}
 	Build_Logging(client, "sm_my", szArgs);
+	ReconcilePropCounts();
+
 	Build_PrintToChat(client, "Your Limit: %i/%i [Ragdoll: %i/%i] [Phys Props: %i/%i], Server Limit: %i/%i", g_iPropCurrent[client], g_iCvarClPropLimit, g_iDollCurrent[client], g_iCvarClDollLimit, g_iPhysCurrent[client], g_iCvarClPhysLimit, g_iServerCurrent, g_iCvarServerLimit);
 	if (Build_IsAdmin(client)) 
 	{
@@ -607,6 +614,16 @@ public int Native_RegisterOwner(Handle hPlugin, int iNumParams)
 	}
 	if (iEnt >= 0 && iEnt < MAX_HOOK_ENTITIES && IsValidEntity(iEnt) && Build_IsClientValid(client, client)) 
 	{
+		if (!bIsDoll)
+		{
+			char cls[64];
+			GetEntityClassname(iEnt, cls, sizeof(cls));
+			if (StrContains(cls, "prop_physics", false) == 0)
+			{
+				bIsPhys = true;
+			}
+		}
+
 		if (g_iServerCurrent < g_iCvarServerLimit)
 		{
 			if (bIsDoll) 
