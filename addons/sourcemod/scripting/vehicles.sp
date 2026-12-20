@@ -1060,6 +1060,14 @@ public void Frame_FixVehicleCamera(int userid)
 	float seatOrigin[3], eyeAngles[3];
 	GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
 	TeleportEntity(client, seatOrigin, eyeAngles, NULL_VECTOR);
+
+	float actualOrigin[3];
+	GetClientAbsOrigin(client, actualOrigin);
+	int parent = GetEntPropEnt(client, Prop_Data, "m_hParent");
+	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) eyeAng=(%.1f, %.1f, %.1f)",
+		client, vehicle, parent, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2], eyeAngles[0], eyeAngles[1], eyeAngles[2]);
+	PrintToConsole(client, "[Vehicles] Frame_FixVehicleCamera veh=%d parent=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f) eyeAng=(%.1f, %.1f, %.1f)",
+		vehicle, parent, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2], eyeAngles[0], eyeAngles[1], eyeAngles[2]);
 }
 
 void OnClientEnteredVehicle(int client, int vehicle)
@@ -1082,6 +1090,16 @@ void OnClientEnteredVehicle(int client, int vehicle)
 		float seatOrigin[3], eyeAngles[3];
 		GetVehicleSeatTransform(vehicle, client, seatOrigin, eyeAngles);
 		TeleportEntity(client, seatOrigin, eyeAngles, view_as<float>({0.0, 0.0, 0.0}));
+
+		int attEyes = LookupEntityAttachment(vehicle, "vehicle_driver_eyes");
+		int attFeet = LookupEntityAttachment(vehicle, "vehicle_feet_passenger0");
+		int parent = GetEntPropEnt(client, Prop_Data, "m_hParent");
+		float actualOrigin[3];
+		GetClientAbsOrigin(client, actualOrigin);
+		LogMessage("[Vehicles] OnClientEnteredVehicle client=%d veh=%d parent=%d attEyes=%d attFeet=%d sdkAtt=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f)",
+			client, vehicle, parent, attEyes, attFeet, g_SDKCallGetAttachmentLocal != null, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2]);
+		PrintToConsole(client, "[Vehicles] OnClientEnteredVehicle veh=%d parent=%d attEyes=%d attFeet=%d sdkAtt=%d seat=(%.1f, %.1f, %.1f) actual=(%.1f, %.1f, %.1f)",
+			vehicle, parent, attEyes, attFeet, g_SDKCallGetAttachmentLocal != null, seatOrigin[0], seatOrigin[1], seatOrigin[2], actualOrigin[0], actualOrigin[1], actualOrigin[2]);
 	}
 
 	SetEntProp(client, Prop_Send, "m_bDrawViewmodel", false);
