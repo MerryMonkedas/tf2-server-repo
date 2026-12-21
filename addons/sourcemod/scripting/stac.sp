@@ -193,19 +193,22 @@ public void OnPluginStart()
 }
 
 
+bool g_bInMapChange = false;
+
 public void OnPluginEnd()
 {
     // do this to make sure we don't try and fail to send discord messages if the server is restarting
     // we need to use OnLibraryLoad/Unload eventually...
     CheckNatives();
 
-    StacLog("\n\n----> StAC version [%s] unloaded\n", PLUGIN_VERSION);
+    StacLog("\n\n----> StAC version [%s] unloaded (mapChange=%d)\n", PLUGIN_VERSION, g_bInMapChange ? 1 : 0);
 
-    MC_PrintToChatAll("{hotpink}StAC{white} version [%s] unloaded!!! If this wasn't intentional, something nefarious is afoot!", PLUGIN_VERSION);
-    MC_PrintToChatAll("{hotpink}StAC{white} version [%s] unloaded!!! If this wasn't intentional, something nefarious is afoot!", PLUGIN_VERSION);
-    MC_PrintToChatAll("{hotpink}StAC{white} version [%s] unloaded!!! If this wasn't intentional, something nefarious is afoot!", PLUGIN_VERSION);
-
-    StacNotify(0, "StAC was just unloaded!!! Was this intentional??");
+    // Only alert Discord & chat on genuine mid-map unloads, not routine map-change reloads.
+    if (!g_bInMapChange)
+    {
+        MC_PrintToChatAll("{hotpink}StAC{white} version [%s] unloaded!!! If this wasn't intentional, something nefarious is afoot!", PLUGIN_VERSION);
+        StacNotify(0, "StAC was just unloaded mid-map!!! Was this intentional??");
+    }
 
     NukeTimers();
     OnMapEnd();

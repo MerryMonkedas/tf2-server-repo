@@ -10,6 +10,7 @@ public void OnConfigsExecuted()
 
 public void OnMapStart()
 {
+    g_bInMapChange = false;
     OpenStacLog();
     DoTPSMath();
     ResetTimers();
@@ -55,6 +56,7 @@ public Action eRoundStart(Handle event, char[] name, bool dontBroadcast)
 
 public void OnMapEnd()
 {
+    g_bInMapChange = true;
     DoTPSMath();
     NukeTimers();
     CloseStacLog();
