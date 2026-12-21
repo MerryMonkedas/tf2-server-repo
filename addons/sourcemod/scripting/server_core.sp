@@ -1900,7 +1900,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 	{
 		menu.SetTitle("Root Commands");
 		menu.AddItem("", "!setmode <mode> [map] / !votemode - Force mode or vote", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!bossforce / !bossroll - Trigger Boss Fight event", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!bossforce / !bossroll / !bossspawn / !bosskill / !bossphase - Boss tools", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!god / !buddha [target] - God/Buddha mode", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!aia <target> <0|1> - Advanced Infinite Ammo", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!bring / !goto / !noclip - Teleport & noclip", ITEMDRAW_DISABLED);

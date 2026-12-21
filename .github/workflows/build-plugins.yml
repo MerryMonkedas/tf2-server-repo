@@ -78,6 +78,7 @@ jobs:
             dist/plugins/deathrun.smx
             dist/plugins/dodgeball.smx
             dist/plugins/JailbreakFromScratch*.smx
+            dist/plugins/microtf2.smx
             dist/plugins/tf2x10.smx
             dist/plugins/tfdb_*.smx
           )

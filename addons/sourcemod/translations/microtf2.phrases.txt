@@ -1,0 +1,775 @@
+"Phrases"
+{
+	"System_Advertisement"
+	{
+		"#format"		"{1:s}"
+		"en"		"You are playing WarioWare! Version {1}. Say !credits in chat to view gamemode credits."
+	}
+	"Hud_Score_Default"
+	{
+		"#format"		"{1:i}"
+		"en"		"Score: {1}"
+	}
+	"Hud_Score_Minigames"
+	{
+		"#format"		"{1:i}"
+		"en"		"Microgames: {1}"
+	}
+	"Hud_Score_TeamScore"
+	{
+		"#format"		"{1:i}"
+		"en"		"Team Score: {1}"
+	}
+	"Hud_Score_Barrels"
+	{
+		"#format"		"{1:i}"
+		"en"		"Barrels: {1}"
+	}
+	"Hud_RoundDisplay"
+	{
+		"#format"		"{1:i},{2:i}"
+		"en"		"Round {1} of {2}"
+	}
+	"Hud_RoundDisplayUnlimited"
+	{
+		"#format"		"{1:i}"
+		"en"		"Round {1}"
+	}
+	"Hud_ThemeDisplay"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1}'s theme"
+	}
+	"Hud_SpecialRound_CenterDisplay"
+	{
+		"#format"		"{1:s}"
+		"en"		"SPECIAL ROUND: {1}!"
+	}
+	"Hud_SpecialRound_ChatDisplay"
+	{
+		"#format"		"{1:s},{2:s}"
+		"en"		"The special round condition is... {1}!\n{2}"
+	}
+	"System_PlayerSpawn_RespawnNotice"
+	{
+		"en"		"You will be respawned once the current microgame or bossgame has finished."
+	}
+	"SpecialRound_SuddenDeath_PlayerKnockOutNotification"
+	{
+		"en"		"YOU HAVE BEEN KNOCKED OUT!"
+	}
+	"System_SpecialRoundBlockClassChange"
+	{
+		"en"		"Changing class is not allowed during this special round! 1 point has been added to your score."
+	}
+	"General_Loser"
+	{
+		"en"		"Loser!"
+	}
+	"General_Winner"
+	{
+		"en"		"Winner!"
+	}
+	"General_SpeedUp"
+	{
+		"en"		"SPEED UP!"
+	}
+	"General_SpeedDown"
+	{
+		"en"		"SPEED DOWN!"
+	}
+	"General_Failure"
+	{
+		"en"		"FAILURE!"
+	}
+	"General_Success"
+	{
+		"en"		"SUCCESS!"
+	}
+	"General_BossTime"
+	{
+		"en"		"BOSS TIME!"
+	}
+	"General_GameOver"
+	{
+		"en"		"GAME OVER!"
+	}
+	"General_SpecialRound"
+	{
+		"en"		"SPECIAL ROUND!"
+	}
+	"GameOver_SpecialRoundHasFinished"
+	{
+		"en"		"== THE SPECIAL ROUND HAS FINISHED! =="
+	}
+	"GameOver_WinnerPrefixSingle"
+	{
+		"en"		"The winner is..."
+	}
+	"GameOver_WinnerPrefixMultiple"
+	{
+		"en"		"The winners are..."
+	}
+	"GameOver_WinnersAnd"
+	{
+		"#format"		"{1:s},{2:s}"
+		"en"		"{1} and {2}{default}"
+	}
+	"GameOver_WinnerPrefixNoOne"
+	{
+		"en"		"There were no winners!"
+	}
+	"GameOver_WinnerSuffix"
+	{
+		"#format"		"{1:s},{2:s},{3:i}"
+		"en"		"{1} {2} {default}with {3} points!"
+	}
+	"GameOver_WinningTeam_Red"
+	{
+		"#format"		"{1:i}"
+		"en"		"The winning team is the RED team with {1} points!"
+	}
+	"GameOver_WinningTeam_Blue"
+	{
+		"#format"		"{1:i}"
+		"en"		"The winning team is the BLU team with {1} points!"
+	}
+	"GameOver_WinningTeam_Stalemate"
+	{
+		"en"		"Stalemate! Both teams have the same points!"
+	}
+	"System_Intermission_Header"
+	{
+		"en"		"Intermission!"
+	}
+	"System_Intermission_Body"
+	{
+		"en"		"Break time! Time to vote for the next map."
+	}
+	"Bossgame1_Caption"
+	{
+		"en"		"ROCKET JUMP TO THE END!"
+	}
+	"Bossgame1_PlayerReachedEndFirst"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1} reached the top first! (Bonus point!)"
+	}
+	"Bossgame2_Caption"
+	{
+		"en"		"ESCAPE THE FACTORY!"
+	}
+	"Bossgame2_PlayerReachedEndFirst"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1} escaped the factory first! (Bonus point!)"
+	}
+	"Bossgame3_Caption"
+	{
+		"en"		"STAY ON THE GREEN BLOCK!"
+	}
+	"Bossgame4_Caption"
+	{
+		"en"		"DON'T FALL INTO THE WATER!"
+	}
+	"Bossgame5_Caption"
+	{
+		"en"		"REACH THE GOAL!"
+	}
+	"Bossgame5_PlayerReachedEndFirst"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1} reached the goal first! (Bonus point!)"
+	}
+	"Bossgame6_Caption"
+	{
+		"en"		"SHOOT THE MOST BARRELS!"
+	}
+	"Bossgame8_Caption_CountTheProps"
+	{
+		"en"		"COUNT THE PROPS!"
+	}
+	"Bossgame8_Caption_GetReady"
+	{
+		"en"		"GET READY..."
+	}
+	"Bossgame8_Caption_CorrectAnswerWas_Hidden"
+	{
+		"en"		"THE CORRECT ANSWER WAS...\n???"
+	}
+	"Bossgame8_Caption_CorrectAnswerWas_Visible"
+	{
+		"#format"		"{1:i}"
+		"en"		"THE CORRECT ANSWER WAS...\n{1}!"
+	}
+	"Bossgame8_Caption_ChooseARoom"
+	{
+		"#format"		"{1:s},{2:i},{3:i},{4:i},{5:i}"
+		"en"		"How many {1} were there? Enter the correct answer room!\nRoom A: {2}   Room B: {3}   Room C: {4}\nTime remaining: {5}"
+	}
+	"Bossgame8_PropType_Dispensers"
+	{
+		"en"		"Dispensers"
+	}
+	"Bossgame8_PropType_AmmoPacks"
+	{
+		"en"		"Ammo Packs"
+	}
+	"Bossgame8_PropType_Barrels"
+	{
+		"en"		"Barrels"
+	}
+	"Bossgame8_PropType_Chairs"
+	{
+		"en"		"Chairs"
+	}
+	"Bossgame8_Annotation_AnswerRoomA"
+	{
+		"#format"		"{1:i}"
+		"en"		"Room A: {1}"
+	}
+	"Bossgame8_Annotation_AnswerRoomB"
+	{
+		"#format"		"{1:i}"
+		"en"		"Room B: {1}"
+	}
+	"Bossgame8_Annotation_AnswerRoomC"
+	{
+		"#format"		"{1:i}"
+		"en"		"Room C: {1}"
+	}
+	"Bossgame9_Caption"
+	{
+		"en"		"REFLECT THE ROCKETS!"
+	}
+	"Minigame1_Caption"
+	{
+		"en"		"GET TO THE END!"
+	}
+	"Minigame2_Caption"
+	{
+		"en"		"KILL AN ENEMY!"
+	}
+	"Minigame3_Caption"
+	{
+		"en"		"BREAK THE BARRELS!"
+	}
+	"Minigame4_Caption"
+	{
+		"en"		"AIRBLAST AND STAY ALIVE!"
+	}
+	"Minigame5_Caption"
+	{
+		"en"		"STICKY JUMP!"
+	}
+	"Minigame6_SayTheWord_CaptionFormatted"
+	{
+		"#format"		"{1:s}"
+		"en"		"SAY THE WORD!\n{1}"
+	}
+	"Minigame6_SayTheWord_PlayerSaidWordFirst"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1} said the word first! (Bonus point!)"
+	}
+	"Minigame7_Caption"
+	{
+		"en"		"ROCKET JUMP!"
+	}
+	"Minigame8_CaptionFormatted"
+	{
+		"#format"		"{1:s}"
+		"en"		"ANSWER THE QUESTION!\n{1} = ?"
+	}
+	"Minigame8_CorrectAnswerWas"
+	{
+		"#format"		"{1:i}"
+		"en"		"The correct answer was {1}!"
+	}
+	"Minigame8_PlayerAnsweredFirst"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1} got the correct answer first! (Bonus point!)"
+	}
+	"Minigame9_Caption_SimonSaysTaunt"
+	{
+		"en"		"SIMON SAYS: TAUNT!"
+	}
+	"Minigame9_Caption_SimonSaysJump"
+	{
+		"en"		"SIMON SAYS: JUMP!"
+	}
+	"Minigame9_Caption_SimonSaysCrouch"
+	{
+		"en"		"SIMON SAYS: CROUCH!"
+	}
+	"Minigame9_Caption_SomeoneSaysTaunt"
+	{
+		"en"		"SOMEONE SAYS: TAUNT!"
+	}
+	"Minigame9_Caption_SomeoneSaysJump"
+	{
+		"en"		"SOMEONE SAYS: JUMP!"
+	}
+	"Minigame9_Caption_SomeoneSaysCrouch"
+	{
+		"en"		"SOMEONE SAYS: CROUCH!"
+	}
+	"Minigame9_Caption_SimonDidntSayIt"
+	{
+		"en"		"(Simon didn't say it..)"
+	}
+	"Minigame10_KamikazeIsHere"
+	{
+		"en"		"Sentry Buster is over here!"
+	}
+	"Minigame10_Caption_ExplodeAsMany"
+	{
+		"en"		"EXPLODE AS MANY PEOPLE AS YOU CAN!"
+	}
+	"Minigame10_Caption_RunFromKamikaze"
+	{
+		"en"		"RUN FROM THE SENTRY BUSTER!"
+	}
+	"Minigame11_Caption_DontStopMoving"
+	{
+		"en"		"DON'T STOP MOVING!"
+	}
+	"Minigame11_Caption_DontMove"
+	{
+		"en"		"DON'T MOVE!"
+	}
+	"Minigame12_Caption"
+	{
+		"en"		"GET ON A PLATFORM!"
+	}
+	"Minigame13_Caption"
+	{
+		"en"		"SPYCRAB!"
+	}
+	"Minigame13_SpycrabsMustCrouchAndLookup"
+	{
+		"en"		"Spycrabs must crouch and look up!"
+	}
+	"Minigame14_Caption_Spies"
+	{
+		"en"		"SAP A BUILDING!"
+	}
+	"Minigame14_Caption_Engineers"
+	{
+		"en"		"GET A BUILDING SAPPED!"
+	}
+	"Minigame15_Caption_Any"
+	{
+		"en"		"BUILD SOMETHING!"
+	}
+	"Minigame15_Caption_Dispenser"
+	{
+		"en"		"BUILD A DISPENSER!"
+	}
+	"Minigame15_Caption_Teleporter"
+	{
+		"en"		"BUILD A TELEPORTER!"
+	}
+	"Minigame15_Caption_Sentry"
+	{
+		"en"		"BUILD A SENTRY!"
+	}
+	"Minigame16_Caption"
+	{
+		"en"		"JARATE AN ENEMY!"
+	}
+	"Minigame17_Caption_HitAHeavy"
+	{
+		"en"		"HIT A HEAVY!"
+	}
+	"Minigame17_Caption_GetHitByMedic"
+	{
+		"en"		"GET HIT BY A MEDIC!"
+	}
+	"Minigame18_Caption"
+	{
+		"en"		"HIT THE TARGET!"
+	}
+	"Minigame19_Caption_ChangeClassAny"
+	{
+		"en"		"CHANGE CLASS!"
+	}
+	"Minigame19_Caption_ChangeClassScout"
+	{
+		"en"		"CHANGE CLASS TO SCOUT!"
+	}
+	"Minigame19_Caption_ChangeClassSoldier"
+	{
+		"en"		"CHANGE CLASS TO SOLDIER!"
+	}
+	"Minigame19_Caption_ChangeClassPyro"
+	{
+		"en"		"CHANGE CLASS TO PYRO!"
+	}
+	"Minigame19_Caption_ChangeClassDemoman"
+	{
+		"en"		"CHANGE CLASS TO DEMOMAN!"
+	}
+	"Minigame19_Caption_ChangeClassHeavy"
+	{
+		"en"		"CHANGE CLASS TO HEAVY!"
+	}
+	"Minigame19_Caption_ChangeClassEngineer"
+	{
+		"en"		"CHANGE CLASS TO ENGINEER!"
+	}
+	"Minigame19_Caption_ChangeClassMedic"
+	{
+		"en"		"CHANGE CLASS TO MEDIC!"
+	}
+	"Minigame19_Caption_ChangeClassSniper"
+	{
+		"en"		"CHANGE CLASS TO SNIPER!"
+	}
+	"Minigame19_Caption_ChangeClassSpy"
+	{
+		"en"		"CHANGE CLASS TO SPY!"
+	}
+	"Minigame20_Caption_Drink"
+	{
+		"en"		"DRINK!"
+	}
+	"Minigame20_Caption_DontDrink"
+	{
+		"en"		"DON'T DRINK!"
+	}
+	"Minigame20_Caption_Eat"
+	{
+		"en"		"EAT!"
+	}
+	"Minigame20_Caption_DontEat"
+	{
+		"en"		"DON'T EAT!"
+	}
+	"Minigame21_Caption"
+	{
+		"en"		"STUN AN ENEMY!"
+	}
+	"Minigame22_Caption"
+	{
+		"en"		"STAY ON THE GROUND!"
+	}
+	"Minigame23_Caption"
+	{
+		"en"		"TAUNT KILL!"
+	}
+	"Minigame24_Caption"
+	{
+		"en"		"NEEDLEJUMP!"
+	}
+	"Minigame25_Caption"
+	{
+		"en"		"JETPACK!"
+	}
+	"Minigame26_Caption_DontLaugh"
+	{
+		"en"		"DON'T LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Scout"
+	{
+		"en"		"MAKE THE SCOUTS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Soldier"
+	{
+		"en"		"MAKE THE SOLDIERS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Pyro"
+	{
+		"en"		"MAKE THE PYROS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Demoman"
+	{
+		"en"		"MAKE THE DEMOMEN LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Engineer"
+	{
+		"en"		"MAKE THE ENGINEERS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Medic"
+	{
+		"en"		"MAKE THE MEDICS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Sniper"
+	{
+		"en"		"MAKE THE SNIPERS LAUGH!"
+	}
+	"Minigame26_Caption_MakeThemLaugh_Spy"
+	{
+		"en"		"MAKE THE SPIES LAUGH!"
+	}
+	"Minigame27_Caption"
+	{
+		"en"		"HIT AN ENEMY!"
+	}
+	"Minigame28_Caption"
+	{
+		"en"		"BOMB JUMP ONTO THE PLATFORM!"
+	}
+	"Minigame29_Caption"
+	{
+		"en"		"DON'T TOUCH ANYONE!"
+	}
+	"Minigame30_Caption_EatASandvich"
+	{
+		"en"		"EAT A SANDVICH!"
+	}
+	"Minigame30_Caption_HealAMedic"
+	{
+		"en"		"HEAL A MEDIC!"
+	}
+	"Minigame31_Caption"
+	{
+		"en"		"LAND SAFELY!"
+	}
+	"Minigame32_Caption"
+	{
+		"en"		"BUMP THEM OFF!"
+	}
+	"Bossgame7_Caption_TypeTheWords"
+	{
+		"en"		"TYPE THE WORDS!"
+	}
+	"Bossgame7_Caption_Explain"
+	{
+		"en"		"Say each word in chat as quick as you can to survive!"
+	}
+	"Bossgame7_Caption_Start"
+	{
+		"en"		"START!"
+	}
+	"Bossgame7_Caption_TimeRemaining"
+	{
+		"#format"		"{1:i}"
+		"en"		"== SPECTATING ==\n\nTime remaining: {1} seconds"
+	}
+	"Bossgame7_Caption_SayTheWord"
+	{
+		"#format"		"{1:s},{2:s},{3:i}"
+		"en"		"== TYPE THE WORD! ==\n\n{1}\n\nNext word: {2}\nTime remaining: {3} seconds"
+	}
+	"Bossgame7_Caption_WinnerAnnouncement"
+	{
+		"#format"		"{1:s}"
+		"en"		"== ANNOUNCEMENT ==\n\nThe winner is...\n{1}!"
+	}
+	"Bossgame7_Caption_LevelUpAnnouncement"
+	{
+		"en"		"== ANNOUNCEMENT == \n\nLEVEL UP! THE WORDS ARE ABOUT TO GET MORE DIFFICULT!"
+	}
+	"Bossgame7_Caption_RoundReview"
+	{
+		"#format"		"{1:s}"
+		"en"		"== ROUND REVIEW == \n\nThe players with the lowest number of words typed were...\n{1}"
+	}
+	"Bossgame7_Caption_RoundReview_AndMore"
+	{
+		"#format"		"{1:s},{2:i}"
+		"en"		"{1}\nand {2} more..."
+	}
+	"Bossgame7_Caption_RoundReview_EveryoneSurvives"
+	{
+		"#format"		"{1:s}"
+		"en"		"{1}no one!\n\nEveryone survives another round!"
+	}
+	"Bossgame7_ClassChangeWarning"
+	{
+		"en"		"Changing class is not allowed during bosses!"
+	}
+	"SpecialRound0_Name"
+	{
+		"en"		"Thirdperson"
+	}
+	"SpecialRound0_Description"
+	{
+		"en"		"All players play the round in a whole new perspective!"
+	}
+	"SpecialRound1_Name"
+	{
+		"en"		"Adrenaline Shot"
+	}
+	"SpecialRound1_Description"
+	{
+		"en"		"The round starts fast! Then slows down!"
+	}
+	"SpecialRound2_Name"
+	{
+		"en"		"Extended Round"
+	}
+	"SpecialRound2_Description"
+	{
+		"en"		"30 microgames will be played before the bossgame!"
+	}
+	"SpecialRound3_Name"
+	{
+		"en"		"Low Gravity"
+	}
+	"SpecialRound3_Description"
+	{
+		"en"		"Space? SPACE! SPAAAAAAAAAAAAAAACEEEEEEE!"
+	}
+	"SpecialRound4_Name"
+	{
+		"en"		"Chill Pill"
+	}
+	"SpecialRound4_Description"
+	{
+		"en"		"No speed changes will happen in this round!"
+	}
+	"SpecialRound5_Name"
+	{
+		"en"		"Game Time Attack"
+	}
+	"SpecialRound5_Description"
+	{
+		"en"		"The round will speed up after every microgame!"
+	}
+	"SpecialRound6_Name"
+	{
+		"en"		"Up and Down"
+	}
+	"SpecialRound6_Description"
+	{
+		"en"		"After every microgame, a random speed will be chosen!"
+	}
+	"SpecialRound7_Name"
+	{
+		"en"		"Slow-mo"
+	}
+	"SpecialRound7_Description"
+	{
+		"en"		"The round will slow down after every microgame!"
+	}
+	"SpecialRound8_Name"
+	{
+		"en"		"Maths Only"
+	}
+	"SpecialRound8_Description"
+	{
+		"en"		"Time to test your maths skills!"
+	}
+	"SpecialRound9_Name"
+	{
+		"en"		"Opposite Day"
+	}
+	"SpecialRound9_Description"
+	{
+		"en"		"The player with the lowest score wins the round!"
+	}
+	"SpecialRound10_Name"
+	{
+		"en"		"Two Boss Battles"
+	}
+	"SpecialRound10_Description"
+	{
+		"en"		"Two bossgames will be played before game over!"
+	}
+	"SpecialRound11_Name"
+	{
+		"en"		"Team Battle"
+	}
+	"SpecialRound11_Description"
+	{
+		"en"		"When you win a microgame, a point will be added to your team's score! The team with the highest score at the end wins!"
+	}
+	"SpecialRound12_Name"
+	{
+		"en"		"Single Player"
+	}
+	"SpecialRound12_Description"
+	{
+		"en"		"Hey... where did everyone go?"
+	}
+	"SpecialRound13_Name"
+	{
+		"en"		"Skeletons only"
+	}
+	"SpecialRound13_Description"
+	{
+		"en"		"No skin allowed in this round!"
+	}
+	"SpecialRound14_Name"
+	{
+		"en"		"Tiny"
+	}
+	"SpecialRound14_Description"
+	{
+		"en"		"Everyone becomes teeny tiny men!"
+	}
+	"SpecialRound15_Name"
+	{
+		"en"		"Bobbleheads"
+	}
+	"SpecialRound15_Description"
+	{
+		"en"		"Everyone becomes a bunch of airheads!"
+	}
+	"SpecialRound16_Name"
+	{
+		"en"		"Score Randomizer"
+	}
+	"SpecialRound16_Description"
+	{
+		"en"		"If you win a microgame, you will be given a random amount of points!"
+	}
+	"SpecialRound16_Caption_Points"
+	{
+		"#format"		"{1:i}"
+		"en"		"If you win this microgame, you will be awarded {1} points!"
+	}
+	"SpecialRound17_Name"
+	{
+		"en"		"Sudden Death"
+	}
+	"SpecialRound17_Description"
+	{
+		"en"		"If you lose a microgame, you will be knocked out! Last player standing wins the round!"
+	}
+	"SpecialRound17_Caption_Full"
+	{
+		"#format"		"{1:i},{2:i},{3:s}"
+		"en"		"Current players ({1} of {2})\n{3}"
+	}
+	"SpecialRound17_Caption_AndMore"
+	{
+		"#format"		"{1:s},{2:i}"
+		"en"		"{1} (and {2} more)"
+	}
+	"SpecialRound18_Name"
+	{
+		"en"		"All In"
+	}
+	"SpecialRound18_Description"
+	{
+		"en"		"If you lose a microgame, your score will reset to 0!"
+	}
+	"SpecialRound19_Name"
+	{
+		"en"		"Reversed Text"
+	}
+	"SpecialRound19_Description"
+	{
+		"en"		"!sdrawkcab era snoitcurtsni emagorciM"
+	}
+	"SpecialRound20_Name"
+	{
+		"en"		"Non-stop"
+	}
+	"SpecialRound20_Description"
+	{
+		"en"		"There's no break between microgames this round!"
+	}
+	"SpecialRound21_Name"
+	{
+		"en"		"Team Fortress 64"
+	}
+	"SpecialRound21_Description"
+	{
+		"en"		"Hey! Where did my polygons go?"
+	}
+}
