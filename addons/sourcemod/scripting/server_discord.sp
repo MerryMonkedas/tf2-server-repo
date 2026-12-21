@@ -1,0 +1,373 @@
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <SteamWorks>
+#include <smjansson>
+
+#undef REQUIRE_PLUGIN
+#include <server_core>
+#define REQUIRE_PLUGIN
+
+#define PLUGIN_VERSION "1.0.0"
+#define DISCORD_TAG "\x04[Discord]\x01"
+
+ConVar g_cvWebhookAnticheat;
+ConVar g_cvWebhookEvents;
+ConVar g_cvWebhookAdmin;
+ConVar g_cvCallAdminCooldown;
+ConVar g_cvFastDLVerify;
+ConVar g_cvDownloadUrl;
+ConVar g_cvHostname;
+
+float g_fLastCallAdmin[MAXPLAYERS + 1];
+char g_sCurrentMap[PLATFORM_MAX_PATH];
+bool g_bCheckedBz2 = false;
+
+public Plugin myinfo =
+{
+	name        = "Server Discord Webhooks & FastDL Verifier",
+	author      = "TF2 Server Stack",
+	description = "SteamWorks+SMJansson Discord webhooks (StAC, Events, Admin Alerts), !calladmin, and FastDL verifier",
+	version     = PLUGIN_VERSION,
+	url         = ""
+};
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	// Native compatible with StAC-tf2's <discord> include
+	CreateNative("Discord_SendMessage", Native_DiscordSendMessage);
+	CreateNative("Discord_SendAnticheat", Native_SendAnticheat);
+	CreateNative("Discord_SendEvent", Native_SendEvent);
+	CreateNative("Discord_SendAdminAlert", Native_SendAdminAlert);
+
+	RegPluginLibrary("server_discord");
+	RegPluginLibrary("discord");
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	g_cvWebhookAnticheat  = CreateConVar("sm_discord_webhook_anticheat", "", "Discord webhook URL for #anticheat-logs (StAC)", FCVAR_PROTECTED);
+	g_cvWebhookEvents     = CreateConVar("sm_discord_webhook_events", "", "Discord webhook URL for #server-events (Boss Fights, mode changes)", FCVAR_PROTECTED);
+	g_cvWebhookAdmin      = CreateConVar("sm_discord_webhook_admin", "", "Discord webhook URL for #admin-alerts (!calladmin, FastDL warnings)", FCVAR_PROTECTED);
+	g_cvCallAdminCooldown = CreateConVar("sm_discord_calladmin_cooldown", "60.0", "Cooldown in seconds between !calladmin requests per player", FCVAR_NONE, true, 5.0, false);
+	g_cvFastDLVerify      = CreateConVar("sm_fastdl_verify", "1", "Verify current map exists on sv_downloadurl on map start (0 = Off, 1 = On)", FCVAR_NONE, true, 0.0, true, 1.0);
+
+	g_cvDownloadUrl = FindConVar("sv_downloadurl");
+	g_cvHostname    = FindConVar("hostname");
+
+	RegConsoleCmd("sm_calladmin", Command_CallAdmin, "Alert server admins on Discord: sm_calladmin <reason>");
+	RegConsoleCmd("sm_report", Command_CallAdmin, "Alert server admins on Discord: sm_report <reason>");
+	RegAdminCmd("sm_discord_test", Command_TestWebhooks, ADMFLAG_ROOT, "Send a test message to all configured Discord webhooks");
+}
+
+public void OnConfigsExecuted()
+{
+	// Load private webhook config if present on server (never committed to git)
+	if (FileExists("cfg/sourcemod/server_webhooks.cfg"))
+	{
+		ServerCommand("exec sourcemod/server_webhooks.cfg");
+	}
+}
+
+public void OnClientPutInServer(int client)
+{
+	g_fLastCallAdmin[client] = -999.0;
+}
+
+public void OnMapStart()
+{
+	GetCurrentMap(g_sCurrentMap, sizeof(g_sCurrentMap));
+	g_bCheckedBz2 = false;
+
+	if (g_cvFastDLVerify.BoolValue)
+	{
+		// Delay slightly so server_webhooks.cfg has executed
+		CreateTimer(5.0, Timer_VerifyFastDL, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
+{
+	if (StrEqual(newMode, "boss", false) || StrContains(mapName, "boss_", false) == 0)
+	{
+		char desc[256];
+		FormatEx(desc, sizeof(desc), "**Map:** `%s`\n**Players Online:** %d", mapName, CountHumanPlayers());
+		SendEmbedToConVar(g_cvWebhookEvents, "Rare Boss Fight Triggered!", desc, 0x9B59B6);
+	}
+	else if (oldMode[0] != '\0' && !StrEqual(oldMode, newMode, false) && CountHumanPlayers() > 0)
+	{
+		char desc[256];
+		FormatEx(desc, sizeof(desc), "**Mode:** `%s` -> `%s`\n**Map:** `%s`\n**Players Online:** %d", oldMode, newMode, mapName, CountHumanPlayers());
+		SendEmbedToConVar(g_cvWebhookEvents, "Gamemode Switched", desc, 0x3498DB);
+	}
+}
+
+public Action Command_CallAdmin(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!calladmin <reason>\x01", DISCORD_TAG);
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	float cd = g_cvCallAdminCooldown.FloatValue;
+	if (now - g_fLastCallAdmin[client] < cd)
+	{
+		PrintToChat(client, "%s Please wait %.0fs before calling an admin again.", DISCORD_TAG, cd - (now - g_fLastCallAdmin[client]));
+		return Plugin_Handled;
+	}
+
+	char reason[256];
+	GetCmdArgString(reason, sizeof(reason));
+	TrimString(reason);
+	if (reason[0] == '\0')
+	{
+		PrintToChat(client, "%s Please provide a reason: \x03!calladmin <reason>\x01", DISCORD_TAG);
+		return Plugin_Handled;
+	}
+
+	char steamId[64], mode[32];
+	GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+	if (LibraryExists("server_core"))
+		Core_GetActiveMode(mode, sizeof(mode));
+	else
+		strcopy(mode, sizeof(mode), "unknown");
+
+	char desc[512];
+	FormatEx(desc, sizeof(desc), "**Player:** %N (`%s`)\n**Map:** `%s` (`%s`)\n**Reason:** %s", client, steamId, g_sCurrentMap, mode, reason);
+
+	if (SendEmbedToConVar(g_cvWebhookAdmin, "Admin Call (!calladmin)", desc, 0xE67E22))
+	{
+		g_fLastCallAdmin[client] = now;
+		PrintToChat(client, "%s Your message has been sent to the admins on Discord.", DISCORD_TAG);
+	}
+	else
+	{
+		PrintToChat(client, "%s Admin alerts are not configured right now.", DISCORD_TAG);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_TestWebhooks(int client, int args)
+{
+	int sent = 0;
+	if (SendEmbedToConVar(g_cvWebhookAnticheat, "Webhook Test (#anticheat-logs)", "StAC-tf2 anticheat webhook is connected!", 0x2ECC71))
+		sent++;
+	if (SendEmbedToConVar(g_cvWebhookEvents, "Webhook Test (#server-events)", "Server events webhook is connected!", 0x3498DB))
+		sent++;
+	if (SendEmbedToConVar(g_cvWebhookAdmin, "Webhook Test (#admin-alerts)", "Admin alerts & FastDL verifier webhook is connected!", 0xF39C12))
+		sent++;
+
+	ReplyToCommand(client, "[Discord] Sent test embeds to %d configured webhook(s).", sent);
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// FastDL Verifier
+// =========================================================================
+
+public Action Timer_VerifyFastDL(Handle timer)
+{
+	if (g_cvDownloadUrl == null)
+		return Plugin_Stop;
+
+	char baseUrl[256];
+	g_cvDownloadUrl.GetString(baseUrl, sizeof(baseUrl));
+	TrimString(baseUrl);
+	if (baseUrl[0] == '\0')
+		return Plugin_Stop;
+
+	// Strip trailing slash
+	int len = strlen(baseUrl);
+	if (len > 0 && baseUrl[len - 1] == '/')
+		baseUrl[len - 1] = '\0';
+
+	// Check maps/<map>.bsp.bz2 first
+	g_bCheckedBz2 = true;
+	char checkUrl[512];
+	FormatEx(checkUrl, sizeof(checkUrl), "%s/maps/%s.bsp.bz2", baseUrl, g_sCurrentMap);
+	StartFastDLHeadRequest(checkUrl, false);
+	return Plugin_Stop;
+}
+
+void StartFastDLHeadRequest(const char[] url, bool isFallbackBsp)
+{
+	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodHEAD, url);
+	if (req == null)
+		return;
+
+	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 10);
+	SteamWorks_SetHTTPRequestContextValue(req, isFallbackBsp ? 1 : 0);
+	SteamWorks_SetHTTPCallbacks(req, OnFastDLHeadComplete);
+	SteamWorks_SendHTTPRequest(req);
+}
+
+public void OnFastDLHeadComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode, any isFallbackBsp)
+{
+	delete hRequest;
+
+	if (!bFailure && bRequestSuccessful && eStatusCode == k_EHTTPStatusCode200OK)
+		return;
+
+	if (!isFallbackBsp && g_bCheckedBz2)
+	{
+		// Try uncompressed .bsp as fallback before alerting
+		char baseUrl[256];
+		g_cvDownloadUrl.GetString(baseUrl, sizeof(baseUrl));
+		TrimString(baseUrl);
+		int len = strlen(baseUrl);
+		if (len > 0 && baseUrl[len - 1] == '/')
+			baseUrl[len - 1] = '\0';
+
+		char checkUrl[512];
+		FormatEx(checkUrl, sizeof(checkUrl), "%s/maps/%s.bsp", baseUrl, g_sCurrentMap);
+		StartFastDLHeadRequest(checkUrl, true);
+		return;
+	}
+
+	char logPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, logPath, sizeof(logPath), "logs/fastdl_missing.log");
+	LogToFile(logPath, "Missing FastDL map asset: maps/%s.bsp(.bz2) (HTTP %d)", g_sCurrentMap, view_as<int>(eStatusCode));
+
+	char desc[256];
+	FormatEx(desc, sizeof(desc), "Map `maps/%s.bsp(.bz2)` was not found on FastDL (`HTTP %d`). Players without this map may fail to download it.", g_sCurrentMap, view_as<int>(eStatusCode));
+	SendEmbedToConVar(g_cvWebhookAdmin, "FastDL Missing Map Asset", desc, 0xE74C3C);
+}
+
+// =========================================================================
+// Natives & HTTP Delivery
+// =========================================================================
+
+public int Native_DiscordSendMessage(Handle plugin, int numParams)
+{
+	char webhookKey[64], payload[4096];
+	GetNativeString(1, webhookKey, sizeof(webhookKey));
+	GetNativeString(2, payload, sizeof(payload));
+
+	ConVar target = g_cvWebhookAdmin;
+	if (StrEqual(webhookKey, "stac", false) || StrEqual(webhookKey, "anticheat", false))
+		target = g_cvWebhookAnticheat;
+	else if (StrEqual(webhookKey, "events", false))
+		target = g_cvWebhookEvents;
+
+	char url[512];
+	target.GetString(url, sizeof(url));
+	TrimString(url);
+	if (url[0] == '\0')
+		return 0;
+
+	// If payload is already raw JSON (e.g. StAC embed JSON), send directly; otherwise wrap as content
+	TrimString(payload);
+	if (payload[0] == '{')
+	{
+		SendRawDiscordJson(url, payload);
+	}
+	else
+	{
+		SendEmbedToConVar(target, "Server Notice", payload, 0x95A5A6);
+	}
+	return 1;
+}
+
+public int Native_SendAnticheat(Handle plugin, int numParams)
+{
+	char title[128], desc[1024];
+	GetNativeString(1, title, sizeof(title));
+	GetNativeString(2, desc, sizeof(desc));
+	int color = GetNativeCell(3);
+	return SendEmbedToConVar(g_cvWebhookAnticheat, title, desc, color) ? 1 : 0;
+}
+
+public int Native_SendEvent(Handle plugin, int numParams)
+{
+	char title[128], desc[1024];
+	GetNativeString(1, title, sizeof(title));
+	GetNativeString(2, desc, sizeof(desc));
+	int color = GetNativeCell(3);
+	return SendEmbedToConVar(g_cvWebhookEvents, title, desc, color) ? 1 : 0;
+}
+
+public int Native_SendAdminAlert(Handle plugin, int numParams)
+{
+	char title[128], desc[1024];
+	GetNativeString(1, title, sizeof(title));
+	GetNativeString(2, desc, sizeof(desc));
+	int color = GetNativeCell(3);
+	return SendEmbedToConVar(g_cvWebhookAdmin, title, desc, color) ? 1 : 0;
+}
+
+bool SendEmbedToConVar(ConVar cvUrl, const char[] title, const char[] description, int color)
+{
+	if (cvUrl == null)
+		return false;
+
+	char url[512];
+	cvUrl.GetString(url, sizeof(url));
+	TrimString(url);
+	if (url[0] == '\0')
+		return false;
+
+	char hostname[128];
+	if (g_cvHostname != null)
+		g_cvHostname.GetString(hostname, sizeof(hostname));
+	else
+		strcopy(hostname, sizeof(hostname), "TF2 Server");
+
+	Handle root = json_object();
+	Handle embeds = json_array();
+	Handle embed = json_object();
+	Handle footer = json_object();
+
+	json_object_set_new(embed, "title", json_string(title));
+	json_object_set_new(embed, "description", json_string(description));
+	json_object_set_new(embed, "color", json_integer(color));
+	json_object_set_new(footer, "text", json_string(hostname));
+	json_object_set_new(embed, "footer", footer);
+	json_array_append_new(embeds, embed);
+	json_object_set_new(root, "embeds", embeds);
+
+	char body[4096];
+	json_dump(root, body, sizeof(body), 0, true);
+	delete root;
+
+	SendRawDiscordJson(url, body);
+	return true;
+}
+
+void SendRawDiscordJson(const char[] url, const char[] jsonBody)
+{
+	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodPOST, url);
+	if (req == null)
+		return;
+
+	SteamWorks_SetHTTPRequestRawPostBody(req, "application/json", jsonBody, strlen(jsonBody));
+	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
+	SteamWorks_SetHTTPCallbacks(req, OnDiscordPostComplete);
+	SteamWorks_SendHTTPRequest(req);
+}
+
+public void OnDiscordPostComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode)
+{
+	if (bFailure || !bRequestSuccessful || (eStatusCode != k_EHTTPStatusCode204NoContent && eStatusCode != k_EHTTPStatusCode200OK))
+	{
+		LogError("[Discord] Webhook POST failed (HTTP %d)", view_as<int>(eStatusCode));
+	}
+	delete hRequest;
+}
+
+int CountHumanPlayers()
+{
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i))
+			count++;
+	}
+	return count;
+}

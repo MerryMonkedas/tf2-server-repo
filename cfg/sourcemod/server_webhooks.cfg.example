@@ -1,0 +1,6 @@
+// Example Discord Webhook config.
+// Copy to tf/cfg/sourcemod/server_webhooks.cfg on the server and fill in your private webhook URLs.
+
+sm_discord_webhook_anticheat ""
+sm_discord_webhook_events    ""
+sm_discord_webhook_admin     ""

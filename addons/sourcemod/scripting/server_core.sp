@@ -1875,6 +1875,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.AddItem("", "!rtv / !mode / !nextmode - Gamemode & map voting", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!votegrapple / !votex10 / !voterandomizer - Vote grapple, x10, or Randomizer", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!bhop - Auto-bunnyhop toggle (when enabled)", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!calladmin <reason> - Alert server admins on Discord", ITEMDRAW_DISABLED);
 		menu.AddItem("", "Low-Pop (<3 players) / Sandbox: !build, !fly, !resupply, !vehicle, !resizeme, !aiame", ITEMDRAW_DISABLED);
 	}
 	else if (StrEqual(category, "vip") && IsHelpVIP(client))
@@ -1904,7 +1905,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.AddItem("", "!aia <target> <0|1> - Advanced Infinite Ammo", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!bring / !goto / !noclip - Teleport & noclip", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!bots / !puppets / !kickbots - Bot testing tools", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!vehicle_remove / !vehicle_removeall / !cvar / !rcon", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!vehicle_remove / !vehicle_removeall / !cvar / !rcon / !discord_test", ITEMDRAW_DISABLED);
 	}
 
 	menu.Display(client, 30);

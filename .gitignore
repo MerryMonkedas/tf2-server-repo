@@ -13,3 +13,4 @@ addons/sourcemod/extensions/*.dll
 cfg/*secret*
 cfg/*rcon*
 cfg/server.cfg
+cfg/sourcemod/server_webhooks.cfg
