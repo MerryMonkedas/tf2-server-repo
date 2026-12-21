@@ -413,6 +413,19 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 	return Plugin_Continue;
 }
 
+bool IsSandboxModeActive()
+{
+	#if defined _server_core_included
+	if (LibraryExists("server_core"))
+	{
+		char mode[32];
+		Core_GetActiveMode(mode, sizeof(mode));
+		return StrEqual(mode, "sandbox", false);
+	}
+	#endif
+	return (g_iCvarEnabled == 2);
+}
+
 public Action DisplayHud(Handle timer)
 {
 	float now = GetGameTime();
@@ -422,9 +435,11 @@ public Action DisplayHud(Handle timer)
 		g_flLastPropReconcile = now;
 	}
 
+	bool showSandboxHud = (g_iCvarEnabled == 2 && IsSandboxModeActive());
+
 	for(int i = 1; i <= MaxClients; i++) if (Build_IsClientValid(i, i))
 	{
-		if (g_iCvarEnabled != 2)
+		if (!showSandboxHud)
 		{
 			if (g_hTopBannerHud != INVALID_HANDLE)
 				ClearSyncHud(i, g_hTopBannerHud);
@@ -466,7 +481,7 @@ public Action DisplayHud(Handle timer)
 
 public Action HandleTips(Handle timer)
 {
-	if (g_iCvarTips && g_iCvarEnabled == 2)
+	if (g_iCvarTips && g_iCvarEnabled == 2 && IsSandboxModeActive())
 	{
 		int idx = GetRandomInt(0, sizeof(tips) - 1);
 		for (int i = 1; i <= MaxClients; i++)

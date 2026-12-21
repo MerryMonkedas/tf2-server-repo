@@ -31,6 +31,7 @@
 #tryinclude <tf2idb>
 #tryinclude <tf2items_giveweapon>
 #tryinclude <rtd2>
+#tryinclude <server_core>
 //#tryinclude <advancedinfiniteammo>
 #define REQUIRE_PLUGIN
 
