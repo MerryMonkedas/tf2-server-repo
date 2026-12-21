@@ -93,8 +93,8 @@ public void OnPluginStart()
 
 	g_hCookieModel = RegClientCookie("sm_servermodels_model", "Selected stock TF2 player model", CookieAccess_Protected);
 
-	RegConsoleCmd("sm_model", Command_Models, "Open the stock TF2 player model menu");
-	RegConsoleCmd("sm_models", Command_Models, "Open the stock TF2 player model menu");
+	RegConsoleCmd("sm_model", Command_Models, "Open the player model menu");
+	RegConsoleCmd("sm_models", Command_Models, "Open the player model menu");
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
@@ -366,7 +366,7 @@ public Action Command_Models(int client, int args)
 void DisplayModelCategoryMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_ModelCategory);
-	menu.SetTitle("Stock TF2 Models (Zero FastDL)");
+	menu.SetTitle("Player Models");
 	menu.AddItem("reset", "Reset to Default Class Model");
 	menu.AddItem("0", "Bosses & Halloween");
 	menu.AddItem("1", "MvM Robots");

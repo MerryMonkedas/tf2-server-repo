@@ -903,7 +903,7 @@ void DisplayFamilyMenu(int client, StyleTargetKind kind)
 		strcopy(tagPrefix, sizeof(tagPrefix), "T");
 	}
 
-	menu.SetTitle("%s Color — Choose a Family\n(100 sanitized 6-digit hex colors)\n ", kindTitle);
+	menu.SetTitle("%s Color — Choose a Family\n ", kindTitle);
 
 	char info[32];
 	FormatEx(info, sizeof(info), "%s:default", tagPrefix);

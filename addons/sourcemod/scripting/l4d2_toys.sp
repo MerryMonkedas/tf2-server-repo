@@ -126,7 +126,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_killeffect", Command_KillEffect, "Choose your Sci-Fi / Statue ragdoll kill effect");
 	RegConsoleCmd("sm_dissolve",   Command_KillEffect, "Choose your Sci-Fi / Statue ragdoll kill effect");
 
-	RegConsoleCmd("sm_ammobox",    Command_AmmoBox,    "Deploy a L4D2-style Incendiary or Explosive Upgrade Ammo Box");
+	RegConsoleCmd("sm_ammobox",    Command_AmmoBox,    "Deploy an Incendiary or Explosive Upgrade Ammo Box");
 	RegConsoleCmd("sm_incendiary", Command_Incendiary, "Deploy an Incendiary Upgrade Ammo Box");
 	RegConsoleCmd("sm_explosive",  Command_Explosive,  "Deploy an Explosive Upgrade Ammo Box");
 

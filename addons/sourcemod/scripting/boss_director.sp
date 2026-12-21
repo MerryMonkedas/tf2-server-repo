@@ -73,14 +73,14 @@ public Plugin myinfo =
 public void OnPluginStart()
 {
 	g_cvDirectorEnabled = CreateConVar("sm_boss_director_enable", "1", "Enable Multi-Phase VScript Boss Director on boss mode/maps (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvMutantsEnabled  = CreateConVar("sm_boss_mutants_enable", "1", "Enable L4D2-style Mutant Bosses (random special abilities on TF2 bosses)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvMutantsEnabled  = CreateConVar("sm_boss_mutants_enable", "1", "Enable Mutant Bosses (random special abilities on TF2 bosses)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvPhase2Time      = CreateConVar("sm_boss_director_phase2_sec", "45.0", "Seconds into round before Phase 2 (Enraged) triggers", FCVAR_NONE, true, 10.0, false);
 	g_cvPhase3Time      = CreateConVar("sm_boss_director_phase3_sec", "90.0", "Seconds into round before Phase 3 (Final Stand) triggers", FCVAR_NONE, true, 20.0, false);
 
 	g_cvGravity = FindConVar("sv_gravity");
 	g_hHudSync  = CreateHudSynchronizer();
 
-	RegAdminCmd("sm_bossspawn", Command_BossSpawn, ADMFLAG_ROOT, "Spawn a stock TF2 boss: sm_bossspawn <hhh|monoculus|merasmus|skeleton> [gravity|inferno|vampire|shockwave|juggernaut|none]");
+	RegAdminCmd("sm_bossspawn", Command_BossSpawn, ADMFLAG_ROOT, "Spawn a TF2 boss: sm_bossspawn <hhh|monoculus|merasmus|skeleton> [gravity|inferno|vampire|shockwave|juggernaut|none]");
 	RegAdminCmd("sm_bosskill", Command_BossKill, ADMFLAG_ROOT, "Remove all spawned TF2 bosses and skeleton minions");
 	RegAdminCmd("sm_bossphase", Command_BossPhase, ADMFLAG_ROOT, "Force a Boss Director phase: sm_bossphase <1|2|3|stop>");
 	RegAdminCmd("sm_bossmutant", Command_BossMutant, ADMFLAG_ROOT, "Apply a mutation to active bosses: sm_bossmutant <gravity|inferno|vampire|shockwave|juggernaut|random|none>");
