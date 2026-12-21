@@ -281,7 +281,7 @@ public void OnPluginEnd()
 		}
 	}
 	#if defined _SteamWorks_Included
-	if (steamWorksLoaded && cvarGameDesc.BoolValue)
+	if (GetFeatureStatus(FeatureType_Native, "SteamWorks_SetGameDescription") == FeatureStatus_Available && cvarGameDesc.BoolValue)
 	{
 		SteamWorks_SetGameDescription("Team Fortress");
 	}
