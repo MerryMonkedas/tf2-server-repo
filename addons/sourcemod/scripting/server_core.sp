@@ -42,6 +42,9 @@ bool g_bGrappleVoteInProgress = false;
 bool g_bX10Enabled = false;
 bool g_bX10VoteInProgress = false;
 
+bool g_bRandomizerEnabled = false;
+bool g_bRandomizerVoteInProgress = false;
+
 bool g_bGodMode[MAXPLAYERS + 1];
 bool g_bBuddhaMode[MAXPLAYERS + 1];
 bool g_bFriendlyMode[MAXPLAYERS + 1];
@@ -63,11 +66,14 @@ CoreMenuActionKind g_eMenuKind[MAXPLAYERS + 1];
 float g_fLastGrappleVoteTime = -999.0;
 float g_fLastX10VoteTime = -999.0;
 float g_fLastX10CreditTime = -999.0;
+float g_fLastRandomizerVoteTime = -999.0;
 
 int g_iGrappleVotesYes = 0;
 int g_iGrappleVotesNo = 0;
 int g_iX10VotesYes = 0;
 int g_iX10VotesNo = 0;
+int g_iRandomizerVotesYes = 0;
+int g_iRandomizerVotesNo = 0;
 
 TopMenu g_hAdminMenu = null;
 
@@ -86,6 +92,13 @@ ConVar g_cvX10VoteMinPlayers;
 ConVar g_cvX10VotePassRatio;
 ConVar g_cvX10VoteDuration;
 ConVar g_cvX10CreditInterval;
+
+ConVar g_cvRandomizerEnable;
+ConVar g_cvRandomizerVoteEnabled;
+ConVar g_cvRandomizerVoteCooldown;
+ConVar g_cvRandomizerVoteMinPlayers;
+ConVar g_cvRandomizerVotePassRatio;
+ConVar g_cvRandomizerVoteDuration;
 ConVar g_cvLowPopThreshold;
 ConVar g_cvVoiceSpam;
 ConVar g_cvMaxVoiceDelay;
@@ -130,17 +143,25 @@ public void OnPluginStart()
 	g_cvX10VotePassRatio    = CreateConVar("sm_core_x10_vote_ratio", "0.60", "Fraction of votes needed to pass an x10 vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
 	g_cvX10VoteDuration     = CreateConVar("sm_core_x10_vote_duration", "15", "Seconds an x10 vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
 	g_cvX10CreditInterval   = CreateConVar("sm_core_x10_credit_interval", "600.0", "Minimum seconds between x10 developer credit chat messages (0 = block)", FCVAR_NOTIFY, true, 0.0, false);
+
+	g_cvRandomizerVoteEnabled    = CreateConVar("sm_core_randomizer_vote_enable", "1", "Allow players to vote to toggle Randomizer (0 = No, 1 = Yes)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvRandomizerVoteCooldown   = CreateConVar("sm_core_randomizer_vote_cooldown", "90.0", "Cooldown in seconds between Randomizer votes", FCVAR_NOTIFY, true, 0.0, false);
+	g_cvRandomizerVoteMinPlayers = CreateConVar("sm_core_randomizer_vote_minplayers", "1", "Minimum human players required to start a Randomizer vote", FCVAR_NOTIFY, true, 0.0, false);
+	g_cvRandomizerVotePassRatio  = CreateConVar("sm_core_randomizer_vote_ratio", "0.60", "Fraction of votes needed to pass a Randomizer vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
+	g_cvRandomizerVoteDuration   = CreateConVar("sm_core_randomizer_vote_duration", "15", "Seconds a Randomizer vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
 	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "3", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
+	g_cvRandomizerEnable = FindConVar("randomizer_enabled");
 	g_cvMaxVoiceDelay = FindConVar("tf_max_voice_speak_delay");
 	ApplyVoiceSpamSetting();
 
 	RegConsoleCmd("sm_votegrapple", Command_VoteGrapple, "Vote to toggle grappling hooks on or off");
 	RegConsoleCmd("sm_votex10", Command_VoteX10, "Vote to toggle x10 on or off");
+	RegConsoleCmd("sm_voterandomizer", Command_VoteRandomizer, "Vote to toggle Randomizer on or off");
 	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_pitch", Command_VoicePitch, "Set your character voice pitch (25-255, 100 = normal): sm_pitch [value|reset]");
@@ -171,6 +192,7 @@ public void OnPluginStart()
 
 	RegAdminCmd("sm_grapple", Command_AdminGrapple, ADMFLAG_GENERIC, "Toggle or set grappling hooks: sm_grapple [0|1|toggle]");
 	RegAdminCmd("sm_x10", Command_AdminX10, ADMFLAG_GENERIC, "Toggle or set x10: sm_x10 [0|1|toggle]");
+	RegAdminCmd("sm_randomizer", Command_AdminRandomizer, ADMFLAG_GENERIC, "Toggle or set Randomizer: sm_randomizer [0|1|toggle]");
 	RegConsoleCmd("sm_god", Command_God, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
 	RegConsoleCmd("sm_buddha", Command_Buddha, "Toggle or set buddha mode on self or target(s): sm_buddha [target] [0|1|toggle]");
 	RegAdminCmd("sm_hp", Command_HP, ADMFLAG_GENERIC, "Give or set player health: sm_hp <target> <amount> [seconds] [exact=0|1]");
@@ -620,10 +642,12 @@ void RefreshModeAndRules(bool fireModeForward)
 	if (fireModeForward || !StrEqual(prevMode, g_sActiveMode, false))
 	{
 		g_bX10Enabled = defaultX10;
+		g_bRandomizerEnabled = false;
 	}
 
 	EnforceGrappleConVar();
 	EnforceX10ConVar();
+	EnforceRandomizerConVar();
 	EvaluateLowPopFreedom(false);
 
 	if (fireModeForward && !StrEqual(prevMode, g_sActiveMode, false))
@@ -822,6 +846,51 @@ void SetX10State(bool enabled, bool announce = false)
 	}
 }
 
+bool IsRandomizerBlockedMode(const char[] mode, const char[] mapName)
+{
+	return (
+		IsBossContext(mode, mapName) ||
+		StrEqual(mode, "deathrun", false) ||
+		StrEqual(mode, "prophunt", false) ||
+		StrEqual(mode, "dodgeball", false) ||
+		StrEqual(mode, "jailbreak", false) ||
+		StrEqual(mode, "vsh", false)
+	);
+}
+
+void SetRandomizerState(bool enabled, bool announce = false)
+{
+	if (IsRandomizerBlockedMode(g_sActiveMode, g_sCurrentMap))
+	{
+		enabled = false;
+	}
+
+	g_bRandomizerEnabled = enabled;
+	EnforceRandomizerConVar();
+
+	if (announce)
+	{
+		PrintToChatAll("%s Randomizer is now \x03%s\x01.", CORE_TAG, g_bRandomizerEnabled ? "ENABLED" : "DISABLED");
+	}
+}
+
+void EnforceRandomizerConVar()
+{
+	if (g_cvRandomizerEnable == null)
+	{
+		g_cvRandomizerEnable = FindConVar("randomizer_enabled");
+	}
+
+	if (g_cvRandomizerEnable != null)
+	{
+		int desired = g_bRandomizerEnabled ? 1 : 0;
+		if (g_cvRandomizerEnable.IntValue != desired)
+		{
+			g_cvRandomizerEnable.IntValue = desired;
+		}
+	}
+}
+
 void EnforceX10ConVar()
 {
 	if (g_cvX10Enable == null)
@@ -890,6 +959,121 @@ public Action Command_AdminX10(int client, int args)
 	SetX10State(nextState, true);
 	ShowActivity2(client, "[ServerCore] ", "%s x10 mode.", nextState ? "enabled" : "disabled");
 	return Plugin_Handled;
+}
+
+public Action Command_AdminRandomizer(int client, int args)
+{
+	if (IsRandomizerBlockedMode(g_sActiveMode, g_sCurrentMap))
+	{
+		ReplyToCommand(client, "[ServerCore] Randomizer is disabled during mode '%s'.", g_sActiveMode);
+		return Plugin_Handled;
+	}
+
+	bool nextState = !g_bRandomizerEnabled;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (StrEqual(arg, "1", false) || StrEqual(arg, "on", false) || StrEqual(arg, "enable", false))
+			nextState = true;
+		else if (StrEqual(arg, "0", false) || StrEqual(arg, "off", false) || StrEqual(arg, "disable", false))
+			nextState = false;
+	}
+
+	SetRandomizerState(nextState, true);
+	ShowActivity2(client, "[ServerCore] ", "%s Randomizer.", nextState ? "enabled" : "disabled");
+	return Plugin_Handled;
+}
+
+public Action Command_VoteRandomizer(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (IsRandomizerBlockedMode(g_sActiveMode, g_sCurrentMap))
+	{
+		PrintToChat(client, "%s Randomizer votes are disabled during this gamemode.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (!g_cvRandomizerVoteEnabled.BoolValue)
+	{
+		PrintToChat(client, "%s Randomizer votes are currently disabled.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (g_bRandomizerVoteInProgress)
+	{
+		PrintToChat(client, "%s A Randomizer vote is already in progress.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float elapsed = GetGameTime() - g_fLastRandomizerVoteTime;
+	if (elapsed < g_cvRandomizerVoteCooldown.FloatValue)
+	{
+		PrintToChat(client, "%s Please wait %.0fs before starting another Randomizer vote.", CORE_TAG, g_cvRandomizerVoteCooldown.FloatValue - elapsed);
+		return Plugin_Handled;
+	}
+
+	int humans = CountHumanPlayers();
+	if (humans < g_cvRandomizerVoteMinPlayers.IntValue)
+	{
+		PrintToChat(client, "%s At least %d player(s) required to start a Randomizer vote.", CORE_TAG, g_cvRandomizerVoteMinPlayers.IntValue);
+		return Plugin_Handled;
+	}
+
+	g_bRandomizerVoteInProgress = true;
+	g_fLastRandomizerVoteTime = GetGameTime();
+	g_iRandomizerVotesYes = 0;
+	g_iRandomizerVotesNo = 0;
+
+	bool targetState = !g_bRandomizerEnabled;
+	Menu vote = new Menu(MenuHandler_RandomizerVote);
+	vote.SetTitle(targetState ? "Enable Randomizer?" : "Disable Randomizer?");
+	vote.ExitButton = false;
+	vote.AddItem("yes", targetState ? "Yes — Enable Randomizer" : "Yes — Disable Randomizer");
+	vote.AddItem("no", "No — Keep Current");
+	vote.DisplayVoteToAll(g_cvRandomizerVoteDuration.IntValue);
+
+	PrintToChatAll("%s \x03%N\x01 started a vote to \x03%s\x01 Randomizer.", CORE_TAG, client, targetState ? "enable" : "disable");
+	return Plugin_Handled;
+}
+
+public int MenuHandler_RandomizerVote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_VoteEnd)
+	{
+		g_bRandomizerVoteInProgress = false;
+		bool targetState = !g_bRandomizerEnabled;
+
+		int totalVotes = g_iRandomizerVotesYes + g_iRandomizerVotesNo;
+		int needed = (totalVotes > 0) ? RoundToCeil(float(totalVotes) * g_cvRandomizerVotePassRatio.FloatValue) : 1;
+		if (needed < 1)
+			needed = 1;
+
+		if (g_iRandomizerVotesYes >= needed && g_iRandomizerVotesYes > 0)
+			SetRandomizerState(targetState, true);
+		else
+			PrintToChatAll("%s Randomizer vote failed (%d/%d Yes votes needed).", CORE_TAG, g_iRandomizerVotesYes, needed);
+	}
+	else if (action == MenuAction_VoteStart)
+	{
+	}
+	else if (action == MenuAction_Select)
+	{
+		if (param2 == 0) g_iRandomizerVotesYes++;
+		else g_iRandomizerVotesNo++;
+	}
+	else if (action == MenuAction_VoteCancel)
+	{
+		g_bRandomizerVoteInProgress = false;
+		PrintToChatAll("%s Randomizer vote cancelled.", CORE_TAG);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
 }
 
 public Action Command_VoteGrapple(int client, int args)
@@ -1689,7 +1873,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.AddItem("", "!civilian / !stripme / !fireme / !stunme / !scareme / !yeet", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!respawnme / !class <name> - Self respawn & class switch", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!rtv / !mode / !nextmode - Gamemode & map voting", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!votegrapple / !votex10 - Vote grapple or x10", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!votegrapple / !votex10 / !voterandomizer - Vote grapple, x10, or Randomizer", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!bhop - Auto-bunnyhop toggle (when enabled)", ITEMDRAW_DISABLED);
 		menu.AddItem("", "Low-Pop (<3 players) / Sandbox: !build, !fly, !resupply, !vehicle, !resizeme, !aiame", ITEMDRAW_DISABLED);
 	}
@@ -1705,7 +1889,7 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.AddItem("", "!admin - Open SourceMod Admin Menu", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!hp / !givehp / !sethp <target> <amt> - Give or set HP", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!grapple [0|1|toggle] - Toggle grappling hooks", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!x10 [0|1|toggle] - Toggle x10 mode", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!x10 [0|1|toggle] / !randomizer [0|1|toggle] - Toggle x10 or Randomizer", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!mode - Switch gamemode via menu", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!kick / !ban / !slay / !slap / !mute / !gag - Moderation", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!resizeme / !resizemyhead / !resizemytorso / !resizemyhands", ITEMDRAW_DISABLED);
