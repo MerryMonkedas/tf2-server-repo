@@ -125,6 +125,7 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 	}
 
 	// Load every row into the corresponding slot.
+	int activeCount = 0;
 	while (results.FetchRow())
 	{
 		// Temporary variable to obtain field indices.
@@ -142,6 +143,9 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 
 		results.FieldNameToNum("slotId", temp);
 		inventory.slotId = results.FetchInt(temp);
+
+		if (inventory.class < 1 || inventory.class > MAX_CLASSES || inventory.slotId < 0 || inventory.slotId >= MAX_COSMETICS)
+			continue;
 
 		results.FieldNameToNum("isActiveOverride", temp);
 		inventory.isActiveOverride = view_as<bool>(results.FetchInt(temp));
@@ -178,19 +182,24 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 
 		// Apply the inventory to the client.
 		g_inventories[client][inventory.class][inventory.slotId] = inventory;
+		if (inventory.isActiveOverride)
+			activeCount++;
 	}
 
-	// Enable their cooldown status.
-	float cooldown					= g_cvar_cosmetics_databaseCooldown.FloatValue;
-	g_bIsOnDatabaseCooldown[client] = (cooldown > -1.0);
-
-	if (g_bIsOnDatabaseCooldown[client])
-		CreateTimer(cooldown, TF2ItemPlugin_SQL_HandlePlayerCooldown, userId);
-
 	if (IsClientInGame(client))
-		CPrintToChat(client, "%s %d preferences have been loaded. Changes will take effect on next respawn.", PLUGIN_CHATTAG, results.RowCount);
+	{
+		if (IsPlayerAlive(client) && !g_bCosmeticsModeBlocked)
+		{
+			TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+			CPrintToChat(client, "%s Loaded %d active cosmetic override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
+		}
+		else
+		{
+			CPrintToChat(client, "%s Loaded %d active cosmetic override(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
+		}
+	}
 
-	LogMessage("Loaded %d preferences for user %d", results.RowCount, userId);
+	LogMessage("Loaded %d preferences (%d active) for user %d", results.RowCount, activeCount, userId);
 }
 
 /**
