@@ -1896,14 +1896,14 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
 	{ "regular", "!resizeme",            "Open the self-resize menu (Sandbox / Low-Pop <3 / Admin).",     "!resizeme",                 "!resizeme",               "sm_resizeme" },
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop <3 / Admin).",        "!aiame",                    "!aiame",                  "sm_aiame" },
-	{ "regular", "!projspeed",           "Scale your projectile speed (0.25-3.0, Sandbox/Low-Pop/Admin).","!projspeed <0.25-3.0|reset>","!projspeed 2.0",         "" },
-	{ "regular", "!projsize",            "Scale your projectile size (0.25-4.0, Sandbox/Low-Pop/Admin).", "!projsize <0.25-4.0|reset>","!projsize 2.5",           "" },
-	{ "regular", "!firespeed",           "Scale your fire rate (0.2-3.0, preserves melee hit-reg).",      "!firespeed <0.2-3.0|reset>","!firespeed 2.0",          "" },
 	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
 
 	// VIP Commands
 	{ "vip",     "!tag",                 "Set or clear your personal chat tag.",                          "!tag <text|clear>",         "!tag [Builder]",          "" },
 	{ "vip",     "!tagcolor / !tagmenu", "Customize your personal chat tag color and style.",             "!tagmenu",                  "!tagmenu",                "sm_tagmenu" },
+	{ "vip",     "!projspeed",           "Scale your projectile speed (VIP: 0.1-10.0, Admin: unlimited).", "!projspeed <value|reset>", "!projspeed 5.0",          "" },
+	{ "vip",     "!projsize",            "Scale your projectile size (VIP: 0.25-10.0, Admin: unlimited).", "!projsize <value|reset>",  "!projsize 3.0",           "" },
+	{ "vip",     "!firespeed",           "Scale your fire rate (VIP: 0.1-10.0, Admin: unlimited).",        "!firespeed <value|reset>", "!firespeed 5.0",          "" },
 
 	// Admin Commands
 	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
@@ -2272,10 +2272,10 @@ bool CanUseFunModifier(int client)
 		PrintToChat(client, "%s Fun modifiers are disabled in this gamemode.", CORE_TAG);
 		return false;
 	}
-	if (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC) || g_bLowPopFreedomActive || StrEqual(g_sActiveMode, "sandbox", false))
+	if (IsHelpVIP(client))
 		return true;
 
-	PrintToChat(client, "%s This modifier is available in Sandbox, Low-Pop (<3 players), or for Admins.", CORE_TAG);
+	PrintToChat(client, "%s This command is restricted to VIP and Admins.", CORE_TAG);
 	return false;
 }
 
@@ -2284,9 +2284,10 @@ public Action Command_ProjSpeed(int client, int args)
 	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
 		return Plugin_Handled;
 
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current projectile speed: \x03%.2fx\x01. Usage: \x03!projspeed <0.25-3.0|reset>\x01", CORE_TAG, g_fProjSpeed[client]);
+		PrintToChat(client, "%s Current projectile speed: \x03%.2fx\x01. Usage: \x03!projspeed <%s|reset>\x01", CORE_TAG, g_fProjSpeed[client], isAdmin ? "value" : "0.1-10.0");
 		return Plugin_Handled;
 	}
 
@@ -2301,8 +2302,12 @@ public Action Command_ProjSpeed(int client, int args)
 	}
 
 	float val = StringToFloat(arg);
-	if (val < 0.25) val = 0.25;
-	if (val > 3.0) val = 3.0;
+	if (val <= 0.0) val = 0.1;
+	if (!isAdmin)
+	{
+		if (val < 0.1) val = 0.1;
+		if (val > 10.0) val = 10.0;
+	}
 	g_fProjSpeed[client] = val;
 	ApplyClientWeaponModifiers(client);
 	PrintToChat(client, "%s Projectile speed set to \x03%.2fx\x01.", CORE_TAG, val);
@@ -2314,9 +2319,10 @@ public Action Command_ProjSize(int client, int args)
 	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
 		return Plugin_Handled;
 
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current projectile size: \x03%.2fx\x01. Usage: \x03!projsize <0.25-4.0|reset>\x01", CORE_TAG, g_fProjSize[client]);
+		PrintToChat(client, "%s Current projectile size: \x03%.2fx\x01. Usage: \x03!projsize <%s|reset>\x01", CORE_TAG, g_fProjSize[client], isAdmin ? "value" : "0.25-10.0");
 		return Plugin_Handled;
 	}
 
@@ -2330,8 +2336,12 @@ public Action Command_ProjSize(int client, int args)
 	}
 
 	float val = StringToFloat(arg);
-	if (val < 0.25) val = 0.25;
-	if (val > 4.0) val = 4.0;
+	if (val <= 0.0) val = 0.1;
+	if (!isAdmin)
+	{
+		if (val < 0.25) val = 0.25;
+		if (val > 10.0) val = 10.0;
+	}
 	g_fProjSize[client] = val;
 	PrintToChat(client, "%s Projectile size set to \x03%.2fx\x01.", CORE_TAG, val);
 	return Plugin_Handled;
@@ -2342,9 +2352,10 @@ public Action Command_FireSpeed(int client, int args)
 	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
 		return Plugin_Handled;
 
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current fire speed: \x03%.2fx\x01. Usage: \x03!firespeed <0.2-3.0|reset>\x01", CORE_TAG, g_fFireSpeed[client]);
+		PrintToChat(client, "%s Current fire speed: \x03%.2fx\x01. Usage: \x03!firespeed <%s|reset>\x01", CORE_TAG, g_fFireSpeed[client], isAdmin ? "value" : "0.1-10.0");
 		return Plugin_Handled;
 	}
 
@@ -2359,11 +2370,15 @@ public Action Command_FireSpeed(int client, int args)
 	}
 
 	float val = StringToFloat(arg);
-	if (val < 0.2) val = 0.2;
-	if (val > 3.0) val = 3.0;
+	if (val <= 0.0) val = 0.1;
+	if (!isAdmin)
+	{
+		if (val < 0.1) val = 0.1;
+		if (val > 10.0) val = 10.0;
+	}
 	g_fFireSpeed[client] = val;
 	ApplyClientWeaponModifiers(client);
-	PrintToChat(client, "%s Fire speed set to \x03%.2fx\x01 (melee hit-reg preserved).", CORE_TAG, val);
+	PrintToChat(client, "%s Fire speed set to \x03%.2fx\x01.", CORE_TAG, val);
 	return Plugin_Handled;
 }
 
