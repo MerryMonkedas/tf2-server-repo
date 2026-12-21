@@ -9,6 +9,7 @@
 
 #undef REQUIRE_PLUGIN
 #include <adminmenu>
+#tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0.3.4"
@@ -613,8 +614,8 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
-		if (g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0)
-			RequestFrame(Frame_ApplyFireSpeed, GetClientUserId(client));
+		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
+			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
 	}
 }
 
@@ -634,8 +635,8 @@ public void Event_PostInventoryApplication(Event event, const char[] name, bool 
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
-		if (g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0)
-			RequestFrame(Frame_ApplyFireSpeed, GetClientUserId(client));
+		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
+			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
 	}
 }
 
@@ -2254,13 +2255,13 @@ void ResetClientFunStates(int client)
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
-	g_fProjSpeed[client] = 1.0;
 	g_fProjSize[client] = 1.0;
-	if (g_fFireSpeed[client] != 1.0)
+	bool hadWeaponMods = (g_fFireSpeed[client] != 1.0 || g_fProjSpeed[client] != 1.0);
+	g_fProjSpeed[client] = 1.0;
+	g_fFireSpeed[client] = 1.0;
+	if (hadWeaponMods && IsClientInGame(client))
 	{
-		g_fFireSpeed[client] = 1.0;
-		if (IsClientInGame(client))
-			ApplyClientFireSpeed(client, 1.0);
+		ApplyClientWeaponModifiers(client);
 	}
 }
 
@@ -2294,6 +2295,7 @@ public Action Command_ProjSpeed(int client, int args)
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
 		g_fProjSpeed[client] = 1.0;
+		ApplyClientWeaponModifiers(client);
 		PrintToChat(client, "%s Projectile speed reset to \x031.00x\x01.", CORE_TAG);
 		return Plugin_Handled;
 	}
@@ -2302,6 +2304,7 @@ public Action Command_ProjSpeed(int client, int args)
 	if (val < 0.25) val = 0.25;
 	if (val > 3.0) val = 3.0;
 	g_fProjSpeed[client] = val;
+	ApplyClientWeaponModifiers(client);
 	PrintToChat(client, "%s Projectile speed set to \x03%.2fx\x01.", CORE_TAG, val);
 	return Plugin_Handled;
 }
@@ -2350,7 +2353,7 @@ public Action Command_FireSpeed(int client, int args)
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
 		g_fFireSpeed[client] = 1.0;
-		ApplyClientFireSpeed(client, 1.0);
+		ApplyClientWeaponModifiers(client);
 		PrintToChat(client, "%s Fire speed reset to \x031.00x\x01.", CORE_TAG);
 		return Plugin_Handled;
 	}
@@ -2359,21 +2362,26 @@ public Action Command_FireSpeed(int client, int args)
 	if (val < 0.2) val = 0.2;
 	if (val > 3.0) val = 3.0;
 	g_fFireSpeed[client] = val;
-	ApplyClientFireSpeed(client, val);
+	ApplyClientWeaponModifiers(client);
 	PrintToChat(client, "%s Fire speed set to \x03%.2fx\x01 (melee hit-reg preserved).", CORE_TAG, val);
 	return Plugin_Handled;
 }
 
-public void Frame_ApplyFireSpeed(int userid)
+public void Frame_ApplyWeaponModifiers(int userid)
 {
 	int client = GetClientOfUserId(userid);
 	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
-		ApplyClientFireSpeed(client, g_fFireSpeed[client]);
+		ApplyClientWeaponModifiers(client);
 }
 
-void ApplyClientFireSpeed(int client, float mult)
+void ApplyClientWeaponModifiers(int client)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	#if defined _tf2attributes_included
+	bool hasAttrib = (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") == FeatureStatus_Available);
+	if (!hasAttrib)
 		return;
 
 	for (int slot = 0; slot <= 2; slot++)
@@ -2382,22 +2390,27 @@ void ApplyClientFireSpeed(int client, float mult)
 		if (wep <= MaxClients || !IsValidEntity(wep))
 			continue;
 
-		if (mult == 1.0)
+		// Fire speed via native "fire rate bonus" (melee capped at 2.0x to preserve hit-reg)
+		if (g_fFireSpeed[client] == 1.0 || g_fFireSpeed[client] <= 0.0)
 		{
-			SetVariantString("self.RemoveCustomAttribute(\"fire rate bonus\")");
-			AcceptEntityInput(wep, "RunScriptCode");
+			TF2Attrib_RemoveByName(wep, "fire rate bonus");
 		}
 		else
 		{
-			// Cap melee boost at 2.0x to preserve swing trace / hit-reg cleanly
-			float effectiveMult = (slot == 2 && mult > 2.0) ? 2.0 : mult;
-			float attribVal = 1.0 / effectiveMult;
-			char code[96];
-			FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"fire rate bonus\", %.3f, -1.0)", attribVal);
-			SetVariantString(code);
-			AcceptEntityInput(wep, "RunScriptCode");
+			float effectiveMult = (slot == 2 && g_fFireSpeed[client] > 2.0) ? 2.0 : g_fFireSpeed[client];
+			TF2Attrib_SetByName(wep, "fire rate bonus", 1.0 / effectiveMult);
+		}
+
+		// Projectile speed via native "Projectile speed increased" on primary/secondary (smooth client prediction & VPhysics-safe)
+		if (slot <= 1)
+		{
+			if (g_fProjSpeed[client] == 1.0 || g_fProjSpeed[client] <= 0.0)
+				TF2Attrib_RemoveByName(wep, "Projectile speed increased");
+			else
+				TF2Attrib_SetByName(wep, "Projectile speed increased", g_fProjSpeed[client]);
 		}
 	}
+	#endif
 }
 
 public void Hook_ProjectileSpawnPost(int entity)
@@ -2427,24 +2440,6 @@ public void Frame_ApplyProjectileMods(int entRef)
 	if (g_fProjSize[owner] > 0.0 && g_fProjSize[owner] != 1.0 && HasEntProp(ent, Prop_Send, "m_flModelScale"))
 	{
 		SetEntPropFloat(ent, Prop_Send, "m_flModelScale", g_fProjSize[owner]);
-	}
-
-	// Apply crash-safe projectile velocity scaling (clamped <= 3500 u/s)
-	if (g_fProjSpeed[owner] > 0.0 && g_fProjSpeed[owner] != 1.0 && HasEntProp(ent, Prop_Data, "m_vecAbsVelocity"))
-	{
-		float vel[3];
-		GetEntPropVector(ent, Prop_Data, "m_vecAbsVelocity", vel);
-		float curSpeed = GetVectorLength(vel);
-		if (curSpeed > 1.0)
-		{
-			ScaleVector(vel, g_fProjSpeed[owner]);
-			float newSpeed = GetVectorLength(vel);
-			if (newSpeed > 3500.0)
-			{
-				ScaleVector(vel, 3500.0 / newSpeed);
-			}
-			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, vel);
-		}
 	}
 }
 

@@ -171,6 +171,7 @@ public Action Timer_PollDiscordChat(Handle timer)
 	char authHeader[300];
 	FormatEx(authHeader, sizeof(authHeader), "Bot %s", token);
 	SteamWorks_SetHTTPRequestHeaderValue(req, "Authorization", authHeader);
+	SteamWorks_SetHTTPRequestHeaderValue(req, "User-Agent", "DiscordBot (https://github.com/MerryMonkedas/tf2-server-repo, 1.0)");
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 10);
 	SteamWorks_SetHTTPCallbacks(req, OnDiscordPollComplete);
 	if (SteamWorks_SendHTTPRequest(req))
@@ -186,6 +187,14 @@ public void OnDiscordPollComplete(Handle hRequest, bool bFailure, bool bRequestS
 	g_bPollInFlight = false;
 	if (bFailure || !bRequestSuccessful || eStatusCode != k_EHTTPStatusCode200OK)
 	{
+		static float s_fLastPollErrLog = -999.0;
+		float now = GetGameTime();
+		if (now - s_fLastPollErrLog >= 60.0)
+		{
+			s_fLastPollErrLog = now;
+			LogError("[Discord] Chat poll failed (failure=%d, ok=%d, HTTP %d) — check bot token, channel ID, and Message Content Intent.",
+				bFailure ? 1 : 0, bRequestSuccessful ? 1 : 0, view_as<int>(eStatusCode));
+		}
 		delete hRequest;
 		return;
 	}
@@ -227,15 +236,25 @@ public void OnDiscordPollComplete(Handle hRequest, bool bFailure, bool bRequestS
 
 		if (!isFirstSeed)
 		{
-			// Skip webhook/bot messages to prevent loops
-			char webhookId[32];
-			json_object_get_string(msg, "webhook_id", webhookId, sizeof(webhookId));
-			Handle author = json_object_get(msg, "author");
-			bool isBot = (author != null && json_object_get_bool(author, "bot"));
+			// Skip webhook/bot messages safely (normal users omit "bot" and "webhook_id" keys)
+			Handle hWebhook = json_object_get(msg, "webhook_id");
+			bool isWebhook = (hWebhook != null && json_is_string(hWebhook));
+			delete hWebhook;
 
-			if (webhookId[0] == '\0' && !isBot && author != null)
+			Handle author = json_object_get(msg, "author");
+			bool isBot = false;
+			if (author != null)
+			{
+				Handle hBot = json_object_get(author, "bot");
+				isBot = (hBot != null && json_is_true(hBot));
+				delete hBot;
+			}
+
+			if (!isWebhook && !isBot && author != null)
 			{
 				char authorName[64], content[192];
+				authorName[0] = '\0';
+				content[0] = '\0';
 				json_object_get_string(author, "username", authorName, sizeof(authorName));
 				json_object_get_string(msg, "content", content, sizeof(content));
 				SanitizeDiscordText(authorName, sizeof(authorName));
