@@ -42,6 +42,15 @@ void ConVar_AddType(RandomizedType nType, const char[] sName, const char[] sDefa
 {
 	g_cvRandomize[nType] = CreateConVar(sName, sDefault, sDesp);
 	g_cvRandomize[nType].AddChangeHook(ConVar_RandomizeChanged);
+
+	// Migrate stale in-memory default ("action=death-kill") if plugin was reloaded without a full server restart.
+	char sCurrent[1024];
+	g_cvRandomize[nType].GetString(sCurrent, sizeof(sCurrent));
+	if (StrContains(sCurrent, "action=death-kill", false) != -1)
+	{
+		ReplaceString(sCurrent, sizeof(sCurrent), "action=death-kill", "action=death", false);
+		g_cvRandomize[nType].SetString(sCurrent);
+	}
 }
 
 void ConVar_Refresh()

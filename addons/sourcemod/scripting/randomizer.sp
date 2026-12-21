@@ -733,6 +733,12 @@ public void OnEntityDestroyed(int iEntity)
 
 void EnableRandomizer()
 {
+	// Ensure configs and ConVar groups are loaded even if plugin was reloaded mid-map.
+	Controls_Refresh();
+	Huds_Refresh();
+	Weapons_Refresh();
+	ConVar_Refresh();
+
 	g_bEnabled = true;
 	
 	DHook_EnableDetour();
