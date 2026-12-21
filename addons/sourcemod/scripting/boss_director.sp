@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <tf2>
 #include <tf2_stocks>
 
@@ -15,12 +16,31 @@
 #include <server_discord>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define BOSS_TAG "\x07AA44FF[Boss Director]\x01"
 
 #define MAX_DIRECTOR_MINIONS 6
+#define MAX_MUTANT_BOSSES    8
+
+enum BossMutation
+{
+	Mutant_None = 0,
+	Mutant_Gravity,
+	Mutant_Inferno,
+	Mutant_Vampire,
+	Mutant_Shockwave,
+	Mutant_Juggernaut
+}
+
+enum struct MutantBossEntry
+{
+	int entRef;
+	BossMutation mutation;
+	float nextAbilityAt;
+}
 
 ConVar g_cvDirectorEnabled;
+ConVar g_cvMutantsEnabled;
 ConVar g_cvPhase2Time;
 ConVar g_cvPhase3Time;
 ConVar g_cvGravity;
@@ -33,7 +53,13 @@ float g_fLastMinionWave = 0.0;
 float g_fGravityRestoreAt = 0.0;
 
 Handle g_hTickTimer = null;
+Handle g_hMutantTimer = null;
 Handle g_hHudSync = null;
+
+MutantBossEntry g_Mutants[MAX_MUTANT_BOSSES];
+int g_iBeamSprite = -1;
+int g_iHaloSprite = -1;
+BossMutation g_PendingSpawnMutation = Mutant_None;
 
 public Plugin myinfo =
 {
@@ -47,18 +73,21 @@ public Plugin myinfo =
 public void OnPluginStart()
 {
 	g_cvDirectorEnabled = CreateConVar("sm_boss_director_enable", "1", "Enable Multi-Phase VScript Boss Director on boss mode/maps (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvMutantsEnabled  = CreateConVar("sm_boss_mutants_enable", "1", "Enable L4D2-style Mutant Bosses (random special abilities on TF2 bosses)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvPhase2Time      = CreateConVar("sm_boss_director_phase2_sec", "45.0", "Seconds into round before Phase 2 (Enraged) triggers", FCVAR_NONE, true, 10.0, false);
 	g_cvPhase3Time      = CreateConVar("sm_boss_director_phase3_sec", "90.0", "Seconds into round before Phase 3 (Final Stand) triggers", FCVAR_NONE, true, 20.0, false);
 
 	g_cvGravity = FindConVar("sv_gravity");
 	g_hHudSync  = CreateHudSynchronizer();
 
-	RegAdminCmd("sm_bossspawn", Command_BossSpawn, ADMFLAG_ROOT, "Spawn a stock TF2 boss at your crosshair: sm_bossspawn <hhh|monoculus|merasmus|skeleton>");
+	RegAdminCmd("sm_bossspawn", Command_BossSpawn, ADMFLAG_ROOT, "Spawn a stock TF2 boss: sm_bossspawn <hhh|monoculus|merasmus|skeleton> [gravity|inferno|vampire|shockwave|juggernaut|none]");
 	RegAdminCmd("sm_bosskill", Command_BossKill, ADMFLAG_ROOT, "Remove all spawned TF2 bosses and skeleton minions");
 	RegAdminCmd("sm_bossphase", Command_BossPhase, ADMFLAG_ROOT, "Force a Boss Director phase: sm_bossphase <1|2|3|stop>");
+	RegAdminCmd("sm_bossmutant", Command_BossMutant, ADMFLAG_ROOT, "Apply a mutation to active bosses: sm_bossmutant <gravity|inferno|vampire|shockwave|juggernaut|random|none>");
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("teamplay_round_win", Event_RoundEnd, EventHookMode_Post);
+	ClearMutantBosses();
 }
 
 public void OnMapStart()
@@ -66,16 +95,25 @@ public void OnMapStart()
 	PrecacheSound("vo/halloween_boss/knight_alert.mp3", true);
 	PrecacheSound("vo/halloween_boss/knight_laugh01.mp3", true);
 	PrecacheSound("misc/halloween/merasmus_appear.wav", true);
+	PrecacheSound("ambient/fire/ignite.wav", true);
+	PrecacheSound("ambient/explosions/explode_4.wav", true);
+	PrecacheSound("items/medshot4.wav", true);
+	PrecacheSound("weapons/physcannon/energy_sing_flyby1.wav", true);
+	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	ClearMutantBosses();
 	StopDirector(false);
 }
 
 public void OnMapEnd()
 {
+	ClearMutantBosses();
 	StopDirector(false);
 }
 
 public void OnPluginEnd()
 {
+	ClearMutantBosses();
 	StopDirector(false);
 }
 
@@ -392,12 +430,20 @@ public Action Command_BossSpawn(int client, int args)
 
 	if (args < 1)
 	{
-		ReplyToCommand(client, "[Boss Director] Usage: !bossspawn <hhh|monoculus|merasmus|skeleton>");
+		ReplyToCommand(client, "[Boss Director] Usage: !bossspawn <hhh|monoculus|merasmus|skeleton> [gravity|inferno|vampire|shockwave|juggernaut|none]");
 		return Plugin_Handled;
 	}
 
 	char kind[32], classname[32];
 	GetCmdArg(1, kind, sizeof(kind));
+
+	g_PendingSpawnMutation = Mutant_None;
+	if (args >= 2)
+	{
+		char mutArg[32];
+		GetCmdArg(2, mutArg, sizeof(mutArg));
+		g_PendingSpawnMutation = ParseMutationArg(mutArg);
+	}
 
 	if (StrEqual(kind, "hhh", false) || StrEqual(kind, "horsemann", false))
 		strcopy(classname, sizeof(classname), "headless_hatman");
@@ -483,5 +529,373 @@ public Action Command_BossPhase(int client, int args)
 		EnterPhase(phase);
 
 	ReplyToCommand(client, "[Boss Director] Forced Phase %d.", phase);
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// L4D2-Inspired Mutant Bosses System
+// =========================================================================
+
+void ClearMutantBosses()
+{
+	delete g_hMutantTimer;
+	for (int i = 0; i < MAX_MUTANT_BOSSES; i++)
+	{
+		g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
+		g_Mutants[i].mutation = Mutant_None;
+		g_Mutants[i].nextAbilityAt = 0.0;
+	}
+	g_PendingSpawnMutation = Mutant_None;
+}
+
+bool IsMutatableBossClass(const char[] classname)
+{
+	return (StrEqual(classname, "headless_hatman", false)
+		|| StrEqual(classname, "eyeball_boss", false)
+		|| StrEqual(classname, "merasmus", false));
+}
+
+BossMutation ParseMutationArg(const char[] arg)
+{
+	if (StrEqual(arg, "gravity", false))    return Mutant_Gravity;
+	if (StrEqual(arg, "inferno", false) || StrEqual(arg, "fire", false) || StrEqual(arg, "meteor", false))
+		return Mutant_Inferno;
+	if (StrEqual(arg, "vampire", false) || StrEqual(arg, "leech", false))
+		return Mutant_Vampire;
+	if (StrEqual(arg, "shockwave", false) || StrEqual(arg, "blast", false))
+		return Mutant_Shockwave;
+	if (StrEqual(arg, "juggernaut", false) || StrEqual(arg, "tank", false))
+		return Mutant_Juggernaut;
+	return Mutant_None;
+}
+
+void GetMutationDisplayName(BossMutation mut, char[] buf, int maxlen)
+{
+	switch (mut)
+	{
+		case Mutant_Gravity:    strcopy(buf, maxlen, "GRAVITY (Vortex Pull)");
+		case Mutant_Inferno:    strcopy(buf, maxlen, "INFERNO (Fire Nova)");
+		case Mutant_Vampire:    strcopy(buf, maxlen, "VAMPIRE (Life Drain)");
+		case Mutant_Shockwave:  strcopy(buf, maxlen, "SHOCKWAVE (Radial Blast)");
+		case Mutant_Juggernaut: strcopy(buf, maxlen, "JUGGERNAUT (+35% HP & Stomp)");
+		default:                strcopy(buf, maxlen, "Normal");
+	}
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (!g_cvMutantsEnabled.BoolValue)
+		return;
+
+	if (!IsMutatableBossClass(classname))
+		return;
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(EntIndexToEntRef(entity));
+	pack.WriteCell(view_as<int>(g_PendingSpawnMutation));
+	g_PendingSpawnMutation = Mutant_None;
+	RequestFrame(Frame_InitMutantBoss, pack);
+}
+
+public void Frame_InitMutantBoss(DataPack pack)
+{
+	pack.Reset();
+	int entRef = pack.ReadCell();
+	BossMutation forced = view_as<BossMutation>(pack.ReadCell());
+	delete pack;
+
+	int ent = EntRefToEntIndex(entRef);
+	if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+		return;
+
+	BossMutation mut = (forced != Mutant_None) ? forced : view_as<BossMutation>(GetRandomInt(view_as<int>(Mutant_Gravity), view_as<int>(Mutant_Juggernaut)));
+	RegisterMutantBoss(ent, mut, true);
+}
+
+void RegisterMutantBoss(int ent, BossMutation mut, bool announce)
+{
+	int entRef = EntIndexToEntRef(ent);
+	int slot = -1;
+	for (int i = 0; i < MAX_MUTANT_BOSSES; i++)
+	{
+		if (g_Mutants[i].entRef == entRef)
+		{
+			slot = i;
+			break;
+		}
+		if (slot == -1 && (g_Mutants[i].entRef == INVALID_ENT_REFERENCE || EntRefToEntIndex(g_Mutants[i].entRef) == INVALID_ENT_REFERENCE))
+		{
+			slot = i;
+		}
+	}
+
+	if (slot == -1)
+		return;
+
+	g_Mutants[slot].entRef = entRef;
+	g_Mutants[slot].mutation = mut;
+	g_Mutants[slot].nextAbilityAt = GetGameTime() + 4.0;
+
+	ApplyMutantVisuals(ent, mut);
+
+	if (mut == Mutant_Juggernaut && HasEntProp(ent, Prop_Data, "m_iHealth"))
+	{
+		int hp = GetEntProp(ent, Prop_Data, "m_iHealth");
+		if (hp > 0)
+		{
+			int boosted = RoundToNearest(float(hp) * 1.35);
+			SetEntProp(ent, Prop_Data, "m_iHealth", boosted);
+			if (HasEntProp(ent, Prop_Data, "m_iMaxHealth"))
+				SetEntProp(ent, Prop_Data, "m_iMaxHealth", boosted);
+		}
+	}
+
+	if (announce && mut != Mutant_None)
+	{
+		char mutName[64];
+		GetMutationDisplayName(mut, mutName, sizeof(mutName));
+		PrintToChatAll("%s \x07FF5555MUTANT BOSS SPAWNED!\x01 Trait: \x07FFCC00%s\x01", BOSS_TAG, mutName);
+	}
+
+	if (g_hMutantTimer == null && mut != Mutant_None)
+	{
+		g_hMutantTimer = CreateTimer(0.5, Timer_MutantBossTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+void ApplyMutantVisuals(int ent, BossMutation mut)
+{
+	int r = 255, g = 255, b = 255;
+	switch (mut)
+	{
+		case Mutant_Gravity:    { r = 180; g = 60;  b = 255; }
+		case Mutant_Inferno:    { r = 255; g = 110; b = 20;  }
+		case Mutant_Vampire:    { r = 220; g = 20;  b = 40;  }
+		case Mutant_Shockwave:  { r = 40;  g = 220; b = 255; }
+		case Mutant_Juggernaut: { r = 255; g = 215; b = 40;  }
+	}
+	SetEntityRenderMode(ent, RENDER_NORMAL);
+	SetEntityRenderColor(ent, r, g, b, 255);
+}
+
+void EmitMutantRing(const float origin[3], float endRadius, int r, int g, int b)
+{
+	if (g_iBeamSprite == -1 || g_iHaloSprite == -1)
+		return;
+
+	float pos[3];
+	pos[0] = origin[0];
+	pos[1] = origin[1];
+	pos[2] = origin[2] + 24.0;
+
+	int color[4];
+	color[0] = r; color[1] = g; color[2] = b; color[3] = 220;
+	TE_SetupBeamRingPoint(pos, 20.0, endRadius, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.7, 10.0, 0.0, color, 10, 0);
+	TE_SendToAll();
+}
+
+public Action Timer_MutantBossTick(Handle timer)
+{
+	int activeCount = 0;
+	float now = GetGameTime();
+
+	for (int i = 0; i < MAX_MUTANT_BOSSES; i++)
+	{
+		if (g_Mutants[i].entRef == INVALID_ENT_REFERENCE || g_Mutants[i].mutation == Mutant_None)
+			continue;
+
+		int ent = EntRefToEntIndex(g_Mutants[i].entRef);
+		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+		{
+			g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
+			g_Mutants[i].mutation = Mutant_None;
+			continue;
+		}
+
+		activeCount++;
+		if (now < g_Mutants[i].nextAbilityAt)
+			continue;
+
+		float bossPos[3];
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", bossPos);
+
+		switch (g_Mutants[i].mutation)
+		{
+			case Mutant_Gravity:
+			{
+				g_Mutants[i].nextAbilityAt = now + 5.5;
+				EmitMutantRing(bossPos, 520.0, 180, 60, 255);
+				EmitAmbientSound("weapons/physcannon/energy_sing_flyby1.wav", bossPos, ent);
+
+				for (int c = 1; c <= MaxClients; c++)
+				{
+					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+						continue;
+					float pPos[3];
+					GetClientAbsOrigin(c, pPos);
+					float dist = GetVectorDistance(bossPos, pPos);
+					if (dist > 70.0 && dist <= 520.0)
+					{
+						float pull[3];
+						MakeVectorFromPoints(pPos, bossPos, pull);
+						NormalizeVector(pull, pull);
+						ScaleVector(pull, 340.0);
+						pull[2] = 220.0;
+						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, pull);
+					}
+				}
+			}
+			case Mutant_Inferno:
+			{
+				g_Mutants[i].nextAbilityAt = now + 6.0;
+				EmitMutantRing(bossPos, 340.0, 255, 110, 20);
+				EmitAmbientSound("ambient/fire/ignite.wav", bossPos, ent);
+
+				for (int c = 1; c <= MaxClients; c++)
+				{
+					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+						continue;
+					float pPos[3];
+					GetClientAbsOrigin(c, pPos);
+					if (GetVectorDistance(bossPos, pPos) <= 340.0)
+					{
+						TF2_IgnitePlayer(c, c);
+					}
+				}
+			}
+			case Mutant_Vampire:
+			{
+				g_Mutants[i].nextAbilityAt = now + 5.0;
+				EmitMutantRing(bossPos, 360.0, 220, 20, 40);
+
+				int drainedTotal = 0;
+				for (int c = 1; c <= MaxClients; c++)
+				{
+					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+						continue;
+					float pPos[3];
+					GetClientAbsOrigin(c, pPos);
+					if (GetVectorDistance(bossPos, pPos) <= 360.0)
+					{
+						SDKHooks_TakeDamage(c, ent, ent, 12.0, DMG_ENERGYBEAM);
+						drainedTotal += 12;
+					}
+				}
+
+				if (drainedTotal > 0 && HasEntProp(ent, Prop_Data, "m_iHealth"))
+				{
+					int hp = GetEntProp(ent, Prop_Data, "m_iHealth");
+					int maxHp = HasEntProp(ent, Prop_Data, "m_iMaxHealth") ? GetEntProp(ent, Prop_Data, "m_iMaxHealth") : (hp + drainedTotal * 8);
+					int newHp = hp + (drainedTotal * 8);
+					if (maxHp > 0 && newHp > maxHp)
+						newHp = maxHp;
+					SetEntProp(ent, Prop_Data, "m_iHealth", newHp);
+					EmitAmbientSound("items/medshot4.wav", bossPos, ent);
+				}
+			}
+			case Mutant_Shockwave:
+			{
+				g_Mutants[i].nextAbilityAt = now + 6.0;
+				EmitMutantRing(bossPos, 400.0, 40, 220, 255);
+				EmitAmbientSound("ambient/explosions/explode_4.wav", bossPos, ent);
+
+				for (int c = 1; c <= MaxClients; c++)
+				{
+					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+						continue;
+					float pPos[3];
+					GetClientAbsOrigin(c, pPos);
+					float dist = GetVectorDistance(bossPos, pPos);
+					if (dist <= 400.0)
+					{
+						float push[3];
+						MakeVectorFromPoints(bossPos, pPos, push);
+						NormalizeVector(push, push);
+						ScaleVector(push, 520.0);
+						push[2] = 320.0;
+						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, push);
+					}
+				}
+			}
+			case Mutant_Juggernaut:
+			{
+				g_Mutants[i].nextAbilityAt = now + 7.5;
+				EmitMutantRing(bossPos, 300.0, 255, 215, 40);
+				EmitAmbientSound("vo/halloween_boss/knight_laugh01.mp3", bossPos, ent);
+
+				for (int c = 1; c <= MaxClients; c++)
+				{
+					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+						continue;
+					float pPos[3];
+					GetClientAbsOrigin(c, pPos);
+					if (GetVectorDistance(bossPos, pPos) <= 300.0)
+					{
+						float hop[3];
+						hop[0] = GetRandomFloat(-160.0, 160.0);
+						hop[1] = GetRandomFloat(-160.0, 160.0);
+						hop[2] = 280.0;
+						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, hop);
+					}
+				}
+			}
+		}
+	}
+
+	if (activeCount == 0)
+	{
+		g_hMutantTimer = null;
+		return Plugin_Stop;
+	}
+
+	return Plugin_Continue;
+}
+
+public Action Command_BossMutant(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[Boss Director] Usage: !bossmutant <gravity|inferno|vampire|shockwave|juggernaut|random|none>");
+		return Plugin_Handled;
+	}
+
+	char arg[32];
+	GetCmdArg(1, arg, sizeof(arg));
+
+	bool isRandom = StrEqual(arg, "random", false);
+	BossMutation mut = ParseMutationArg(arg);
+	if (!isRandom && mut == Mutant_None && !StrEqual(arg, "none", false) && !StrEqual(arg, "off", false))
+	{
+		ReplyToCommand(client, "[Boss Director] Unknown mutation '%s'. Use: gravity, inferno, vampire, shockwave, juggernaut, random, none", arg);
+		return Plugin_Handled;
+	}
+
+	static const char sBossClasses[][] = { "headless_hatman", "eyeball_boss", "merasmus" };
+	int updated = 0;
+
+	for (int c = 0; c < sizeof(sBossClasses); c++)
+	{
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, sBossClasses[c])) != -1)
+		{
+			BossMutation chosen = isRandom ? view_as<BossMutation>(GetRandomInt(view_as<int>(Mutant_Gravity), view_as<int>(Mutant_Juggernaut))) : mut;
+			RegisterMutantBoss(ent, chosen, false);
+			updated++;
+		}
+	}
+
+	if (updated == 0)
+	{
+		ReplyToCommand(client, "[Boss Director] No active bosses found on the map.");
+	}
+	else
+	{
+		char mutName[64];
+		if (isRandom)
+			strcopy(mutName, sizeof(mutName), "Random");
+		else
+			GetMutationDisplayName(mut, mutName, sizeof(mutName));
+		PrintToChatAll("%s \x03%N\x01 mutated %d active boss(es) -> \x07FFCC00%s\x01!", BOSS_TAG, client, updated, mutName);
+	}
 	return Plugin_Handled;
 }
