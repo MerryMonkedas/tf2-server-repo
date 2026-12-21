@@ -8,8 +8,8 @@
         // {2} message
         // {3} location
 
-        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "ru"                "{PREFIXCO}{PREFIX}{NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX}{NAMECO}{NAME}{W}: {MSGCO}{MSG}"
     }
 
     "#Game_Chat_Public"
@@ -18,8 +18,8 @@
         // {2} message
         // {3} location
 
-        "ru"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
-        "en"                "{PREFIXCO}{PREFIX} {NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "ru"                "{PREFIXCO}{PREFIX}{NAMECO}{NAME}{W}: {MSGCO}{MSG}"
+        "en"                "{PREFIXCO}{PREFIX}{NAMECO}{NAME}{W}: {MSGCO}{MSG}"
     }
 
     // Username was changed

@@ -59,6 +59,9 @@ float g_fLastYeet[MAXPLAYERS + 1];
 float g_fLastSpawnBounceNotice[MAXPLAYERS + 1];
 int g_iRainbowStep[MAXPLAYERS + 1];
 int g_iVoicePitch[MAXPLAYERS + 1];
+float g_fProjSpeed[MAXPLAYERS + 1];
+float g_fProjSize[MAXPLAYERS + 1];
+float g_fFireSpeed[MAXPLAYERS + 1];
 
 int g_iMenuTargetUserId[MAXPLAYERS + 1];
 CoreMenuActionKind g_eMenuKind[MAXPLAYERS + 1];
@@ -102,6 +105,8 @@ ConVar g_cvRandomizerVoteDuration;
 ConVar g_cvLowPopThreshold;
 ConVar g_cvVoiceSpam;
 ConVar g_cvMaxVoiceDelay;
+ConVar g_cvAdvertInterval;
+int g_iAdvertIndex = 0;
 
 bool g_bLowPopFreedomActive = false;
 int g_iNextSpeakTimeOffset = -1;
@@ -152,6 +157,7 @@ public void OnPluginStart()
 	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "3", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
+	g_cvAdvertInterval      = CreateConVar("sm_core_advert_interval", "120.0", "Seconds between rotating colored server adverts (0 = Off)", FCVAR_NONE, true, 0.0, false);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
@@ -187,8 +193,12 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_yeet", Command_Yeet, "Launch yourself forward into the air");
 	RegConsoleCmd("sm_respawnme", Command_RespawnMe, "Respawn yourself immediately");
 	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy>");
+	RegConsoleCmd("sm_projspeed", Command_ProjSpeed, "Set projectile speed multiplier (0.25-3.0, or reset): sm_projspeed [value|reset]");
+	RegConsoleCmd("sm_projsize", Command_ProjSize, "Set projectile size multiplier (0.25-4.0, or reset): sm_projsize [value|reset]");
+	RegConsoleCmd("sm_firespeed", Command_FireSpeed, "Set weapon fire speed multiplier (0.2-3.0, or reset): sm_firespeed [value|reset]");
 
 	CreateTimer(0.25, Timer_FunEffectsTick, _, TIMER_REPEAT);
+	CreateTimer(120.0, Timer_ServerAdverts, _, TIMER_REPEAT);
 
 	RegAdminCmd("sm_grapple", Command_AdminGrapple, ADMFLAG_GENERIC, "Toggle or set grappling hooks: sm_grapple [0|1|toggle]");
 	RegAdminCmd("sm_x10", Command_AdminX10, ADMFLAG_GENERIC, "Toggle or set x10: sm_x10 [0|1|toggle]");
@@ -467,6 +477,10 @@ public void OnEntityCreated(int entity, const char[] classname)
 		SDKHook(entity, SDKHook_StartTouch, Hook_RespawnRoomTouch);
 		SDKHook(entity, SDKHook_Touch, Hook_RespawnRoomTouch);
 	}
+	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0)
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
+	}
 }
 
 public void OnConfigsExecuted()
@@ -495,6 +509,9 @@ public void OnClientPutInServer(int client)
 	g_bBuddhaMode[client] = false;
 	g_iMenuTargetUserId[client] = 0;
 	g_iVoicePitch[client] = 100;
+	g_fProjSpeed[client] = 1.0;
+	g_fProjSize[client] = 1.0;
+	g_fFireSpeed[client] = 1.0;
 	if (IsValidHumanOrBot(client))
 	{
 		SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
@@ -513,6 +530,9 @@ public void OnClientDisconnect(int client)
 	g_fLastSpawnBounceNotice[client] = 0.0;
 	g_iMenuTargetUserId[client] = 0;
 	g_iVoicePitch[client] = 100;
+	g_fProjSpeed[client] = 1.0;
+	g_fProjSize[client] = 1.0;
+	g_fFireSpeed[client] = 1.0;
 
 	RequestFrame(Frame_EvaluateLowPop);
 }
@@ -593,6 +613,8 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
+		if (g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0)
+			RequestFrame(Frame_ApplyFireSpeed, GetClientUserId(client));
 	}
 }
 
@@ -612,6 +634,8 @@ public void Event_PostInventoryApplication(Event event, const char[] name, bool 
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
+		if (g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0)
+			RequestFrame(Frame_ApplyFireSpeed, GetClientUserId(client));
 	}
 }
 
@@ -1820,10 +1844,104 @@ public Action Command_Help(int client, int args)
 	return Plugin_Handled;
 }
 
+enum struct HelpCmdEntry
+{
+	char cat[12];
+	char label[48];
+	char desc[96];
+	char usage[64];
+	char example[64];
+	char execCmd[32];
+}
+
+static HelpCmdEntry g_HelpCommands[] =
+{
+	// Regular Player Commands (one command per line; true aliases grouped)
+	{ "regular", "!style / !colors",     "Open your Name, Chat, Tag, Trail & Footprint style menu.",      "!style",                    "!style",                  "sm_style" },
+	{ "regular", "!trail / !trails",     "Equip a colored player trail behind your feet.",                "!trail",                    "!trail",                  "sm_trail" },
+	{ "regular", "!footprints",          "Equip Halloween spell footprints.",                             "!footprints",               "!footprints",             "sm_footprints" },
+	{ "regular", "!pitch / !voicepitch", "Change your character voice pitch (25-255, 100 = normal).",     "!pitch [25-255|reset]",     "!pitch 150",              "sm_pitch" },
+	{ "regular", "!model / !models",     "Swap to built-in stock TF2 robot, giant, or boss models.",      "!models",                   "!models",                 "sm_models" },
+	{ "regular", "!hats / !cosmetics",   "Customize equipped cosmetics (Unusuals, Paints, Spells).",      "!hats",                     "!hats",                   "sm_hats" },
+	{ "regular", "!weapons / !wep",      "Customize weapons (War Paints, Australium, Killstreaks).",      "!weapons",                  "!weapons",                "sm_weapons" },
+	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
+	{ "regular", "!tp",                  "Switch camera to Thirdperson view.",                            "!tp",                       "!tp",                     "sm_tp" },
+	{ "regular", "!fp",                  "Switch camera back to Firstperson view.",                       "!fp",                       "!fp",                     "sm_fp" },
+	{ "regular", "!rtd",                 "Roll The Dice for a random perk or curse (when enabled).",      "!rtd",                      "!rtd",                    "sm_rtd" },
+	{ "regular", "!friendly",            "Toggle Friendly Mode (cannot deal or take damage).",            "!friendly",                 "!friendly",               "sm_friendly" },
+	{ "regular", "!robot / !robotize",   "Toggle MvM Robot model and robot voice lines.",                 "!robot",                    "!robot",                  "sm_robot" },
+	{ "regular", "!ghost / !spooky",     "Toggle Halloween Ghost mode.",                                  "!ghost",                    "!ghost",                  "sm_ghost" },
+	{ "regular", "!rainbow / !disco",    "Toggle cycling rainbow player color/glow.",                     "!rainbow",                  "!rainbow",                "sm_rainbow" },
+	{ "regular", "!regen",               "Toggle passive health regeneration.",                           "!regen",                    "!regen",                  "sm_regen" },
+	{ "regular", "!civilian",            "Enter Civilian A-pose by stripping weapons.",                   "!civilian",                 "!civilian",               "sm_civilian" },
+	{ "regular", "!stripme",             "Strip all of your currently equipped weapons.",                 "!stripme",                  "!stripme",                "sm_stripme" },
+	{ "regular", "!fireme",              "Ignite yourself briefly for fun.",                              "!fireme",                   "!fireme",                 "sm_fireme" },
+	{ "regular", "!stunme",              "Bonk-stun yourself briefly.",                                   "!stunme",                   "!stunme",                 "sm_stunme" },
+	{ "regular", "!scareme",             "Ghost-scare yourself briefly.",                                 "!scareme",                  "!scareme",                "sm_scareme" },
+	{ "regular", "!yeet",                "Launch yourself forward into the air.",                         "!yeet",                     "!yeet",                   "sm_yeet" },
+	{ "regular", "!respawnme",           "Respawn yourself immediately.",                                 "!respawnme",                "!respawnme",              "sm_respawnme" },
+	{ "regular", "!class",               "Switch TF2 class in-place without respawning.",                 "!class <classname>",        "!class pyro",             "" },
+	{ "regular", "!rtv",                 "Rock The Vote to trigger a gamemode/map vote.",                 "!rtv",                      "!rtv",                    "sm_rtv" },
+	{ "regular", "!mode",                "View current gamemode or start a mode vote.",                   "!mode",                     "!mode",                   "sm_mode" },
+	{ "regular", "!nextmode",            "Check what gamemode/map is coming up next.",                    "!nextmode",                 "!nextmode",               "sm_nextmode" },
+	{ "regular", "!votegrapple",         "Start a vote to toggle grappling hooks on or off.",             "!votegrapple",              "!votegrapple",            "sm_votegrapple" },
+	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
+	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
+	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
+	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Low-Pop <3).",         "!build",                    "!build",                  "sm_build" },
+	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
+	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
+	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Low-Pop <3).",      "!resupply",                 "!resupply",               "sm_resupply" },
+	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
+	{ "regular", "!resizeme",            "Open the self-resize menu (Sandbox / Low-Pop <3 / Admin).",     "!resizeme",                 "!resizeme",               "sm_resizeme" },
+	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop <3 / Admin).",        "!aiame",                    "!aiame",                  "sm_aiame" },
+	{ "regular", "!projspeed",           "Scale your projectile speed (0.25-3.0, Sandbox/Low-Pop/Admin).","!projspeed <0.25-3.0|reset>","!projspeed 2.0",         "" },
+	{ "regular", "!projsize",            "Scale your projectile size (0.25-4.0, Sandbox/Low-Pop/Admin).", "!projsize <0.25-4.0|reset>","!projsize 2.5",           "" },
+	{ "regular", "!firespeed",           "Scale your fire rate (0.2-3.0, preserves melee hit-reg).",      "!firespeed <0.2-3.0|reset>","!firespeed 2.0",          "" },
+	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
+
+	// VIP Commands
+	{ "vip",     "!tag",                 "Set or clear your personal chat tag.",                          "!tag <text|clear>",         "!tag [Builder]",          "" },
+	{ "vip",     "!tagcolor / !tagmenu", "Customize your personal chat tag color and style.",             "!tagmenu",                  "!tagmenu",                "sm_tagmenu" },
+
+	// Admin Commands
+	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
+	{ "admin",   "!hp / !givehp / !sethp", "Give or set health on a player.",                             "!hp <target> <amount>",     "!hp @me 500",             "" },
+	{ "admin",   "!grapple",             "Directly toggle or set grappling hooks.",                       "!grapple [0|1|toggle]",     "!grapple 1",              "sm_grapple" },
+	{ "admin",   "!x10",                 "Directly toggle or set TF2x10 mode.",                           "!x10 [0|1|toggle]",         "!x10 1",                  "sm_x10" },
+	{ "admin",   "!randomizer",          "Directly toggle or set Randomizer.",                            "!randomizer [0|1|toggle]",  "!randomizer 1",           "sm_randomizer" },
+	{ "admin",   "!resizemyhead",        "Open the head resize menu (0.2x - 5.0x).",                      "!resizemyhead",             "!resizemyhead",           "sm_resizemyhead" },
+	{ "admin",   "!resizemytorso",       "Open the torso resize menu (0.2x - 5.0x).",                     "!resizemytorso",            "!resizemytorso",          "sm_resizemytorso" },
+	{ "admin",   "!resizemyhands",       "Open the hands resize menu (0.2x - 5.0x).",                     "!resizemyhands",            "!resizemyhands",          "sm_resizemyhands" },
+	{ "admin",   "!corestatus",          "Print active mode, map, grapple, and x10 status.",              "!corestatus",               "!corestatus",             "sm_corestatus" },
+	{ "admin",   "!kick",                "Kick a player from the server.",                                "!kick <target> [reason]",   "!kick Player griefing",   "" },
+	{ "admin",   "!ban",                 "Ban a player from the server.",                                 "!ban <target> <mins> [rsn]","!ban Player 60 cheating",  "" },
+	{ "admin",   "!slay",                "Slay a player immediately.",                                    "!slay <target>",            "!slay Player",            "" },
+	{ "admin",   "!mute / !gag",         "Mute voice or gag text chat for a player.",                     "!mute <target>",            "!mute Player",            "" },
+
+	// Root Commands
+	{ "root",    "!setmode",             "Force switch to any gamemode (optional map).",                  "!setmode <mode> [map]",     "!setmode sandbox",        "" },
+	{ "root",    "!votemode",            "Force start a gamemode vote immediately.",                      "!votemode",                 "!votemode",               "sm_votemode" },
+	{ "root",    "!bossforce",           "Force trigger a Boss Fight event.",                             "!bossforce",                "!bossforce",              "sm_bossforce" },
+	{ "root",    "!bossspawn",           "Summon a stock TF2 boss at your crosshair.",                    "!bossspawn <hhh|monoculus|merasmus|skeleton>", "!bossspawn hhh", "" },
+	{ "root",    "!bosskill",            "Remove all spawned TF2 bosses and skeleton minions.",           "!bosskill",                 "!bosskill",               "sm_bosskill" },
+	{ "root",    "!bossphase",           "Force a Boss Director phase (1, 2, 3, or stop).",               "!bossphase <1|2|3|stop>",   "!bossphase 2",            "" },
+	{ "root",    "!god",                 "Toggle god mode on self or target.",                            "!god [target] [0|1]",       "!god @me",                "sm_god" },
+	{ "root",    "!buddha",              "Toggle buddha mode on self or target.",                         "!buddha [target] [0|1]",    "!buddha @me",             "sm_buddha" },
+	{ "root",    "!aia",                 "Toggle Advanced Infinite Ammo on a target.",                    "!aia <target> <0|1>",       "!aia @me 1",              "" },
+	{ "root",    "!noclip",              "Toggle noclip on self or target.",                              "!noclip [target]",          "!noclip",                 "sm_noclip" },
+	{ "root",    "!bring / !goto",       "Teleport a player to you or teleport to them.",                 "!bring <target>",           "!bring Player",           "" },
+	{ "root",    "!discord_test",        "Send test embeds to all 3 Discord webhooks.",                   "!discord_test",             "!discord_test",           "sm_discord_test" }
+};
+
+int g_iHelpSelectedIdx[MAXPLAYERS + 1];
+char g_sHelpLastCat[MAXPLAYERS + 1][16];
+
 void DisplayHelpMainMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_HelpMain);
-	menu.SetTitle("Server Commands (/help)");
+	menu.SetTitle("Server Help & Commands (/help)");
+	menu.AddItem("rules", "Server Rules");
 	menu.AddItem("regular", "Regular Player Commands");
 
 	if (IsHelpVIP(client))
@@ -1842,7 +1960,10 @@ public int MenuHandler_HelpMain(Menu menu, MenuAction action, int param1, int pa
 	{
 		char info[16];
 		menu.GetItem(param2, info, sizeof(info));
-		DisplayHelpCategoryMenu(param1, info);
+		if (StrEqual(info, "rules"))
+			DisplayServerRulesMenu(param1);
+		else
+			DisplayHelpCategoryMenu(param1, info);
 	}
 	else if (action == MenuAction_End)
 	{
@@ -1851,69 +1972,70 @@ public int MenuHandler_HelpMain(Menu menu, MenuAction action, int param1, int pa
 	return 0;
 }
 
+void DisplayServerRulesMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_HelpRules);
+	menu.ExitBackButton = true;
+	menu.SetTitle("Server Rules — Monkedas Multi-Mode");
+	menu.AddItem("", "1. Be respectful — no hate speech, harassment, or slurs.", ITEMDRAW_DISABLED);
+	menu.AddItem("", "2. No cheating, hacking, or exploiting server bugs.", ITEMDRAW_DISABLED);
+	menu.AddItem("", "3. No prop-spamming, spawn-blocking, or crashing Sandbox.", ITEMDRAW_DISABLED);
+	menu.AddItem("", "4. Do not abuse !friendly, !fly, or vehicles to grief others.", ITEMDRAW_DISABLED);
+	menu.AddItem("", "5. No mic spam or chat spam (keep it fun for everyone).", ITEMDRAW_DISABLED);
+	menu.AddItem("", "6. Respect gamemode rules (Deathrun, Jailbreak, Prop Hunt, VSH).", ITEMDRAW_DISABLED);
+	menu.AddItem("", "7. Use !calladmin <reason> or Discord to report issues/bugs.", ITEMDRAW_DISABLED);
+	menu.Display(client, 45);
+}
+
+public int MenuHandler_HelpRules(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+		DisplayHelpMainMenu(param1);
+	else if (action == MenuAction_End)
+		delete menu;
+	return 0;
+}
+
 void DisplayHelpCategoryMenu(int client, const char[] category)
 {
+	if (StrEqual(category, "vip") && !IsHelpVIP(client)) return;
+	if (StrEqual(category, "admin") && !IsHelpAdmin(client)) return;
+	if (StrEqual(category, "root") && !IsHelpRoot(client)) return;
+
+	strcopy(g_sHelpLastCat[client], sizeof(g_sHelpLastCat[]), category);
+
 	Menu menu = new Menu(MenuHandler_HelpCategory);
 	menu.ExitBackButton = true;
 
-	if (StrEqual(category, "regular"))
+	if (StrEqual(category, "regular"))      menu.SetTitle("Regular Player Commands (Select for details)");
+	else if (StrEqual(category, "vip"))     menu.SetTitle("VIP Commands (Select for details)");
+	else if (StrEqual(category, "admin"))   menu.SetTitle("Admin Commands (Select for details)");
+	else                                    menu.SetTitle("Root Commands (Select for details)");
+
+	for (int i = 0; i < sizeof(g_HelpCommands); i++)
 	{
-		menu.SetTitle("Regular Player Commands");
-		menu.AddItem("", "!style / !colors - Name, chat, tag, trail & footprint menu", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!trail / !footprints - Player trails & Halloween footprints", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!pitch [25-255] - Character voice pitch menu / custom value", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!model / !models - Stock TF2 player models", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!hats / !cosmetics - Customize cosmetics (Unusuals, Paints, Spells)", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!weapons / !wep - Customize weapons (War Paints, Australium, Killstreaks)", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!taunt / !taunts - Play any TF2 taunt", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!tp / !fp - Thirdperson / Firstperson toggle", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!rtd - Roll The Dice (when enabled in mode)", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!friendly - Toggle Friendly Mode (no damage)", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!robot / !ghost / !rainbow / !regen - Fun toggles", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!civilian / !stripme / !fireme / !stunme / !scareme / !yeet", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!respawnme / !class <name> - Self respawn & class switch", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!rtv / !mode / !nextmode - Gamemode & map voting", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!votegrapple / !votex10 / !voterandomizer - Vote grapple, x10, or Randomizer", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!bhop - Auto-bunnyhop toggle (when enabled)", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!calladmin <reason> - Alert server admins on Discord", ITEMDRAW_DISABLED);
-		menu.AddItem("", "Low-Pop (<3 players) / Sandbox: !build, !fly, !resupply, !vehicle, !resizeme, !aiame", ITEMDRAW_DISABLED);
-	}
-	else if (StrEqual(category, "vip") && IsHelpVIP(client))
-	{
-		menu.SetTitle("VIP Commands");
-		menu.AddItem("", "!tag <text|clear> - Set personal chat tag", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!tagcolor / !tagmenu - Customize personal tag color & mode", ITEMDRAW_DISABLED);
-	}
-	else if (StrEqual(category, "admin") && IsHelpAdmin(client))
-	{
-		menu.SetTitle("Admin Commands");
-		menu.AddItem("", "!admin - Open SourceMod Admin Menu", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!hp / !givehp / !sethp <target> <amt> - Give or set HP", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!grapple [0|1|toggle] - Toggle grappling hooks", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!x10 [0|1|toggle] / !randomizer [0|1|toggle] - Toggle x10 or Randomizer", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!mode - Switch gamemode via menu", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!kick / !ban / !slay / !slap / !mute / !gag - Moderation", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!resizeme / !resizemyhead / !resizemytorso / !resizemyhands", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!corestatus - Show active mode, map, grapple & x10", ITEMDRAW_DISABLED);
-	}
-	else if (StrEqual(category, "root") && IsHelpRoot(client))
-	{
-		menu.SetTitle("Root Commands");
-		menu.AddItem("", "!setmode <mode> [map] / !votemode - Force mode or vote", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!bossforce / !bossroll / !bossspawn / !bosskill / !bossphase - Boss tools", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!god / !buddha [target] - God/Buddha mode", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!aia <target> <0|1> - Advanced Infinite Ammo", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!bring / !goto / !noclip - Teleport & noclip", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!bots / !puppets / !kickbots - Bot testing tools", ITEMDRAW_DISABLED);
-		menu.AddItem("", "!vehicle_remove / !vehicle_removeall / !cvar / !rcon / !discord_test", ITEMDRAW_DISABLED);
+		if (!StrEqual(g_HelpCommands[i].cat, category))
+			continue;
+
+		char idxStr[8];
+		IntToString(i, idxStr, sizeof(idxStr));
+		menu.AddItem(idxStr, g_HelpCommands[i].label);
 	}
 
-	menu.Display(client, 30);
+	menu.Display(client, 45);
 }
 
 public int MenuHandler_HelpCategory(Menu menu, MenuAction action, int param1, int param2)
 {
-	if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	if (action == MenuAction_Select)
+	{
+		char info[8];
+		menu.GetItem(param2, info, sizeof(info));
+		int idx = StringToInt(info);
+		if (idx >= 0 && idx < sizeof(g_HelpCommands))
+			DisplayHelpCommandDetail(param1, idx);
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
 		DisplayHelpMainMenu(param1);
 	}
@@ -1922,6 +2044,80 @@ public int MenuHandler_HelpCategory(Menu menu, MenuAction action, int param1, in
 		delete menu;
 	}
 	return 0;
+}
+
+void DisplayHelpCommandDetail(int client, int idx)
+{
+	g_iHelpSelectedIdx[client] = idx;
+
+	Menu menu = new Menu(MenuHandler_HelpDetail);
+	menu.ExitBackButton = true;
+
+	char title[256];
+	FormatEx(title, sizeof(title), "%s\n%s\n \nUsage: %s\nExample: %s",
+		g_HelpCommands[idx].label,
+		g_HelpCommands[idx].desc,
+		g_HelpCommands[idx].usage,
+		g_HelpCommands[idx].example);
+	menu.SetTitle("%s", title);
+
+	if (g_HelpCommands[idx].execCmd[0] != '\0')
+	{
+		menu.AddItem("exec", "Use Command");
+	}
+	else
+	{
+		menu.AddItem("", "(Type this command in chat with its arguments)", ITEMDRAW_DISABLED);
+	}
+
+	menu.Display(client, 30);
+}
+
+public int MenuHandler_HelpDetail(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[16];
+		menu.GetItem(param2, info, sizeof(info));
+		if (StrEqual(info, "exec"))
+		{
+			int idx = g_iHelpSelectedIdx[param1];
+			if (idx >= 0 && idx < sizeof(g_HelpCommands) && g_HelpCommands[idx].execCmd[0] != '\0')
+			{
+				FakeClientCommand(param1, "%s", g_HelpCommands[idx].execCmd);
+			}
+		}
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayHelpCategoryMenu(param1, g_sHelpLastCat[param1]);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+public Action Timer_ServerAdverts(Handle timer)
+{
+	if (g_cvAdvertInterval == null || g_cvAdvertInterval.FloatValue <= 0.0)
+		return Plugin_Continue;
+
+	if (CountHumanPlayers() <= 0)
+		return Plugin_Continue;
+
+	switch (g_iAdvertIndex % 3)
+	{
+		case 0:
+			PrintToChatAll("\x075865F2[Discord]\x01 Join our community Discord: \x0700D4FFhttps://discord.gg/tT9f7BgNyv");
+		case 1:
+			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group: \x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode");
+		case 2:
+			PrintToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01.");
+	}
+	g_iAdvertIndex = (g_iAdvertIndex + 1) % 3;
+	return Plugin_Continue;
 }
 
 public Action Hook_NormalSound(int clients[MAXPLAYERS], int &numClients, char sample[PLATFORM_MAX_PATH], int &entity, int &channel, float &volume, int &level, int &pitch, int &flags, char soundEntry[PLATFORM_MAX_PATH], int &seed)
@@ -2058,6 +2254,198 @@ void ResetClientFunStates(int client)
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
+	g_fProjSpeed[client] = 1.0;
+	g_fProjSize[client] = 1.0;
+	if (g_fFireSpeed[client] != 1.0)
+	{
+		g_fFireSpeed[client] = 1.0;
+		if (IsClientInGame(client))
+			ApplyClientFireSpeed(client, 1.0);
+	}
+}
+
+bool CanUseFunModifier(int client)
+{
+	if (IsRestrictedFunMode())
+	{
+		PrintToChat(client, "%s Fun modifiers are disabled in this gamemode.", CORE_TAG);
+		return false;
+	}
+	if (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC) || g_bLowPopFreedomActive || StrEqual(g_sActiveMode, "sandbox", false))
+		return true;
+
+	PrintToChat(client, "%s This modifier is available in Sandbox, Low-Pop (<3 players), or for Admins.", CORE_TAG);
+	return false;
+}
+
+public Action Command_ProjSpeed(int client, int args)
+{
+	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Current projectile speed: \x03%.2fx\x01. Usage: \x03!projspeed <0.25-3.0|reset>\x01", CORE_TAG, g_fProjSpeed[client]);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
+	{
+		g_fProjSpeed[client] = 1.0;
+		PrintToChat(client, "%s Projectile speed reset to \x031.00x\x01.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float val = StringToFloat(arg);
+	if (val < 0.25) val = 0.25;
+	if (val > 3.0) val = 3.0;
+	g_fProjSpeed[client] = val;
+	PrintToChat(client, "%s Projectile speed set to \x03%.2fx\x01.", CORE_TAG, val);
+	return Plugin_Handled;
+}
+
+public Action Command_ProjSize(int client, int args)
+{
+	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Current projectile size: \x03%.2fx\x01. Usage: \x03!projsize <0.25-4.0|reset>\x01", CORE_TAG, g_fProjSize[client]);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
+	{
+		g_fProjSize[client] = 1.0;
+		PrintToChat(client, "%s Projectile size reset to \x031.00x\x01.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float val = StringToFloat(arg);
+	if (val < 0.25) val = 0.25;
+	if (val > 4.0) val = 4.0;
+	g_fProjSize[client] = val;
+	PrintToChat(client, "%s Projectile size set to \x03%.2fx\x01.", CORE_TAG, val);
+	return Plugin_Handled;
+}
+
+public Action Command_FireSpeed(int client, int args)
+{
+	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Current fire speed: \x03%.2fx\x01. Usage: \x03!firespeed <0.2-3.0|reset>\x01", CORE_TAG, g_fFireSpeed[client]);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
+	{
+		g_fFireSpeed[client] = 1.0;
+		ApplyClientFireSpeed(client, 1.0);
+		PrintToChat(client, "%s Fire speed reset to \x031.00x\x01.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float val = StringToFloat(arg);
+	if (val < 0.2) val = 0.2;
+	if (val > 3.0) val = 3.0;
+	g_fFireSpeed[client] = val;
+	ApplyClientFireSpeed(client, val);
+	PrintToChat(client, "%s Fire speed set to \x03%.2fx\x01 (melee hit-reg preserved).", CORE_TAG, val);
+	return Plugin_Handled;
+}
+
+public void Frame_ApplyFireSpeed(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
+		ApplyClientFireSpeed(client, g_fFireSpeed[client]);
+}
+
+void ApplyClientFireSpeed(int client, float mult)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	for (int slot = 0; slot <= 2; slot++)
+	{
+		int wep = GetPlayerWeaponSlot(client, slot);
+		if (wep <= MaxClients || !IsValidEntity(wep))
+			continue;
+
+		if (mult == 1.0)
+		{
+			SetVariantString("self.RemoveCustomAttribute(\"fire rate bonus\")");
+			AcceptEntityInput(wep, "RunScriptCode");
+		}
+		else
+		{
+			// Cap melee boost at 2.0x to preserve swing trace / hit-reg cleanly
+			float effectiveMult = (slot == 2 && mult > 2.0) ? 2.0 : mult;
+			float attribVal = 1.0 / effectiveMult;
+			char code[96];
+			FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"fire rate bonus\", %.3f, -1.0)", attribVal);
+			SetVariantString(code);
+			AcceptEntityInput(wep, "RunScriptCode");
+		}
+	}
+}
+
+public void Hook_ProjectileSpawnPost(int entity)
+{
+	if (entity <= MaxClients || !IsValidEntity(entity))
+		return;
+
+	RequestFrame(Frame_ApplyProjectileMods, EntIndexToEntRef(entity));
+}
+
+public void Frame_ApplyProjectileMods(int entRef)
+{
+	int ent = EntRefToEntIndex(entRef);
+	if (ent <= MaxClients || !IsValidEntity(ent))
+		return;
+
+	int owner = -1;
+	if (HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
+		owner = GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity");
+	if ((owner <= 0 || owner > MaxClients) && HasEntProp(ent, Prop_Send, "m_hThrower"))
+		owner = GetEntPropEnt(ent, Prop_Send, "m_hThrower");
+
+	if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner))
+		return;
+
+	// Apply crash-safe projectile size scaling
+	if (g_fProjSize[owner] > 0.0 && g_fProjSize[owner] != 1.0 && HasEntProp(ent, Prop_Send, "m_flModelScale"))
+	{
+		SetEntPropFloat(ent, Prop_Send, "m_flModelScale", g_fProjSize[owner]);
+	}
+
+	// Apply crash-safe projectile velocity scaling (clamped <= 3500 u/s)
+	if (g_fProjSpeed[owner] > 0.0 && g_fProjSpeed[owner] != 1.0 && HasEntProp(ent, Prop_Data, "m_vecAbsVelocity"))
+	{
+		float vel[3];
+		GetEntPropVector(ent, Prop_Data, "m_vecAbsVelocity", vel);
+		float curSpeed = GetVectorLength(vel);
+		if (curSpeed > 1.0)
+		{
+			ScaleVector(vel, g_fProjSpeed[owner]);
+			float newSpeed = GetVectorLength(vel);
+			if (newSpeed > 3500.0)
+			{
+				ScaleVector(vel, 3500.0 / newSpeed);
+			}
+			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, vel);
+		}
+	}
 }
 
 bool IsRestrictedFunMode()

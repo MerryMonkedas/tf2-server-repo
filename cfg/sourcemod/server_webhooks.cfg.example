@@ -1,6 +1,12 @@
-// Example Discord Webhook config.
-// Copy to tf/cfg/sourcemod/server_webhooks.cfg on the server and fill in your private webhook URLs.
+// Example Discord Webhook & Chat Bridge config.
+// Copy to tf/cfg/sourcemod/server_webhooks.cfg on the server and fill in your private credentials.
 
 sm_discord_webhook_anticheat ""
 sm_discord_webhook_events    ""
 sm_discord_webhook_admin     ""
+
+// Optional: Bidirectional Discord <-> TF2 Chat Bridge
+sm_discord_webhook_chat      ""
+sm_discord_bot_token         ""
+sm_discord_chat_channel_id   ""
+sm_discord_chat_poll_interval "5.0"

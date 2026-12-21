@@ -1033,6 +1033,13 @@ void AttachClientToVehicleSeat(int client, int vehicle)
 
 	SetVariantString("!activator");
 	AcceptEntityInput(client, "SetParent", vehicle);
+
+	// Lock player body, cosmetics, and voice origin to the moving vehicle bone while preserving our centered seat offset.
+	if (LookupEntityAttachment(vehicle, "vehicle_driver_eyes") > 0)
+	{
+		SetVariantString("vehicle_driver_eyes");
+		AcceptEntityInput(client, "SetParentAttachmentMaintainOffset", vehicle);
+	}
 }
 
 void SaveClientPreVehicleState(int client)

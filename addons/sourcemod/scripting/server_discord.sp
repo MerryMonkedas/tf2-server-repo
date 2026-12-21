@@ -15,14 +15,21 @@
 ConVar g_cvWebhookAnticheat;
 ConVar g_cvWebhookEvents;
 ConVar g_cvWebhookAdmin;
+ConVar g_cvWebhookChat;
+ConVar g_cvBotToken;
+ConVar g_cvChatChannelId;
+ConVar g_cvChatPollInterval;
 ConVar g_cvCallAdminCooldown;
 ConVar g_cvFastDLVerify;
 ConVar g_cvDownloadUrl;
 ConVar g_cvHostname;
 
 float g_fLastCallAdmin[MAXPLAYERS + 1];
+float g_fLastChatRelay[MAXPLAYERS + 1];
 char g_sCurrentMap[PLATFORM_MAX_PATH];
+char g_sLastDiscordMsgId[32];
 bool g_bCheckedBz2 = false;
+bool g_bPollInFlight = false;
 
 public Plugin myinfo =
 {
@@ -51,6 +58,10 @@ public void OnPluginStart()
 	g_cvWebhookAnticheat  = CreateConVar("sm_discord_webhook_anticheat", "", "Discord webhook URL for #anticheat-logs (StAC)", FCVAR_PROTECTED);
 	g_cvWebhookEvents     = CreateConVar("sm_discord_webhook_events", "", "Discord webhook URL for #server-events (Boss Fights, mode changes)", FCVAR_PROTECTED);
 	g_cvWebhookAdmin      = CreateConVar("sm_discord_webhook_admin", "", "Discord webhook URL for #admin-alerts (!calladmin, FastDL warnings)", FCVAR_PROTECTED);
+	g_cvWebhookChat       = CreateConVar("sm_discord_webhook_chat", "", "Discord webhook URL for TF2 -> Discord chat relay", FCVAR_PROTECTED);
+	g_cvBotToken          = CreateConVar("sm_discord_bot_token", "", "Discord Bot Token for Discord -> TF2 chat bridge polling", FCVAR_PROTECTED);
+	g_cvChatChannelId     = CreateConVar("sm_discord_chat_channel_id", "", "Discord Channel ID for Discord -> TF2 chat bridge polling", FCVAR_PROTECTED);
+	g_cvChatPollInterval  = CreateConVar("sm_discord_chat_poll_interval", "5.0", "Seconds between Discord -> TF2 chat polls", FCVAR_NONE, true, 3.0, true, 30.0);
 	g_cvCallAdminCooldown = CreateConVar("sm_discord_calladmin_cooldown", "60.0", "Cooldown in seconds between !calladmin requests per player", FCVAR_NONE, true, 5.0, false);
 	g_cvFastDLVerify      = CreateConVar("sm_fastdl_verify", "1", "Verify current map exists on sv_downloadurl on map start (0 = Off, 1 = On)", FCVAR_NONE, true, 0.0, true, 1.0);
 
@@ -60,6 +71,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_calladmin", Command_CallAdmin, "Alert server admins on Discord: sm_calladmin <reason>");
 	RegConsoleCmd("sm_report", Command_CallAdmin, "Alert server admins on Discord: sm_report <reason>");
 	RegAdminCmd("sm_discord_test", Command_TestWebhooks, ADMFLAG_ROOT, "Send a test message to all configured Discord webhooks");
+
+	CreateTimer(g_cvChatPollInterval.FloatValue, Timer_PollDiscordChat, _, TIMER_REPEAT);
 }
 
 public void OnConfigsExecuted()
@@ -74,6 +87,170 @@ public void OnConfigsExecuted()
 public void OnClientPutInServer(int client)
 {
 	g_fLastCallAdmin[client] = -999.0;
+	g_fLastChatRelay[client] = -999.0;
+}
+
+public void OnClientSayCommand_Post(int client, const char[] command, const char[] sArgs)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (!StrEqual(command, "say", false))
+		return;
+
+	if (sArgs[0] == '\0' || sArgs[0] == '!' || sArgs[0] == '/')
+		return;
+
+	char url[512];
+	g_cvWebhookChat.GetString(url, sizeof(url));
+	TrimString(url);
+	if (url[0] == '\0')
+		return;
+
+	float now = GetGameTime();
+	if (now - g_fLastChatRelay[client] < 1.5)
+		return;
+	g_fLastChatRelay[client] = now;
+
+	char cleanMsg[256], cleanName[128];
+	strcopy(cleanMsg, sizeof(cleanMsg), sArgs);
+	GetClientName(client, cleanName, sizeof(cleanName));
+	SanitizeDiscordText(cleanMsg, sizeof(cleanMsg));
+	SanitizeDiscordText(cleanName, sizeof(cleanName));
+
+	char content[384];
+	FormatEx(content, sizeof(content), "**[TF2] %s:** %s", cleanName, cleanMsg);
+
+	Handle root = json_object();
+	json_object_set_new(root, "content", json_string(content));
+	Handle allowed = json_object();
+	Handle parse = json_array();
+	json_object_set_new(allowed, "parse", parse);
+	json_object_set_new(root, "allowed_mentions", allowed);
+
+	char body[1024];
+	json_dump(root, body, sizeof(body), 0, true);
+	delete root;
+	SendRawDiscordJson(url, body);
+}
+
+void SanitizeDiscordText(char[] text, int maxlen)
+{
+	TrimString(text);
+	ReplaceString(text, maxlen, "@everyone", "@\xE2\x80\x8Beveryone", false);
+	ReplaceString(text, maxlen, "@here", "@\xE2\x80\x8Bhere", false);
+	ReplaceString(text, maxlen, "<@", "<@\xE2\x80\x8B");
+	ReplaceString(text, maxlen, "`", "'");
+	ReplaceString(text, maxlen, "\n", " ");
+	ReplaceString(text, maxlen, "\r", " ");
+}
+
+public Action Timer_PollDiscordChat(Handle timer)
+{
+	if (g_bPollInFlight || CountHumanPlayers() <= 0)
+		return Plugin_Continue;
+
+	char token[256], channelId[64];
+	g_cvBotToken.GetString(token, sizeof(token));
+	g_cvChatChannelId.GetString(channelId, sizeof(channelId));
+	TrimString(token);
+	TrimString(channelId);
+	if (token[0] == '\0' || channelId[0] == '\0')
+		return Plugin_Continue;
+
+	char url[256];
+	if (g_sLastDiscordMsgId[0] != '\0')
+		FormatEx(url, sizeof(url), "https://discord.com/api/v10/channels/%s/messages?after=%s&limit=5", channelId, g_sLastDiscordMsgId);
+	else
+		FormatEx(url, sizeof(url), "https://discord.com/api/v10/channels/%s/messages?limit=1", channelId);
+
+	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
+	if (req == null)
+		return Plugin_Continue;
+
+	char authHeader[300];
+	FormatEx(authHeader, sizeof(authHeader), "Bot %s", token);
+	SteamWorks_SetHTTPRequestHeaderValue(req, "Authorization", authHeader);
+	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 10);
+	SteamWorks_SetHTTPCallbacks(req, OnDiscordPollComplete);
+	if (SteamWorks_SendHTTPRequest(req))
+		g_bPollInFlight = true;
+	else
+		delete req;
+
+	return Plugin_Continue;
+}
+
+public void OnDiscordPollComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode)
+{
+	g_bPollInFlight = false;
+	if (bFailure || !bRequestSuccessful || eStatusCode != k_EHTTPStatusCode200OK)
+	{
+		delete hRequest;
+		return;
+	}
+
+	int bodySize = 0;
+	SteamWorks_GetHTTPResponseBodySize(hRequest, bodySize);
+	if (bodySize <= 2 || bodySize > 32768)
+	{
+		delete hRequest;
+		return;
+	}
+
+	char[] body = new char[bodySize + 1];
+	SteamWorks_GetHTTPResponseBodyData(hRequest, body, bodySize);
+	body[bodySize] = '\0';
+	delete hRequest;
+
+	Handle arr = json_load(body);
+	if (arr == null || !json_is_array(arr))
+	{
+		delete arr;
+		return;
+	}
+
+	int count = json_array_size(arr);
+	bool isFirstSeed = (g_sLastDiscordMsgId[0] == '\0');
+
+	// Discord returns newest-first; iterate oldest-first to preserve chat order.
+	for (int i = count - 1; i >= 0; i--)
+	{
+		Handle msg = json_array_get(arr, i);
+		if (msg == null)
+			continue;
+
+		char msgId[32];
+		json_object_get_string(msg, "id", msgId, sizeof(msgId));
+		if (msgId[0] != '\0')
+			strcopy(g_sLastDiscordMsgId, sizeof(g_sLastDiscordMsgId), msgId);
+
+		if (!isFirstSeed)
+		{
+			// Skip webhook/bot messages to prevent loops
+			char webhookId[32];
+			json_object_get_string(msg, "webhook_id", webhookId, sizeof(webhookId));
+			Handle author = json_object_get(msg, "author");
+			bool isBot = (author != null && json_object_get_bool(author, "bot"));
+
+			if (webhookId[0] == '\0' && !isBot && author != null)
+			{
+				char authorName[64], content[192];
+				json_object_get_string(author, "username", authorName, sizeof(authorName));
+				json_object_get_string(msg, "content", content, sizeof(content));
+				SanitizeDiscordText(authorName, sizeof(authorName));
+				SanitizeDiscordText(content, sizeof(content));
+
+				if (content[0] != '\0')
+				{
+					PrintToChatAll("\x075865F2[Discord]\x01 \x0700D4FF%s\x01: %s", authorName, content);
+				}
+			}
+			delete author;
+		}
+		delete msg;
+	}
+	delete arr;
 }
 
 public void OnMapStart()

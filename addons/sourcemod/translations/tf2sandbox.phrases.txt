@@ -299,29 +299,29 @@
     }
     "tip3"
     {
-        "en"    "Press TAB to open Spawnlist!"
-        "chi"    "按 TAB 键打开列表！"
-        "zho"    "按 TAB 鍵打開列表！"
-        "ru"    "Нажмите TAB, чтобы открыть список объектов!"
-        "fr"    "Appuyez sur TAB pour ouvrir Spawnlist!"
-        "es"    "¡Presiona TAB para abrir Spawnlist!"
+        "en"    "Press TAB (toggle with !tabmenu) or say !build to open the Spawnlist!"
+        "chi"    "按 TAB 键 (!tabmenu 可开关) 或输入 !build 打开列表！"
+        "zho"    "按 TAB 鍵 (!tabmenu 可開關) 或輸入 !build 打開列表！"
+        "ru"    "Нажмите TAB (!tabmenu для переключения) или введите !build!"
+        "fr"    "Appuyez sur TAB (!tabmenu) ou dites !build pour ouvrir le menu!"
+        "es"    "¡Presiona TAB (!tabmenu) o di !build para abrir la lista!"
     }
     "tip4"
     {
-        "en"    "Say !god to turn off godmode"
-        "chi"    "打指令 !god 关掉无敌模式"
-        "zho"    "打指令 !god 關掉無敵模式"
-        "ru"    "Скажи !god, чтобы выключить режим бога"
-        "fr"    "Dites! Dieu pour désactiver le mode divin"
-        "es"    "¡Di Dios para apagar el modo divino"
+        "en"    "Say !help to view all commands, usage examples, and server rules!"
+        "chi"    "输入 !help 查看所有指令、用法和服务器规则！"
+        "zho"    "輸入 !help 查看所有指令、用法和伺服器規則！"
+        "ru"    "Введите !help, чтобы увидеть все команды и правила сервера!"
+        "fr"    "Dites !help pour voir toutes les commandes et règles du serveur!"
+        "es"    "¡Di !help para ver todos los comandos y reglas del servidor!"
     }
     "tip5"
     {
-        "en"    "If you want to rocket jump while in godmode, say !buddha"
-        "chi"    "如果你想在无敌模式中跳火箭，那就打指令 !buddha"
-        "zho"    "如果你想在無敵模式中跳火箭，那就打指令 !buddha"
-        "ru"    "Если вы хотите прыгать с ракетами в то время как в режим бога, скажем !buddha"
-        "fr"    "Si vous voulez sauter en fusée en mode divin, dites! Bouddha"
-        "es"    "Si quieres saltar cohetes mientras estás en modo divino, ¡di !buddha"
+        "en"    "Say !friendly to build in peace, or !vehicle to spawn a buggy (when enabled)!"
+        "chi"    "输入 !friendly 开启和平模式，或输入 !vehicle 生成载具！"
+        "zho"    "輸入 !friendly 開啟和平模式，或輸入 !vehicle 生成載具！"
+        "ru"    "Введите !friendly для мирного режима или !vehicle для транспорта!"
+        "fr"    "Dites !friendly pour construire en paix, ou !vehicle pour un buggy!"
+        "es"    "¡Di !friendly para construir en paz, o !vehicle para un vehículo!"
     }
 }

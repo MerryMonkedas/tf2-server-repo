@@ -9,8 +9,9 @@
 #tryinclude <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.0.1"
 #define MODEL_PREFIX "\x04[Models]\x01"
+#define EF_NODRAW (1 << 5)
 
 enum ModelCategory
 {
@@ -96,6 +97,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_models", Command_Models, "Open the stock TF2 player model menu");
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
+	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
 
 	g_bHasServerCore = LibraryExists("server_core");
 
@@ -234,6 +236,47 @@ void LoadClientModelCookie(int client)
 	}
 }
 
+bool ModelNeedsCosmeticsHidden(const char[] modelPath)
+{
+	return (
+		StrContains(modelPath, "merasmus", false) != -1 ||
+		StrContains(modelPath, "headless_hatman", false) != -1 ||
+		StrContains(modelPath, "eyeball_boss", false) != -1 ||
+		StrContains(modelPath, "skeleton_sniper", false) != -1 ||
+		StrContains(modelPath, "sentry_buster", false) != -1
+	);
+}
+
+bool IsWearableWeaponDefIndex(int defIndex)
+{
+	switch (defIndex)
+	{
+		case 133, 444, 405, 608, 231, 642:
+			return true;
+	}
+	return false;
+}
+
+void SetClientCosmeticsHidden(int client, bool hide)
+{
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1)
+	{
+		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
+			continue;
+
+		int defIndex = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
+		if (IsWearableWeaponDefIndex(defIndex))
+			continue;
+
+		int fx = GetEntProp(ent, Prop_Send, "m_fEffects");
+		if (hide)
+			SetEntProp(ent, Prop_Send, "m_fEffects", fx | EF_NODRAW);
+		else
+			SetEntProp(ent, Prop_Send, "m_fEffects", fx & ~EF_NODRAW);
+	}
+}
+
 void ApplyClientModel(int client, const char[] modelPath)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
@@ -244,6 +287,7 @@ void ApplyClientModel(int client, const char[] modelPath)
 		SetVariantString("");
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 0);
+		SetClientCosmeticsHidden(client, false);
 	}
 	else if (FileExists(modelPath, true))
 	{
@@ -251,6 +295,31 @@ void ApplyClientModel(int client, const char[] modelPath)
 		SetVariantString(modelPath);
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 1);
+		SetClientCosmeticsHidden(client, ModelNeedsCosmeticsHidden(modelPath));
+	}
+}
+
+public void Event_PostInventory(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (g_sClientModel[client][0] != '\0' && IsModeAllowedForModels() && ModelNeedsCosmeticsHidden(g_sClientModel[client]))
+	{
+		RequestFrame(Frame_RehideBossCosmetics, GetClientUserId(client));
+	}
+}
+
+public void Frame_RehideBossCosmetics(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	if (g_sClientModel[client][0] != '\0' && ModelNeedsCosmeticsHidden(g_sClientModel[client]))
+	{
+		SetClientCosmeticsHidden(client, true);
 	}
 }
 

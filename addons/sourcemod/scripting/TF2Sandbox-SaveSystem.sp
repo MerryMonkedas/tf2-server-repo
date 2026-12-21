@@ -1548,9 +1548,9 @@ bool LoadProps(int loader, char[] szLoadString)
 	
 	if (Obj_LoadEntity > MaxClients && IsValidEntity(Obj_LoadEntity))
 	{
-		ConVar cvPhys = FindConVar("sbox_enablephysprops");
-		bool bAllowPhys = (iPhysProp != 0 && ((cvPhys != null && cvPhys.BoolValue) || Build_IsAdmin(loader)));
-		if (Build_RegisterEntityOwner(Obj_LoadEntity, loader, false, bAllowPhys))
+		// All loaded props are frozen on spawn, so register as static (non-physics).
+		#pragma unused iPhysProp
+		if (Build_RegisterEntityOwner(Obj_LoadEntity, loader, false, false))
 		{
 			if (!IsModelPrecached(szModel)) PrecacheModel(szModel);
 			
@@ -1713,6 +1713,7 @@ bool LoadProps(int loader, char[] szLoadString)
 			if (StrContains(szClass, "prop_physics") >= 0)
 			{
 				AcceptEntityInput(Obj_LoadEntity, "DisableMotion");
+				SetEntityMoveType(Obj_LoadEntity, MOVETYPE_NONE);
 			}
 			if (Phys_IsPhysicsObject(Obj_LoadEntity))
 			{

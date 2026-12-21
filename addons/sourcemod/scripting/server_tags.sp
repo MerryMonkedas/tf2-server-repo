@@ -1441,11 +1441,11 @@ public Processing cc_proc_OnRebuildString(const int[] props, int part, ArrayList
 		{
 			if (value[0] != '\0')
 			{
-				Format(value, size, "%s %s", prefix, value);
+				Format(value, size, "%s %s ", prefix, value);
 			}
 			else
 			{
-				strcopy(value, size, prefix);
+				Format(value, size, "%s ", prefix);
 			}
 			level = 1;
 			return Proc_Change;

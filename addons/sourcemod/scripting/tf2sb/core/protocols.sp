@@ -7,11 +7,13 @@ bool steamworks = false;
 
 bool g_bIN_SCORE[MAXPLAYERS + 1];
 bool g_bDisableTips[MAXPLAYERS + 1];
+bool g_bDisableTabMenu[MAXPLAYERS + 1];
 bool g_bEntIsPhys[MAX_HOOK_ENTITIES];
 bool g_bEntIsDoll[MAX_HOOK_ENTITIES];
 
 //Handle
 Handle g_hCookieDisableTips = INVALID_HANDLE;
+Handle g_hCookieDisableTabMenu = INVALID_HANDLE;
 Handle g_hCvarServerTag = INVALID_HANDLE;
 Handle g_hCvarGameDesc = INVALID_HANDLE;
 Handle g_hBlackListArray;
@@ -162,8 +164,11 @@ public void OnPluginStart_Protocols()
 	RegAdminCmd("sm_my", Command_SpawnCount, 0, "Show how many entities are you spawned.");
 	RegConsoleCmd("sm_tips", Command_ToggleTips, "Toggle TF2Sandbox chat tips");
 	RegConsoleCmd("sm_toggletips", Command_ToggleTips, "Toggle TF2Sandbox chat tips");
+	RegConsoleCmd("sm_tabmenu", Command_ToggleTabMenu, "Toggle whether pressing TAB opens the /build menu");
+	RegConsoleCmd("sm_tabbuild", Command_ToggleTabMenu, "Toggle whether pressing TAB opens the /build menu");
 
 	g_hCookieDisableTips = RegClientCookie("tf2sb_disable_tips", "Disable TF2Sandbox chat tips", CookieAccess_Protected);
+	g_hCookieDisableTabMenu = RegClientCookie("tf2sb_disable_tab_menu", "Disable TAB opening TF2Sandbox /build menu", CookieAccess_Protected);
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i) && AreClientCookiesCached(i))
@@ -294,7 +299,12 @@ stock void ReconcilePropCounts()
 
 		char cls[64];
 		GetEntityClassname(ent, cls, sizeof(cls));
-		bool isPhys = (!g_bEntIsDoll[ent] && (g_bEntIsPhys[ent] || StrContains(cls, "prop_physics", false) == 0));
+		bool isPhys = false;
+		if (!g_bEntIsDoll[ent] && StrContains(cls, "prop_physics", false) == 0)
+		{
+			// Only count prop_physics* as physics when actually unfrozen / in motion.
+			isPhys = (Phys_IsPhysicsObject(ent) && Phys_IsMotionEnabled(ent) && GetEntityMoveType(ent) != MOVETYPE_NONE);
+		}
 		g_bEntIsPhys[ent] = isPhys;
 
 		if (g_bEntIsDoll[ent])
@@ -326,6 +336,7 @@ public void OnClientPutInServer_Protocols(int client)
 {
 	g_fCoolDown[client] = 0.0;
 	g_bDisableTips[client] = false;
+	g_bDisableTabMenu[client] = false;
 	g_iPropCurrent[client] = 0;
 	g_iPhysCurrent[client] = 0;
 	g_iDollCurrent[client] = 0;
@@ -337,12 +348,35 @@ public void OnClientPutInServer_Protocols(int client)
 
 public void OnClientCookiesCached(int client)
 {
-	if (g_hCookieDisableTips == INVALID_HANDLE || IsFakeClient(client))
+	if (IsFakeClient(client))
 		return;
 
 	char szVal[8];
-	GetClientCookie(client, g_hCookieDisableTips, szVal, sizeof(szVal));
-	g_bDisableTips[client] = StrEqual(szVal, "1");
+	if (g_hCookieDisableTips != INVALID_HANDLE)
+	{
+		GetClientCookie(client, g_hCookieDisableTips, szVal, sizeof(szVal));
+		g_bDisableTips[client] = StrEqual(szVal, "1");
+	}
+	if (g_hCookieDisableTabMenu != INVALID_HANDLE)
+	{
+		GetClientCookie(client, g_hCookieDisableTabMenu, szVal, sizeof(szVal));
+		g_bDisableTabMenu[client] = StrEqual(szVal, "1");
+	}
+}
+
+public Action Command_ToggleTabMenu(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	g_bDisableTabMenu[client] = !g_bDisableTabMenu[client];
+	if (g_hCookieDisableTabMenu != INVALID_HANDLE && AreClientCookiesCached(client))
+	{
+		SetClientCookie(client, g_hCookieDisableTabMenu, g_bDisableTabMenu[client] ? "1" : "0");
+	}
+
+	Build_PrintToChat(client, "TAB -> /build menu is now %s. (You can always use !build)", g_bDisableTabMenu[client] ? "DISABLED" : "ENABLED");
+	return Plugin_Handled;
 }
 
 public Action Command_ToggleTips(int client, int args)
@@ -371,7 +405,7 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 {
 	if (buttons & IN_SCORE)
 	{
-		if (g_iCvarEnabled == 2 && !g_bIN_SCORE[client])
+		if (g_iCvarEnabled == 2 && IsSandboxModeActive() && !g_bDisableTabMenu[client] && !g_bIN_SCORE[client])
 		{
 			if (g_fCoolDown[client] <= GetGameTime())
 			{	
@@ -452,7 +486,12 @@ public Action DisplayHud(Handle timer)
 		{
 			SetHudTextParams(-1.0, 0.01, 0.25, 0, 255, 255, 255, 0, 0.0, 0.0, 0.0);
 			if (g_hTopBannerHud != INVALID_HANDLE)
-				ShowSyncHudText(i, g_hTopBannerHud, "\n%T", "hudmsg", i);
+			{
+				if (g_bDisableTabMenu[i])
+					ShowSyncHudText(i, g_hTopBannerHud, "\nSay !build (!tabmenu to re-enable TAB)");
+				else
+					ShowSyncHudText(i, g_hTopBannerHud, "\n%T", "hudmsg", i);
+			}
 
 			if (CheckCommandAccess(i, "sm_tf2sb_donor", ADMFLAG_RESERVATION))
 			{
