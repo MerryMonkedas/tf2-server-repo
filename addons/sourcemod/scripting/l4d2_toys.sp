@@ -852,7 +852,7 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 	g_Jukeboxes[client].origin[1] = pos[1];
 	g_Jukeboxes[client].origin[2] = pos[2];
 
-	EmitAmbientSound(g_sJukeboxPaths[trackIdx], pos, prop, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85);
+	EmitSoundToAll(g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 1.0);
 	EmitRing(pos, 12.0, 140.0, 80, 220, 255, 0.7);
 	PrintToChatAll("%s \x03%N\x01 is playing \x03%s\x01 on their Jukebox!", TOYS_TAG, client, g_sJukeboxNames[trackIdx]);
 }
@@ -865,7 +865,7 @@ void DestroyClientJukebox(int client)
 		if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
 		{
 			if (g_Jukeboxes[client].trackIdx >= 0 && g_Jukeboxes[client].trackIdx < MAX_JUKEBOX_TRACKS)
-				StopSound(ent, SNDCHAN_AUTO, g_sJukeboxPaths[g_Jukeboxes[client].trackIdx]);
+				StopSound(ent, SNDCHAN_STATIC, g_sJukeboxPaths[g_Jukeboxes[client].trackIdx]);
 			AcceptEntityInput(ent, "Kill");
 		}
 	}
