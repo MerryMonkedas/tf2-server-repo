@@ -461,7 +461,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_collision",		CmdColli,		ADMFLAG_ROOT, "[entity] Toggles collision on the aimed entity or specified entity index.");
 	RegAdminCmd("sm_movetype",		CmdMoveType,	ADMFLAG_ROOT, "[entity] Set the MoveType of an entity.");
 	RegAdminCmd("sm_anim",			CmdAnim,		ADMFLAG_ROOT, "[sequence]. Show aimed entities animation sequence number until toggled again or your own if not aimed at entity. Optionally, it can set sequence. Checks every frame and reports changes.");
-	RegAdminCmd("sm_weapons",		CmdWeapons,		ADMFLAG_ROOT, "[client index]. Lists players weapons and indexes. Either yourself, or aim target or optional index via cmd args.");
+	RegAdminCmd("sm_devweapons",	CmdWeapons,		ADMFLAG_ROOT, "[client index]. Lists players weapons and indexes. Either yourself, or aim target or optional index via cmd args.");
 	if( g_iGAMETYPE == GAME_TF2 )
 		RegAdminCmd("sm_wearables",	CmdWearables,	ADMFLAG_ROOT, "[client index]. Lists players cosmetics indexes and definitions. Either yourself with no args, or aim target or optional index via cmd args.");
 	RegAdminCmd("sm_attachments",	CmdAttachments,	ADMFLAG_ROOT, "[#userid|name] or [entity index] Displays a list of attachments on the specified clients. No args = self.");

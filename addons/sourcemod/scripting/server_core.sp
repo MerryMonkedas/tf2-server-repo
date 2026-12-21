@@ -1679,6 +1679,8 @@ void DisplayHelpCategoryMenu(int client, const char[] category)
 		menu.AddItem("", "!trail / !footprints - Player trails & Halloween footprints", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!pitch [25-255] - Character voice pitch menu / custom value", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!model / !models - Stock TF2 player models", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!hats / !cosmetics - Customize cosmetics (Unusuals, Paints, Spells)", ITEMDRAW_DISABLED);
+		menu.AddItem("", "!weapons / !wep - Customize weapons (War Paints, Australium, Killstreaks)", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!taunt / !taunts - Play any TF2 taunt", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!tp / !fp - Thirdperson / Firstperson toggle", ITEMDRAW_DISABLED);
 		menu.AddItem("", "!rtd - Roll The Dice (when enabled in mode)", ITEMDRAW_DISABLED);
