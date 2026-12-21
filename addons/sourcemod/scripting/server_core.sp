@@ -677,9 +677,12 @@ void RefreshModeAndRules(bool fireModeForward)
 
 	if (fireModeForward && !StrEqual(prevMode, g_sActiveMode, false))
 	{
+		bool restricted = IsRestrictedFunMode();
 		for (int i = 1; i <= MaxClients; i++)
 		{
 			ResetClientFunStates(i);
+			if (restricted)
+				ResetClientWeaponModifiers(i);
 		}
 
 		Call_StartForward(g_fwdOnModeChanged);
@@ -2255,6 +2258,10 @@ void ResetClientFunStates(int client)
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
+}
+
+void ResetClientWeaponModifiers(int client)
+{
 	g_fProjSize[client] = 1.0;
 	bool hadWeaponMods = (g_fFireSpeed[client] != 1.0 || g_fProjSpeed[client] != 1.0);
 	g_fProjSpeed[client] = 1.0;
