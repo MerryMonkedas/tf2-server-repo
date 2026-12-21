@@ -12,8 +12,8 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
-#define TOYS_TAG "\x0733CCFF[L4D2 Toys]\x01"
+#define PLUGIN_VERSION "1.0.1"
+#define TOYS_TAG "\x0733CCFF[Extra Toys]\x01"
 
 #define MAX_JUKEBOX_TRACKS 9
 
@@ -110,16 +110,16 @@ static const char g_sJukeboxPaths[MAX_JUKEBOX_TRACKS][] = {
 
 public Plugin myinfo =
 {
-	name        = "L4D2-Inspired TF2 Toys",
+	name        = "Extra Toys",
 	author      = "TF2 Server Stack",
-	description = "Zero-FastDL L4D2-inspired TF2 features: Sci-Fi Kill Effects, Upgrade Ammo Boxes, Healing Prop, Jukebox, and Airstrike Beacon",
+	description = "Zero-FastDL extra TF2 toys: Sci-Fi Kill Effects, Upgrade Ammo Boxes, Healing Beacon, Jukebox, and Airstrike Beacon",
 	version     = PLUGIN_VERSION,
 	url         = ""
 };
 
 public void OnPluginStart()
 {
-	g_cvEnabled = CreateConVar("sm_l4d2_toys_enable", "1", "Enable L4D2-inspired TF2 Toys (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvEnabled = CreateConVar("sm_l4d2_toys_enable", "1", "Enable Extra Toys (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
 	g_hKillEffectCookie = RegClientCookie("sm_l4d2_killeffect", "Preferred ragdoll kill effect (0-5)", CookieAccess_Public);
 
@@ -365,7 +365,7 @@ public Action Command_KillEffect(int client, int args)
 
 	if (!g_cvEnabled.BoolValue)
 	{
-		PrintToChat(client, "%s L4D2 Toys are currently disabled.", TOYS_TAG);
+		PrintToChat(client, "%s Extra Toys are currently disabled.", TOYS_TAG);
 		return Plugin_Handled;
 	}
 
@@ -527,7 +527,7 @@ public Action Command_AmmoBox(int client, int args)
 	}
 
 	Menu menu = new Menu(MenuHandler_AmmoBox);
-	menu.SetTitle("Deploy L4D2 Upgrade Ammo Box");
+	menu.SetTitle("Deploy Upgrade Ammo Box");
 	menu.AddItem("1", "Incendiary Rounds (Ignites enemies on hit)");
 	menu.AddItem("2", "Explosive Rounds (Mini-blast + knockback)");
 	menu.Display(client, 20);
@@ -1007,9 +1007,9 @@ public Action Timer_AirstrikeBarrage(Handle timer, DataPack pack)
 		float dist = GetVectorDistance(strikePos, pPos);
 		if (dist <= 190.0)
 		{
-			float dmg = 65.0 * (1.0 - (dist / 240.0));
-			if (dmg < 15.0)
-				dmg = 15.0;
+			float dmg = 195.0 * (1.0 - (dist / 240.0));
+			if (dmg < 45.0)
+				dmg = 45.0;
 			SDKHooks_TakeDamage(i, attacker, attacker, dmg, DMG_BLAST);
 
 			float push[3];
