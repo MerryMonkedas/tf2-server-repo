@@ -117,6 +117,9 @@ void CheckNatives()
     }
 
 
+    // enforce safe zero-false-ban mode profile after stac.cfg executes
+    ApplySafeStacModeProfile();
+
     // discord functionality
     if (GetFeatureStatus(FeatureType_Native, "Discord_SendMessage") == FeatureStatus_Available)
     {

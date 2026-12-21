@@ -312,24 +312,15 @@ void MiscCheatsEtcsCheck(int userid)
 
 void checkInterp(int userid)
 {
-    // minterp var - clamp to -1 if 0
+    // minterp var - clamp to -1 if <= 0
     int min_interp_ms           = GetConVarInt(stac_min_interp_ms);
-    if (min_interp_ms == 0)
+    if (min_interp_ms <= 0)
     {
         min_interp_ms = -1;
     }
-    else
-    {
-        // This stupid cvar really should actually be removed given that valve fixed the reason it was added already
-        /*min_interp_ms = RoundToCeil
-        (
-            round_to_ticks(min_interp_ms / 1000.0) * 1000
-        );
-        */
-    }
-    // maxterp var - clamp to -1 if 0
+    // maxterp var - clamp to -1 if <= 0
     int max_interp_ms           = GetConVarInt(stac_max_interp_ms);
-    if (max_interp_ms == 0)
+    if (max_interp_ms <= 0)
     {
         max_interp_ms = -1;
     }
