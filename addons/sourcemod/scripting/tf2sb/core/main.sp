@@ -2704,7 +2704,7 @@ public Action Command_Health(int client, int args)
 public Action Display_Msgs(Handle timer)
 {
 	for (int client = 1; client <= MaxClients; client++) {
-		if (Build_IsClientValid(client, client, true) && !IsFakeClient(client)) {
+		if (IsClientInGame(client) && IsPlayerAlive(client) && !IsFakeClient(client)) {
 			int iAimTarget = Build_ClientAimEntity(client, false, true);
 			if (iAimTarget != -1 && IsValidEdict(iAimTarget))
 				EntityInfo(client, iAimTarget);
