@@ -129,36 +129,10 @@ stock bool TF2ItemPlugin_IsCosmeticWearableWeapon(int itemDefIndex)
  */
 stock bool TF2ItemPlugin_CanCosmeticBeUnusual(int itemDefIndex)
 {
-	// Obtain the region equip bits for this specific cosmetic.
-	int				  regionBits			   = TF2Econ_GetItemEquipRegionGroupBits(itemDefIndex);
-
-	// Obtain the equip region bits available in TF2.
-	StringMap		  g_equip_regions		   = TF2Econ_GetEquipRegionGroups();
-	StringMapSnapshot g_equip_regions_snapshot = g_equip_regions.Snapshot();
-
-	// Loop through all equip regions and check if the item can be equipped with an Unusual effect.
-	bool canUnusual = false;
-	for (int i = 0; i < g_equip_regions_snapshot.Length; i++)
-	{
-		// Obtain the key name.
-		char key[32];
-		g_equip_regions_snapshot.GetKey(i, key, sizeof(key));
-
-		// Access the stored value for this region.
-		int regionValue;
-		g_equip_regions.GetValue(key, regionValue);
-
-		// Check if the item can be equipped with an Unusual effect.
-		if ((1 << regionValue) & regionBits & TFEquip_Unusual)
-		{
-			canUnusual = true;
-			break;
-		}
-	}
-
-	delete g_equip_regions_snapshot;
-	delete g_equip_regions;
-	return canUnusual;
+	// Obtain the region equip bits for this specific cosmetic directly
+	// (avoids TF2Econ_GetEquipRegionGroups which crashes on 32-bit Linux tf_econ_data).
+	int regionBits = TF2Econ_GetItemEquipRegionGroupBits(itemDefIndex);
+	return (regionBits & TFEquip_Unusual) != 0;
 }
 
 /**
