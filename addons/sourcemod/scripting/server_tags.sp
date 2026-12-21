@@ -72,12 +72,12 @@ static FootprintOption g_Footprints[] =
 {
 	{ 0,        "Off (Default)" },
 	{ 1,        "Team Spirit" },
-	{ 2,        "Gangreen (Green)" },
-	{ 7777,     "Corpse Gray" },
-	{ 9333,     "Violent Violet" },
-	{ 8421376,  "Bruised Purple" },
+	{ 2,        "Headless Horseshoes" },
 	{ 13595446, "Rotten Orange" },
-	{ 3100495,  "Headless Horseshoes" }
+	{ 3100495,  "Corpse Gray" },
+	{ 5322826,  "Violent Violet" },
+	{ 8208497,  "Bruised Purple" },
+	{ 8421376,  "Gangreen (Green)" }
 };
 
 enum struct TrailOption
@@ -1107,10 +1107,13 @@ void ApplyClientFootprint(int client)
 	#if defined _tf2attributes_included
 	if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByDefIndex") == FeatureStatus_Available)
 	{
+		// Clean up legacy mistaken defindex 1006 (Halloween voice modulation) if present.
+		TF2Attrib_RemoveByDefIndex(client, 1006);
+
 		if (clear)
-			TF2Attrib_RemoveByDefIndex(client, 1006);
+			TF2Attrib_RemoveByDefIndex(client, 1005);
 		else
-			TF2Attrib_SetByDefIndex(client, 1006, float(g_iFootprintId[client]));
+			TF2Attrib_SetByDefIndex(client, 1005, float(g_iFootprintId[client]));
 		return;
 	}
 	#endif
