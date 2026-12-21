@@ -92,13 +92,15 @@ void TF2ItemPlugin_RegenerateLoadout(int client, Handle& regenCall, int& clipOff
 	// Fill the Ammo and Clip values for later restoration
 	for (int i = 0; i < sizeof(clip); i++)
 	{
+		clip[i] = -1;
+		ammo[i] = -1;
 		int wep = GetPlayerWeaponSlot(client, i);
 		if (wep != INVALID_ENT_REFERENCE)
 		{
-			int ammoOff2 = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType", 1) * 4 + ammoOffset;
-
-			clip[i]		 = GetEntData(wep, clipOffset);
-			ammo[i]		 = GetEntData(wep, ammoOff2);
+			clip[i] = GetEntData(wep, clipOffset);
+			int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType", 1);
+			if (ammoType >= 0)
+				ammo[i] = GetEntData(wep, ammoType * 4 + ammoOffset);
 		}
 	}
 
@@ -126,10 +128,11 @@ void TF2ItemPlugin_RegenerateLoadout(int client, Handle& regenCall, int& clipOff
 		int wep = GetPlayerWeaponSlot(client, i);
 		if (wep != INVALID_ENT_REFERENCE)
 		{
-			int ammoOff2 = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType", 1) * 4 + ammoOffset;
-
-			SetEntData(wep, clipOffset, clip[i]);
-			SetEntData(wep, ammoOff2, ammo[i]);
+			if (clip[i] >= 0)
+				SetEntData(wep, clipOffset, clip[i]);
+			int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType", 1);
+			if (ammoType >= 0 && ammo[i] >= 0)
+				SetEntData(wep, ammoType * 4 + ammoOffset, ammo[i]);
 		}
 	}
 

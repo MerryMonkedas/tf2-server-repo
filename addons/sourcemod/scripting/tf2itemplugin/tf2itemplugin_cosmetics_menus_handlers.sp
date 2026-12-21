@@ -45,6 +45,12 @@ bool	 TF2ItemPlugin_Menus_ValidateMenuAction(int client, int slot, int cosmetic)
  */
 public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -110,6 +116,12 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 public int PreferenceSaveMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -137,6 +149,12 @@ public int PreferenceSaveMenuHandler(Menu menu, MenuAction action, int client, i
 
 public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -164,6 +182,12 @@ public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client,
 
 public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -238,6 +262,12 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 
 public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -277,6 +307,9 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 				// Set the player as searching for a Unusual effect by name.
 				g_isSearchingForUnusual[client] = true;
 
+				// Free any previous unfinished search DataPack.
+				delete g_searchData[client];
+
 				// Build a DataPack to transfer cosmetic & slot information to the search handler.
 				DataPack data					= new DataPack();
 				data.WriteCell(slot);
@@ -286,7 +319,7 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 
 				// Initiate a timer to timeout the user's search.
 				float timeOut		 = g_cvar_cosmetics_searchTimeout.FloatValue;
-				CreateTimer(timeOut, TF2ItemPlugin_UnusualSearchTimeoutHandler, client, TIMER_FLAG_NO_MAPCHANGE);
+				CreateTimer(timeOut, TF2ItemPlugin_UnusualSearchTimeoutHandler, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
 				// Print a message to the player's chat to inform them of the search.
 				CPrintToChat(client, "%s Enter the name of the Unusual effect you want to search for. You have %d second(s).", PLUGIN_CHATTAG, RoundToNearest(timeOut));
@@ -322,6 +355,12 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 
 public int PaintMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -387,6 +426,12 @@ public int PaintMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 public int PaintColorsMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -455,6 +500,12 @@ public int PaintColorsMenuHandler(Menu menu, MenuAction action, int client, int 
 
 public int SpellPaintsMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -523,6 +574,12 @@ public int SpellPaintsMenuHandler(Menu menu, MenuAction action, int client, int 
 
 public int HalloweenMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -584,6 +641,12 @@ public int HalloweenMenuHandler(Menu menu, MenuAction action, int client, int pa
 
 public int HalloweenFootprintsMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the menu hidden data values.
 	int	 cosmetic = -1, slot = -1;
 
@@ -695,21 +758,27 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 	// Clear the old DataPack.
 	delete g_searchData[client];
 
-	// Build and open the results menu with the result unusuals.
-	TF2ItemPlugin_Menus_UnusualMenu_SearchResults(client, slot, cosmetic, unusualEffects, lastInsertedUnusualIndex + 1);
+	// Build and open the results menu with the result unusuals, then free temporary StringMaps.
+	TF2ItemPlugin_Menus_UnusualMenu_SearchResults(client, slot, cosmetic, unusualEffects, lastInsertedUnusualIndex);
+	for (int i = 0; i < lastInsertedUnusualIndex; i++)
+		delete unusualEffects[i];
 
 	return Plugin_Handled;
 }
 
-public Action TF2ItemPlugin_UnusualSearchTimeoutHandler(Handle timer, int client)
+public Action TF2ItemPlugin_UnusualSearchTimeoutHandler(Handle timer, int userId)
 {
-	if (!g_isSearchingForUnusual[client]) return Plugin_Stop;
+	int client = GetClientOfUserId(userId);
+	if (client <= 0 || !g_isSearchingForUnusual[client])
+		return Plugin_Stop;
 
-	// Reset the player's search status.
+	// Reset the player's search status and free DataPack.
 	g_isSearchingForUnusual[client] = false;
+	delete g_searchData[client];
 
 	// Print a message to the player's chat to inform them of the timeout.
-	CPrintToChat(client, "%s Your War Paint search has timed out.", PLUGIN_CHATTAG);
+	if (IsClientInGame(client))
+		CPrintToChat(client, "%s Your Unusual effect search has timed out.", PLUGIN_CHATTAG);
 
 	return Plugin_Stop;
 }

@@ -62,9 +62,6 @@ public void TF2ItemPlugin_SQLCallback_NullQueryResults(Database db, DBResultSet 
 	}
 
 	LogMessage("Query has been executed successfully.");
-
-	// Nullify the results handle.
-	delete results;
 }
 
 /**

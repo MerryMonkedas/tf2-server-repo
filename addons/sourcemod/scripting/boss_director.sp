@@ -431,7 +431,7 @@ public Action Command_BossSpawn(int client, int args)
 
 public bool TraceFilter_IgnorePlayers(int entity, int contentsMask, any client)
 {
-	return (entity > MaxClients);
+	return (entity == 0 || entity > MaxClients);
 }
 
 public Action Command_BossKill(int client, int args)

@@ -9,21 +9,18 @@
  */
 stock void TF2ItemPlugin_InitializeInventory(int client)
 {
-	// Go through each class and slot to initialize their inventory to default values.
-	for (int i = 0; i < MAXPLAYERS + 1; i++)
-	{
-		for (int j = 0; j < MAX_CLASSES; j++)
-		{
-			for (int x = 0; x < MAX_WEAPONS; x++)
-			{
-				// Set the client, class, and slot ID for this inventory slot beforehand.
-				g_inventories[i][j][x].client = client;
-				g_inventories[i][j][x].class  = j;
-				g_inventories[i][j][x].slotId = x;
+	if (client <= 0 || client > MaxClients)
+		return;
 
-				// Reset the inventory slot fully.
-				g_inventories[i][j][x].Reset(true);
-			}
+	// Go through each TF2 class (1..9) and weapon slot to initialize only this client's inventory.
+	for (int j = 1; j <= MAX_CLASSES; j++)
+	{
+		for (int x = 0; x < MAX_WEAPONS; x++)
+		{
+			g_inventories[client][j][x].client = client;
+			g_inventories[client][j][x].class  = j;
+			g_inventories[client][j][x].slotId = x;
+			g_inventories[client][j][x].Reset(true);
 		}
 	}
 }

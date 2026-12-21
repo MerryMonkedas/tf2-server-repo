@@ -1098,11 +1098,19 @@ stock bool TF2ItemPlugin_TF2Items_ApplyWarPaint(int client, int class, int slot,
  *
  * @return `Plugin_Changed` if the item's properties were modified, `Plugin_Handled` if a new creation was instanced and `Plugin_Continue` otherwise.
  */
+static Handle g_hPendingWeaponItem = null;
+
 stock Action
 	TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(int client, int class, int slot, char[] className, int iItemDefinitionIndex, Handle& hItem, bool isCreatingStrangeVariant = false, int flags = 0)
 {
-	// Create a new item handle.
+	// Create a new item handle (freeing any previous pending handle when returning via OnGiveNamedItem).
+	if (!isCreatingStrangeVariant)
+		delete g_hPendingWeaponItem;
+
 	hItem = TF2Items_CreateItem(flags);
+
+	if (!isCreatingStrangeVariant)
+		g_hPendingWeaponItem = hItem;
 
 	// Obtain the client's inventory instance for this class and slot.
 	TFInventory_Weapons_Slot inventorySlot;
@@ -1286,6 +1294,8 @@ public Action TF2ItemPlugin_TF2Items_HandleStockWeaponConversion(Handle timer, D
 
 public void TF2Items_OnGiveNamedItem_Post(int client, char[] classname, int iItemDefinitionIndex, int itemLevel, int itemQuality, int entityIndex)
 {
+	delete g_hPendingWeaponItem;
+
 	// Attach the `m_bValidatedAttachedEntity` property to every weapon/cosmetic.
 	if (HasEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity"))
 		SetEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity", 1);

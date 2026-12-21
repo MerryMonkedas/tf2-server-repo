@@ -748,10 +748,14 @@ stock void TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenOptions(int client, 
  *
  * @return The action to take.
  */
+static Handle g_hPendingCosmeticItem = null;
+
 stock Action TF2ItemPlugin_TF2Items_ApplyCosmeticPreferences(int client, int slot, char[] classname, int itemDefinitionIndex, Handle& hItem, level = -1)
 {
-	// Create a new item handle.
+	// Create a new item handle (freeing any previous pending handle first).
+	delete g_hPendingCosmeticItem;
 	hItem = TF2Items_CreateItem(OVERRIDE_ALL | FORCE_GENERATION);
+	g_hPendingCosmeticItem = hItem;
 
 	// Set preliminary settings.
 	TF2Items_SetClassname(hItem, classname);
@@ -815,6 +819,8 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 
 public void TF2Items_OnGiveNamedItem_Post(int client, char[] classname, int iItemDefinitionIndex, int itemLevel, int itemQuality, int entityIndex)
 {
+	delete g_hPendingCosmeticItem;
+
 	// Attach the `m_bValidatedAttachedEntity` property to every weapon/cosmetic.
 	if (HasEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity"))
 		SetEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity", 1);

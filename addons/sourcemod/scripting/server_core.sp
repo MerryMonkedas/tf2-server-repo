@@ -5,6 +5,7 @@
 #include <sdktools>
 #include <sdkhooks>
 #include <tf2_stocks>
+#include <clientprefs>
 #include <server_core>
 
 #undef REQUIRE_PLUGIN
@@ -12,7 +13,7 @@
 #tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.3.4"
+#define PLUGIN_VERSION "0.4.0"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -63,6 +64,33 @@ int g_iVoicePitch[MAXPLAYERS + 1];
 float g_fProjSpeed[MAXPLAYERS + 1];
 float g_fProjSize[MAXPLAYERS + 1];
 float g_fFireSpeed[MAXPLAYERS + 1];
+
+// Speedometer HUD
+Cookie g_hCookieSpeedo;
+bool g_bSpeedoEnabled[MAXPLAYERS + 1];
+Handle g_hSpeedoHud = null;
+
+// Teleport Request (!tpa)
+int g_iTpaRequesterUserId[MAXPLAYERS + 1];
+float g_fTpaExpiresAt[MAXPLAYERS + 1];
+float g_fLastTpaRequest[MAXPLAYERS + 1];
+
+// Mini-Events (!event)
+enum MiniEventType
+{
+	MiniEvent_None = 0,
+	MiniEvent_LowGrav = 1,
+	MiniEvent_HotPotato = 2,
+	MiniEvent_ClassSwap = 3
+};
+
+MiniEventType g_eActiveEvent = MiniEvent_None;
+float g_fEventEndsAt = 0.0;
+int g_iHotPotatoUserId = 0;
+float g_fHotPotatoExplodeAt = 0.0;
+float g_fNextClassSwapAt = 0.0;
+Handle g_hEventTimer = null;
+ConVar g_cvGravity;
 
 int g_iMenuTargetUserId[MAXPLAYERS + 1];
 CoreMenuActionKind g_eMenuKind[MAXPLAYERS + 1];
@@ -197,8 +225,21 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_projspeed", Command_ProjSpeed, "Set projectile speed multiplier (0.25-3.0, or reset): sm_projspeed [value|reset]");
 	RegConsoleCmd("sm_projsize", Command_ProjSize, "Set projectile size multiplier (0.25-4.0, or reset): sm_projsize [value|reset]");
 	RegConsoleCmd("sm_firespeed", Command_FireSpeed, "Set weapon fire speed multiplier (0.2-3.0, or reset): sm_firespeed [value|reset]");
+	RegConsoleCmd("sm_speed", Command_Speedo, "Toggle the speedometer HUD (u/s)");
+	RegConsoleCmd("sm_speedo", Command_Speedo, "Toggle the speedometer HUD (u/s)");
+	RegConsoleCmd("sm_tpa", Command_TPA, "Request to teleport to another player (Sandbox/Trade): sm_tpa <player>");
+	RegConsoleCmd("sm_tpaccept", Command_TPAccept, "Accept a pending teleport request");
+	RegConsoleCmd("sm_tpdeny", Command_TPDeny, "Deny a pending teleport request");
+	RegConsoleCmd("sm_kart", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
+	RegConsoleCmd("sm_bumpercar", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
+	RegAdminCmd("sm_event", Command_MiniEvent, ADMFLAG_GENERIC, "Start or stop a 60s mini-event: sm_event <lowgrav|hotpotato|classswap|stop>");
+
+	g_hCookieSpeedo = RegClientCookie("sm_core_speedo", "Toggle ServerCore speedometer HUD", CookieAccess_Protected);
+	g_hSpeedoHud = CreateHudSynchronizer();
+	g_cvGravity = FindConVar("sv_gravity");
 
 	CreateTimer(0.25, Timer_FunEffectsTick, _, TIMER_REPEAT);
+	CreateTimer(0.15, Timer_SpeedoTick, _, TIMER_REPEAT);
 	CreateTimer(120.0, Timer_ServerAdverts, _, TIMER_REPEAT);
 
 	RegAdminCmd("sm_grapple", Command_AdminGrapple, ADMFLAG_GENERIC, "Toggle or set grappling hooks: sm_grapple [0|1|toggle]");
@@ -461,13 +502,27 @@ public void OnMapStart()
 	g_iX10VotesYes = 0;
 	g_iX10VotesNo = 0;
 
+	g_bRandomizerVoteInProgress = false;
+	g_iRandomizerVotesYes = 0;
+	g_iRandomizerVotesNo = 0;
+
+	g_fLastGrappleVoteTime = -999.0;
+	g_fLastX10VoteTime = -999.0;
+	g_fLastX10CreditTime = -999.0;
+	g_fLastRandomizerVoteTime = -999.0;
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_bGodMode[i] = false;
-		g_bBuddhaMode[i] = false;
+		ResetClientFunStates(i);
+		g_fLastFriendlyToggle[i] = 0.0;
+		g_fLastRespawnMe[i] = 0.0;
+		g_fLastYeet[i] = 0.0;
+		g_fLastSpawnBounceNotice[i] = 0.0;
+		g_fLastTpaRequest[i] = -999.0;
+		g_iTpaRequesterUserId[i] = 0;
+		g_fTpaExpiresAt[i] = 0.0;
 	}
 
-	HookRespawnRooms();
 	RefreshModeAndRules(true);
 }
 
@@ -513,6 +568,12 @@ public void OnClientPutInServer(int client)
 	g_fProjSpeed[client] = 1.0;
 	g_fProjSize[client] = 1.0;
 	g_fFireSpeed[client] = 1.0;
+	g_bSpeedoEnabled[client] = false;
+	g_iTpaRequesterUserId[client] = 0;
+	g_fTpaExpiresAt[client] = 0.0;
+	g_fLastTpaRequest[client] = -999.0;
+	if (AreClientCookiesCached(client))
+		OnClientCookiesCached(client);
 	if (IsValidHumanOrBot(client))
 	{
 		SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
@@ -534,6 +595,12 @@ public void OnClientDisconnect(int client)
 	g_fProjSpeed[client] = 1.0;
 	g_fProjSize[client] = 1.0;
 	g_fFireSpeed[client] = 1.0;
+	g_bSpeedoEnabled[client] = false;
+	g_iTpaRequesterUserId[client] = 0;
+	g_fTpaExpiresAt[client] = 0.0;
+	g_fLastTpaRequest[client] = -999.0;
+	if (AreClientCookiesCached(client))
+		OnClientCookiesCached(client);
 
 	RequestFrame(Frame_EvaluateLowPop);
 }
@@ -553,6 +620,15 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	{
 		damage = 0.0;
 		return Plugin_Changed;
+	}
+
+	// Hot Potato mini-event: damaging another player passes the potato!
+	if (g_eActiveEvent == MiniEvent_HotPotato && attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
+	{
+		if (GetClientOfUserId(g_iHotPotatoUserId) == attacker && IsPlayerAlive(victim))
+		{
+			SetHotPotatoHolder(victim, attacker);
+		}
 	}
 
 	if (g_bBuddhaMode[victim])
@@ -882,7 +958,9 @@ bool IsRandomizerBlockedMode(const char[] mode, const char[] mapName)
 		StrEqual(mode, "prophunt", false) ||
 		StrEqual(mode, "dodgeball", false) ||
 		StrEqual(mode, "jailbreak", false) ||
-		StrEqual(mode, "vsh", false)
+		StrEqual(mode, "vsh", false) ||
+		StrEqual(mode, "zi", false) ||
+		StrEqual(mode, "microtf2", false)
 	);
 }
 
@@ -1030,9 +1108,9 @@ public Action Command_VoteRandomizer(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (g_bRandomizerVoteInProgress)
+	if (IsVoteInProgress() || g_bRandomizerVoteInProgress)
 	{
-		PrintToChat(client, "%s A Randomizer vote is already in progress.", CORE_TAG);
+		PrintToChat(client, "%s A vote is already in progress.", CORE_TAG);
 		return Plugin_Handled;
 	}
 
@@ -1061,7 +1139,13 @@ public Action Command_VoteRandomizer(int client, int args)
 	vote.ExitButton = false;
 	vote.AddItem("yes", targetState ? "Yes — Enable Randomizer" : "Yes — Disable Randomizer");
 	vote.AddItem("no", "No — Keep Current");
-	vote.DisplayVoteToAll(g_cvRandomizerVoteDuration.IntValue);
+	if (!vote.DisplayVoteToAll(g_cvRandomizerVoteDuration.IntValue))
+	{
+		delete vote;
+		g_bRandomizerVoteInProgress = false;
+		PrintToChat(client, "%s Could not start Randomizer vote right now.", CORE_TAG);
+		return Plugin_Handled;
+	}
 
 	PrintToChatAll("%s \x03%N\x01 started a vote to \x03%s\x01 Randomizer.", CORE_TAG, client, targetState ? "enable" : "disable");
 	return Plugin_Handled;
@@ -1121,9 +1205,9 @@ public Action Command_VoteGrapple(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (g_bGrappleVoteInProgress)
+	if (IsVoteInProgress() || g_bGrappleVoteInProgress)
 	{
-		PrintToChat(client, "%s A grapple vote is already in progress.", CORE_TAG);
+		PrintToChat(client, "%s A vote is already in progress.", CORE_TAG);
 		return Plugin_Handled;
 	}
 
@@ -1152,7 +1236,13 @@ public Action Command_VoteGrapple(int client, int args)
 	vote.ExitButton = false;
 	vote.AddItem("yes", targetState ? "Yes — Enable Grapple" : "Yes — Disable Grapple");
 	vote.AddItem("no", "No — Keep Current");
-	vote.DisplayVoteToAll(g_cvGrappleVoteDuration.IntValue);
+	if (!vote.DisplayVoteToAll(g_cvGrappleVoteDuration.IntValue))
+	{
+		delete vote;
+		g_bGrappleVoteInProgress = false;
+		PrintToChat(client, "%s Could not start grapple vote right now.", CORE_TAG);
+		return Plugin_Handled;
+	}
 
 	PrintToChatAll("%s \x03%N\x01 started a vote to \x03%s\x01 grappling hooks.", CORE_TAG, client, targetState ? "enable" : "disable");
 	return Plugin_Handled;
@@ -1214,9 +1304,9 @@ public Action Command_VoteX10(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (g_bX10VoteInProgress)
+	if (IsVoteInProgress() || g_bX10VoteInProgress)
 	{
-		PrintToChat(client, "%s An x10 vote is already in progress.", CORE_TAG);
+		PrintToChat(client, "%s A vote is already in progress.", CORE_TAG);
 		return Plugin_Handled;
 	}
 
@@ -1245,7 +1335,13 @@ public Action Command_VoteX10(int client, int args)
 	vote.ExitButton = false;
 	vote.AddItem("yes", targetState ? "Yes — Enable X10" : "Yes — Disable X10");
 	vote.AddItem("no", "No — Keep Current");
-	vote.DisplayVoteToAll(g_cvX10VoteDuration.IntValue);
+	if (!vote.DisplayVoteToAll(g_cvX10VoteDuration.IntValue))
+	{
+		delete vote;
+		g_bX10VoteInProgress = false;
+		PrintToChat(client, "%s Could not start x10 vote right now.", CORE_TAG);
+		return Plugin_Handled;
+	}
 
 	PrintToChatAll("%s \x03%N\x01 started a vote to \x03%s\x01 TF2x10.", CORE_TAG, client, targetState ? "enable" : "disable");
 	return Plugin_Handled;
@@ -1897,6 +1993,10 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Low-Pop <3).",      "!resupply",                 "!resupply",               "sm_resupply" },
 	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
+	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Low-Pop / Admin).",    "!kart",                     "!kart",                   "sm_kart" },
+	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
+	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },
+	{ "regular", "!tpaccept / !tpdeny",  "Accept or deny an incoming teleport request.",                  "!tpaccept",                 "!tpaccept",               "sm_tpaccept" },
 	{ "regular", "!resizeme",            "Open the self-resize menu (Sandbox / Low-Pop <3 / Admin).",     "!resizeme",                 "!resizeme",               "sm_resizeme" },
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop <3 / Admin).",        "!aiame",                    "!aiame",                  "sm_aiame" },
 	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
@@ -1914,6 +2014,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!grapple",             "Directly toggle or set grappling hooks.",                       "!grapple [0|1|toggle]",     "!grapple 1",              "sm_grapple" },
 	{ "admin",   "!x10",                 "Directly toggle or set TF2x10 mode.",                           "!x10 [0|1|toggle]",         "!x10 1",                  "sm_x10" },
 	{ "admin",   "!randomizer",          "Directly toggle or set Randomizer.",                            "!randomizer [0|1|toggle]",  "!randomizer 1",           "sm_randomizer" },
+	{ "admin",   "!event",               "Trigger a 60s mini-event (lowgrav, hotpotato, classswap).",     "!event <type|stop>",        "!event hotpotato",        "" },
 	{ "admin",   "!resizemyhead",        "Open the head resize menu (0.2x - 5.0x).",                      "!resizemyhead",             "!resizemyhead",           "sm_resizemyhead" },
 	{ "admin",   "!resizemytorso",       "Open the torso resize menu (0.2x - 5.0x).",                     "!resizemytorso",            "!resizemytorso",          "sm_resizemytorso" },
 	{ "admin",   "!resizemyhands",       "Open the hands resize menu (0.2x - 5.0x).",                     "!resizemyhands",            "!resizemyhands",          "sm_resizemyhands" },
@@ -2233,7 +2334,6 @@ void ResetClientFunStates(int client)
 {
 	g_bGodMode[client] = false;
 	g_bBuddhaMode[client] = false;
-	g_bFriendlyMode[client] = false;
 	g_bRegenMode[client] = false;
 	g_iRainbowStep[client] = 0;
 
@@ -2248,6 +2348,10 @@ void ResetClientFunStates(int client)
 		{
 			TF2_RemoveCondition(client, TFCond_HalloweenGhostMode);
 		}
+		if (TF2_IsPlayerInCondition(client, TFCond_HalloweenKart))
+		{
+			TF2_RemoveCondition(client, TFCond_HalloweenKart);
+		}
 		if (g_bRainbowMode[client] || g_bFriendlyMode[client])
 		{
 			SetEntityRenderMode(client, RENDER_NORMAL);
@@ -2255,6 +2359,7 @@ void ResetClientFunStates(int client)
 		}
 	}
 
+	g_bFriendlyMode[client] = false;
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
@@ -2472,7 +2577,396 @@ bool IsRestrictedFunMode()
 		|| StrEqual(g_sActiveMode, "prophunt", false)
 		|| StrEqual(g_sActiveMode, "dodgeball", false)
 		|| StrEqual(g_sActiveMode, "jailbreak", false)
-		|| StrEqual(g_sActiveMode, "vsh", false));
+		|| StrEqual(g_sActiveMode, "vsh", false)
+		|| StrEqual(g_sActiveMode, "zi", false)
+		|| StrEqual(g_sActiveMode, "microtf2", false));
+}
+
+public void OnMapEnd()
+{
+	StopMiniEvent(false);
+}
+
+public void OnPluginEnd()
+{
+	StopMiniEvent(false);
+}
+
+public void OnClientCookiesCached(int client)
+{
+	if (IsFakeClient(client) || g_hCookieSpeedo == null)
+		return;
+
+	char val[8];
+	g_hCookieSpeedo.Get(client, val, sizeof(val));
+	g_bSpeedoEnabled[client] = StrEqual(val, "1");
+}
+
+// =========================================================================
+// Speedometer HUD (!speed / !speedo)
+// =========================================================================
+
+public Action Command_Speedo(int client, int args)
+{
+	if (!IsValidHumanOrBot(client))
+		return Plugin_Handled;
+
+	g_bSpeedoEnabled[client] = !g_bSpeedoEnabled[client];
+	if (g_hCookieSpeedo != null && AreClientCookiesCached(client))
+		g_hCookieSpeedo.Set(client, g_bSpeedoEnabled[client] ? "1" : "0");
+
+	if (!g_bSpeedoEnabled[client] && g_hSpeedoHud != null)
+		ClearSyncHud(client, g_hSpeedoHud);
+
+	PrintToChat(client, "%s Speedometer HUD is now \x03%s\x01.", CORE_TAG, g_bSpeedoEnabled[client] ? "ON" : "OFF");
+	return Plugin_Handled;
+}
+
+public Action Timer_SpeedoTick(Handle timer)
+{
+	if (g_hSpeedoHud == null)
+		return Plugin_Continue;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!g_bSpeedoEnabled[i] || !IsClientInGame(i) || IsFakeClient(i))
+			continue;
+
+		int target = i;
+		if (!IsPlayerAlive(i))
+		{
+			int obs = GetEntPropEnt(i, Prop_Send, "m_hObserverTarget");
+			if (obs > 0 && obs <= MaxClients && IsClientInGame(obs) && IsPlayerAlive(obs))
+				target = obs;
+			else
+				continue;
+		}
+
+		float vel[3];
+		GetEntPropVector(target, Prop_Data, "m_vecVelocity", vel);
+		float horiz = SquareRoot(vel[0] * vel[0] + vel[1] * vel[1]);
+		float total = GetVectorLength(vel);
+
+		SetHudTextParams(-1.0, 0.88, 0.25, 100, 235, 255, 255, 0, 0.0, 0.0, 0.0);
+		ShowSyncHudText(i, g_hSpeedoHud, "Speed: %d u/s (3D: %d)", RoundToNearest(horiz), RoundToNearest(total));
+	}
+	return Plugin_Continue;
+}
+
+// =========================================================================
+// Teleport Request (!tpa / !tpaccept / !tpdeny)
+// =========================================================================
+
+public Action Command_TPA(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client))
+		return Plugin_Handled;
+
+	bool allowedMode = (StrEqual(g_sActiveMode, "sandbox", false) || StrContains(g_sCurrentMap, "trade_", false) == 0 || g_bLowPopFreedomActive);
+	if (!allowedMode)
+	{
+		PrintToChat(client, "%s !tpa is only available in Sandbox, Trade maps, or Low-Pop (<3 players).", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!tpa <player>\x01", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	if (now - g_fLastTpaRequest[client] < 15.0)
+	{
+		PrintToChat(client, "%s Please wait %.0fs before sending another teleport request.", CORE_TAG, 15.0 - (now - g_fLastTpaRequest[client]));
+		return Plugin_Handled;
+	}
+
+	char targetArg[64];
+	GetCmdArgString(targetArg, sizeof(targetArg));
+	TrimString(targetArg);
+
+	int target = FindTarget(client, targetArg, true, false);
+	if (target <= 0 || target == client || !IsClientInGame(target) || IsFakeClient(target))
+	{
+		PrintToChat(client, "%s Could not find a valid player matching '%s'.", CORE_TAG, targetArg);
+		return Plugin_Handled;
+	}
+
+	g_iTpaRequesterUserId[target] = GetClientUserId(client);
+	g_fTpaExpiresAt[target] = now + 30.0;
+	g_fLastTpaRequest[client] = now;
+
+	PrintToChat(client, "%s Teleport request sent to \x03%N\x01 (expires in 30s).", CORE_TAG, target);
+	PrintToChat(target, "%s \x03%N\x01 wants to teleport to you! Type \x03!tpaccept\x01 or \x03!tpdeny\x01 (30s).", CORE_TAG, client);
+	return Plugin_Handled;
+}
+
+public Action Command_TPAccept(int client, int args)
+{
+	if (!IsValidHumanOrBot(client))
+		return Plugin_Handled;
+
+	int requester = GetClientOfUserId(g_iTpaRequesterUserId[client]);
+	if (requester <= 0 || !IsClientInGame(requester) || GetGameTime() > g_fTpaExpiresAt[client])
+	{
+		g_iTpaRequesterUserId[client] = 0;
+		PrintToChat(client, "%s You have no pending teleport requests.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	g_iTpaRequesterUserId[client] = 0;
+
+	if (!IsPlayerAlive(client) || !IsPlayerAlive(requester))
+	{
+		PrintToChat(client, "%s Both players must be alive to complete the teleport.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float pos[3], ang[3];
+	GetClientAbsOrigin(client, pos);
+	GetClientAbsAngles(client, ang);
+	pos[2] += 10.0;
+
+	TeleportEntity(requester, pos, ang, view_as<float>({0.0, 0.0, 0.0}));
+	PrintToChat(client, "%s Accepted teleport request from \x03%N\x01.", CORE_TAG, requester);
+	PrintToChat(requester, "%s Teleported to \x03%N\x01!", CORE_TAG, client);
+	return Plugin_Handled;
+}
+
+public Action Command_TPDeny(int client, int args)
+{
+	if (!IsValidHumanOrBot(client))
+		return Plugin_Handled;
+
+	int requester = GetClientOfUserId(g_iTpaRequesterUserId[client]);
+	g_iTpaRequesterUserId[client] = 0;
+
+	if (requester > 0 && IsClientInGame(requester))
+	{
+		PrintToChat(requester, "%s \x03%N\x01 denied your teleport request.", CORE_TAG, client);
+	}
+	PrintToChat(client, "%s Teleport request denied.", CORE_TAG);
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// Bumper Cars (!kart / !bumpercar)
+// =========================================================================
+
+public Action Command_Kart(int client, int args)
+{
+	if (!CanRunSelfFunCommand(client))
+		return Plugin_Handled;
+
+	bool allowed = (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC) || g_bLowPopFreedomActive || StrEqual(g_sActiveMode, "sandbox", false));
+	if (!allowed)
+	{
+		PrintToChat(client, "%s Bumper Cars are public in Sandbox & Low-Pop (<3 players), or for Admins.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (TF2_IsPlayerInCondition(client, TFCond_HalloweenKart))
+	{
+		TF2_RemoveCondition(client, TFCond_HalloweenKart);
+		PrintToChat(client, "%s Exited Bumper Car.", CORE_TAG);
+	}
+	else
+	{
+		TF2_AddCondition(client, TFCond_HalloweenKart, TFCondDuration_Infinite);
+		PrintToChat(client, "%s Entered Bumper Car! Type \x03!kart\x01 again to exit.", CORE_TAG);
+	}
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// Quick Mini-Events (!event <lowgrav|hotpotato|classswap|stop>)
+// =========================================================================
+
+public Action Command_MiniEvent(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[ServerCore] Usage: !event <lowgrav|hotpotato|classswap|stop>");
+		return Plugin_Handled;
+	}
+
+	char arg[32];
+	GetCmdArg(1, arg, sizeof(arg));
+
+	if (StrEqual(arg, "stop", false) || StrEqual(arg, "off", false))
+	{
+		StopMiniEvent(true);
+		return Plugin_Handled;
+	}
+
+	if (IsRestrictedFunMode())
+	{
+		ReplyToCommand(client, "[ServerCore] Mini-events are disabled during mode '%s'.", g_sActiveMode);
+		return Plugin_Handled;
+	}
+
+	MiniEventType next = MiniEvent_None;
+	if (StrEqual(arg, "lowgrav", false) || StrEqual(arg, "gravity", false))
+		next = MiniEvent_LowGrav;
+	else if (StrEqual(arg, "hotpotato", false) || StrEqual(arg, "potato", false))
+		next = MiniEvent_HotPotato;
+	else if (StrEqual(arg, "classswap", false) || StrEqual(arg, "roulette", false))
+		next = MiniEvent_ClassSwap;
+	else
+	{
+		ReplyToCommand(client, "[ServerCore] Unknown event '%s'. Use: lowgrav, hotpotato, classswap, stop", arg);
+		return Plugin_Handled;
+	}
+
+	StartMiniEvent(next);
+	return Plugin_Handled;
+}
+
+void StartMiniEvent(MiniEventType ev)
+{
+	StopMiniEvent(false);
+
+	g_eActiveEvent = ev;
+	g_fEventEndsAt = GetGameTime() + 60.0;
+
+	if (ev == MiniEvent_LowGrav)
+	{
+		if (g_cvGravity != null)
+			g_cvGravity.IntValue = 300;
+		PrintToChatAll("%s \x0700D4FF[MINI-EVENT]\x01 \x03Moon Gravity\x01 active for 60 seconds!", CORE_TAG);
+	}
+	else if (ev == MiniEvent_HotPotato)
+	{
+		PrintToChatAll("%s \x07FF5555[MINI-EVENT]\x01 \x03Hot Potato\x01 active for 60s! Hit another player to pass the bomb!", CORE_TAG);
+		PickRandomHotPotatoHolder();
+	}
+	else if (ev == MiniEvent_ClassSwap)
+	{
+		g_fNextClassSwapAt = GetGameTime() + 12.0;
+		PrintToChatAll("%s \x07AA44FF[MINI-EVENT]\x01 \x03Class-Swap Roulette\x01 active for 60s! Classes shuffle every 12s!", CORE_TAG);
+		ShuffleAllPlayerClasses();
+	}
+
+	delete g_hEventTimer;
+	g_hEventTimer = CreateTimer(1.0, Timer_MiniEventTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void StopMiniEvent(bool announce)
+{
+	delete g_hEventTimer;
+
+	if (g_eActiveEvent == MiniEvent_LowGrav && g_cvGravity != null)
+	{
+		g_cvGravity.IntValue = 800;
+	}
+
+	if (g_iHotPotatoUserId != 0)
+	{
+		int holder = GetClientOfUserId(g_iHotPotatoUserId);
+		if (holder > 0 && IsClientInGame(holder))
+			SetEntProp(holder, Prop_Send, "m_bGlowEnabled", 0);
+		g_iHotPotatoUserId = 0;
+	}
+
+	bool wasActive = (g_eActiveEvent != MiniEvent_None);
+	g_eActiveEvent = MiniEvent_None;
+	g_fEventEndsAt = 0.0;
+
+	if (announce && wasActive)
+		PrintToChatAll("%s Mini-event ended! Everything is back to normal.", CORE_TAG);
+}
+
+public Action Timer_MiniEventTick(Handle timer)
+{
+	if (g_eActiveEvent == MiniEvent_None)
+	{
+		g_hEventTimer = null;
+		return Plugin_Stop;
+	}
+
+	float now = GetGameTime();
+	if (now >= g_fEventEndsAt)
+	{
+		StopMiniEvent(true);
+		return Plugin_Stop;
+	}
+
+	if (g_eActiveEvent == MiniEvent_HotPotato)
+	{
+		int holder = GetClientOfUserId(g_iHotPotatoUserId);
+		if (holder <= 0 || !IsClientInGame(holder) || !IsPlayerAlive(holder))
+		{
+			PickRandomHotPotatoHolder();
+		}
+		else
+		{
+			float rem = g_fHotPotatoExplodeAt - now;
+			if (rem <= 0.0)
+			{
+				PrintToChatAll("%s \x07FF3333BOOM!\x01 \x03%N\x01 exploded with the Hot Potato!", CORE_TAG, holder);
+				SetEntProp(holder, Prop_Send, "m_bGlowEnabled", 0);
+				ForcePlayerSuicide(holder);
+				g_iHotPotatoUserId = 0;
+				PickRandomHotPotatoHolder();
+			}
+			else
+			{
+				PrintCenterText(holder, "HOT POTATO! Hit someone in %.0fs or EXPLODE!", rem);
+			}
+		}
+	}
+	else if (g_eActiveEvent == MiniEvent_ClassSwap && now >= g_fNextClassSwapAt)
+	{
+		g_fNextClassSwapAt = now + 12.0;
+		ShuffleAllPlayerClasses();
+	}
+
+	return Plugin_Continue;
+}
+
+void PickRandomHotPotatoHolder()
+{
+	int pool[MAXPLAYERS + 1];
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsPlayerAlive(i) && !IsFakeClient(i))
+			pool[count++] = i;
+	}
+	if (count == 0)
+		return;
+
+	SetHotPotatoHolder(pool[GetRandomInt(0, count - 1)], 0);
+}
+
+void SetHotPotatoHolder(int newHolder, int oldHolder)
+{
+	if (oldHolder > 0 && IsClientInGame(oldHolder))
+		SetEntProp(oldHolder, Prop_Send, "m_bGlowEnabled", 0);
+
+	g_iHotPotatoUserId = GetClientUserId(newHolder);
+	g_fHotPotatoExplodeAt = GetGameTime() + 10.0;
+	SetEntProp(newHolder, Prop_Send, "m_bGlowEnabled", 1);
+
+	if (oldHolder > 0 && IsClientInGame(oldHolder))
+		PrintToChatAll("%s \x03%N\x01 passed the Hot Potato to \x03%N\x01!", CORE_TAG, oldHolder, newHolder);
+	else
+		PrintToChatAll("%s \x03%N\x01 now has the \x07FF5555Hot Potato\x01 (10s fuse)!", CORE_TAG, newHolder);
+}
+
+void ShuffleAllPlayerClasses()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsPlayerAlive(i))
+		{
+			TFClassType rnd = view_as<TFClassType>(GetRandomInt(1, 9));
+			TF2_SetPlayerClass(i, rnd, false, true);
+			TF2_RegeneratePlayer(i);
+		}
+	}
+	PrintToChatAll("%s \x07AA44FFClass-Swap!\x01 Everyone's class has been shuffled!", CORE_TAG);
 }
 
 bool CanRunSelfFunCommand(int client, bool allowCosmeticInRestricted = false, bool requireAlive = true)
@@ -2592,6 +3086,7 @@ public Action Command_Robot(int client, int args)
 			case TFClass_Spy:      strcopy(model, sizeof(model), "models/bots/spy/bot_spy.mdl");
 			default:               strcopy(model, sizeof(model), "models/bots/scout/bot_scout.mdl");
 		}
+		PrecacheModel(model, true);
 		SetVariantString(model);
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 1);

@@ -240,7 +240,7 @@ public void OnPluginEnd()
 
 void InitClientCache()
 {
-	for (int i = 1; i <= MaxClients; ++i)
+	for (int i = 1; i <= MAXPLAYERS; ++i)
 		Cache[i].Init(i);
 }
 
@@ -311,6 +311,7 @@ public void OnMapEnd()
 
 public void OnClientPutInServer(int client)
 {
+	Cache[client].Init(client);
 	g_hRollers.Reset(client);
 
 	if (g_hRollers.GetHud(client) == null)
@@ -1520,7 +1521,7 @@ void FormatRemoveReasonLog(char[] sBuffer, const int iBufferLen, const RTDRemove
 		return;
 
 	// `-1` to overwrite the closing bracket
-	Format(sBuffer[iWritten - 1], iBufferLen, ": %s)", sReason);
+	Format(sBuffer[iWritten - 1], iBufferLen - iWritten + 1, ": %s)", sReason);
 }
 
 Perk RemovePerk(const int client, const RTDRemoveReason reason=RTDRemove_WearOff, const char[] sReason="")

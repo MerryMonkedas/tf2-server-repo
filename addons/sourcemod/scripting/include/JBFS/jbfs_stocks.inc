@@ -817,6 +817,7 @@ stock void IssueWardenMute()
     CPrintToChatAll("%t %t","PluginTag","WardenMuteOn")
     for(int i=1;i<=MaxClients;i++)
     {
+        if (!IsClientInGame(i)) continue;
         if (adminimmune && CheckCommandAccess(i,"sm_awmute",2)) continue;
         if (i != JBFS.Warden && !JBFS.WardenMuted[i] && !BaseComm_IsClientMuted(i))
         {

@@ -188,7 +188,7 @@ public void OnDiscordPollComplete(Handle hRequest, bool bFailure, bool bRequestS
 	if (bFailure || !bRequestSuccessful || eStatusCode != k_EHTTPStatusCode200OK)
 	{
 		static float s_fLastPollErrLog = -999.0;
-		float now = GetGameTime();
+		float now = GetEngineTime();
 		if (now - s_fLastPollErrLog >= 60.0)
 		{
 			s_fLastPollErrLog = now;
@@ -401,7 +401,8 @@ void StartFastDLHeadRequest(const char[] url, bool isFallbackBsp)
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 10);
 	SteamWorks_SetHTTPRequestContextValue(req, isFallbackBsp ? 1 : 0);
 	SteamWorks_SetHTTPCallbacks(req, OnFastDLHeadComplete);
-	SteamWorks_SendHTTPRequest(req);
+	if (!SteamWorks_SendHTTPRequest(req))
+		delete req;
 }
 
 public void OnFastDLHeadComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode, any isFallbackBsp)
@@ -545,7 +546,8 @@ void SendRawDiscordJson(const char[] url, const char[] jsonBody)
 	SteamWorks_SetHTTPRequestRawPostBody(req, "application/json", jsonBody, strlen(jsonBody));
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
 	SteamWorks_SetHTTPCallbacks(req, OnDiscordPostComplete);
-	SteamWorks_SendHTTPRequest(req);
+	if (!SteamWorks_SendHTTPRequest(req))
+		delete req;
 }
 
 public void OnDiscordPostComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode)

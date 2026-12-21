@@ -58,8 +58,8 @@ public void OnPluginStart()
     cvarJBFS[RoundTime] = CreateConVar("sm_jbfs_roundtime","600","Time per round, in seconds",FCVAR_NOTIFY,true,120.0);
     cvarJBFS[WardayTime] = CreateConVar("sm_jbfs_wardaytime","300","Time per round on Warday, in seconds",FCVAR_NOTIFY,true,120.0);
     cvarJBFS[FreedayTime] = CreateConVar("sm_jbfs_freedaytime","300","Time per round on Freeday for all, in seconds",FCVAR_NOTIFY,true,120.0);
-    cvarJBFS[MicBalance] = CreateConVar("sm_jbfs_micblanace","1","Whether to check for guard mics when autobalancing.\nGuards without a mic are autobalanced first.\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.1,true,1.0)
-    cvarJBFS[MicWarden] = CreateConVar("sm_jbfs_micwarden","1","Whether to check for guard mics when assigning warden.\nGuards without a mic are not allowed to be warden.\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.1,true,1.0)
+    cvarJBFS[MicBalance] = CreateConVar("sm_jbfs_micblanace","1","Whether to check for guard mics when autobalancing.\nGuards without a mic are autobalanced first.\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0)
+    cvarJBFS[MicWarden] = CreateConVar("sm_jbfs_micwarden","1","Whether to check for guard mics when assigning warden.\nGuards without a mic are not allowed to be warden.\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0)
     cvarJBFS[FireVote] = CreateConVar("sm_jbfs_firevote","1","Enable the firing system, allowing prisoners to fire the warden by popular vote.\n0 = Disabled\n1 = Enabled",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[GuardFire] = CreateConVar("sm_jbfs_guardfire","1","If the firing system is enabled, allow guards to participate in fire votes\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[FireRatio] = CreateConVar("sm_jbfs_fireratio","0.7","Ratio of eligible players required to fire the Warden.\nIf guard firing is enabled, guards are included in the ratio.",FCVAR_NOTIFY,true,0.1,true,1.0)
@@ -71,8 +71,8 @@ public void OnPluginStart()
     cvarJBFS[ReplaceWeapon] = CreateConVar("sm_jbfs_replaceweapon","1","For warday/all banned weapons, should they be replaced with stock when removed?\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[RedBuild] = CreateConVar("sm_jbfs_buildred","0","Buildings that Red engineers can build (with ammo + PDA) on non-warday.\nBit counter\n0=None\n1=Dispenser\n2=Teleporter\n4=Sentry\nExample: 0 = Nothing, 3 = Teleporters and Dispensers, 6 = Teleporters and Sentries",FCVAR_NOTIFY,true,0.0,true,7.0);
     cvarJBFS[BlueBuild] = CreateConVar("sm_jbfs_buildblue","0","Buildings that Blue engineers can build (with ammo + PDA) on non-warday.\nBit counter\n0=None\n1=Dispenser\n2=Teleporter\n4=Sentry\nExample: 0 = Nothing, 3 = Teleporters and Dispensers, 6 = Teleporters and Sentries",FCVAR_NOTIFY,true,0.0,true,7.0);
-    cvarJBFS[RedBuildWarday] = CreateConVar("sm_jbfs_wardaybuildred","1","Can Red Engineers build all buildings on Warday?\n0 = No, use sm_jbfs_buildred build list\n1 = Yes",FCVAR_NOTIFY,true,0.1,true,1.0);
-    cvarJBFS[BlueBuildWarday] = CreateConVar("sm_jbfs_wardaybuildblue","1","Can Blue Engineers build all buildings on Warday?\n0 = No, use sm_jbfs_buildblue build list\n1 = Yes",FCVAR_NOTIFY,true,0.1,true,1.0);
+    cvarJBFS[RedBuildWarday] = CreateConVar("sm_jbfs_wardaybuildred","1","Can Red Engineers build all buildings on Warday?\n0 = No, use sm_jbfs_buildred build list\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
+    cvarJBFS[BlueBuildWarday] = CreateConVar("sm_jbfs_wardaybuildblue","1","Can Blue Engineers build all buildings on Warday?\n0 = No, use sm_jbfs_buildblue build list\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[DroppedWeapon] = CreateConVar("sm_jbfs_killdroppedweapons","1","Kill dropped weapons?\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[DroppedAmmo] = CreateConVar("sm_jbfs_killdroppedammo","1","Kill dropped ammo boxes?\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);
     cvarJBFS[PointServerCMD] = CreateConVar("sm_jbfs_killpointservercmd","1","Kill point_servercommand entities?\n0 = No\n1 = Yes",FCVAR_NOTIFY,true,0.0,true,1.0);

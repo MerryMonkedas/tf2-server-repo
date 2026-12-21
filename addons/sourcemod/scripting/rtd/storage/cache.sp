@@ -299,10 +299,13 @@ SharedCache Shared[MAXPLAYERS + 1];
 // should not be necessary but acts as extra failsafe in case an error happens elsewhere
 bool ValidatePerkTimerClient(const int client)
 {
-	if (IsClientInGame(client) && IsPlayerAlive(client))
+	if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsPlayerAlive(client))
 		return true;
 
-	LogError("Internal error: client \"%L\" is not in game or not alive", client);
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		LogError("Internal error: client \"%L\" is not alive", client);
+	else
+		LogError("Internal error: client index %d is not in game", client);
 	return false;
 }
 

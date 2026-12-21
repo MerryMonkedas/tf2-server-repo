@@ -385,7 +385,10 @@ public Action Huds_ClientDisplay(Handle hTimer, int iClient)
 		HudWeapon hudWeapon;
 		g_aHudWeapon[iClient].GetArray(i, hudWeapon);
 		if (!IsValidEntity(hudWeapon.iRef))
+		{
+			delete hudWeapon.aHudInfo;
 			g_aHudWeapon[iClient].Erase(i);
+		}
 	}
 	
 	switch (g_cvHuds.IntValue)

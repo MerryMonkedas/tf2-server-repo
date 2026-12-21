@@ -868,6 +868,12 @@ void SetupConVar(const char[] name, const char[] desiredValue)
 	ConVar convar = FindConVar(name);
 	if (convar)
 	{
+		if (g_ConVars.FindValue(convar, ConVarData::convar) != -1)
+		{
+			convar.SetString(desiredValue);
+			return;
+		}
+
 		ConVarData data;
 		data.convar = convar;
 		strcopy(data.desiredValue, sizeof(data.desiredValue), desiredValue);

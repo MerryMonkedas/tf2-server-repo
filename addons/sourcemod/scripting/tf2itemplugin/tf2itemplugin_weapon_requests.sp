@@ -11,6 +11,8 @@ void TF2ItemPlugin_RequestPaintKitData(const char[] url)
 {
 	// Create a new request handle.
 	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
+	if (req == null)
+		return;
 
 	// Configure the request.
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
@@ -18,10 +20,16 @@ void TF2ItemPlugin_RequestPaintKitData(const char[] url)
 
 	// Send the request.
 	bool sent = SteamWorks_SendHTTPRequest(req);
+	if (!sent)
+	{
+		delete req;
+		LogMessage("Paint kit data request failed.");
+		return;
+	}
 	SteamWorks_PrioritizeHTTPRequest(req);
 
 	// Print the request status.
-	LogMessage("Paint kit data request %s.", sent ? "sent" : "failed");
+	LogMessage("Paint kit data request sent.");
 }
 
 public void TF2ItemPlugin_RequestPaintKitData_Callback(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode, any data)

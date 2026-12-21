@@ -179,7 +179,7 @@ void CleanupClientPhysGun(int client)
 	{
 		if (IsClientInGame(client))
 		{
-			SDKUnhook(client, SDKHook_WeaponSwitch, BlockWeaponSwitch);
+			SDKUnhook(client, SDKHook_WeaponCanSwitchTo, BlockWeaponSwitch);
 			SetEntProp(client, Prop_Send, "m_iHideHUD", GetEntProp(client, Prop_Send, "m_iHideHUD") & ~HIDEHUD_WEAPONSELECTION);
 		}
 		g_bHookedWeaponSwitch[client] = false;
@@ -2038,7 +2038,9 @@ char[] GetEntityName(int entity)
 int GetPhysGunWorldModelSkin(int client)
 {
 	int weapon = GetPlayerWeaponSlot(client, WEAPON_SLOT);
-	return GetEntProp(weapon, Prop_Send, "m_nSkin");
+	if (weapon <= MaxClients || !IsValidEntity(weapon))
+		return 1;
+	return (GetEntProp(weapon, Prop_Send, "m_nSkin") == 0) ? 0 : 1;
 }
 
 int[] GetPhysGunColor(int client)

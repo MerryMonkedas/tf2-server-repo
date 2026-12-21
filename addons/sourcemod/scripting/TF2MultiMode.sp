@@ -837,6 +837,18 @@ public Action Timer_RestoreBotCheats(Handle timer)
 	return Plugin_Stop;
 }
 
+public void OnMapEnd()
+{
+	if (g_bBotCheatsPendingRestore)
+		Timer_RestoreBotCheats(null);
+}
+
+public void OnPluginEnd()
+{
+	if (g_bBotCheatsPendingRestore)
+		Timer_RestoreBotCheats(null);
+}
+
 public Action Command_KickBots(int client, int args)
 {
 	ServerCommand("tf_bot_quota 0");
@@ -1042,6 +1054,12 @@ void StartGamemodeVote()
 		return;
 	}
 
+	if (IsVoteInProgress())
+	{
+		delete candidates;
+		return;
+	}
+
 	g_bVoteInProgress = true;
 	Menu vote = new Menu(MenuHandler_Stage1Vote);
 	vote.SetTitle("Stage 1/2: Vote Next Gamemode");
@@ -1078,7 +1096,11 @@ void StartGamemodeVote()
 	}
 	delete candidates;
 
-	vote.DisplayVoteToAll(g_cvVoteDuration.IntValue);
+	if (!vote.DisplayVoteToAll(g_cvVoteDuration.IntValue))
+	{
+		delete vote;
+		g_bVoteInProgress = false;
+	}
 }
 
 public int MenuHandler_Stage1Vote(Menu menu, MenuAction action, int param1, int param2)
@@ -1109,6 +1131,11 @@ public int MenuHandler_Stage1Vote(Menu menu, MenuAction action, int param1, int 
 		}
 
 		g_iStage1WinningMode = StringToInt(info);
+		if (g_iStage1WinningMode < 0 || g_iStage1WinningMode >= g_Modes.Length)
+		{
+			g_bVoteInProgress = false;
+			return 0;
+		}
 
 		GamemodeInfo mode;
 		g_Modes.GetArray(g_iStage1WinningMode, mode, sizeof(mode));
@@ -1186,6 +1213,12 @@ void StartMapVoteForMode(int modeIdx)
 		mapIndices.Set(j, tmp);
 	}
 
+	if (IsVoteInProgress())
+	{
+		delete mapIndices;
+		return;
+	}
+
 	g_bVoteInProgress = true;
 	g_iStage1WinningMode = modeIdx;
 	Menu vote = new Menu(MenuHandler_Stage2Vote);
@@ -1210,7 +1243,11 @@ void StartMapVoteForMode(int modeIdx)
 	}
 	delete mapIndices;
 
-	vote.DisplayVoteToAll(g_cvVoteDuration.IntValue);
+	if (!vote.DisplayVoteToAll(g_cvVoteDuration.IntValue))
+	{
+		delete vote;
+		g_bVoteInProgress = false;
+	}
 }
 
 public int MenuHandler_Stage2Vote(Menu menu, MenuAction action, int param1, int param2)
@@ -1226,6 +1263,9 @@ public int MenuHandler_Stage2Vote(Menu menu, MenuAction action, int param1, int 
 			ExtendCurrentMap();
 			return 0;
 		}
+
+		if (g_iStage1WinningMode < 0 || g_iStage1WinningMode >= g_Modes.Length)
+			return 0;
 
 		GamemodeInfo mode;
 		g_Modes.GetArray(g_iStage1WinningMode, mode, sizeof(mode));

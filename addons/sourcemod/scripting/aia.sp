@@ -403,7 +403,7 @@ public void Core_OnLowPopChanged(bool active)
 
 	for (new i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !CheckCommandAccess(i, "sm_aia", ADMFLAG_SLAY))
+		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !CheckCommandAccess(i, "sm_aia_adminflag", ADMFLAG_SLAY, true))
 		{
 			g_bFlipAmmoOnly[i] = false;
 			g_bInfiniteAmmo[i] = false;

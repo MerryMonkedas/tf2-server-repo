@@ -9,6 +9,12 @@ DataPack g_searchData[MAXPLAYERS + 1];
  */
 public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -69,6 +75,12 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 public int PreferenceSaveMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -96,6 +108,12 @@ public int PreferenceSaveMenuHandler(Menu menu, MenuAction action, int client, i
 
 public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	switch (action)
 	{
 		case MenuAction_Select:
@@ -126,6 +144,12 @@ public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client,
  */
 public int WeaponMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponName[64], weaponStr[12], slotStr[2];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -248,6 +272,12 @@ public int WeaponMenuHandler(Menu menu, MenuAction action, int client, int param
  */
 public int KillstreakMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -327,6 +357,12 @@ public int KillstreakMenuHandler(Menu menu, MenuAction action, int client, int p
  */
 public int KillstreakOptionsMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64], optionStr[24];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -391,6 +427,12 @@ public int KillstreakOptionsMenuHandler(Menu menu, MenuAction action, int client
  */
 public int SpellsMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -459,6 +501,12 @@ public int SpellsMenuHandler(Menu menu, MenuAction action, int client, int param
  */
 public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -523,6 +571,12 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
  */
 public int WarPaintMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -557,10 +611,13 @@ public int WarPaintMenuHandler(Menu menu, MenuAction action, int client, int par
 				// Reset the War Paint to its default value.
 				TF2ItemPlugin_SetWarPaint(client, slot, -1);
 
-			if (StrEqual(option, "search"))
+			else if (StrEqual(option, "search"))
 			{
 				// Set the player as searching for a War Paint by name.
 				g_isSearchingForWarPaint[client] = true;
+
+				// Free any previous unfinished search DataPack.
+				delete g_searchData[client];
 
 				// Build a DataPack to transfer weapon & slot information to the search handler.
 				DataPack data					 = new DataPack();
@@ -572,7 +629,7 @@ public int WarPaintMenuHandler(Menu menu, MenuAction action, int client, int par
 
 				// Initiate a timer to timeout the user's search.
 				float timeOut		 = g_cvar_weapons_searchTimeout.FloatValue;
-				CreateTimer(timeOut, TF2ItemPlugin_WarPaintSearchTimeoutHandler, client, TIMER_FLAG_NO_MAPCHANGE);
+				CreateTimer(timeOut, TF2ItemPlugin_WarPaintSearchTimeoutHandler, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
 				// Print a message to the player's chat to inform them of the search.
 				CPrintToChat(client, "%s Enter the name of the War Paint you want to search for. You have %d second(s).", PLUGIN_CHATTAG, RoundToNearest(timeOut));
@@ -607,6 +664,12 @@ public int WarPaintMenuHandler(Menu menu, MenuAction action, int client, int par
 
 public int WarPaintWearMenuHandler(Menu menu, MenuAction action, int client, int param)
 {
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
 	// Obtain the hidden parameters' information.
 	char weaponStr[12], slotStr[2], weaponName[64];
 	menu.GetItem(0, weaponName, sizeof(weaponName));
@@ -710,21 +773,27 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 	// Clear the old DataPack.
 	delete g_searchData[client];
 
-	// Build and open the results menu with the result paints.
-	TF2ItemPlugin_Menus_WarPaintMenu_SearchResults(client, slot, weaponName, weapon, paints, lastInsertedPaintIndex + 1);
+	// Build and open the results menu with the result paints, then free temporary StringMaps.
+	TF2ItemPlugin_Menus_WarPaintMenu_SearchResults(client, slot, weaponName, weapon, paints, lastInsertedPaintIndex);
+	for (int i = 0; i < lastInsertedPaintIndex; i++)
+		delete paints[i];
 
 	return Plugin_Handled;
 }
 
-public Action TF2ItemPlugin_WarPaintSearchTimeoutHandler(Handle timer, int client)
+public Action TF2ItemPlugin_WarPaintSearchTimeoutHandler(Handle timer, int userId)
 {
-	if (!g_isSearchingForWarPaint[client]) return Plugin_Stop;
+	int client = GetClientOfUserId(userId);
+	if (client <= 0 || !g_isSearchingForWarPaint[client])
+		return Plugin_Stop;
 
-	// Reset the player's search status.
+	// Reset the player's search status and free DataPack.
 	g_isSearchingForWarPaint[client] = false;
+	delete g_searchData[client];
 
 	// Print a message to the player's chat to inform them of the timeout.
-	CPrintToChat(client, "%s Your War Paint search has timed out.", PLUGIN_CHATTAG);
+	if (IsClientInGame(client))
+		CPrintToChat(client, "%s Your War Paint search has timed out.", PLUGIN_CHATTAG);
 
 	return Plugin_Stop;
 }

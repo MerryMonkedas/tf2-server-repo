@@ -421,7 +421,9 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 		
 					if (StrContains(szClass, "prop_door_", false) == 0)
 					{
-						buttons &= IN_USE;
+						buttons |= IN_USE;
+						g_bIN_SCORE[client] = true;
+						return Plugin_Changed;
 					}
 					else if (StrEqual(szModel, "models/props_lab/teleplatform.mdl"))
 					{
@@ -1115,9 +1117,9 @@ public int Native_IsClientValid(Handle hPlugin, int iNumParams)
 	if(!IsClientInGame(iTarget)) return false;
 	
 	bool IsAlive, ReplyTarget;
-	if (iNumParams == 3)
+	if (iNumParams >= 3)
 		IsAlive = GetNativeCell(3);
-	if (iNumParams == 4)
+	if (iNumParams >= 4)
 		ReplyTarget = GetNativeCell(4);
 
 	if (IsAlive) 

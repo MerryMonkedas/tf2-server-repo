@@ -1735,8 +1735,8 @@ public Action Command_OpenableDoorProp(int client, int args)
 		Build_ClientAimOrigin(client, fOriginAim);
 		fOriginAim[2] += 50;
 		
-		if (!IsModelPrecached("modelsprops_c17/door01_left.mdl"))
-			PrecacheModel("modelsprops_c17/door01_left.mdl");
+		if (!IsModelPrecached("models/props_c17/door01_left.mdl"))
+			PrecacheModel("models/props_c17/door01_left.mdl");
 		
 		DispatchKeyValue(iDoor, "model", "models/props_c17/door01_left.mdl");
 		DispatchKeyValue(iDoor, "distance", "90");
@@ -1806,12 +1806,12 @@ public Action Command_Render(int client, int args)
 		return Plugin_Handled;
 	
 	if (Build_IsEntityOwner(client, iEntity)) {
-		char szRenderAlpha[20], szRenderFX[20], szColorRGB[20][3], szColors[128];
+		char szRenderAlpha[20], szRenderFX[20], szColorRGB[3][20], szColors[128];
 		GetCmdArg(1, szRenderAlpha, sizeof(szRenderAlpha));
 		GetCmdArg(2, szRenderFX, sizeof(szRenderFX));
-		GetCmdArg(3, szColorRGB[0], sizeof(szColorRGB));
-		GetCmdArg(4, szColorRGB[1], sizeof(szColorRGB));
-		GetCmdArg(5, szColorRGB[2], sizeof(szColorRGB));
+		GetCmdArg(3, szColorRGB[0], sizeof(szColorRGB[]));
+		GetCmdArg(4, szColorRGB[1], sizeof(szColorRGB[]));
+		GetCmdArg(5, szColorRGB[2], sizeof(szColorRGB[]));
 		
 		Format(szColors, sizeof(szColors), "%s %s %s", szColorRGB[0], szColorRGB[1], szColorRGB[2]);
 		if (StringToInt(szRenderAlpha) < 1)
@@ -1852,10 +1852,10 @@ public Action Command_Color(int client, int args)
 		return Plugin_Handled;
 	
 	if (Build_IsEntityOwner(client, iEntity)) {
-		char szColorRGB[20][3], szColors[33];
-		GetCmdArg(1, szColorRGB[0], sizeof(szColorRGB));
-		GetCmdArg(2, szColorRGB[1], sizeof(szColorRGB));
-		GetCmdArg(3, szColorRGB[2], sizeof(szColorRGB));
+		char szColorRGB[3][20], szColors[33];
+		GetCmdArg(1, szColorRGB[0], sizeof(szColorRGB[]));
+		GetCmdArg(2, szColorRGB[1], sizeof(szColorRGB[]));
+		GetCmdArg(3, szColorRGB[2], sizeof(szColorRGB[]));
 		
 		Format(szColors, sizeof(szColors), "%s %s %s", szColorRGB[0], szColorRGB[1], szColorRGB[2]);
 		DispatchKeyValue(iEntity, "rendermode", "5");

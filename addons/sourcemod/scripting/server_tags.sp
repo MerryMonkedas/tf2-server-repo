@@ -748,7 +748,11 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 		}
 		else if (StrEqual(info, "reset_all"))
 		{
+			bool wasAdminChecked = g_bAdminChecked[param1];
 			ResetClientDefaults(param1);
+			g_bAdminChecked[param1] = wasAdminChecked;
+			DestroyClientTrail(param1);
+			ApplyClientFootprint(param1);
 			SaveClientStyleCookies(param1);
 			PrintToChat(param1, "%s Reset all name, chat, and tag styles to Default.", TAGS_PREFIX);
 			DisplayMainMenu(param1);

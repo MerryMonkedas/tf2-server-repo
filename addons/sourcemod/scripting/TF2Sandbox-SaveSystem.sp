@@ -321,6 +321,15 @@ public void OnClientDisconnect(int client)
 	g_bDisableTips[client] = false;
 }
 
+public void OnMapEnd()
+{
+	g_SqlRunning = false;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_hCacheTimer[i] = INVALID_HANDLE;
+	}
+}
+
 public void OnPluginEnd()
 {
 	if (g_DB != INVALID_HANDLE)
@@ -1341,8 +1350,8 @@ void LoadFunction(int loader, int slot, char cFileName[255])
 	if (GetConVarInt(cviLoadMode) == 2)
 	{
 		Handle dp;
-		CreateDataTimer(0.05, Timer_LoadProps, dp);
-		WritePackCell(dp, loader);
+		CreateDataTimer(0.05, Timer_LoadProps, dp, TIMER_FLAG_NO_MAPCHANGE);
+		WritePackCell(dp, GetClientUserId(loader));
 		WritePackCell(dp, slot);
 		WritePackString(dp, cFileName);
 		WritePackCell(dp, 0);
@@ -1392,13 +1401,16 @@ void LoadFunction(int loader, int slot, char cFileName[255])
 public Action Timer_LoadProps(Handle timer, Handle dp)
 {
 	ResetPack(dp);
-	int loader = ReadPackCell(dp);
+	int loader = GetClientOfUserId(ReadPackCell(dp));
 	int slot = ReadPackCell(dp);
 	char cFileName[255];
 	ReadPackString(dp, cFileName, sizeof(cFileName));
 	int Fileline = ReadPackCell(dp);
 	int g_iCountEntity = ReadPackCell(dp);
 	int g_iCountLoop = ReadPackCell(dp);
+
+	if (!IsValidClient(loader))
+		return Plugin_Stop;
 	
 	if (FileExists(cFileName))
 	{
@@ -1442,8 +1454,8 @@ public Action Timer_LoadProps(Handle timer, Handle dp)
 			else
 			{
 				Handle nextDp;
-				CreateDataTimer(GetConVarFloat(cviLoadSec), Timer_LoadProps, nextDp);
-				WritePackCell(nextDp, loader);
+				CreateDataTimer(GetConVarFloat(cviLoadSec), Timer_LoadProps, nextDp, TIMER_FLAG_NO_MAPCHANGE);
+				WritePackCell(nextDp, GetClientUserId(loader));
 				WritePackCell(nextDp, slot);
 				WritePackString(nextDp, cFileName);
 				WritePackCell(nextDp, Fileline);

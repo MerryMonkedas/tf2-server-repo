@@ -767,7 +767,7 @@ bool CanUseSelfResize(int client)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return false;
 
-	if (CheckCommandAccess(client, "sm_resizeme", SELF_ADMIN_FLAG))
+	if (CheckCommandAccess(client, "sm_resizeme", SELF_ADMIN_FLAG, true))
 		return true;
 
 	#if defined _server_core_included
@@ -786,7 +786,7 @@ public void Core_OnLowPopChanged(bool active)
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (!IsValidTarget(i) || CheckCommandAccess(i, "sm_resizeme", SELF_ADMIN_FLAG))
+		if (!IsValidTarget(i) || CheckCommandAccess(i, "sm_resizeme", SELF_ADMIN_FLAG, true))
 			continue;
 
 		for (int type = 0; type < view_as<int>(ResizeTypes); type++)
@@ -1195,6 +1195,13 @@ public void OnClientDisconnect_Post(int client)
 public void OnMapEnd()
 {
 	DestroyMenus();
+	for (int i = 0; i < view_as<int>(ResizeTypes); i++)
+	{
+		for (int j = 0; j <= MAXPLAYERS; j++)
+		{
+			g_hClientTimer[i][j] = null;
+		}
+	}
 }
 
 public void OnPluginEnd()
