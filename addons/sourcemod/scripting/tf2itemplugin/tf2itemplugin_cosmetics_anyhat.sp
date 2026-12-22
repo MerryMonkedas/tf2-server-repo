@@ -308,24 +308,47 @@ void AnyHat_ApplyClientHats(int client)
 			stockWearables[s] = -1;
 		}
 
-		int wearable = AnyHat_SpawnWearable(client, defIndex);
+		int wearable = AnyHat_SpawnWearable(client, cls, s, defIndex);
 		if (wearable != -1)
 			g_iAnyHatEntRef[client][s] = EntIndexToEntRef(wearable);
 	}
 }
 
-int AnyHat_SpawnWearable(int client, int defIndex)
+int AnyHat_SpawnWearable(int client, int cls, int slot, int defIndex)
 {
-	int wearable = CreateEntityByName("tf_wearable");
-	if (wearable == -1)
+	Handle hItem = TF2Items_CreateItem(OVERRIDE_ALL | FORCE_GENERATION);
+	if (hItem == null)
 		return -1;
 
-	SetEntProp(wearable, Prop_Send, "m_iItemDefinitionIndex", defIndex);
-	SetEntProp(wearable, Prop_Send, "m_bInitialized", 1);
-	SetEntProp(wearable, Prop_Send, "m_iEntityLevel", 50);
-	SetEntProp(wearable, Prop_Send, "m_iEntityQuality", 6);
-	SetEntProp(wearable, Prop_Send, "m_bValidatedAttachedEntity", 1);
-	DispatchSpawn(wearable);
+	TF2Items_SetClassname(hItem, "tf_wearable");
+	TF2Items_SetItemIndex(hItem, defIndex);
+	TF2Items_SetLevel(hItem, 50);
+
+	bool hasOverride = (slot >= 0 && slot < MAX_COSMETICS && g_inventories[client][cls][slot].isActiveOverride);
+	bool hasUnusual  = (hasOverride && g_inventories[client][cls][slot].unusualEffect != -1);
+	TF2Items_SetQuality(hItem, hasUnusual ? 5 : 6);
+
+	if (hasOverride)
+	{
+		TF2Items_SetNumAttributes(hItem, 7);
+		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(client, slot, hItem);
+		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotPaint(client, slot, hItem);
+		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenSpellPaint(client, slot, hItem);
+		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenOptions(client, slot, hItem);
+	}
+	else
+	{
+		TF2Items_SetNumAttributes(hItem, 0);
+	}
+
+	int wearable = TF2Items_GiveNamedItem(client, hItem);
+	delete hItem;
+
+	if (wearable == -1 || !IsValidEntity(wearable))
+		return -1;
+
+	if (HasEntProp(wearable, Prop_Send, "m_bValidatedAttachedEntity"))
+		SetEntProp(wearable, Prop_Send, "m_bValidatedAttachedEntity", 1);
 
 	SDKCall(g_hEquipWearable, client, wearable);
 	return wearable;
@@ -343,6 +366,8 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex)
 		return;
 
 	g_iAnyHatDef[client][cls][slot] = defIndex;
+	if (defIndex > 0)
+		g_inventories[client][cls][slot].itemDefIndex = defIndex;
 	AnyHat_SaveClassCookie(client, cls);
 	AnyHat_ApplyClientHats(client);
 
