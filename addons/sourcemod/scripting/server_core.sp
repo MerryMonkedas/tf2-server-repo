@@ -236,6 +236,9 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_tpdeny", Command_TPDeny, "Deny a pending teleport request");
 	RegConsoleCmd("sm_kart", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
 	RegConsoleCmd("sm_bumpercar", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
+	RegConsoleCmd("sm_discord", Command_OpenDiscord, "Open the community Discord invite in-game");
+	RegConsoleCmd("sm_steam", Command_OpenSteamGroup, "Open the community Steam Group in-game");
+	RegConsoleCmd("sm_group", Command_OpenSteamGroup, "Open the community Steam Group in-game");
 	RegAdminCmd("sm_event", Command_MiniEvent, ADMFLAG_GENERIC, "Start or stop a 60s mini-event: sm_event <lowgrav|hotpotato|classswap|stop>");
 
 	g_hCookieSpeedo = RegClientCookie("sm_core_speedo", "Toggle ServerCore speedometer HUD", CookieAccess_Protected);
@@ -2038,6 +2041,8 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
 	{ "regular", "!healprop / !gnome",   "Deploy a portable Healing Beacon (+6 HP/s aura for 30s).",      "!healprop",                 "!healprop",               "sm_healprop" },
 	{ "regular", "!jukebox",             "Spawn an interactive TF2 Soundtrack Jukebox prop.",             "!jukebox",                  "!jukebox",                "sm_jukebox" },
+	{ "regular", "!discord",             "Open our community Discord invite directly in-game.",           "!discord",                  "!discord",                "sm_discord" },
+	{ "regular", "!steam / !group",      "Open our community Steam Group page directly in-game.",         "!steam",                    "!steam",                  "sm_steam" },
 	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
 
 	// VIP Commands
@@ -2245,6 +2250,28 @@ public int MenuHandler_HelpDetail(Menu menu, MenuAction action, int param1, int 
 	return 0;
 }
 
+public Action Command_OpenDiscord(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	ShowMOTDPanel(client, "Monkedas Community Discord", "https://discord.gg/tT9f7BgNyv", MOTDPANEL_TYPE_URL);
+	PrintToChat(client, "\x075865F2[Discord]\x01 Opening Discord... (Link also printed to console: \x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
+	PrintToConsole(client, "[Discord] https://discord.gg/tT9f7BgNyv");
+	return Plugin_Handled;
+}
+
+public Action Command_OpenSteamGroup(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	ShowMOTDPanel(client, "Monkedas Steam Group", "https://steamcommunity.com/groups/MonkedasMultiMode", MOTDPANEL_TYPE_URL);
+	PrintToChat(client, "\x0766C0F4[Steam Group]\x01 Opening Steam Group... (Link also printed to console: \x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
+	PrintToConsole(client, "[Steam Group] https://steamcommunity.com/groups/MonkedasMultiMode");
+	return Plugin_Handled;
+}
+
 public Action Timer_ServerAdverts(Handle timer)
 {
 	if (g_cvAdvertInterval == null || g_cvAdvertInterval.FloatValue <= 0.0)
@@ -2256,11 +2283,11 @@ public Action Timer_ServerAdverts(Handle timer)
 	switch (g_iAdvertIndex % 3)
 	{
 		case 0:
-			PrintToChatAll("\x075865F2[Discord]\x01 Join our community Discord: \x0700D4FFhttps://discord.gg/tT9f7BgNyv");
+			PrintToChatAll("\x075865F2[Discord]\x01 Join our community Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
 		case 1:
-			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group: \x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode");
+			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group! Type \x03!steam\x01 to open it (\x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
 		case 2:
-			PrintToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01.");
+			PrintToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01 (\x03!discord\x01).");
 	}
 	g_iAdvertIndex = (g_iAdvertIndex + 1) % 3;
 	return Plugin_Continue;
