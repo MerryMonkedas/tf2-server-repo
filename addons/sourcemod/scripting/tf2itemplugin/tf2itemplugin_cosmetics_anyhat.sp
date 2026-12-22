@@ -1,0 +1,447 @@
+// =========================================================================
+// Any-Hat Equipper + Search-by-Name (integrated into /hats & /givehat)
+// =========================================================================
+
+#define MAX_ANYHAT_SLOTS 3
+
+enum struct AnyHatInfo
+{
+	int defIndex;
+	int classMask;
+	char name[64];
+}
+
+ArrayList g_aAnyHatCatalog = null;
+Handle g_hEquipWearable = null;
+
+int g_iAnyHatDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
+int g_iAnyHatEntRef[MAXPLAYERS + 1][MAX_ANYHAT_SLOTS];
+
+bool g_bSearchingAnyHat[MAXPLAYERS + 1];
+int g_iSearchingAnyHatSlot[MAXPLAYERS + 1];
+
+void AnyHat_OnPluginStart()
+{
+	g_hEquipWearable = AnyHat_LoadEquipWearableSDK();
+
+	RegConsoleCmd("sm_givehat", Command_GiveHat, "Search and equip any TF2 cosmetic by name: !givehat <name>");
+	HookEvent("post_inventory_application", Event_AnyHatPostInventory, EventHookMode_Post);
+
+	for (int i = 1; i <= MAXPLAYERS; i++)
+	{
+		AnyHat_ResetClient(i);
+	}
+}
+
+Handle AnyHat_LoadEquipWearableSDK()
+{
+	static const char gamedataFiles[][] = { "randomizer", "tf2items.randomizer", "microtf2" };
+	static const char offsetNames[][]   = { "CBasePlayer::EquipWearable", "CTFPlayer::EquipWearable", "CBasePlayer::EquipWearable" };
+
+	for (int i = 0; i < sizeof(gamedataFiles); i++)
+	{
+		GameData gd = new GameData(gamedataFiles[i]);
+		if (gd == null)
+			continue;
+
+		StartPrepSDKCall(SDKCall_Player);
+		if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, offsetNames[i]))
+		{
+			PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+			Handle call = EndPrepSDKCall();
+			delete gd;
+			if (call != null)
+				return call;
+		}
+		else
+		{
+			delete gd;
+		}
+	}
+
+	LogError("[Cosmetics] Failed to load EquipWearable SDKCall from gamedata!");
+	return null;
+}
+
+void AnyHat_ResetClient(int client)
+{
+	if (client <= 0 || client > MAXPLAYERS)
+		return;
+
+	g_bSearchingAnyHat[client] = false;
+	g_iSearchingAnyHatSlot[client] = 0;
+
+	AnyHat_RemoveSpawnedWearables(client);
+
+	for (int c = 0; c <= MAX_CLASSES; c++)
+	{
+		for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+		{
+			g_iAnyHatDef[client][c][s] = -1;
+		}
+	}
+}
+
+void AnyHat_RemoveSpawnedWearables(int client)
+{
+	if (client <= 0 || client > MAXPLAYERS)
+		return;
+
+	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+	{
+		int ref = g_iAnyHatEntRef[client][s];
+		if (ref != 0 && ref != INVALID_ENT_REFERENCE)
+		{
+			int ent = EntRefToEntIndex(ref);
+			if (ent > MaxClients && IsValidEntity(ent))
+				AcceptEntityInput(ent, "Kill");
+		}
+		g_iAnyHatEntRef[client][s] = INVALID_ENT_REFERENCE;
+	}
+}
+
+void AnyHat_EnsureCatalogBuilt()
+{
+	if (g_aAnyHatCatalog != null && g_aAnyHatCatalog.Length > 0)
+		return;
+
+	delete g_aAnyHatCatalog;
+	g_aAnyHatCatalog = new ArrayList(sizeof(AnyHatInfo));
+
+	ArrayList allItems = TF2Econ_GetItemList();
+	if (allItems == null)
+		return;
+
+	char clsName[64], itemName[64];
+	int len = allItems.Length;
+	for (int i = 0; i < len; i++)
+	{
+		int defIndex = allItems.Get(i);
+		if (defIndex <= 0 || TF2ItemPlugin_IsCosmeticWearableWeapon(defIndex))
+			continue;
+
+		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
+			continue;
+		if (!StrEqual(clsName, "tf_wearable", false))
+			continue;
+
+		int classMask = 0;
+		for (int c = 1; c <= 9; c++)
+		{
+			int slot = TF2Econ_GetItemLoadoutSlot(defIndex, view_as<TFClassType>(c));
+			// Cosmetic slots in TF2 schema: head (7), misc (8 / 10)
+			if (slot == 7 || slot == 8 || slot == 10)
+				classMask |= (1 << c);
+		}
+		if (classMask == 0)
+			continue;
+
+		if (!TF2Econ_GetItemName(defIndex, itemName, sizeof(itemName)) || itemName[0] == '\0')
+			continue;
+
+		AnyHatInfo info;
+		info.defIndex = defIndex;
+		info.classMask = classMask;
+		strcopy(info.name, sizeof(info.name), itemName);
+		g_aAnyHatCatalog.PushArray(info);
+	}
+	delete allItems;
+
+	g_aAnyHatCatalog.SortCustom(SortAnyHatCatalog);
+}
+
+public int SortAnyHatCatalog(int idx1, int idx2, Handle array, Handle hndl)
+{
+	ArrayList list = view_as<ArrayList>(array);
+	AnyHatInfo a, b;
+	list.GetArray(idx1, a);
+	list.GetArray(idx2, b);
+	return strcmp(a.name, b.name, false);
+}
+
+public void Event_AnyHatPostInventory(Event event, const char[] name, bool dontBroadcast)
+{
+	int userId = event.GetInt("userid");
+	RequestFrame(Frame_ApplyAnyHats, userId);
+}
+
+public void Frame_ApplyAnyHats(int userId)
+{
+	int client = GetClientOfUserId(userId);
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	AnyHat_ApplyClientHats(client);
+}
+
+void AnyHat_ApplyClientHats(int client)
+{
+	AnyHat_RemoveSpawnedWearables(client);
+
+	if (g_bCosmeticsModeBlocked || g_hEquipWearable == null)
+		return;
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	int cls = TF2_GetPlayerClassInt(client);
+	if (cls < 1 || cls > MAX_CLASSES)
+		return;
+
+	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+	{
+		int defIndex = g_iAnyHatDef[client][cls][s];
+		if (defIndex <= 0)
+			continue;
+
+		int wearable = AnyHat_SpawnWearable(client, defIndex);
+		if (wearable != -1)
+			g_iAnyHatEntRef[client][s] = EntIndexToEntRef(wearable);
+	}
+}
+
+int AnyHat_SpawnWearable(int client, int defIndex)
+{
+	int wearable = CreateEntityByName("tf_wearable");
+	if (wearable == -1)
+		return -1;
+
+	SetEntProp(wearable, Prop_Send, "m_iItemDefinitionIndex", defIndex);
+	SetEntProp(wearable, Prop_Send, "m_bInitialized", 1);
+	SetEntProp(wearable, Prop_Send, "m_iEntityLevel", 50);
+	SetEntProp(wearable, Prop_Send, "m_iEntityQuality", 6);
+	SetEntProp(wearable, Prop_Send, "m_bValidatedAttachedEntity", 1);
+	DispatchSpawn(wearable);
+
+	SDKCall(g_hEquipWearable, client, wearable);
+	return wearable;
+}
+
+void AnyHat_SetSlotHat(int client, int slot, int defIndex)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return;
+	if (slot < 0 || slot >= MAX_ANYHAT_SLOTS)
+		return;
+
+	int cls = TF2_GetPlayerClassInt(client);
+	if (cls < 1 || cls > MAX_CLASSES)
+		return;
+
+	g_iAnyHatDef[client][cls][slot] = defIndex;
+	AnyHat_ApplyClientHats(client);
+
+	if (defIndex <= 0)
+	{
+		CPrintToChat(client, "%s Cleared Hat Slot %d.", PLUGIN_CHATTAG, slot + 1);
+	}
+	else
+	{
+		char hatName[64];
+		TF2Econ_GetItemName(defIndex, hatName, sizeof(hatName));
+		CPrintToChat(client, "%s Equipped \x03%s\x01 in Hat Slot %d!", PLUGIN_CHATTAG, hatName, slot + 1);
+	}
+}
+
+// =========================================================================
+// Hat Browser & Search Menus (integrated into /hats)
+// =========================================================================
+
+void AnyHat_DisplayPickerMenu(int client, int slot)
+{
+	AnyHat_EnsureCatalogBuilt();
+
+	int cls = TF2_GetPlayerClassInt(client);
+	char className[32];
+	TF2ItemPlugin_GetTFClassName(view_as<TFClassType>(cls), className, sizeof(className));
+
+	Menu menu = new Menu(Handler_AnyHatPicker);
+	menu.SetTitle("Equip Any Hat — %s (Slot %d)", className, slot + 1);
+
+	char slotStr[8];
+	IntToString(slot, slotStr, sizeof(slotStr));
+	menu.AddItem(slotStr, "slotId", ITEMDRAW_IGNORE);
+
+	menu.AddItem("search", "[Search Hat by Name...]");
+	menu.AddItem("clear",  "[Clear / Remove Slot Hat]");
+
+	int bit = (1 << cls);
+	int total = (g_aAnyHatCatalog != null) ? g_aAnyHatCatalog.Length : 0;
+	for (int i = 0; i < total; i++)
+	{
+		AnyHatInfo info;
+		g_aAnyHatCatalog.GetArray(i, info);
+		if (!(info.classMask & bit))
+			continue;
+
+		char defStr[12];
+		IntToString(info.defIndex, defStr, sizeof(defStr));
+		menu.AddItem(defStr, info.name);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, 45);
+}
+
+public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int param)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
+	char slotStr[8];
+	menu.GetItem(0, slotStr, sizeof(slotStr));
+	int slot = StringToInt(slotStr);
+
+	if (action == MenuAction_Cancel && param == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			TF2ItemPlugin_Menus_MainMenu(client);
+		return 0;
+	}
+
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char option[16];
+	menu.GetItem(param, option, sizeof(option));
+
+	if (StrEqual(option, "search"))
+	{
+		g_bSearchingAnyHat[client] = true;
+		g_iSearchingAnyHatSlot[client] = slot;
+		float timeout = g_cvar_cosmetics_searchTimeout.FloatValue;
+		CreateTimer(timeout, Timer_AnyHatSearchTimeout, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+		CPrintToChat(client, "%s Type part of a hat's name in chat (e.g. \x03backwards\x01) — you have %d second(s).", PLUGIN_CHATTAG, RoundToNearest(timeout));
+		return 0;
+	}
+
+	if (StrEqual(option, "clear"))
+	{
+		AnyHat_SetSlotHat(client, slot, -1);
+		TF2ItemPlugin_Menus_MainMenu(client);
+		return 0;
+	}
+
+	int defIndex = StringToInt(option);
+	if (defIndex > 0)
+	{
+		AnyHat_SetSlotHat(client, slot, defIndex);
+		TF2ItemPlugin_Menus_MainMenu(client);
+	}
+	return 0;
+}
+
+public Action Timer_AnyHatSearchTimeout(Handle timer, int userId)
+{
+	int client = GetClientOfUserId(userId);
+	if (client <= 0 || !g_bSearchingAnyHat[client])
+		return Plugin_Stop;
+
+	g_bSearchingAnyHat[client] = false;
+	if (IsClientInGame(client))
+		CPrintToChat(client, "%s Your hat search has timed out.", PLUGIN_CHATTAG);
+	return Plugin_Stop;
+}
+
+void AnyHat_RunSearch(int client, int slot, const char[] query)
+{
+	AnyHat_EnsureCatalogBuilt();
+
+	int cls = TF2_GetPlayerClassInt(client);
+	int bit = (1 << cls);
+
+	int firstMatchDef = -1;
+	int matchCount = 0;
+
+	Menu results = new Menu(Handler_AnyHatPicker);
+	results.SetTitle("Hat Search: \"%s\" (Slot %d)", query, slot + 1);
+
+	char slotStr[8];
+	IntToString(slot, slotStr, sizeof(slotStr));
+	results.AddItem(slotStr, "slotId", ITEMDRAW_IGNORE);
+
+	int total = (g_aAnyHatCatalog != null) ? g_aAnyHatCatalog.Length : 0;
+	for (int i = 0; i < total; i++)
+	{
+		AnyHatInfo info;
+		g_aAnyHatCatalog.GetArray(i, info);
+		if (!(info.classMask & bit))
+			continue;
+
+		if (StrContains(info.name, query, false) != -1)
+		{
+			if (matchCount == 0)
+				firstMatchDef = info.defIndex;
+			matchCount++;
+
+			char defStr[12];
+			IntToString(info.defIndex, defStr, sizeof(defStr));
+			results.AddItem(defStr, info.name);
+		}
+	}
+
+	if (matchCount == 0)
+	{
+		delete results;
+		CPrintToChat(client, "%s No hats matching \"\x03%s\x01\" were found for your current class.", PLUGIN_CHATTAG, query);
+		AnyHat_DisplayPickerMenu(client, slot);
+		return;
+	}
+
+	// Single match? Equip immediately! (e.g. typing "backwards" -> Backwards Ballcap)
+	if (matchCount == 1)
+	{
+		delete results;
+		AnyHat_SetSlotHat(client, slot, firstMatchDef);
+		return;
+	}
+
+	results.ExitBackButton = true;
+	results.Display(client, 30);
+}
+
+public Action Command_GiveHat(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Handled;
+
+	if (g_bCosmeticsModeBlocked)
+	{
+		CPrintToChat(client, "%s Cosmetic customization is disabled in this gamemode.", PLUGIN_CHATTAG);
+		return Plugin_Handled;
+	}
+
+	int cls = TF2_GetPlayerClassInt(client);
+	// Pick first free slot, or slot 0 if all 3 are filled
+	int targetSlot = 0;
+	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+	{
+		if (g_iAnyHatDef[client][cls][s] <= 0)
+		{
+			targetSlot = s;
+			break;
+		}
+	}
+
+	if (args < 1)
+	{
+		AnyHat_DisplayPickerMenu(client, targetSlot);
+		return Plugin_Handled;
+	}
+
+	char query[64];
+	GetCmdArgString(query, sizeof(query));
+	TrimString(query);
+	StripQuotes(query);
+
+	if (query[0] == '\0')
+	{
+		AnyHat_DisplayPickerMenu(client, targetSlot);
+		return Plugin_Handled;
+	}
+
+	AnyHat_RunSearch(client, targetSlot, query);
+	return Plugin_Handled;
+}

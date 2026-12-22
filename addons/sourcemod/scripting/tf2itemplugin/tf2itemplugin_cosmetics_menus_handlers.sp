@@ -59,6 +59,14 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			char option[12];
 			menu.GetItem(param, option, sizeof(option));
 
+			// First handle Any-Hat Equipper slot selections.
+			if (StrContains(option, "anyhat_") == 0)
+			{
+				int hatSlot = StringToInt(option[7]);
+				AnyHat_DisplayPickerMenu(client, hatSlot);
+				return 0;
+			}
+
 			// First handle preset options.
 
 			if (StrEqual(option, "load"))
@@ -102,12 +110,17 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			// Convert the option to an integer (cosmetic entity index).
 			int	 cosmetic		= StringToInt(option);
 
+			// Adjust slot index past the 3 Any-Hat slot items at the top of the menu.
+			int  cosmeticSlot   = (param >= 3) ? (param - 3) : param;
+			if (cosmeticSlot >= MAX_COSMETICS)
+				cosmeticSlot = MAX_COSMETICS - 1;
+
 			// Perform an integrity check.
-			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, param, cosmetic);
+			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, cosmeticSlot, cosmetic);
 			if (!integrityCheck) return 0;
 
 			// Render the cosmetic menu.
-			TF2ItemPlugin_Menus_CosmeticMenu(client, param, cosmetic);
+			TF2ItemPlugin_Menus_CosmeticMenu(client, cosmeticSlot, cosmetic);
 		}
 	}
 
@@ -715,6 +728,18 @@ public int HalloweenFootprintsMenuHandler(Menu menu, MenuAction action, int clie
 
 public Action OnClientSayCommand(int client, const char[] command, const char[] query)
 {
+	// Handle Any-Hat chat search first.
+	if (g_bSearchingAnyHat[client])
+	{
+		g_bSearchingAnyHat[client] = false;
+		char cleanQuery[64];
+		strcopy(cleanQuery, sizeof(cleanQuery), query);
+		TrimString(cleanQuery);
+		StripQuotes(cleanQuery);
+		AnyHat_RunSearch(client, g_iSearchingAnyHatSlot[client], cleanQuery);
+		return Plugin_Handled;
+	}
+
 	// Ignore non-searching players.
 	if (!g_isSearchingForUnusual[client]) return Plugin_Continue;
 

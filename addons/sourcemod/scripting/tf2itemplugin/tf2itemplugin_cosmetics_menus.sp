@@ -47,6 +47,25 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	// Set the title of the menu.
 	mainMenu.SetTitle("Cosmetics / %s", className);
 
+	// Any-Hat Equipper slots (equip or search ANY TF2 cosmetic for your class)
+	for (int s = 0; s < 3; s++)
+	{
+		char slotKey[16], slotLabel[96];
+		FormatEx(slotKey, sizeof(slotKey), "anyhat_%d", s);
+		int eqDef = g_iAnyHatDef[client][class][s];
+		if (eqDef > 0)
+		{
+			char hName[64];
+			TF2Econ_GetItemName(eqDef, hName, sizeof(hName));
+			FormatEx(slotLabel, sizeof(slotLabel), "Equip Hat Slot %d: %s", s + 1, hName);
+		}
+		else
+		{
+			FormatEx(slotLabel, sizeof(slotLabel), "Equip Hat Slot %d: [Browse / Search...]", s + 1);
+		}
+		mainMenu.AddItem(slotKey, slotLabel);
+	}
+
 	// Begin iterating over the user's `tf_wearable` entities.
 	int cosmetic = -1, cosmeticAmount = 0;
 	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1)

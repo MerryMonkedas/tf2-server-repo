@@ -2347,7 +2347,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!footprints",          "Equip Halloween spell footprints.",                             "!footprints",               "!footprints",             "sm_footprints" },
 	{ "regular", "!pitch / !voicepitch", "Change your character voice pitch (25-255, 100 = normal).",     "!pitch [25-255|reset]",     "!pitch 150",              "sm_pitch" },
 	{ "regular", "!model / !models",     "Swap to robot, giant, boss, or alternate class models.",        "!models",                   "!models",                 "sm_models" },
-	{ "regular", "!hats / !cosmetics",   "Customize equipped cosmetics (Unusuals, Paints, Spells).",      "!hats",                     "!hats",                   "sm_hats" },
+	{ "regular", "!hats / !givehat",     "Equip/search any TF2 hat & customize Unusuals/Paints/Spells.",  "!givehat [name] or !hats",  "!givehat backwards",      "sm_hats" },
 	{ "regular", "!weapons / !wep",      "Customize weapons (War Paints, Australium, Killstreaks).",      "!weapons",                  "!weapons",                "sm_weapons" },
 	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
 	{ "regular", "!tp",                  "Switch camera to Thirdperson view.",                            "!tp",                       "!tp",                     "sm_tp" },

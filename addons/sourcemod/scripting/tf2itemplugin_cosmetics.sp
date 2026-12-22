@@ -10,11 +10,12 @@ bool g_bCosmeticsModeBlocked = false;
 #include "tf2itemplugin/tf2itemplugin_cosmetics_requests.sp"
 #include "tf2itemplugin/tf2itemplugin_cosmetics_sqlite.sp"
 #include "tf2itemplugin/tf2itemplugin_cosmetics_menus.sp"
+#include "tf2itemplugin/tf2itemplugin_cosmetics_anyhat.sp"
 
 #pragma semicolon 1
 #pragma newdecls required
 
-#define PLUGIN_VERSION "4.0.3"
+#define PLUGIN_VERSION "4.1.0"
 #define DEBUG          false
 
 public Plugin myinfo =
@@ -131,6 +132,14 @@ public void OnPluginStart()
 
     // Connect to the SQlite database.
     Database.Connect(TF2ItemPlugin_SQL_ConnectToDatabase, "tf2itemplugins_db");
+
+    // Initialize Any-Hat Equipper + Search.
+    AnyHat_OnPluginStart();
+}
+
+public void OnClientDisconnect(int client)
+{
+    AnyHat_ResetClient(client);
 }
 
 public void OnAllPluginsLoaded()
@@ -153,8 +162,17 @@ void UpdateCosmeticsModeBlock(const char[] mode)
     g_bCosmeticsModeBlocked = (
         StrEqual(mode, "prophunt", false) ||
         StrEqual(mode, "deathrun", false) ||
-        StrEqual(mode, "vsh", false)
+        StrEqual(mode, "vsh", false) ||
+        StrEqual(mode, "zi", false) ||
+        StrEqual(mode, "microtf2", false) ||
+        StrEqual(mode, "smashbros", false) ||
+        StrEqual(mode, "bowling", false)
     );
+    if (g_bCosmeticsModeBlocked)
+    {
+        for (int i = 1; i <= MaxClients; i++)
+            AnyHat_RemoveSpawnedWearables(i);
+    }
 }
 
 public void OnClientAuthorized(int client, const char[] auth)
