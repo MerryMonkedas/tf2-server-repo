@@ -121,13 +121,22 @@ public Action Timer_PollSyncStatus(Handle timer)
 		return Plugin_Continue;
 	}
 
-	// 2. Fallback when host script doesn't write fastdl-sync.status: watch trigger file consumption
+	// 2. When host script consumes trigger file, note that the job has STARTED (not finished!)
 	if (!FileExists(TRIGGER_FILE))
 	{
 		if (!g_bSawTriggerRemoved)
 		{
 			g_bSawTriggerRemoved = true;
-			FinishSyncMonitor("Host consumed trigger and completed FastDL sync.", elapsed);
+			PrintToServer("[FastDL] Host picked up sync trigger (running in background)...");
+			int req = (g_iRequesterUserId > 0) ? GetClientOfUserId(g_iRequesterUserId) : 0;
+			if (req > 0 && IsClientInGame(req))
+				PrintToChat(req, "\x04[FastDL]\x01 Host picked up sync trigger — compressing/syncing in background.");
+		}
+		else if (elapsed >= 20.0)
+		{
+			// Host script isn't writing fastdl-sync.status; stop polling silently without a false 'Complete' alert
+			PrintToServer("[FastDL] Sync running on host (check /var/log/sync-fastdl.log for live progress).");
+			g_hPollTimer = null;
 			return Plugin_Stop;
 		}
 	}
