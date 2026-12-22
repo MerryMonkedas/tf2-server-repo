@@ -5,6 +5,7 @@
 #define REQUIRE_PLUGIN
 
 bool g_bCosmeticsModeBlocked = false;
+bool g_bCosmeticPrefsLoaded[MAXPLAYERS + 1];
 
 #include "tf2itemplugin/tf2itemplugin_base.sp"
 #include "tf2itemplugin/tf2itemplugin_cosmetics_base.sp"
@@ -141,6 +142,14 @@ public void OnPluginStart()
 
 public void OnClientDisconnect(int client)
 {
+    if (client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bCosmeticPrefsLoaded[client])
+    {
+        TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+    }
+    if (client > 0 && client <= MaxClients)
+    {
+        g_bCosmeticPrefsLoaded[client] = false;
+    }
     AnyHat_ResetClient(client);
 }
 
@@ -182,14 +191,15 @@ public void OnClientAuthorized(int client, const char[] auth)
     if (IsFakeClient(client))
         return;
 
+    // Reset cooldown & load state before querying SQLite.
+    g_bIsOnDatabaseCooldown[client] = false;
+    g_bCosmeticPrefsLoaded[client]  = false;
+
     // Initialize the inventory for the client.
     TF2ItemPlugin_InitializeInventory(client);
 
     // Search for the client's preferences.
     TF2ItemPlugin_SQL_SearchPlayerPreferences(client);
-
-    // Disable their cooldown flag.
-    g_bIsOnDatabaseCooldown[client] = false;
 }
 
 public void OnMapStart()

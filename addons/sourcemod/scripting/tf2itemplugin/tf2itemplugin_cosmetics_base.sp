@@ -64,8 +64,13 @@ stock ConVar			   g_cvar_cosmetics_onlySpawn,
  *
  * @return void
  */
-stock void TF2ItemPlugin_Cosmetics_RegenerateLoadout(int client)
+stock void TF2ItemPlugin_Cosmetics_RegenerateLoadout(int client, bool autoSave = true)
 {
+	if (autoSave && client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bCosmeticPrefsLoaded[client])
+	{
+		TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+	}
+
 	// Remove all cosmetics from the client.
 	int cosmetic = -1;
 	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1)

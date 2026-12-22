@@ -111,9 +111,11 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 	if (client <= 0 || !IsClientConnected(client))
 		return;
 
-	// If no results were found, simply ignore.
+	// If no results were found, mark loaded so future edits auto-save.
 	if (!results.RowCount)
 	{
+		g_bCosmeticPrefsLoaded[client] = true;
+
 		// If the user is in-game, notify them.
 		if (IsClientInGame(client))
 			CPrintToChat(client, "%s You have no saved preferences on this server.", PLUGIN_CHATTAG);
@@ -183,11 +185,13 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 			activeCount++;
 	}
 
+	g_bCosmeticPrefsLoaded[client] = true;
+
 	if (IsClientInGame(client))
 	{
 		if (IsPlayerAlive(client) && !g_bCosmeticsModeBlocked)
 		{
-			TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+			TF2ItemPlugin_Cosmetics_RegenerateLoadout(client, false);
 			CPrintToChat(client, "%s Loaded %d active cosmetic override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
 		}
 		else
@@ -206,10 +210,10 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
  *
  * @return void
  */
-stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
+stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client, bool silent = false)
 {
-	// If the user is on cooldown, ignore the request.
-	if (g_bIsOnDatabaseCooldown[client])
+	// If the user is on cooldown, ignore manual save requests.
+	if (!silent && g_bIsOnDatabaseCooldown[client])
 	{
 		CPrintToChat(client, "%s You are currently on cooldown. Please wait a moment before trying again.", PLUGIN_CHATTAG);
 		return;
@@ -223,7 +227,8 @@ stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
 
 	// Obtain the client's Steam2 ID.
 	char steamId[64];
-	GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)) || steamId[0] == '\0')
+		return;
 
 	Transaction txn = new Transaction();
 	char query[1024];
@@ -250,15 +255,18 @@ stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
 
 	g_db_cosmetics.Execute(txn, TF2ItemPlugin_SQLCallback_TxnSuccess, TF2ItemPlugin_SQLCallback_TxnError);
 
-	// Enable their cooldown status.
-	float cooldown					= g_cvar_cosmetics_databaseCooldown.FloatValue;
-	g_bIsOnDatabaseCooldown[client] = (cooldown > -1.0);
+	if (!silent)
+	{
+		// Enable their cooldown status.
+		float cooldown					= g_cvar_cosmetics_databaseCooldown.FloatValue;
+		g_bIsOnDatabaseCooldown[client] = (cooldown > -1.0);
 
-	if (g_bIsOnDatabaseCooldown[client])
-		CreateTimer(cooldown, TF2ItemPlugin_SQL_HandlePlayerCooldown, GetClientUserId(client));
+		if (g_bIsOnDatabaseCooldown[client])
+			CreateTimer(cooldown, TF2ItemPlugin_SQL_HandlePlayerCooldown, GetClientUserId(client));
 
-	if (IsClientInGame(client))
-		CPrintToChat(client, "%s Your preferences have been saved.", PLUGIN_CHATTAG);
+		if (IsClientInGame(client))
+			CPrintToChat(client, "%s Your preferences have been saved.", PLUGIN_CHATTAG);
+	}
 }
 
 public void TF2ItemPlugin_SQLCallback_TxnSuccess(Database db, any data, int numQueries, DBResultSet[] results, any[] queryData)
