@@ -22,6 +22,7 @@ ConVar g_cvChatChannelId;
 ConVar g_cvStatusChannelId;
 ConVar g_cvStatusInterval;
 ConVar g_cvServerIp;
+ConVar g_cvJoinUrl;
 ConVar g_cvChatPollInterval;
 ConVar g_cvCallAdminCooldown;
 ConVar g_cvFastDLVerify;
@@ -73,6 +74,7 @@ public void OnPluginStart()
 	g_cvStatusChannelId   = CreateConVar("sm_discord_status_channel_id", "", "Discord Channel ID for the self-updating live server status embed", FCVAR_PROTECTED);
 	g_cvStatusInterval    = CreateConVar("sm_discord_status_interval", "30.0", "Seconds between live Discord status embed updates", FCVAR_NONE, true, 15.0, true, 300.0);
 	g_cvServerIp          = CreateConVar("sm_discord_server_ip", "51.161.180.242:27015", "Public IP:Port displayed in the live Discord status embed", FCVAR_NONE);
+	g_cvJoinUrl           = CreateConVar("sm_discord_join_url", "https://merrymonkedas.github.io/tf2-server-repo/join.html", "HTTPS redirect URL for the Discord 'Join Server' button (leave empty to hide)", FCVAR_NONE);
 	g_cvChatPollInterval  = CreateConVar("sm_discord_chat_poll_interval", "5.0", "Seconds between Discord -> TF2 chat polls", FCVAR_NONE, true, 3.0, true, 30.0);
 	g_cvCallAdminCooldown = CreateConVar("sm_discord_calladmin_cooldown", "60.0", "Cooldown in seconds between !calladmin requests per player", FCVAR_NONE, true, 5.0, false);
 	g_cvFastDLVerify      = CreateConVar("sm_fastdl_verify", "1", "Verify current map exists on sv_downloadurl on map start (0 = Off, 1 = On)", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -535,7 +537,7 @@ void BuildLiveStatusPayload(char[] outJson, int maxlen)
 
 	char mapField[128], connectField[192], updatedField[64];
 	FormatEx(mapField, sizeof(mapField), "`%s`", g_sCurrentMap);
-	FormatEx(connectField, sizeof(connectField), "steam://connect/%s\n`connect %s`", serverIp, serverIp);
+	FormatEx(connectField, sizeof(connectField), "```connect %s```", serverIp);
 	FormatEx(updatedField, sizeof(updatedField), "<t:%d:R>", GetTime());
 
 	Handle root = json_object();
@@ -553,13 +555,43 @@ void BuildLiveStatusPayload(char[] outJson, int maxlen)
 	AddEmbedField(fields, "Current Map", mapField, true);
 	AddEmbedField(fields, "Last Updated", updatedField, true);
 	AddEmbedField(fields, "Online Players", playerNames, false);
-	AddEmbedField(fields, "Quick Connect", connectField, false);
+	AddEmbedField(fields, "Console Connect", connectField, false);
 
 	json_object_set_new(embed, "fields", fields);
 	json_object_set_new(footer, "text", json_string("Auto-updates live • Type !status in chat bridge anytime"));
 	json_object_set_new(embed, "footer", footer);
 	json_array_append_new(embeds, embed);
 	json_object_set_new(root, "embeds", embeds);
+
+	// Real clickable Discord Link Buttons underneath the embed
+	Handle components = json_array();
+	Handle actionRow = json_object();
+	Handle rowButtons = json_array();
+	json_object_set_new(actionRow, "type", json_integer(1));
+
+	char joinUrl[256];
+	g_cvJoinUrl.GetString(joinUrl, sizeof(joinUrl));
+	TrimString(joinUrl);
+	if (StrContains(joinUrl, "https://", false) == 0 || StrContains(joinUrl, "http://", false) == 0)
+	{
+		Handle btnJoin = json_object();
+		json_object_set_new(btnJoin, "type", json_integer(2));
+		json_object_set_new(btnJoin, "style", json_integer(5)); // Link button
+		json_object_set_new(btnJoin, "label", json_string("Join Server"));
+		json_object_set_new(btnJoin, "url", json_string(joinUrl));
+		json_array_append_new(rowButtons, btnJoin);
+	}
+
+	Handle btnGroup = json_object();
+	json_object_set_new(btnGroup, "type", json_integer(2));
+	json_object_set_new(btnGroup, "style", json_integer(5)); // Link button
+	json_object_set_new(btnGroup, "label", json_string("Steam Group"));
+	json_object_set_new(btnGroup, "url", json_string("https://steamcommunity.com/groups/MonkedasMultiMode"));
+	json_array_append_new(rowButtons, btnGroup);
+
+	json_object_set_new(actionRow, "components", rowButtons);
+	json_array_append_new(components, actionRow);
+	json_object_set_new(root, "components", components);
 
 	json_dump(root, outJson, maxlen, 0, true);
 	delete root;
