@@ -14,6 +14,7 @@ enum struct AnyHatInfo
 ArrayList g_aAnyHatCatalog = null;
 ArrayList g_aPendingSchemaItems = null;
 int g_iPendingSchemaCursor = 0;
+int g_iMedalEquipMask = 0;
 bool g_bCatalogReady = false;
 Handle g_hEquipWearable = null;
 Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
@@ -70,10 +71,48 @@ void AnyHat_StartAsyncCatalogBuild()
 	g_aPendingSchemaItems = TF2Econ_GetItemList();
 	g_iPendingSchemaCursor = 0;
 
+	g_iMedalEquipMask = 0;
+	TF2Econ_GetEquipRegionMask("medal", g_iMedalEquipMask);
+
 	if (g_aPendingSchemaItems == null)
 		return;
 
 	RequestFrame(Frame_BuildAnyHatCatalogChunk);
+}
+
+static bool AnyHat_IsExcludedMedal(int defIndex, const char[] itemName)
+{
+	char buf[64];
+	if (TF2Econ_GetItemDefinitionString(defIndex, "item_type_name", buf, sizeof(buf)))
+	{
+		if (StrContains(buf, "TournamentMedal", false) != -1
+			|| StrContains(buf, "CompetitiveMedal", false) != -1
+			|| StrContains(buf, "Medal", false) != -1)
+		{
+			return true;
+		}
+	}
+
+	if (TF2Econ_GetItemDefinitionString(defIndex, "prefab", buf, sizeof(buf)))
+	{
+		if (StrContains(buf, "tournament_medal", false) != -1)
+			return true;
+	}
+
+	if (StrContains(itemName, "Tournament Medal", false) != -1
+		|| StrContains(itemName, "ETF2L ", false) != -1
+		|| StrContains(itemName, "UGC ", false) != -1
+		|| StrContains(itemName, "RGL ", false) != -1
+		|| StrContains(itemName, "RGL.gg", false) != -1
+		|| StrContains(itemName, "OzFortress", false) != -1
+		|| StrContains(itemName, "AsiaFortress", false) != -1
+		|| StrContains(itemName, "LBTF2", false) != -1
+		|| StrContains(itemName, "Ready Steady Pan", false) != -1)
+	{
+		return true;
+	}
+
+	return false;
 }
 
 public void Frame_BuildAnyHatCatalogChunk()
@@ -93,6 +132,10 @@ public void Frame_BuildAnyHatCatalogChunk()
 		if (defIndex <= 0 || TF2ItemPlugin_IsCosmeticWearableWeapon(defIndex))
 			continue;
 
+		// Exclude competitive/tournament/event medals immediately via equip_region bitmask
+		if (g_iMedalEquipMask != 0 && (TF2Econ_GetItemEquipRegionMask(defIndex) & g_iMedalEquipMask) != 0)
+			continue;
+
 		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
 			continue;
 		if (!StrEqual(clsName, "tf_wearable", false))
@@ -109,6 +152,9 @@ public void Frame_BuildAnyHatCatalogChunk()
 			continue;
 
 		if (!TF2Econ_GetItemName(defIndex, itemName, sizeof(itemName)) || itemName[0] == '\0')
+			continue;
+
+		if (AnyHat_IsExcludedMedal(defIndex, itemName))
 			continue;
 
 		AnyHatInfo info;
