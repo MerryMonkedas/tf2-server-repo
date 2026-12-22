@@ -3,13 +3,12 @@
 
 #include <sourcemod>
 #include <sdktools>
-#include <clientprefs>
 
 #undef REQUIRE_PLUGIN
 #tryinclude <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.1"
+#define PLUGIN_VERSION "1.1.0"
 #define MODEL_PREFIX "\x04[Models]\x01"
 #define EF_NODRAW (1 << 5)
 
@@ -68,15 +67,14 @@ static StockModelInfo g_Models[] =
 	{ ModelCat_Classes, "Spy",                         "models/player/spy.mdl" }
 };
 
-Cookie g_hCookieModel;
 char g_sClientModel[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
 bool g_bHasServerCore = false;
 
 public Plugin myinfo =
 {
-	name = "TF2 Server Stock Models",
+	name = "TF2 Server Player Models",
 	author = "Monkedas",
-	description = "Zero-FastDL stock TF2 model manager with ServerCore mode gating",
+	description = "Session-based TF2 player model manager with mode gating",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -89,9 +87,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 public void OnPluginStart()
 {
-	CreateConVar("sm_servermodels_version", PLUGIN_VERSION, "TF2 Server Stock Models version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
-
-	g_hCookieModel = RegClientCookie("sm_servermodels_model", "Selected stock TF2 player model", CookieAccess_Protected);
+	CreateConVar("sm_servermodels_version", PLUGIN_VERSION, "TF2 Server Player Models version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
 	RegConsoleCmd("sm_model", Command_Models, "Open the player model menu");
 	RegConsoleCmd("sm_models", Command_Models, "Open the player model menu");
@@ -104,10 +100,6 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_sClientModel[i][0] = '\0';
-		if (IsClientInGame(i) && AreClientCookiesCached(i))
-		{
-			LoadClientModelCookie(i);
-		}
 	}
 }
 
@@ -137,18 +129,6 @@ public void OnMapStart()
 public void OnClientPutInServer(int client)
 {
 	g_sClientModel[client][0] = '\0';
-	if (AreClientCookiesCached(client))
-	{
-		LoadClientModelCookie(client);
-	}
-}
-
-public void OnClientCookiesCached(int client)
-{
-	if (IsClientInGame(client))
-	{
-		LoadClientModelCookie(client);
-	}
 }
 
 public void OnClientDisconnect(int client)
@@ -176,7 +156,9 @@ bool IsModeAllowedForModels()
 		|| StrEqual(mode, "dodgeball", false)
 		|| StrEqual(mode, "jailbreak", false)
 		|| StrEqual(mode, "vsh", false)
-		|| StrEqual(mode, "boss", false));
+		|| StrEqual(mode, "boss", false)
+		|| StrEqual(mode, "microtf2", false)
+		|| StrEqual(mode, "zi", false));
 }
 
 bool CanUseModels(int client)
@@ -217,23 +199,6 @@ bool IsValidStockModel(const char[] path)
 			return true;
 	}
 	return false;
-}
-
-void LoadClientModelCookie(int client)
-{
-	if (IsFakeClient(client))
-		return;
-
-	char buf[PLATFORM_MAX_PATH];
-	GetClientCookie(client, g_hCookieModel, buf, sizeof(buf));
-	if (buf[0] != '\0' && IsValidStockModel(buf))
-	{
-		strcopy(g_sClientModel[client], sizeof(g_sClientModel[]), buf);
-		if (IsPlayerAlive(client) && IsModeAllowedForModels())
-		{
-			ApplyClientModel(client, g_sClientModel[client]);
-		}
-	}
 }
 
 bool ModelNeedsCosmeticsHidden(const char[] modelPath)
@@ -388,8 +353,6 @@ public int MenuHandler_ModelCategory(Menu menu, MenuAction action, int param1, i
 		if (StrEqual(info, "reset"))
 		{
 			g_sClientModel[param1][0] = '\0';
-			if (AreClientCookiesCached(param1))
-				SetClientCookie(param1, g_hCookieModel, "");
 			ApplyClientModel(param1, "");
 			PrintToChat(param1, "%s Reset to your default class model.", MODEL_PREFIX);
 			DisplayModelCategoryMenu(param1);
@@ -444,8 +407,6 @@ public int MenuHandler_ModelList(Menu menu, MenuAction action, int param1, int p
 			return 0;
 
 		strcopy(g_sClientModel[param1], sizeof(g_sClientModel[]), path);
-		if (AreClientCookiesCached(param1))
-			SetClientCookie(param1, g_hCookieModel, path);
 
 		ApplyClientModel(param1, path);
 		PrintToChat(param1, "%s Model set to \x03%s\x01.", MODEL_PREFIX, display);
