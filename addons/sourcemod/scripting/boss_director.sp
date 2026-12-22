@@ -16,7 +16,7 @@
 #include <server_discord>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define BOSS_TAG "\x07AA44FF[Boss Director]\x01"
 
 #define MAX_DIRECTOR_MINIONS 6
@@ -37,6 +37,8 @@ enum struct MutantBossEntry
 	int entRef;
 	BossMutation mutation;
 	float nextAbilityAt;
+	int maxHp;
+	char bossName[32];
 }
 
 ConVar g_cvDirectorEnabled;
@@ -55,6 +57,7 @@ float g_fGravityRestoreAt = 0.0;
 Handle g_hTickTimer = null;
 Handle g_hMutantTimer = null;
 Handle g_hHudSync = null;
+Handle g_hBossHpHud = null;
 
 MutantBossEntry g_Mutants[MAX_MUTANT_BOSSES];
 int g_iBeamSprite = -1;
@@ -78,7 +81,8 @@ public void OnPluginStart()
 	g_cvPhase3Time      = CreateConVar("sm_boss_director_phase3_sec", "90.0", "Seconds into round before Phase 3 (Final Stand) triggers", FCVAR_NONE, true, 20.0, false);
 
 	g_cvGravity = FindConVar("sv_gravity");
-	g_hHudSync  = CreateHudSynchronizer();
+	g_hHudSync   = CreateHudSynchronizer();
+	g_hBossHpHud = CreateHudSynchronizer();
 
 	RegAdminCmd("sm_bossspawn", Command_BossSpawn, ADMFLAG_ROOT, "Spawn a TF2 boss: sm_bossspawn <hhh|monoculus|merasmus|skeleton> [gravity|inferno|vampire|shockwave|juggernaut|none]");
 	RegAdminCmd("sm_bosskill", Command_BossKill, ADMFLAG_ROOT, "Remove all spawned TF2 bosses and skeleton minions");
@@ -96,6 +100,7 @@ public void OnMapStart()
 	PrecacheSound("vo/halloween_boss/knight_laugh01.mp3", true);
 	PrecacheSound("misc/halloween/merasmus_appear.wav", true);
 	PrecacheSound("ambient/fire/ignite.wav", true);
+	PrecacheSound("ambient/explosions/explode_3.wav", true);
 	PrecacheSound("ambient/explosions/explode_4.wav", true);
 	PrecacheSound("items/medshot4.wav", true);
 	PrecacheSound("weapons/physcannon/energy_sing_flyby1.wav", true);
@@ -544,8 +549,19 @@ void ClearMutantBosses()
 		g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
 		g_Mutants[i].mutation = Mutant_None;
 		g_Mutants[i].nextAbilityAt = 0.0;
+		g_Mutants[i].maxHp = 0;
+		g_Mutants[i].bossName[0] = '\0';
 	}
 	g_PendingSpawnMutation = Mutant_None;
+
+	if (g_hBossHpHud != null)
+	{
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i))
+				ClearSyncHud(i, g_hBossHpHud);
+		}
+	}
 }
 
 bool IsMutatableBossClass(const char[] classname)
@@ -636,28 +652,33 @@ void RegisterMutantBoss(int ent, BossMutation mut, bool announce)
 	g_Mutants[slot].mutation = mut;
 	g_Mutants[slot].nextAbilityAt = GetGameTime() + 4.0;
 
+	char cls[32];
+	GetEntityClassname(ent, cls, sizeof(cls));
+	if (StrEqual(cls, "headless_hatman", false))      strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "HORSEMANN");
+	else if (StrEqual(cls, "eyeball_boss", false))    strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MONOCULUS");
+	else if (StrEqual(cls, "merasmus", false))        strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MERASMUS");
+	else                                              strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "BOSS");
+
 	ApplyMutantVisuals(ent, mut);
 
-	if (mut == Mutant_Juggernaut && HasEntProp(ent, Prop_Data, "m_iHealth"))
+	int curHp = HasEntProp(ent, Prop_Data, "m_iHealth") ? GetEntProp(ent, Prop_Data, "m_iHealth") : 0;
+	if (mut == Mutant_Juggernaut && curHp > 0)
 	{
-		int hp = GetEntProp(ent, Prop_Data, "m_iHealth");
-		if (hp > 0)
-		{
-			int boosted = RoundToNearest(float(hp) * 1.35);
-			SetEntProp(ent, Prop_Data, "m_iHealth", boosted);
-			if (HasEntProp(ent, Prop_Data, "m_iMaxHealth"))
-				SetEntProp(ent, Prop_Data, "m_iMaxHealth", boosted);
-		}
+		curHp = RoundToNearest(float(curHp) * 1.35);
+		SetEntProp(ent, Prop_Data, "m_iHealth", curHp);
+		if (HasEntProp(ent, Prop_Data, "m_iMaxHealth"))
+			SetEntProp(ent, Prop_Data, "m_iMaxHealth", curHp);
 	}
+	g_Mutants[slot].maxHp = curHp;
 
 	if (announce && mut != Mutant_None)
 	{
 		char mutName[64];
 		GetMutationDisplayName(mut, mutName, sizeof(mutName));
-		PrintToChatAll("%s \x07FF5555MUTANT BOSS SPAWNED!\x01 Trait: \x07FFCC00%s\x01", BOSS_TAG, mutName);
+		PrintToChatAll("%s \x07FF5555MUTANT BOSS SPAWNED!\x01 Trait: \x07FFCC00%s\x01 (%d HP)", BOSS_TAG, mutName, curHp);
 	}
 
-	if (g_hMutantTimer == null && mut != Mutant_None)
+	if (g_hMutantTimer == null)
 	{
 		g_hMutantTimer = CreateTimer(0.5, Timer_MutantBossTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	}
@@ -698,10 +719,12 @@ public Action Timer_MutantBossTick(Handle timer)
 {
 	int activeCount = 0;
 	float now = GetGameTime();
+	char hudText[256];
+	hudText[0] = '\0';
 
 	for (int i = 0; i < MAX_MUTANT_BOSSES; i++)
 	{
-		if (g_Mutants[i].entRef == INVALID_ENT_REFERENCE || g_Mutants[i].mutation == Mutant_None)
+		if (g_Mutants[i].entRef == INVALID_ENT_REFERENCE)
 			continue;
 
 		int ent = EntRefToEntIndex(g_Mutants[i].entRef);
@@ -709,11 +732,54 @@ public Action Timer_MutantBossTick(Handle timer)
 		{
 			g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
 			g_Mutants[i].mutation = Mutant_None;
+			g_Mutants[i].maxHp = 0;
 			continue;
 		}
 
+		int hp = HasEntProp(ent, Prop_Data, "m_iHealth") ? GetEntProp(ent, Prop_Data, "m_iHealth") : 0;
+		if (hp <= 0)
+		{
+			g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
+			g_Mutants[i].mutation = Mutant_None;
+			continue;
+		}
+		if (hp > g_Mutants[i].maxHp)
+			g_Mutants[i].maxHp = hp;
+
 		activeCount++;
-		if (now < g_Mutants[i].nextAbilityAt)
+
+		// Build Boss Health Bar HUD line (up to 3 bosses shown)
+		if (activeCount <= 3)
+		{
+			float pct = (g_Mutants[i].maxHp > 0) ? (float(hp) / float(g_Mutants[i].maxHp)) : 1.0;
+			int bars = RoundToNearest(pct * 12.0);
+			if (bars < 0) bars = 0;
+			if (bars > 12) bars = 12;
+
+			char barStr[16];
+			for (int b = 0; b < 12; b++)
+				barStr[b] = (b < bars) ? '|' : '-';
+			barStr[12] = '\0';
+
+			char traitShort[16];
+			switch (g_Mutants[i].mutation)
+			{
+				case Mutant_Gravity:    strcopy(traitShort, sizeof(traitShort), "GRAVITY");
+				case Mutant_Inferno:    strcopy(traitShort, sizeof(traitShort), "INFERNO");
+				case Mutant_Vampire:    strcopy(traitShort, sizeof(traitShort), "VAMPIRE");
+				case Mutant_Shockwave:  strcopy(traitShort, sizeof(traitShort), "SHOCKWAVE");
+				case Mutant_Juggernaut: strcopy(traitShort, sizeof(traitShort), "JUGGERNAUT");
+				default:                strcopy(traitShort, sizeof(traitShort), "NORMAL");
+			}
+
+			char line[96];
+			FormatEx(line, sizeof(line), "%s [%s]  [%s]  %d / %d HP", g_Mutants[i].bossName, traitShort, barStr, hp, g_Mutants[i].maxHp);
+			if (hudText[0] != '\0')
+				StrCat(hudText, sizeof(hudText), "\n");
+			StrCat(hudText, sizeof(hudText), line);
+		}
+
+		if (g_Mutants[i].mutation == Mutant_None || now < g_Mutants[i].nextAbilityAt)
 			continue;
 
 		float bossPos[3];
@@ -723,8 +789,8 @@ public Action Timer_MutantBossTick(Handle timer)
 		{
 			case Mutant_Gravity:
 			{
-				g_Mutants[i].nextAbilityAt = now + 5.5;
-				EmitMutantRing(bossPos, 520.0, 180, 60, 255);
+				g_Mutants[i].nextAbilityAt = now + 5.0;
+				EmitMutantRing(bossPos, 650.0, 180, 60, 255);
 				EmitAmbientSound("weapons/physcannon/energy_sing_flyby1.wav", bossPos, ent);
 
 				for (int c = 1; c <= MaxClients; c++)
@@ -734,13 +800,13 @@ public Action Timer_MutantBossTick(Handle timer)
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
 					float dist = GetVectorDistance(bossPos, pPos);
-					if (dist > 70.0 && dist <= 520.0)
+					if (dist > 60.0 && dist <= 650.0)
 					{
 						float pull[3];
 						MakeVectorFromPoints(pPos, bossPos, pull);
 						NormalizeVector(pull, pull);
-						ScaleVector(pull, 340.0);
-						pull[2] = 220.0;
+						ScaleVector(pull, 780.0);
+						pull[2] = 260.0;
 						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, pull);
 					}
 				}
@@ -748,7 +814,7 @@ public Action Timer_MutantBossTick(Handle timer)
 			case Mutant_Inferno:
 			{
 				g_Mutants[i].nextAbilityAt = now + 6.0;
-				EmitMutantRing(bossPos, 340.0, 255, 110, 20);
+				EmitMutantRing(bossPos, 380.0, 255, 110, 20);
 				EmitAmbientSound("ambient/fire/ignite.wav", bossPos, ent);
 
 				for (int c = 1; c <= MaxClients; c++)
@@ -757,7 +823,7 @@ public Action Timer_MutantBossTick(Handle timer)
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
-					if (GetVectorDistance(bossPos, pPos) <= 340.0)
+					if (GetVectorDistance(bossPos, pPos) <= 380.0)
 					{
 						TF2_IgnitePlayer(c, c);
 					}
@@ -766,7 +832,7 @@ public Action Timer_MutantBossTick(Handle timer)
 			case Mutant_Vampire:
 			{
 				g_Mutants[i].nextAbilityAt = now + 5.0;
-				EmitMutantRing(bossPos, 360.0, 220, 20, 40);
+				EmitMutantRing(bossPos, 380.0, 220, 20, 40);
 
 				int drainedTotal = 0;
 				for (int c = 1; c <= MaxClients; c++)
@@ -775,28 +841,26 @@ public Action Timer_MutantBossTick(Handle timer)
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
-					if (GetVectorDistance(bossPos, pPos) <= 360.0)
+					if (GetVectorDistance(bossPos, pPos) <= 380.0)
 					{
-						SDKHooks_TakeDamage(c, ent, ent, 12.0, DMG_ENERGYBEAM);
-						drainedTotal += 12;
+						SDKHooks_TakeDamage(c, ent, ent, 15.0, DMG_ENERGYBEAM);
+						drainedTotal += 15;
 					}
 				}
 
 				if (drainedTotal > 0 && HasEntProp(ent, Prop_Data, "m_iHealth"))
 				{
-					int hp = GetEntProp(ent, Prop_Data, "m_iHealth");
-					int maxHp = HasEntProp(ent, Prop_Data, "m_iMaxHealth") ? GetEntProp(ent, Prop_Data, "m_iMaxHealth") : (hp + drainedTotal * 8);
 					int newHp = hp + (drainedTotal * 8);
-					if (maxHp > 0 && newHp > maxHp)
-						newHp = maxHp;
+					if (g_Mutants[i].maxHp > 0 && newHp > g_Mutants[i].maxHp)
+						newHp = g_Mutants[i].maxHp;
 					SetEntProp(ent, Prop_Data, "m_iHealth", newHp);
 					EmitAmbientSound("items/medshot4.wav", bossPos, ent);
 				}
 			}
 			case Mutant_Shockwave:
 			{
-				g_Mutants[i].nextAbilityAt = now + 6.0;
-				EmitMutantRing(bossPos, 400.0, 40, 220, 255);
+				g_Mutants[i].nextAbilityAt = now + 5.5;
+				EmitMutantRing(bossPos, 520.0, 40, 220, 255);
 				EmitAmbientSound("ambient/explosions/explode_4.wav", bossPos, ent);
 
 				for (int c = 1; c <= MaxClients; c++)
@@ -806,21 +870,25 @@ public Action Timer_MutantBossTick(Handle timer)
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
 					float dist = GetVectorDistance(bossPos, pPos);
-					if (dist <= 400.0)
+					if (dist <= 520.0)
 					{
+						if (GetEntProp(c, Prop_Data, "m_takedamage") != 0)
+							SDKHooks_TakeDamage(c, ent, ent, 20.0, DMG_BLAST);
+
 						float push[3];
 						MakeVectorFromPoints(bossPos, pPos, push);
 						NormalizeVector(push, push);
-						ScaleVector(push, 520.0);
-						push[2] = 320.0;
+						ScaleVector(push, 1150.0);
+						push[2] = 480.0;
 						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, push);
 					}
 				}
 			}
 			case Mutant_Juggernaut:
 			{
-				g_Mutants[i].nextAbilityAt = now + 7.5;
-				EmitMutantRing(bossPos, 300.0, 255, 215, 40);
+				g_Mutants[i].nextAbilityAt = now + 6.5;
+				EmitMutantRing(bossPos, 380.0, 255, 215, 40);
+				EmitAmbientSound("ambient/explosions/explode_3.wav", bossPos, ent);
 				EmitAmbientSound("vo/halloween_boss/knight_laugh01.mp3", bossPos, ent);
 
 				for (int c = 1; c <= MaxClients; c++)
@@ -829,15 +897,42 @@ public Action Timer_MutantBossTick(Handle timer)
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
-					if (GetVectorDistance(bossPos, pPos) <= 300.0)
+					if (GetVectorDistance(bossPos, pPos) <= 380.0)
 					{
-						float hop[3];
-						hop[0] = GetRandomFloat(-160.0, 160.0);
-						hop[1] = GetRandomFloat(-160.0, 160.0);
-						hop[2] = 280.0;
-						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, hop);
+						if (GetEntProp(c, Prop_Data, "m_takedamage") != 0)
+							SDKHooks_TakeDamage(c, ent, ent, 35.0, DMG_CLUB);
+
+						TF2_StunPlayer(c, 2.5, 0.5, TF_STUNFLAGS_SMALLBONK, 0);
+
+						float slam[3];
+						MakeVectorFromPoints(bossPos, pPos, slam);
+						NormalizeVector(slam, slam);
+						ScaleVector(slam, 480.0);
+						slam[2] = 460.0;
+						TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, slam);
 					}
 				}
+			}
+		}
+	}
+
+	if (g_hBossHpHud != null)
+	{
+		if (activeCount > 0 && hudText[0] != '\0')
+		{
+			SetHudTextParams(-1.0, 0.12, 0.7, 255, 190, 60, 255, 0, 0.0, 0.0, 0.0);
+			for (int c = 1; c <= MaxClients; c++)
+			{
+				if (IsClientInGame(c) && !IsFakeClient(c))
+					ShowSyncHudText(c, g_hBossHpHud, "%s", hudText);
+			}
+		}
+		else
+		{
+			for (int c = 1; c <= MaxClients; c++)
+			{
+				if (IsClientInGame(c) && !IsFakeClient(c))
+					ClearSyncHud(c, g_hBossHpHud);
 			}
 		}
 	}

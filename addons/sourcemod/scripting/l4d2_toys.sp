@@ -12,10 +12,10 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.1"
+#define PLUGIN_VERSION "1.1.0"
 #define TOYS_TAG "\x0733CCFF[Extra Toys]\x01"
 
-#define MAX_JUKEBOX_TRACKS 9
+#define MAX_JUKEBOX_TRACKS 8
 
 enum KillEffectType
 {
@@ -66,10 +66,12 @@ Handle g_hKillEffectCookie = null;
 
 // Per-client state
 KillEffectType g_KillEffect[MAXPLAYERS + 1];
+KillEffectType g_PendingVictimKillFX[MAXPLAYERS + 1];
 UpgradeAmmoType g_ClientAmmoType[MAXPLAYERS + 1];
 int g_iClientAmmoShots[MAXPLAYERS + 1];
 float g_fClientAmmoUntil[MAXPLAYERS + 1];
 float g_fClientLastBlast[MAXPLAYERS + 1];
+bool g_bInAmmoBlast = false;
 
 float g_fNextAmmoBox[MAXPLAYERS + 1];
 float g_fNextHealProp[MAXPLAYERS + 1];
@@ -85,27 +87,25 @@ int g_iHaloSprite = -1;
 Handle g_hWorldTickTimer = null;
 
 static const char g_sJukeboxNames[MAX_JUKEBOX_TRACKS][] = {
-	"TF2 Main Theme",
-	"Rocket Jump Waltz",
-	"Drunken Pipe Bomb",
-	"Right Behind You",
-	"MEDIC!",
-	"Robots! (MvM)",
-	"Mannrobics",
 	"Kazotsky Kick",
-	"Conga!"
+	"Conga!",
+	"Mannrobics",
+	"MvM Class Select",
+	"Fortress Reel",
+	"Bumper Car Go!",
+	"Carousel of Curses",
+	"Misfortune Teller"
 };
 
 static const char g_sJukeboxPaths[MAX_JUKEBOX_TRACKS][] = {
-	"ui/gamestartup1.mp3",
-	"ui/gamestartup4.mp3",
-	"ui/gamestartup6.mp3",
-	"ui/gamestartup8.mp3",
-	"ui/gamestartup11.mp3",
-	"ui/gamestartup13.mp3",
-	"music/mannrobics.wav",
 	"music/cossack_sandvich.wav",
-	"music/conga_sketch_167bpm_01-04.wav"
+	"music/conga_sketch_167bpm_01-04.wav",
+	"music/mannrobics.wav",
+	"music/mvm_class_select.wav",
+	"music/fortress_reel_loop.wav",
+	"music/bumper_car_go.wav",
+	"music/carousel_of_curses.wav",
+	"music/misfortune_teller.wav"
 };
 
 public Plugin myinfo =
@@ -146,6 +146,7 @@ public void OnPluginStart()
 	{
 		if (IsClientInGame(i))
 		{
+			SDKHook(i, SDKHook_OnTakeDamage, OnTakeDamagePre_KillEffect);
 			SDKHook(i, SDKHook_OnTakeDamagePost, OnTakeDamagePost_UpgradeAmmo);
 			if (AreClientCookiesCached(i))
 				OnClientCookiesCached(i);
@@ -166,6 +167,7 @@ public void OnMapStart()
 	PrecacheSound("items/ammo_pickup.wav", true);
 	PrecacheSound("items/smallmedkit1.wav", true);
 	PrecacheSound("ambient/fire/ignite.wav", true);
+	PrecacheSound("ambient/energy/zap1.wav", true);
 	PrecacheSound("ambient/explosions/explode_1.wav", true);
 	PrecacheSound("ambient/explosions/explode_4.wav", true);
 	PrecacheSound("ambient/alarms/klaxon1.wav", true);
@@ -201,10 +203,12 @@ public void OnPluginEnd()
 public void OnClientPutInServer(int client)
 {
 	g_KillEffect[client] = KillFX_Off;
+	g_PendingVictimKillFX[client] = KillFX_Off;
 	ResetClientAmmo(client);
 	g_fNextAmmoBox[client] = 0.0;
 	g_fNextHealProp[client] = 0.0;
 	g_fNextAirstrike[client] = 0.0;
+	SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamagePre_KillEffect);
 	SDKHook(client, SDKHook_OnTakeDamagePost, OnTakeDamagePost_UpgradeAmmo);
 }
 
@@ -228,6 +232,7 @@ public void OnClientDisconnect(int client)
 	DestroyClientHealProp(client);
 	DestroyClientJukebox(client);
 	g_KillEffect[client] = KillFX_Off;
+	g_PendingVictimKillFX[client] = KillFX_Off;
 }
 
 public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
@@ -421,6 +426,31 @@ char[] GetKillEffectName(KillEffectType fx)
 	return name;
 }
 
+public Action OnTakeDamagePre_KillEffect(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	if (!g_cvEnabled.BoolValue || attacker <= 0 || attacker > MaxClients || attacker == victim)
+		return Plugin_Continue;
+	if (!IsClientInGame(attacker) || !IsClientInGame(victim))
+		return Plugin_Continue;
+
+	KillEffectType fx = g_KillEffect[attacker];
+	if (fx == KillFX_Off)
+		return Plugin_Continue;
+
+	// Prevent rockets/explosives from gibbing the victim so a tf_ragdoll is created for Statue/Dissolve effects
+	if (damage >= float(GetClientHealth(victim)))
+	{
+		g_PendingVictimKillFX[victim] = fx;
+		if (damagetype & (DMG_BLAST | DMG_ALWAYSGIB))
+		{
+			damagetype &= ~(DMG_BLAST | DMG_ALWAYSGIB);
+			damagetype |= DMG_GENERIC;
+			return Plugin_Changed;
+		}
+	}
+	return Plugin_Continue;
+}
+
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	if (!g_cvEnabled.BoolValue)
@@ -430,7 +460,10 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
 	if (victim > 0 && victim <= MaxClients)
+	{
 		ResetClientAmmo(victim);
+		DestroyClientHealProp(victim);
+	}
 
 	if (attacker <= 0 || attacker > MaxClients || attacker == victim || !IsClientInGame(attacker))
 		return;
@@ -439,13 +472,60 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	if (fx == KillFX_Off)
 		return;
 
-	DataPack pack = new DataPack();
-	pack.WriteCell(event.GetInt("userid"));
-	pack.WriteCell(view_as<int>(fx));
-	RequestFrame(Frame_ApplyKillEffect, pack);
+	g_PendingVictimKillFX[victim] = fx;
+
+	// Dissolve effects can also be applied 1 frame later if ragdoll already spawned
+	if (fx == KillFX_CombineDissolve || fx == KillFX_HeavyDissolve || fx == KillFX_CoreDissolve)
+	{
+		DataPack pack = new DataPack();
+		pack.WriteCell(event.GetInt("userid"));
+		pack.WriteCell(view_as<int>(fx));
+		RequestFrame(Frame_ApplyDissolveEffect, pack);
+	}
 }
 
-public void Frame_ApplyKillEffect(DataPack pack)
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (g_cvEnabled != null && g_cvEnabled.BoolValue && StrEqual(classname, "tf_ragdoll", false))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_RagdollSpawnPost);
+	}
+}
+
+public void Hook_RagdollSpawnPost(int ragdoll)
+{
+	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
+		return;
+	if (!HasEntProp(ragdoll, Prop_Send, "m_iPlayerIndex"))
+		return;
+
+	int victim = GetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex");
+	if (victim <= 0 || victim > MaxClients)
+		return;
+
+	KillEffectType fx = g_PendingVictimKillFX[victim];
+	if (fx == KillFX_Off)
+		return;
+
+	g_PendingVictimKillFX[victim] = KillFX_Off;
+
+	if (fx == KillFX_GoldStatue)
+	{
+		if (HasEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll"))
+			SetEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll", 1);
+	}
+	else if (fx == KillFX_IceStatue)
+	{
+		if (HasEntProp(ragdoll, Prop_Send, "m_bIceRagdoll"))
+			SetEntProp(ragdoll, Prop_Send, "m_bIceRagdoll", 1);
+	}
+	else
+	{
+		ApplyDissolverToRagdoll(ragdoll, fx);
+	}
+}
+
+public void Frame_ApplyDissolveEffect(DataPack pack)
 {
 	pack.Reset();
 	int victimUserId = pack.ReadCell();
@@ -460,19 +540,18 @@ public void Frame_ApplyKillEffect(DataPack pack)
 	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
 		return;
 
-	if (fx == KillFX_GoldStatue)
-	{
-		if (HasEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll"))
-			SetEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll", 1);
-		return;
-	}
+	ApplyDissolverToRagdoll(ragdoll, fx);
+}
 
-	if (fx == KillFX_IceStatue)
-	{
-		if (HasEntProp(ragdoll, Prop_Send, "m_bIceRagdoll"))
-			SetEntProp(ragdoll, Prop_Send, "m_bIceRagdoll", 1);
+void ApplyDissolverToRagdoll(int ragdoll, KillEffectType fx)
+{
+	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
 		return;
-	}
+
+	float rPos[3];
+	GetEntPropVector(ragdoll, Prop_Send, "m_vecRagdollOrigin", rPos);
+	EmitRing(rPos, 10.0, 95.0, 80, 210, 255, 0.5);
+	EmitAmbientSound("ambient/energy/zap1.wav", rPos, ragdoll, 80);
 
 	int dissolver = CreateEntityByName("env_entity_dissolver");
 	if (dissolver == -1)
@@ -658,8 +737,8 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 		return;
 	}
 
-	// Avoid recursive blast damage or rapid-fire spam
-	if (damagetype & DMG_BLAST)
+	// Prevent recursive splash damage from our own explosive rounds (still works with rockets/pipes/melee/bullets!)
+	if (g_bInAmmoBlast)
 		return;
 	if (now - g_fClientLastBlast[attacker] < 0.22)
 		return;
@@ -681,6 +760,7 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 		EmitRing(vPos, 10.0, 140.0, 255, 200, 40, 0.4);
 		EmitAmbientSound("ambient/explosions/explode_4.wav", vPos, victim);
 
+		g_bInAmmoBlast = true;
 		int attackerTeam = GetClientTeam(attacker);
 		for (int i = 1; i <= MaxClients; i++)
 		{
@@ -690,15 +770,16 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 			GetClientAbsOrigin(i, tPos);
 			if (GetVectorDistance(vPos, tPos) <= 135.0)
 			{
-				SDKHooks_TakeDamage(i, attacker, attacker, 18.0, DMG_BLAST);
+				SDKHooks_TakeDamage(i, attacker, attacker, 24.0, DMG_BLAST);
 				float push[3];
 				MakeVectorFromPoints(vPos, tPos, push);
 				NormalizeVector(push, push);
-				ScaleVector(push, 240.0);
-				push[2] = 180.0;
+				ScaleVector(push, 260.0);
+				push[2] = 190.0;
 				TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 			}
 		}
+		g_bInAmmoBlast = false;
 	}
 
 	if (g_iClientAmmoShots[attacker] <= 0)
@@ -723,19 +804,25 @@ public Action Command_HealProp(int client, int args)
 		return Plugin_Handled;
 	}
 
-	float now = GetGameTime();
-	if (now < g_fNextHealProp[client] && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	// Toggle off if already carrying one
+	if (g_HealProps[client].entRef != 0 && g_HealProps[client].entRef != INVALID_ENT_REFERENCE
+		&& EntRefToEntIndex(g_HealProps[client].entRef) != INVALID_ENT_REFERENCE)
 	{
-		PrintToChat(client, "%s Healing Prop on cooldown (%.0fs remaining).", TOYS_TAG, g_fNextHealProp[client] - now);
+		DestroyClientHealProp(client);
+		PrintToChat(client, "%s Healing Pack unequipped.", TOYS_TAG);
 		return Plugin_Handled;
 	}
 
-	DestroyClientHealProp(client);
+	float now = GetGameTime();
+	if (now < g_fNextHealProp[client] && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		PrintToChat(client, "%s Healing Pack on cooldown (%.0fs remaining).", TOYS_TAG, g_fNextHealProp[client] - now);
+		return Plugin_Handled;
+	}
 
 	float pos[3];
-	if (!GetClientAimPoint(client, pos, 140.0))
-		GetClientAbsOrigin(client, pos);
-	pos[2] += 4.0;
+	GetClientAbsOrigin(client, pos);
+	pos[2] += 36.0;
 
 	int prop = CreateEntityByName("prop_dynamic_override");
 	if (prop == -1)
@@ -747,14 +834,20 @@ public Action Command_HealProp(int client, int args)
 	DispatchSpawn(prop);
 	SetEntityRenderColor(prop, 100, 255, 130, 255);
 
+	// Attach to the carrier's back like an Intelligence briefcase!
+	SetVariantString("!activator");
+	AcceptEntityInput(prop, "SetParent", client, prop);
+	SetVariantString("flag");
+	AcceptEntityInput(prop, "SetParentAttachment", prop, prop);
+
 	g_HealProps[client].entRef = EntIndexToEntRef(prop);
 	g_HealProps[client].ownerUserId = GetClientUserId(client);
 	g_HealProps[client].team = GetClientTeam(client);
-	g_HealProps[client].expiresAt = now + 30.0;
+	g_HealProps[client].expiresAt = now + 35.0;
 	g_fNextHealProp[client] = now + 45.0;
 
-	EmitAmbientSound("items/smallmedkit1.wav", pos, prop);
-	PrintToChatAll("%s \x03%N\x01 deployed a \x0766FF88Healing Beacon\x01 (+6 HP/s aura for 30s)!", TOYS_TAG, client);
+	EmitAmbientSound("items/smallmedkit1.wav", pos, client);
+	PrintToChatAll("%s \x03%N\x01 equipped a \x0766FF88Healing Pack\x01 (+6 HP/s aura on their back for 35s)!", TOYS_TAG, client);
 	return Plugin_Handled;
 }
 
@@ -852,7 +945,8 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 	g_Jukeboxes[client].origin[1] = pos[1];
 	g_Jukeboxes[client].origin[2] = pos[2];
 
-	EmitSoundToAll(g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 1.0);
+	// Room-sized sound level (82 dB): loud near the jukebox, fades out naturally at a distance
+	EmitSoundToAll(g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, 82, SND_NOFLAGS, 1.0);
 	EmitRing(pos, 12.0, 140.0, 80, 220, 255, 0.7);
 	PrintToChatAll("%s \x03%N\x01 is playing \x03%s\x01 on their Jukebox!", TOYS_TAG, client, g_sJukeboxNames[trackIdx]);
 }
@@ -994,12 +1088,14 @@ public Action Timer_AirstrikeBarrage(Handle timer, DataPack pack)
 		AcceptEntityInput(explosion, "Kill");
 	}
 
-	// Fair team-safe splash damage
+	// Fair team-safe & godmode-safe splash damage
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || !IsPlayerAlive(i))
 			continue;
 		if (i != attacker && GetClientTeam(i) == team)
+			continue;
+		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0 || TF2_IsPlayerInCondition(i, TFCond_Ubercharged))
 			continue;
 
 		float pPos[3];
@@ -1088,18 +1184,18 @@ public Action Timer_WorldTick(Handle timer)
 			}
 		}
 
-		// 2. Portable Healing Props (pulse every 1.0s)
+		// 2. Carried Healing Packs (pulse every 1.0s around the carrier's live position)
 		if ((s_tickCount % 2 == 0) && g_HealProps[owner].entRef != 0 && g_HealProps[owner].entRef != INVALID_ENT_REFERENCE)
 		{
 			int ent = EntRefToEntIndex(g_HealProps[owner].entRef);
-			if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent) || now >= g_HealProps[owner].expiresAt)
+			if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent) || !IsClientInGame(owner) || !IsPlayerAlive(owner) || now >= g_HealProps[owner].expiresAt)
 			{
 				DestroyClientHealProp(owner);
 			}
 			else
 			{
 				float hPos[3];
-				GetEntPropVector(ent, Prop_Send, "m_vecOrigin", hPos);
+				GetClientAbsOrigin(owner, hPos);
 				EmitRing(hPos, 20.0, 180.0, 90, 255, 130, 0.8);
 
 				for (int c = 1; c <= MaxClients; c++)

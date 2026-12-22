@@ -17,7 +17,7 @@
 #tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.1"
+#define PLUGIN_VERSION "0.4.2"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -25,7 +25,8 @@ enum CoreMenuActionKind
 {
 	CoreMenu_God = 0,
 	CoreMenu_Buddha = 1,
-	CoreMenu_HP = 2
+	CoreMenu_HP = 2,
+	CoreMenu_Fun = 3
 };
 
 public Plugin myinfo =
@@ -254,7 +255,19 @@ public void OnPluginStart()
 	RegAdminCmd("sm_randomizer", Command_AdminRandomizer, ADMFLAG_GENERIC, "Toggle or set Randomizer: sm_randomizer [0|1|toggle]");
 	RegConsoleCmd("sm_god", Command_God, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
 	RegConsoleCmd("sm_buddha", Command_Buddha, "Toggle or set buddha mode on self or target(s): sm_buddha [target] [0|1|toggle]");
-	RegAdminCmd("sm_hp", Command_HP, ADMFLAG_GENERIC, "Give or set player health: sm_hp <target> <amount> [seconds] [exact=0|1]");
+	RegAdminCmd("sm_hp", Command_HP, ADMFLAG_GENERIC, "Set or add permanent player health (no decay): sm_hp <target> <amount|+amount|reset> [seconds]");
+	RegAdminCmd("sm_sethp", Command_HP, ADMFLAG_GENERIC, "Set exact permanent player health: sm_sethp <target> <amount|reset> [seconds]");
+	RegAdminCmd("sm_givehp", Command_GiveHP, ADMFLAG_GENERIC, "Add permanent player health: sm_givehp <target> <amount> [seconds]");
+	RegAdminCmd("sm_strip", Command_AdminStrip, ADMFLAG_GENERIC, "Strip all weapons from target(s): sm_strip <target>");
+	RegAdminCmd("sm_stun", Command_AdminStun, ADMFLAG_GENERIC, "Bonk-stun target(s): sm_stun <target> [seconds]");
+	RegAdminCmd("sm_scare", Command_AdminScare, ADMFLAG_GENERIC, "Ghost-scare target(s): sm_scare <target> [seconds]");
+	RegAdminCmd("sm_fire", Command_AdminFire, ADMFLAG_GENERIC, "Ignite target(s): sm_fire <target>");
+	RegAdminCmd("sm_yeetplayer", Command_AdminYeet, ADMFLAG_GENERIC, "Launch target(s) into the air: sm_yeetplayer <target>");
+	RegAdminCmd("sm_civilianize", Command_AdminCivilian, ADMFLAG_GENERIC, "Force Civilian A-pose on target(s): sm_civilianize <target>");
+	RegAdminCmd("sm_forcerobot", Command_AdminRobot, ADMFLAG_GENERIC, "Toggle MvM Robot mode on target(s): sm_forcerobot <target>");
+	RegAdminCmd("sm_forceghost", Command_AdminGhost, ADMFLAG_GENERIC, "Toggle Ghost mode on target(s): sm_forceghost <target>");
+	RegAdminCmd("sm_forcerainbow", Command_AdminRainbow, ADMFLAG_GENERIC, "Toggle Rainbow mode on target(s): sm_forcerainbow <target>");
+	RegAdminCmd("sm_forcefriendly", Command_AdminFriendly, ADMFLAG_GENERIC, "Toggle Friendly mode on target(s): sm_forcefriendly <target>");
 	RegAdminCmd("sm_corestatus", Command_CoreStatus, ADMFLAG_GENERIC, "Show active mode, map, grapple, and x10 status");
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
@@ -302,6 +315,7 @@ public void OnAdminMenuReady(Handle aTopMenu)
 		g_hAdminMenu.AddItem("sm_god", AdminMenuHandler_TopItem, playerCommands, "sm_god", ADMFLAG_GENERIC);
 		g_hAdminMenu.AddItem("sm_buddha", AdminMenuHandler_TopItem, playerCommands, "sm_buddha", ADMFLAG_GENERIC);
 		g_hAdminMenu.AddItem("sm_hp", AdminMenuHandler_TopItem, playerCommands, "sm_hp", ADMFLAG_GENERIC);
+		g_hAdminMenu.AddItem("sm_funtarget", AdminMenuHandler_TopItem, playerCommands, "sm_strip", ADMFLAG_GENERIC);
 	}
 }
 
@@ -317,6 +331,8 @@ public void AdminMenuHandler_TopItem(TopMenu topmenu, TopMenuAction action, TopM
 			FormatEx(buffer, maxlength, "Buddha Mode");
 		else if (StrEqual(info, "sm_hp"))
 			FormatEx(buffer, maxlength, "Give / Set HP");
+		else if (StrEqual(info, "sm_funtarget"))
+			FormatEx(buffer, maxlength, "Fun Commands (Target)");
 	}
 	else if (action == TopMenuAction_SelectOption)
 	{
@@ -329,6 +345,8 @@ public void AdminMenuHandler_TopItem(TopMenu topmenu, TopMenuAction action, TopM
 			g_eMenuKind[param] = CoreMenu_Buddha;
 		else if (StrEqual(info, "sm_hp"))
 			g_eMenuKind[param] = CoreMenu_HP;
+		else if (StrEqual(info, "sm_funtarget"))
+			g_eMenuKind[param] = CoreMenu_Fun;
 
 		DisplayCoreTargetMenu(param);
 	}
@@ -344,6 +362,7 @@ void DisplayCoreTargetMenu(int admin)
 		case CoreMenu_God:    menu.SetTitle("God Mode — Select Target");
 		case CoreMenu_Buddha: menu.SetTitle("Buddha Mode — Select Target");
 		case CoreMenu_HP:     menu.SetTitle("Give / Set HP — Select Target");
+		case CoreMenu_Fun:    menu.SetTitle("Fun Commands — Select Target");
 	}
 
 	menu.AddItem("@me", "Self (@me)");
@@ -377,6 +396,8 @@ public int MenuHandler_CoreTarget(Menu menu, MenuAction action, int param1, int 
 			g_iMenuTargetUserId[param1] = 0;
 			if (g_eMenuKind[param1] == CoreMenu_HP)
 				DisplayCoreHPActionMenu(param1, info);
+			else if (g_eMenuKind[param1] == CoreMenu_Fun)
+				DisplayCoreFunActionMenu(param1, info);
 			else
 				DisplayCoreToggleActionMenu(param1, info);
 		}
@@ -396,6 +417,8 @@ public int MenuHandler_CoreTarget(Menu menu, MenuAction action, int param1, int 
 			FormatEx(targetArg, sizeof(targetArg), "#%d", uid);
 			if (g_eMenuKind[param1] == CoreMenu_HP)
 				DisplayCoreHPActionMenu(param1, targetArg);
+			else if (g_eMenuKind[param1] == CoreMenu_Fun)
+				DisplayCoreFunActionMenu(param1, targetArg);
 			else
 				DisplayCoreToggleActionMenu(param1, targetArg);
 		}
@@ -487,6 +510,49 @@ public int MenuHandler_HPAction(Menu menu, MenuAction action, int param1, int pa
 		ExplodeString(info, "|", parts, sizeof(parts), sizeof(parts[]));
 
 		ApplyHPToPattern(param1, parts[0], StringToInt(parts[1]), StringToFloat(parts[2]), StringToInt(parts[3]) != 0);
+	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		DisplayCoreTargetMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	return 0;
+}
+
+void DisplayCoreFunActionMenu(int admin, const char[] targetArg)
+{
+	Menu menu = new Menu(MenuHandler_FunAction);
+	menu.ExitBackButton = true;
+	menu.SetTitle("Fun Commands — %s", targetArg);
+
+	char item[64];
+	FormatEx(item, sizeof(item), "%s|strip", targetArg);     menu.AddItem(item, "Strip Weapons");
+	FormatEx(item, sizeof(item), "%s|stun", targetArg);      menu.AddItem(item, "Bonk Stun (5s)");
+	FormatEx(item, sizeof(item), "%s|scare", targetArg);     menu.AddItem(item, "Ghost Scare (5s)");
+	FormatEx(item, sizeof(item), "%s|fire", targetArg);      menu.AddItem(item, "Ignite");
+	FormatEx(item, sizeof(item), "%s|yeet", targetArg);      menu.AddItem(item, "Yeet (Launch)");
+	FormatEx(item, sizeof(item), "%s|civilian", targetArg);  menu.AddItem(item, "Civilian A-Pose");
+	FormatEx(item, sizeof(item), "%s|robot", targetArg);     menu.AddItem(item, "Toggle MvM Robot");
+	FormatEx(item, sizeof(item), "%s|ghost", targetArg);     menu.AddItem(item, "Toggle Ghost");
+	FormatEx(item, sizeof(item), "%s|rainbow", targetArg);   menu.AddItem(item, "Toggle Rainbow Glow");
+	FormatEx(item, sizeof(item), "%s|friendly", targetArg);  menu.AddItem(item, "Toggle Friendly Mode");
+
+	menu.Display(admin, 30);
+}
+
+public int MenuHandler_FunAction(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_Select)
+	{
+		char info[64], parts[2][32];
+		menu.GetItem(param2, info, sizeof(info));
+		ExplodeString(info, "|", parts, sizeof(parts), sizeof(parts[]));
+
+		ApplyAdminFunToPattern(param1, parts[0], parts[1], 5.0);
+		DisplayCoreFunActionMenu(param1, parts[0]);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
@@ -1606,7 +1672,20 @@ void ApplyBuddhaToPattern(int admin, const char[] targetArg, const char[] stateA
 	}
 }
 
-void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float duration, bool exact)
+int GetClassBaseMaxHealth(TFClassType cls)
+{
+	switch (cls)
+	{
+		case TFClass_Scout, TFClass_Engineer, TFClass_Sniper, TFClass_Spy: return 125;
+		case TFClass_Soldier: return 200;
+		case TFClass_Pyro, TFClass_DemoMan: return 175;
+		case TFClass_Heavy: return 300;
+		case TFClass_Medic: return 150;
+	}
+	return 125;
+}
+
+void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float duration, bool exact, bool resetHp = false)
 {
 	char targetName[MAX_TARGET_LENGTH];
 	int targetList[MAXPLAYERS];
@@ -1629,6 +1708,10 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 		return;
 	}
 
+	#if defined _tf2attributes_included
+	bool hasAttrib = (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") == FeatureStatus_Available);
+	#endif
+
 	int appliedCount = 0;
 	for (int i = 0; i < targetCount; i++)
 	{
@@ -1637,9 +1720,34 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 			continue;
 
 		int oldHp = GetClientHealth(target);
+		int baseMax = GetClassBaseMaxHealth(TF2_GetPlayerClass(target));
+
+		if (resetHp)
+		{
+			#if defined _tf2attributes_included
+			if (hasAttrib)
+				TF2Attrib_RemoveByName(target, "max health additive bonus");
+			#endif
+			SetEntityHealth(target, baseMax);
+			appliedCount++;
+			continue;
+		}
+
 		int newHp = exact ? amount : (oldHp + amount);
 		if (newHp < 1)
 			newHp = 1;
+
+		// Raise actual Max Health via TF2Attributes so HP does NOT decay like medigun overheal
+		#if defined _tf2attributes_included
+		if (hasAttrib)
+		{
+			int bonus = newHp - baseMax;
+			if (bonus != 0)
+				TF2Attrib_SetByName(target, "max health additive bonus", float(bonus));
+			else
+				TF2Attrib_RemoveByName(target, "max health additive bonus");
+		}
+		#endif
 
 		SetEntityHealth(target, newHp);
 		appliedCount++;
@@ -1660,15 +1768,22 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 		return;
 	}
 
+	if (resetHp)
+	{
+		if (tnIsMl) ReplyToCommand(admin, "[SM] Reset HP to class default for %t.", targetName);
+		else ReplyToCommand(admin, "[SM] Reset HP to class default for %s.", targetName);
+		return;
+	}
+
 	if (duration > 0.0)
 	{
-		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t (%.1fs).", exact ? "Set" : "Gave", amount, targetName, duration);
-		else ReplyToCommand(admin, "[SM] %s %d HP for %s (%.1fs).", exact ? "Set" : "Gave", amount, targetName, duration);
+		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t (%.1fs).", exact ? "Set" : "Added", amount, targetName, duration);
+		else ReplyToCommand(admin, "[SM] %s %d HP for %s (%.1fs).", exact ? "Set" : "Added", amount, targetName, duration);
 	}
 	else
 	{
-		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t.", exact ? "Set" : "Gave", amount, targetName);
-		else ReplyToCommand(admin, "[SM] %s %d HP for %s.", exact ? "Set" : "Gave", amount, targetName);
+		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t (no overheal decay).", exact ? "Set" : "Added", amount, targetName);
+		else ReplyToCommand(admin, "[SM] %s %d HP for %s (no overheal decay).", exact ? "Set" : "Added", amount, targetName);
 	}
 }
 
@@ -1720,11 +1835,60 @@ public Action Command_HP(int client, int args)
 {
 	if (args < 2)
 	{
-		ReplyToCommand(client, "[SM] Usage: sm_hp <target> <amount> [seconds] [exact=0|1]");
+		ReplyToCommand(client, "[SM] Usage: !hp <target> <amount|+amount|reset> [seconds]");
 		return Plugin_Handled;
 	}
 
-	char targetArg[MAX_TARGET_LENGTH], amtArg[16], durArg[16], exactArg[16];
+	char targetArg[MAX_TARGET_LENGTH], amtArg[16], durArg[16];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+	GetCmdArg(2, amtArg, sizeof(amtArg));
+
+	if (StrEqual(amtArg, "reset", false))
+	{
+		ApplyHPToPattern(client, targetArg, 0, 0.0, true, true);
+		return Plugin_Handled;
+	}
+
+	bool exact = true;
+	int amount = 0;
+	if (amtArg[0] == '+')
+	{
+		exact = false;
+		amount = StringToInt(amtArg[1]);
+	}
+	else
+	{
+		amount = StringToInt(amtArg);
+	}
+
+	if (amount <= 0)
+	{
+		ReplyToCommand(client, "[SM] HP amount must be greater than 0 (or use 'reset').");
+		return Plugin_Handled;
+	}
+
+	float duration = 0.0;
+	if (args >= 3)
+	{
+		GetCmdArg(3, durArg, sizeof(durArg));
+		duration = StringToFloat(durArg);
+		if (duration < 0.0)
+			duration = 0.0;
+	}
+
+	ApplyHPToPattern(client, targetArg, amount, duration, exact, false);
+	return Plugin_Handled;
+}
+
+public Action Command_GiveHP(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[SM] Usage: !givehp <target> <amount> [seconds]");
+		return Plugin_Handled;
+	}
+
+	char targetArg[MAX_TARGET_LENGTH], amtArg[16], durArg[16];
 	GetCmdArg(1, targetArg, sizeof(targetArg));
 	GetCmdArg(2, amtArg, sizeof(amtArg));
 
@@ -1744,14 +1908,7 @@ public Action Command_HP(int client, int args)
 			duration = 0.0;
 	}
 
-	bool exact = false;
-	if (args >= 4)
-	{
-		GetCmdArg(4, exactArg, sizeof(exactArg));
-		exact = (StringToInt(exactArg) != 0);
-	}
-
-	ApplyHPToPattern(client, targetArg, amount, duration, exact);
+	ApplyHPToPattern(client, targetArg, amount, duration, false, false);
 	return Plugin_Handled;
 }
 
@@ -1760,31 +1917,191 @@ public Action Timer_RestoreHP(Handle timer, DataPack pack)
 	pack.Reset();
 	int userid = pack.ReadCell();
 	int oldHp = pack.ReadCell();
-	int appliedHp = pack.ReadCell();
+	pack.ReadCell(); // appliedHp
 
 	int client = GetClientOfUserId(userid);
 	if (!IsValidHumanOrBot(client) || !IsPlayerAlive(client))
 		return Plugin_Stop;
 
-	int currentHp = GetClientHealth(client);
-	int maxHp = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+	#if defined _tf2attributes_included
+	if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_RemoveByName") == FeatureStatus_Available)
+		TF2Attrib_RemoveByName(client, "max health additive bonus");
+	#endif
 
-	int restoreHp = oldHp;
-	if (currentHp > maxHp && currentHp <= appliedHp)
-	{
-		restoreHp = (oldHp > maxHp) ? maxHp : oldHp;
-		SetEntityHealth(client, restoreHp);
-		PrintToChat(client, "%s Temporary bonus HP wore off (HP: \x03%d\x01).", HP_PREFIX, restoreHp);
-	}
-	else if (currentHp == appliedHp)
-	{
-		if (restoreHp > maxHp && maxHp > 0)
-			restoreHp = maxHp;
-		SetEntityHealth(client, restoreHp);
-		PrintToChat(client, "%s Temporary HP wore off (HP: \x03%d\x01).", HP_PREFIX, restoreHp);
-	}
+	int baseMax = GetClassBaseMaxHealth(TF2_GetPlayerClass(client));
+	int restoreHp = (oldHp > baseMax) ? baseMax : oldHp;
+	if (restoreHp < 1) restoreHp = 1;
+	SetEntityHealth(client, restoreHp);
+	PrintToChat(client, "%s Temporary HP wore off (HP: \x03%d\x01).", HP_PREFIX, restoreHp);
 
 	return Plugin_Stop;
+}
+
+void ApplyAdminFunToPattern(int admin, const char[] targetArg, const char[] actionName, float duration = 5.0)
+{
+	char targetName[MAX_TARGET_LENGTH];
+	int targetList[MAXPLAYERS];
+	bool tnIsMl;
+
+	int targetCount = ProcessTargetString(
+		targetArg,
+		admin,
+		targetList,
+		MAXPLAYERS,
+		COMMAND_FILTER_ALIVE,
+		targetName,
+		sizeof(targetName),
+		tnIsMl
+	);
+
+	if (targetCount <= 0)
+	{
+		ReplyToTargetError(admin, targetCount);
+		return;
+	}
+
+	for (int i = 0; i < targetCount; i++)
+	{
+		int target = targetList[i];
+		if (!IsValidHumanOrBot(target) || !IsPlayerAlive(target))
+			continue;
+
+		if (StrEqual(actionName, "strip"))
+		{
+			for (int slot = 0; slot <= 5; slot++)
+				TF2_RemoveWeaponSlot(target, slot);
+		}
+		else if (StrEqual(actionName, "stun"))
+		{
+			TF2_StunPlayer(target, duration, 0.0, TF_STUNFLAGS_LOSERSTATE | TF_STUNFLAG_THIRDPERSON, admin);
+		}
+		else if (StrEqual(actionName, "scare"))
+		{
+			TF2_StunPlayer(target, duration, 0.0, TF_STUNFLAGS_GHOSTSCARE, admin);
+		}
+		else if (StrEqual(actionName, "fire"))
+		{
+			TF2_IgnitePlayer(target, (admin > 0 && IsClientInGame(admin)) ? admin : target);
+		}
+		else if (StrEqual(actionName, "yeet"))
+		{
+			float ang[3], fwd[3];
+			GetClientEyeAngles(target, ang);
+			GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
+			ScaleVector(fwd, 950.0);
+			fwd[2] = 550.0;
+			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, fwd);
+		}
+		else if (StrEqual(actionName, "civilian"))
+		{
+			for (int slot = 0; slot <= 5; slot++)
+				TF2_RemoveWeaponSlot(target, slot);
+		}
+		else if (StrEqual(actionName, "robot"))
+		{
+			Command_Robot(target, 0);
+		}
+		else if (StrEqual(actionName, "ghost"))
+		{
+			Command_Ghost(target, 0);
+		}
+		else if (StrEqual(actionName, "rainbow"))
+		{
+			Command_Rainbow(target, 0);
+		}
+		else if (StrEqual(actionName, "friendly"))
+		{
+			g_fLastFriendlyToggle[target] = 0.0;
+			Command_Friendly(target, 0);
+		}
+	}
+
+	if (tnIsMl) ReplyToCommand(admin, "[ServerCore] Applied '%s' to %t.", actionName, targetName);
+	else ReplyToCommand(admin, "[ServerCore] Applied '%s' to %s.", actionName, targetName);
+}
+
+public Action Command_AdminStrip(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !strip <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "strip");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminStun(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !stun <target> [seconds]"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	float dur = 5.0;
+	if (args >= 2) { char d[16]; GetCmdArg(2, d, sizeof(d)); dur = StringToFloat(d); if (dur <= 0.0) dur = 5.0; }
+	ApplyAdminFunToPattern(client, t, "stun", dur);
+	return Plugin_Handled;
+}
+
+public Action Command_AdminScare(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !scare <target> [seconds]"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	float dur = 5.0;
+	if (args >= 2) { char d[16]; GetCmdArg(2, d, sizeof(d)); dur = StringToFloat(d); if (dur <= 0.0) dur = 5.0; }
+	ApplyAdminFunToPattern(client, t, "scare", dur);
+	return Plugin_Handled;
+}
+
+public Action Command_AdminFire(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !fire <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "fire");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminYeet(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !yeetplayer <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "yeet");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminCivilian(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !civilianize <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "civilian");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminRobot(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcerobot <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "robot");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminGhost(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forceghost <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "ghost");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminRainbow(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcerainbow <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "rainbow");
+	return Plugin_Handled;
+}
+
+public Action Command_AdminFriendly(int client, int args)
+{
+	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcefriendly <target>"); return Plugin_Handled; }
+	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
+	ApplyAdminFunToPattern(client, t, "friendly");
+	return Plugin_Handled;
 }
 
 void HookRespawnRooms()
@@ -2055,7 +2372,8 @@ static HelpCmdEntry g_HelpCommands[] =
 
 	// Admin Commands
 	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
-	{ "admin",   "!hp / !givehp / !sethp", "Give or set health on a player.",                             "!hp <target> <amount>",     "!hp @me 500",             "" },
+	{ "admin",   "!hp / !sethp",         "Set permanent Max+Current HP (no overheal decay; +N to add).", "!hp <target> <amt|+amt|reset>", "!hp @me 5000",     "" },
+	{ "admin",   "!strip / !stun / !scare", "Admin targetable fun commands (also !fire, !yeetplayer, !forcerobot).", "!stun <target> [sec]", "!stun @all 5",     "" },
 	{ "admin",   "!grapple",             "Directly toggle or set grappling hooks.",                       "!grapple [0|1|toggle]",     "!grapple 1",              "sm_grapple" },
 	{ "admin",   "!x10",                 "Directly toggle or set TF2x10 mode.",                           "!x10 [0|1|toggle]",         "!x10 1",                  "sm_x10" },
 	{ "admin",   "!randomizer",          "Directly toggle or set Randomizer.",                            "!randomizer [0|1|toggle]",  "!randomizer 1",           "sm_randomizer" },
@@ -2596,13 +2914,19 @@ void ApplyClientWeaponModifiers(int client)
 			TF2Attrib_SetByName(wep, "fire rate bonus", 1.0 / effectiveMult);
 		}
 
-		// Projectile speed via native "Projectile speed increased" on primary/secondary (smooth client prediction & VPhysics-safe)
+		// Projectile speed via native "Projectile speed increased" on primary/secondary
+		// Capped at 2.6x so velocity stays under TF2's 3000 HU/s SendProp axis clamp (prevents sideways shots & DataTable spam)
 		if (slot <= 1)
 		{
 			if (g_fProjSpeed[client] == 1.0 || g_fProjSpeed[client] <= 0.0)
+			{
 				TF2Attrib_RemoveByName(wep, "Projectile speed increased");
+			}
 			else
-				TF2Attrib_SetByName(wep, "Projectile speed increased", g_fProjSpeed[client]);
+			{
+				float safeProjMult = (g_fProjSpeed[client] > 2.6) ? 2.6 : g_fProjSpeed[client];
+				TF2Attrib_SetByName(wep, "Projectile speed increased", safeProjMult);
+			}
 		}
 	}
 	#endif
@@ -2612,6 +2936,22 @@ public void Hook_ProjectileSpawnPost(int entity)
 {
 	if (entity <= MaxClients || !IsValidEntity(entity))
 		return;
+
+	// Proportionally clamp m_vInitialVelocity so no axis exceeds 2900 HU/s (preserves exact aim angle, prevents DataTable clamping)
+	if (HasEntProp(entity, Prop_Send, "m_vInitialVelocity"))
+	{
+		float vel[3];
+		GetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", vel);
+		float maxAxis = FloatAbs(vel[0]);
+		if (FloatAbs(vel[1]) > maxAxis) maxAxis = FloatAbs(vel[1]);
+		if (FloatAbs(vel[2]) > maxAxis) maxAxis = FloatAbs(vel[2]);
+		if (maxAxis > 2900.0)
+		{
+			ScaleVector(vel, 2900.0 / maxAxis);
+			SetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", vel);
+			TeleportEntity(entity, NULL_VECTOR, NULL_VECTOR, vel);
+		}
+	}
 
 	RequestFrame(Frame_ApplyProjectileMods, EntIndexToEntRef(entity));
 }
@@ -3027,12 +3367,17 @@ void ShuffleAllPlayerClasses()
 {
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsPlayerAlive(i))
-		{
-			TFClassType rnd = view_as<TFClassType>(GetRandomInt(1, 9));
-			TF2_SetPlayerClass(i, rnd, false, true);
+		if (!IsClientInGame(i))
+			continue;
+
+		int team = GetClientTeam(i);
+		if (team != 2 && team != 3)
+			continue;
+
+		TFClassType rnd = view_as<TFClassType>(GetRandomInt(1, 9));
+		TF2_SetPlayerClass(i, rnd, false, true);
+		if (IsPlayerAlive(i))
 			TF2_RegeneratePlayer(i);
-		}
 	}
 	PrintToChatAll("%s \x07AA44FFClass-Swap!\x01 Everyone's class has been shuffled!", CORE_TAG);
 }

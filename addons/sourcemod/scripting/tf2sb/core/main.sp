@@ -83,8 +83,8 @@ public void OnPluginStart_Main()
 	RegAdminCmd("sm_spawnprop", Command_SpawnProp, 0, "Spawn a prop in command list!");
 	RegAdminCmd("sm_prop", Command_SpawnProp, 0, "Spawn props in command list, too!");
 	
-	RegAdminCmd("sm_color", Command_Color, 0, "Color a prop.");
-	RegAdminCmd("sm_colour", Command_Color, 0, "Colour a prop.");
+	RegAdminCmd("sm_propcolor", Command_Color, 0, "Color a prop.");
+	RegAdminCmd("sm_propcolour", Command_Color, 0, "Colour a prop.");
 	RegAdminCmd("sm_render", Command_Render, 0, "Render an entity.");
 	RegAdminCmd("sm_skin", Command_Skin, 0, "Color a prop.");
 	RegAdminCmd("sm_propscale", Command_PropScale, 0, "Prop Scale");
@@ -1843,7 +1843,7 @@ public Action Command_Color(int client, int args)
 	}
 	
 	if (args < 3) {
-		Build_PrintToChat(client, "%t: !color <R> <G> <B>", "usage");
+		Build_PrintToChat(client, "%t: !propcolor <R> <G> <B>", "usage");
 		return Plugin_Handled;
 	}
 	
@@ -1869,7 +1869,7 @@ public Action Command_Color(int client, int args)
 		GetCmdArg(i, szTemp, sizeof(szTemp));
 		Format(szArgs, sizeof(szArgs), "%s %s", szArgs, szTemp);
 	}
-	Build_Logging(client, "sm_color", szArgs);
+	Build_Logging(client, "sm_propcolor", szArgs);
 	return Plugin_Handled;
 }
 
@@ -3564,7 +3564,7 @@ public int BuildHelperMenu(Handle menu, MenuAction action, int param1, int param
 		}
 		else if (StrEqual(item, "colors"))
 		{
-			FakeClientCommand(param1, "sm_color");
+			FakeClientCommand(param1, "sm_propcolor");
 		}
 		else if (StrEqual(item, "effects"))
 		{

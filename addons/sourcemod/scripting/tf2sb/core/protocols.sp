@@ -167,8 +167,8 @@ public void OnPluginStart_Protocols()
 	RegConsoleCmd("sm_tabmenu", Command_ToggleTabMenu, "Toggle whether pressing TAB opens the /build menu");
 	RegConsoleCmd("sm_tabbuild", Command_ToggleTabMenu, "Toggle whether pressing TAB opens the /build menu");
 
-	g_hCookieDisableTips = RegClientCookie("tf2sb_disable_tips", "Disable TF2Sandbox chat tips", CookieAccess_Protected);
-	g_hCookieDisableTabMenu = RegClientCookie("tf2sb_disable_tab_menu", "Disable TAB opening TF2Sandbox /build menu", CookieAccess_Protected);
+	g_hCookieDisableTips = RegClientCookie("tf2sb_disable_tips", "Disable TF2Sandbox chat tips", CookieAccess_Public);
+	g_hCookieDisableTabMenu = RegClientCookie("tf2sb_disable_tab_menu", "Disable TAB opening TF2Sandbox /build menu", CookieAccess_Public);
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i) && AreClientCookiesCached(i))
@@ -335,11 +335,22 @@ stock void ReconcilePropCounts()
 public void OnClientPutInServer_Protocols(int client)
 {
 	g_fCoolDown[client] = 0.0;
-	g_bDisableTips[client] = false;
-	g_bDisableTabMenu[client] = false;
 	g_iPropCurrent[client] = 0;
 	g_iPhysCurrent[client] = 0;
 	g_iDollCurrent[client] = 0;
+	if (AreClientCookiesCached(client))
+	{
+		OnClientCookiesCached(client);
+	}
+	else
+	{
+		g_bDisableTips[client] = false;
+		g_bDisableTabMenu[client] = false;
+	}
+}
+
+public void OnClientPostAdminCheck(int client)
+{
 	if (AreClientCookiesCached(client))
 	{
 		OnClientCookiesCached(client);
@@ -370,12 +381,12 @@ public Action Command_ToggleTabMenu(int client, int args)
 		return Plugin_Handled;
 
 	g_bDisableTabMenu[client] = !g_bDisableTabMenu[client];
-	if (g_hCookieDisableTabMenu != INVALID_HANDLE && AreClientCookiesCached(client))
+	if (g_hCookieDisableTabMenu != INVALID_HANDLE)
 	{
 		SetClientCookie(client, g_hCookieDisableTabMenu, g_bDisableTabMenu[client] ? "1" : "0");
 	}
 
-	Build_PrintToChat(client, "TAB -> /build menu is now %s. (You can always use !build)", g_bDisableTabMenu[client] ? "DISABLED" : "ENABLED");
+	Build_PrintToChat(client, "TAB -> /build menu is now %s (saved).", g_bDisableTabMenu[client] ? "DISABLED" : "ENABLED");
 	return Plugin_Handled;
 }
 
