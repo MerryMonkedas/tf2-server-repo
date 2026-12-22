@@ -110,12 +110,42 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			// Convert the option to an integer (cosmetic entity index).
 			int	 cosmetic		= StringToInt(option);
 
+			// Resolve deterministic slot by matching itemDefIndex (prevents edict-order slot mismatch!)
+			int resolvedSlot = param;
+			if (IsValidEdict(cosmetic))
+			{
+				int  cDef  = GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex");
+				int  cls   = TF2_GetPlayerClassInt(client);
+				bool found = false;
+				for (int s = 0; s < MAX_COSMETICS; s++)
+				{
+					if (g_iAnyHatDef[client][cls][s] == cDef || g_inventories[client][cls][s].itemDefIndex == cDef)
+					{
+						resolvedSlot = s;
+						found        = true;
+						break;
+					}
+				}
+				// Avoid colliding with a slot already claimed by a different swapped hat
+				if (!found && resolvedSlot >= 0 && resolvedSlot < MAX_COSMETICS && g_iAnyHatDef[client][cls][resolvedSlot] > 0)
+				{
+					for (int s = 0; s < MAX_COSMETICS; s++)
+					{
+						if (g_iAnyHatDef[client][cls][s] == 0 && !g_inventories[client][cls][s].isActiveOverride)
+						{
+							resolvedSlot = s;
+							break;
+						}
+					}
+				}
+			}
+
 			// Perform an integrity check.
-			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, param, cosmetic);
+			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, resolvedSlot, cosmetic);
 			if (!integrityCheck) return 0;
 
 			// Render the cosmetic menu.
-			TF2ItemPlugin_Menus_CosmeticMenu(client, param, cosmetic);
+			TF2ItemPlugin_Menus_CosmeticMenu(client, resolvedSlot, cosmetic);
 		}
 	}
 
@@ -224,7 +254,7 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 			// Handle the option.
 			if (StrEqual(option, "changehat"))
 			{
-				AnyHat_DisplayPickerMenu(client, slot);
+				AnyHat_DisplayPickerMenu(client, slot, itemDefIndex);
 				return 0;
 			}
 
@@ -737,7 +767,7 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 		strcopy(cleanQuery, sizeof(cleanQuery), query);
 		TrimString(cleanQuery);
 		StripQuotes(cleanQuery);
-		AnyHat_RunSearch(client, g_iSearchingAnyHatSlot[client], cleanQuery);
+		AnyHat_RunSearch(client, g_iSearchingAnyHatSlot[client], cleanQuery, g_iSearchingAnyHatOrigDef[client]);
 		return Plugin_Handled;
 	}
 

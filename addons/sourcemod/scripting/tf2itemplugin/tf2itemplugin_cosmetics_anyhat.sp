@@ -19,10 +19,12 @@ Handle g_hEquipWearable = null;
 Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
 
 int g_iAnyHatDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
+int g_iAnyHatOrigDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
 int g_iAnyHatEntRef[MAXPLAYERS + 1][MAX_ANYHAT_SLOTS];
 
 bool g_bSearchingAnyHat[MAXPLAYERS + 1];
 int g_iSearchingAnyHatSlot[MAXPLAYERS + 1];
+int g_iSearchingAnyHatOrigDef[MAXPLAYERS + 1];
 
 void AnyHat_OnPluginStart()
 {
@@ -142,7 +144,7 @@ public void OnClientCookiesCached(int client)
 
 void AnyHat_LoadClientCookies(int client)
 {
-	char val[64], parts[MAX_ANYHAT_SLOTS][16];
+	char val[96], parts[MAX_ANYHAT_SLOTS][24], pair[2][12];
 	for (int c = 1; c <= MAX_CLASSES; c++)
 	{
 		if (g_hAnyHatCookies[c] == null)
@@ -156,8 +158,20 @@ void AnyHat_LoadClientCookies(int client)
 		int n = ExplodeString(val, ",", parts, MAX_ANYHAT_SLOTS, sizeof(parts[]));
 		for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 		{
-			int def = (s < n) ? StringToInt(parts[s]) : -1;
-			g_iAnyHatDef[client][c][s] = (def > 0) ? def : -1;
+			if (s < n && StrContains(parts[s], ":") != -1)
+			{
+				ExplodeString(parts[s], ":", pair, 2, sizeof(pair[]));
+				int oDef = StringToInt(pair[0]);
+				int nDef = StringToInt(pair[1]);
+				g_iAnyHatOrigDef[client][c][s] = (oDef > 0) ? oDef : -1;
+				g_iAnyHatDef[client][c][s]     = (nDef > 0) ? nDef : -1;
+			}
+			else
+			{
+				int def = (s < n) ? StringToInt(parts[s]) : -1;
+				g_iAnyHatOrigDef[client][c][s] = -1;
+				g_iAnyHatDef[client][c][s]     = (def > 0) ? def : -1;
+			}
 		}
 	}
 }
@@ -169,11 +183,11 @@ void AnyHat_SaveClassCookie(int client, int cls)
 	if (cls < 1 || cls > MAX_CLASSES || g_hAnyHatCookies[cls] == null)
 		return;
 
-	char val[64];
-	FormatEx(val, sizeof(val), "%d,%d,%d",
-		g_iAnyHatDef[client][cls][0],
-		g_iAnyHatDef[client][cls][1],
-		g_iAnyHatDef[client][cls][2]);
+	char val[96];
+	FormatEx(val, sizeof(val), "%d:%d,%d:%d,%d:%d",
+		g_iAnyHatOrigDef[client][cls][0], g_iAnyHatDef[client][cls][0],
+		g_iAnyHatOrigDef[client][cls][1], g_iAnyHatDef[client][cls][1],
+		g_iAnyHatOrigDef[client][cls][2], g_iAnyHatDef[client][cls][2]);
 	SetClientCookie(client, g_hAnyHatCookies[cls], val);
 }
 
@@ -214,6 +228,7 @@ void AnyHat_ResetClient(int client)
 
 	g_bSearchingAnyHat[client] = false;
 	g_iSearchingAnyHatSlot[client] = 0;
+	g_iSearchingAnyHatOrigDef[client] = -1;
 
 	AnyHat_RemoveSpawnedWearables(client);
 
@@ -222,6 +237,7 @@ void AnyHat_ResetClient(int client)
 		for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 		{
 			g_iAnyHatDef[client][c][s] = -1;
+			g_iAnyHatOrigDef[client][c][s] = -1;
 		}
 	}
 }
@@ -281,32 +297,13 @@ void AnyHat_ApplyClientHats(int client)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
-	// Collect the player's currently equipped stock cosmetic wearables so swapped slots replace them cleanly!
-	int stockWearables[MAX_ANYHAT_SLOTS];
-	int stockCount = 0;
-	int ent = -1;
-	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1 && stockCount < MAX_ANYHAT_SLOTS)
-	{
-		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
-			continue;
-		int itemDef = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
-		if (TF2ItemPlugin_IsCosmeticWearableWeapon(itemDef))
-			continue;
-		stockWearables[stockCount++] = ent;
-	}
-
+	// Only spawn standalone wearables for empty slots (origDef <= 0).
+	// Slots with origDef > 0 are replaced cleanly in-place inside TF2Items_OnGiveNamedItem!
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
 		int defIndex = g_iAnyHatDef[client][cls][s];
-		if (defIndex <= 0)
+		if (defIndex <= 0 || g_iAnyHatOrigDef[client][cls][s] > 0)
 			continue;
-
-		// Replace the original cosmetic in this slot if one exists
-		if (s < stockCount && IsValidEntity(stockWearables[s]))
-		{
-			AcceptEntityInput(stockWearables[s], "Kill");
-			stockWearables[s] = -1;
-		}
 
 		int wearable = AnyHat_SpawnWearable(client, cls, s, defIndex);
 		if (wearable != -1)
@@ -354,7 +351,7 @@ int AnyHat_SpawnWearable(int client, int cls, int slot, int defIndex)
 	return wearable;
 }
 
-void AnyHat_SetSlotHat(int client, int slot, int defIndex)
+void AnyHat_SetSlotHat(int client, int slot, int defIndex, int origDef = -1)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return;
@@ -365,29 +362,39 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
-	g_iAnyHatDef[client][cls][slot] = defIndex;
-	if (defIndex > 0)
-		g_inventories[client][cls][slot].itemDefIndex = defIndex;
-	AnyHat_SaveClassCookie(client, cls);
-	AnyHat_ApplyClientHats(client);
-
 	if (defIndex <= 0)
 	{
-		CPrintToChat(client, "%s Cleared Hat Slot %d.", PLUGIN_CHATTAG, slot + 1);
+		// Restore original hat in this slot
+		int restoredDef = g_iAnyHatOrigDef[client][cls][slot];
+		g_iAnyHatDef[client][cls][slot] = -1;
+		g_iAnyHatOrigDef[client][cls][slot] = -1;
+		if (restoredDef > 0)
+			g_inventories[client][cls][slot].itemDefIndex = restoredDef;
+		AnyHat_SaveClassCookie(client, cls);
+		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+		CPrintToChat(client, "%s Restored original cosmetic in Slot %d.", PLUGIN_CHATTAG, slot + 1);
+		return;
 	}
-	else
-	{
-		char hatName[64];
-		TF2Econ_GetItemName(defIndex, hatName, sizeof(hatName));
-		CPrintToChat(client, "%s Equipped \x03%s\x01 in Hat Slot %d!", PLUGIN_CHATTAG, hatName, slot + 1);
-	}
+
+	// Preserve existing origDef if this slot was already swapped before
+	if (g_iAnyHatOrigDef[client][cls][slot] <= 0 && origDef > 0)
+		g_iAnyHatOrigDef[client][cls][slot] = origDef;
+
+	g_iAnyHatDef[client][cls][slot] = defIndex;
+	g_inventories[client][cls][slot].itemDefIndex = defIndex;
+	AnyHat_SaveClassCookie(client, cls);
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+
+	char hatName[64];
+	TF2Econ_GetItemName(defIndex, hatName, sizeof(hatName));
+	CPrintToChat(client, "%s Equipped \x03%s\x01 in Hat Slot %d!", PLUGIN_CHATTAG, hatName, slot + 1);
 }
 
 // =========================================================================
 // Hat Browser & Search Menus (integrated into /hats)
 // =========================================================================
 
-void AnyHat_DisplayPickerMenu(int client, int slot)
+void AnyHat_DisplayPickerMenu(int client, int slot, int origDef = -1)
 {
 	if (!g_bCatalogReady)
 	{
@@ -403,9 +410,9 @@ void AnyHat_DisplayPickerMenu(int client, int slot)
 	Menu menu = new Menu(Handler_AnyHatPicker);
 	menu.SetTitle("Equip Any Hat — %s (Slot %d)", className, slot + 1);
 
-	char slotStr[8];
-	IntToString(slot, slotStr, sizeof(slotStr));
-	menu.AddItem(slotStr, "slotId", ITEMDRAW_IGNORE);
+	char metaStr[24];
+	FormatEx(metaStr, sizeof(metaStr), "%d:%d", slot, origDef);
+	menu.AddItem(metaStr, "meta", ITEMDRAW_IGNORE);
 
 	menu.AddItem("search", "[Search Hat by Name...]");
 	menu.AddItem("clear",  "[Restore Original Hat / Clear Slot]");
@@ -436,9 +443,11 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 		return 0;
 	}
 
-	char slotStr[8];
-	menu.GetItem(0, slotStr, sizeof(slotStr));
-	int slot = StringToInt(slotStr);
+	char metaStr[24], parts[2][12];
+	menu.GetItem(0, metaStr, sizeof(metaStr));
+	int n = ExplodeString(metaStr, ":", parts, 2, sizeof(parts[]));
+	int slot = StringToInt(parts[0]);
+	int origDef = (n >= 2) ? StringToInt(parts[1]) : -1;
 
 	if (action == MenuAction_Cancel && param == MenuCancel_ExitBack)
 	{
@@ -457,6 +466,7 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 	{
 		g_bSearchingAnyHat[client] = true;
 		g_iSearchingAnyHatSlot[client] = slot;
+		g_iSearchingAnyHatOrigDef[client] = origDef;
 		float timeout = g_cvar_cosmetics_searchTimeout.FloatValue;
 		CreateTimer(timeout, Timer_AnyHatSearchTimeout, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 		CPrintToChat(client, "%s Type part of a hat's name in chat (e.g. \x03backwards\x01) — you have %d second(s).", PLUGIN_CHATTAG, RoundToNearest(timeout));
@@ -465,16 +475,14 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 
 	if (StrEqual(option, "clear"))
 	{
-		AnyHat_SetSlotHat(client, slot, -1);
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+		AnyHat_SetSlotHat(client, slot, -1, -1);
 		return 0;
 	}
 
 	int defIndex = StringToInt(option);
 	if (defIndex > 0)
 	{
-		AnyHat_SetSlotHat(client, slot, defIndex);
-		TF2ItemPlugin_Menus_MainMenu(client);
+		AnyHat_SetSlotHat(client, slot, defIndex, origDef);
 	}
 	return 0;
 }
@@ -491,7 +499,7 @@ public Action Timer_AnyHatSearchTimeout(Handle timer, int userId)
 	return Plugin_Stop;
 }
 
-void AnyHat_RunSearch(int client, int slot, const char[] query)
+void AnyHat_RunSearch(int client, int slot, const char[] query, int origDef = -1)
 {
 	if (!g_bCatalogReady)
 	{
@@ -509,9 +517,9 @@ void AnyHat_RunSearch(int client, int slot, const char[] query)
 	Menu results = new Menu(Handler_AnyHatPicker);
 	results.SetTitle("Hat Search: \"%s\" (Slot %d)", query, slot + 1);
 
-	char slotStr[8];
-	IntToString(slot, slotStr, sizeof(slotStr));
-	results.AddItem(slotStr, "slotId", ITEMDRAW_IGNORE);
+	char metaStr[24];
+	FormatEx(metaStr, sizeof(metaStr), "%d:%d", slot, origDef);
+	results.AddItem(metaStr, "meta", ITEMDRAW_IGNORE);
 
 	int total = (g_aAnyHatCatalog != null) ? g_aAnyHatCatalog.Length : 0;
 	for (int i = 0; i < total; i++)
@@ -537,7 +545,7 @@ void AnyHat_RunSearch(int client, int slot, const char[] query)
 	{
 		delete results;
 		CPrintToChat(client, "%s No hats matching \"\x03%s\x01\" were found for your current class.", PLUGIN_CHATTAG, query);
-		AnyHat_DisplayPickerMenu(client, slot);
+		AnyHat_DisplayPickerMenu(client, slot, origDef);
 		return;
 	}
 
@@ -545,7 +553,7 @@ void AnyHat_RunSearch(int client, int slot, const char[] query)
 	if (matchCount == 1)
 	{
 		delete results;
-		AnyHat_SetSlotHat(client, slot, firstMatchDef);
+		AnyHat_SetSlotHat(client, slot, firstMatchDef, origDef);
 		return;
 	}
 

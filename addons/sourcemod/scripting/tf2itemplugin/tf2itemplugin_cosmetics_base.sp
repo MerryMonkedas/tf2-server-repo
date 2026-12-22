@@ -791,17 +791,31 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 	if (TF2ItemPlugin_IsCosmeticWearableWeapon(iItemDefinitionIndex))
 		return Plugin_Continue;
 
-	// Identify the cosmetic slot via the item definition index.
+	// Identify the cosmetic slot via Any-Hat replacement mapping first, then normal itemDefIndex.
 	int slot = -1, class = TF2_GetPlayerClassInt(client);
+	int targetDefIndex = iItemDefinitionIndex;
+	bool isHatSwapped = false;
 
 	for (int i = 0; i < MAX_COSMETICS; i++)
 	{
-		// Compare the current cosmetic's definition index with the one we're looking for.
-		if (g_inventories[client][class][i].itemDefIndex == iItemDefinitionIndex)
+		if (g_iAnyHatDef[client][class][i] > 0 && g_iAnyHatOrigDef[client][class][i] == iItemDefinitionIndex)
 		{
-			// Set if found and break the loop.
 			slot = i;
+			targetDefIndex = g_iAnyHatDef[client][class][i];
+			isHatSwapped = true;
 			break;
+		}
+	}
+
+	if (slot == -1)
+	{
+		for (int i = 0; i < MAX_COSMETICS; i++)
+		{
+			if (g_inventories[client][class][i].itemDefIndex == iItemDefinitionIndex)
+			{
+				slot = i;
+				break;
+			}
 		}
 	}
 
@@ -809,12 +823,28 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 	if (slot == -1)
 		return Plugin_Continue;
 
-	// If the slot is found, apply the specified overrides only if they are active for said slot.
-	if (!g_inventories[client][class][slot].isActiveOverride)
-		return Plugin_Continue;
+	// If the slot is actively overridden, apply Unusual/Paint/Halloween + swapped defIndex.
+	if (g_inventories[client][class][slot].isActiveOverride)
+	{
+		return TF2ItemPlugin_TF2Items_ApplyCosmeticPreferences(client, slot, classname, targetDefIndex, hItem);
+	}
 
-	// Apply the user's preferences on the item.
-	return TF2ItemPlugin_TF2Items_ApplyCosmeticPreferences(client, slot, classname, iItemDefinitionIndex, hItem);
+	// If only the hat itself was swapped (no Unusual/Paint override yet), still swap the hat cleanly!
+	if (isHatSwapped)
+	{
+		delete g_hPendingCosmeticItem;
+		hItem = TF2Items_CreateItem(OVERRIDE_ALL | FORCE_GENERATION);
+		g_hPendingCosmeticItem = hItem;
+		TF2Items_SetClassname(hItem, classname);
+		TF2Items_SetItemIndex(hItem, targetDefIndex);
+		TF2Items_SetLevel(hItem, 50);
+		TF2Items_SetQuality(hItem, 6);
+		TF2Items_SetNumAttributes(hItem, 0);
+		TF2Items_SetFlags(hItem, OVERRIDE_ALL | FORCE_GENERATION);
+		return Plugin_Changed;
+	}
+
+	return Plugin_Continue;
 }
 
 public void TF2Items_OnGiveNamedItem_Post(int client, char[] classname, int iItemDefinitionIndex, int itemLevel, int itemQuality, int entityIndex)
