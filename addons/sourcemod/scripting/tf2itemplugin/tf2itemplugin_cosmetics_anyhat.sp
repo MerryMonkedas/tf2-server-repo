@@ -13,6 +13,7 @@ enum struct AnyHatInfo
 
 ArrayList g_aAnyHatCatalog = null;
 Handle g_hEquipWearable = null;
+Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
 
 int g_iAnyHatDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
 int g_iAnyHatEntRef[MAXPLAYERS + 1][MAX_ANYHAT_SLOTS];
@@ -27,10 +28,69 @@ void AnyHat_OnPluginStart()
 	RegConsoleCmd("sm_givehat", Command_GiveHat, "Search and equip any TF2 cosmetic by name: !givehat <name>");
 	HookEvent("post_inventory_application", Event_AnyHatPostInventory, EventHookMode_Post);
 
+	for (int c = 1; c <= MAX_CLASSES; c++)
+	{
+		char cookieName[32], cookieDesc[64];
+		FormatEx(cookieName, sizeof(cookieName), "tf2_anyhat_c%d", c);
+		FormatEx(cookieDesc, sizeof(cookieDesc), "Saved Any-Hat slots for TF2 class %d", c);
+		g_hAnyHatCookies[c] = RegClientCookie(cookieName, cookieDesc, CookieAccess_Protected);
+	}
+
 	for (int i = 1; i <= MAXPLAYERS; i++)
 	{
 		AnyHat_ResetClient(i);
+		if (i <= MaxClients && IsClientInGame(i) && !IsFakeClient(i) && AreClientCookiesCached(i))
+		{
+			AnyHat_LoadClientCookies(i);
+		}
 	}
+}
+
+public void OnClientCookiesCached(int client)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	AnyHat_LoadClientCookies(client);
+	if (IsClientInGame(client) && IsPlayerAlive(client))
+		AnyHat_ApplyClientHats(client);
+}
+
+void AnyHat_LoadClientCookies(int client)
+{
+	char val[64], parts[MAX_ANYHAT_SLOTS][16];
+	for (int c = 1; c <= MAX_CLASSES; c++)
+	{
+		if (g_hAnyHatCookies[c] == null)
+			continue;
+
+		val[0] = '\0';
+		GetClientCookie(client, g_hAnyHatCookies[c], val, sizeof(val));
+		if (val[0] == '\0')
+			continue;
+
+		int n = ExplodeString(val, ",", parts, MAX_ANYHAT_SLOTS, sizeof(parts[]));
+		for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+		{
+			int def = (s < n) ? StringToInt(parts[s]) : -1;
+			g_iAnyHatDef[client][c][s] = (def > 0) ? def : -1;
+		}
+	}
+}
+
+void AnyHat_SaveClassCookie(int client, int cls)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+	if (cls < 1 || cls > MAX_CLASSES || g_hAnyHatCookies[cls] == null)
+		return;
+
+	char val[64];
+	FormatEx(val, sizeof(val), "%d,%d,%d",
+		g_iAnyHatDef[client][cls][0],
+		g_iAnyHatDef[client][cls][1],
+		g_iAnyHatDef[client][cls][2]);
+	SetClientCookie(client, g_hAnyHatCookies[cls], val);
 }
 
 Handle AnyHat_LoadEquipWearableSDK()
@@ -228,6 +288,7 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex)
 		return;
 
 	g_iAnyHatDef[client][cls][slot] = defIndex;
+	AnyHat_SaveClassCookie(client, cls);
 	AnyHat_ApplyClientHats(client);
 
 	if (defIndex <= 0)

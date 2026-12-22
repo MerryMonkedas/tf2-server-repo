@@ -1,3 +1,5 @@
+#include <clientprefs>
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #define REQUIRE_PLUGIN
