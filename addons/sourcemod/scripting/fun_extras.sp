@@ -244,6 +244,10 @@ public void OnPluginStart()
 			}
 		}
 	}
+
+	// Support hot-reloading mid-map without needing a map change
+	g_hPadTimer = CreateTimer(0.1, Timer_JumpPadTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hAfkTimer = CreateTimer(4.0, Timer_RefreshAfkAnnotations, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnPluginEnd()
@@ -1635,14 +1639,22 @@ void ShowAfkAnnotation(int client)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
+	// Ensure refresh timer is running even after mid-map plugin reloads
+	if (g_hAfkTimer == null)
+		g_hAfkTimer = CreateTimer(4.0, Timer_RefreshAfkAnnotations, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+
 	int bitfield = 0;
 	for (int i = 1; i <= MaxClients && i < 32; i++)
 	{
-		if (i != client && IsClientInGame(i) && !IsFakeClient(i))
+		if (IsClientInGame(i) && !IsFakeClient(i))
 			bitfield |= (1 << i);
 	}
 	if (bitfield == 0)
 		return;
+
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+	pos[2] += 85.0;
 
 	char text[64];
 	if (g_sAfkReason[client][0] != '\0')
@@ -1655,6 +1667,12 @@ void ShowAfkAnnotation(int client)
 	{
 		ev.SetInt("id", AFK_ANNOT_BASE_ID + client);
 		ev.SetInt("follow_entindex", client);
+		ev.SetFloat("worldPosX", pos[0]);
+		ev.SetFloat("worldPosY", pos[1]);
+		ev.SetFloat("worldPosZ", pos[2]);
+		ev.SetFloat("worldNormalX", 0.0);
+		ev.SetFloat("worldNormalY", 0.0);
+		ev.SetFloat("worldNormalZ", 1.0);
 		ev.SetFloat("lifetime", 5.5);
 		ev.SetString("text", text);
 		ev.SetString("play_sound", "misc/null.wav");
