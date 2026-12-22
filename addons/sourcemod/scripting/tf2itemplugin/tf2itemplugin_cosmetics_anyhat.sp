@@ -281,11 +281,32 @@ void AnyHat_ApplyClientHats(int client)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
+	// Collect the player's currently equipped stock cosmetic wearables so swapped slots replace them cleanly!
+	int stockWearables[MAX_ANYHAT_SLOTS];
+	int stockCount = 0;
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1 && stockCount < MAX_ANYHAT_SLOTS)
+	{
+		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
+			continue;
+		int itemDef = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
+		if (TF2ItemPlugin_IsCosmeticWearableWeapon(itemDef))
+			continue;
+		stockWearables[stockCount++] = ent;
+	}
+
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
 		int defIndex = g_iAnyHatDef[client][cls][s];
 		if (defIndex <= 0)
 			continue;
+
+		// Replace the original cosmetic in this slot if one exists
+		if (s < stockCount && IsValidEntity(stockWearables[s]))
+		{
+			AcceptEntityInput(stockWearables[s], "Kill");
+			stockWearables[s] = -1;
+		}
 
 		int wearable = AnyHat_SpawnWearable(client, defIndex);
 		if (wearable != -1)
@@ -362,7 +383,7 @@ void AnyHat_DisplayPickerMenu(int client, int slot)
 	menu.AddItem(slotStr, "slotId", ITEMDRAW_IGNORE);
 
 	menu.AddItem("search", "[Search Hat by Name...]");
-	menu.AddItem("clear",  "[Clear / Remove Slot Hat]");
+	menu.AddItem("clear",  "[Restore Original Hat / Clear Slot]");
 
 	int bit = (1 << cls);
 	int total = (g_aAnyHatCatalog != null) ? g_aAnyHatCatalog.Length : 0;
@@ -420,7 +441,7 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 	if (StrEqual(option, "clear"))
 	{
 		AnyHat_SetSlotHat(client, slot, -1);
-		TF2ItemPlugin_Menus_MainMenu(client);
+		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 		return 0;
 	}
 

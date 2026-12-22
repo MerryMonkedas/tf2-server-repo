@@ -110,17 +110,12 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			// Convert the option to an integer (cosmetic entity index).
 			int	 cosmetic		= StringToInt(option);
 
-			// Adjust slot index past the 3 Any-Hat slot items at the top of the menu.
-			int  cosmeticSlot   = (param >= 3) ? (param - 3) : param;
-			if (cosmeticSlot >= MAX_COSMETICS)
-				cosmeticSlot = MAX_COSMETICS - 1;
-
 			// Perform an integrity check.
-			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, cosmeticSlot, cosmetic);
+			bool integrityCheck = TF2ItemPlugin_Menus_ValidateMenuAction(client, param, cosmetic);
 			if (!integrityCheck) return 0;
 
 			// Render the cosmetic menu.
-			TF2ItemPlugin_Menus_CosmeticMenu(client, cosmeticSlot, cosmetic);
+			TF2ItemPlugin_Menus_CosmeticMenu(client, param, cosmetic);
 		}
 	}
 
@@ -227,6 +222,12 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 			menu.GetItem(param, option, sizeof(option));
 
 			// Handle the option.
+			if (StrEqual(option, "changehat"))
+			{
+				AnyHat_DisplayPickerMenu(client, slot);
+				return 0;
+			}
+
 			if (StrEqual(option, "override"))
 			{
 				// Toggle the slot's override status.

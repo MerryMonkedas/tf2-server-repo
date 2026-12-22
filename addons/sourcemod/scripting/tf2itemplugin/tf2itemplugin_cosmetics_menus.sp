@@ -47,28 +47,9 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	// Set the title of the menu.
 	mainMenu.SetTitle("Cosmetics / %s", className);
 
-	// Any-Hat Equipper slots (equip or search ANY TF2 cosmetic for your class)
-	for (int s = 0; s < 3; s++)
-	{
-		char slotKey[16], slotLabel[96];
-		FormatEx(slotKey, sizeof(slotKey), "anyhat_%d", s);
-		int eqDef = g_iAnyHatDef[client][class][s];
-		if (eqDef > 0)
-		{
-			char hName[64];
-			TF2Econ_GetItemName(eqDef, hName, sizeof(hName));
-			FormatEx(slotLabel, sizeof(slotLabel), "Equip Hat Slot %d: %s", s + 1, hName);
-		}
-		else
-		{
-			FormatEx(slotLabel, sizeof(slotLabel), "Equip Hat Slot %d: [Browse / Search...]", s + 1);
-		}
-		mainMenu.AddItem(slotKey, slotLabel);
-	}
-
-	// Begin iterating over the user's `tf_wearable` entities.
+	// Begin iterating over the user's `tf_wearable` entities (up to 3 slots).
 	int cosmetic = -1, cosmeticAmount = 0;
-	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1)
+	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1 && cosmeticAmount < 3)
 	{
 		// Is this cosmetic from this user?
 		int owner = GetEntPropEnt(cosmetic, Prop_Send, "m_hOwnerEntity");
@@ -96,9 +77,14 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 		cosmeticAmount++;
 	}
 
-	// If no cosmetics were found, display a message.
-	if (!cosmeticAmount)
-		mainMenu.AddItem("", "No compatible cosmetics were found equipped on you.");
+	// Fill any remaining empty slots (up to 3) so players without hats can still equip any hat!
+	for (int s = cosmeticAmount; s < 3; s++)
+	{
+		char emptyKey[16], emptyLabel[64];
+		FormatEx(emptyKey, sizeof(emptyKey), "anyhat_%d", s);
+		FormatEx(emptyLabel, sizeof(emptyLabel), "Slot %d: [Empty — Equip a Hat]", s + 1);
+		mainMenu.AddItem(emptyKey, emptyLabel);
+	}
 
 	// Add some information about the usage for cosmetics.
 	mainMenu.AddItem("", "Only modifiable and actively overriden cosmetics will have changes take effect.", ITEMDRAW_DISABLED);
@@ -161,6 +147,9 @@ void TF2ItemPlugin_Menus_CosmeticMenu(int client, int slot, int cosmetic)
 
 	// Add an option to activate overrides.
 	cosmeticMenu.AddItem("override", inventory.isActiveOverride ? "[X] Active changes" : "[ ] Active changes");
+
+	// Add the Change Hat / Cosmetic option right inside the slot customization menu!
+	cosmeticMenu.AddItem("changehat", "Change Cosmetic / Search Hat...");
 
 	// Add some information about the current configuration.
 	char informationCosmetic[64];
