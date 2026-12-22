@@ -1042,7 +1042,8 @@ bool IsRandomizerBlockedMode(const char[] mode, const char[] mapName)
 		StrEqual(mode, "zi", false) ||
 		StrEqual(mode, "microtf2", false) ||
 		StrEqual(mode, "smashbros", false) ||
-		StrEqual(mode, "bowling", false)
+		StrEqual(mode, "bowling", false) ||
+		StrEqual(mode, "surf", false)
 	);
 }
 
@@ -1081,6 +1082,7 @@ void UpdateServerGameDescription()
 	else if (StrEqual(g_sActiveMode, "zi", false))        strcopy(desc, sizeof(desc), "Zombie Infection");
 	else if (StrEqual(g_sActiveMode, "smashbros", false)) strcopy(desc, sizeof(desc), "Super Smash Bros");
 	else if (StrEqual(g_sActiveMode, "bowling", false))   strcopy(desc, sizeof(desc), "TF2 Bowling");
+	else if (StrEqual(g_sActiveMode, "surf", false))      strcopy(desc, sizeof(desc), "TF2 Surf");
 	else if (StrEqual(g_sActiveMode, "x10", false))       strcopy(desc, sizeof(desc), "TF2 x10");
 	else                                                  strcopy(desc, sizeof(desc), "Team Fortress");
 
