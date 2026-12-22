@@ -2065,9 +2065,20 @@ public void Frame_AddPins(any aData)
 	if (GetPinCount() > 0)
 		return;
 
-	// The engine `bot` command is FCVAR_CHEAT, so with sv_cheats 0 it adds nothing (titantf/titan#322).
-	// Drop the cheat flag from `bot` only, run the queued commands right now, then put the flag back,
-	// so sv_cheats never changes (StAC) and no other command or player ever sees `bot` without it.
+	// In TF2, the `bot` command checks BOTH FCVAR_CHEAT and sv_cheats->GetBool() internally.
+	// Temporarily enable sv_cheats (silently, without FCVAR_NOTIFY) for the synchronous ServerExecute()
+	// and restore it immediately on the same frame so StAC & clients never see sv_cheats 1.
+	ConVar cvCheats = FindConVar("sv_cheats");
+	int origCheatsVal = 0;
+	int origCheatsFlags = 0;
+	if (cvCheats != null)
+	{
+		origCheatsVal = cvCheats.IntValue;
+		origCheatsFlags = cvCheats.Flags;
+		cvCheats.Flags = origCheatsFlags & ~FCVAR_NOTIFY;
+		cvCheats.IntValue = 1;
+	}
+
 	int iFlags = GetCommandFlags("bot");
 	if (iFlags != INVALID_FCVAR_FLAGS)
 		SetCommandFlags("bot", iFlags & ~FCVAR_CHEAT);
@@ -2082,7 +2093,13 @@ public void Frame_AddPins(any aData)
 	if (iFlags != INVALID_FCVAR_FLAGS)
 		SetCommandFlags("bot", iFlags);
 
-	LogMessage("Bowling: added %i pin bots (sv_cheats untouched).", GetPinCount());
+	if (cvCheats != null)
+	{
+		cvCheats.IntValue = origCheatsVal;
+		cvCheats.Flags = origCheatsFlags;
+	}
+
+	LogMessage("Bowling: added %i pin bots.", GetPinCount());
 }
 
 stock void TeleportPins(int iLane)

@@ -7,7 +7,7 @@
 #include <tf2>
 #include <tf2_stocks>
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define SB_TAG "\x07FFAA00[Smash Bros]\x01"
 
 ConVar g_cvEnabled;
@@ -255,14 +255,81 @@ void ForceTeamRoundWin(int team)
 // Core Smash Bros Damage % -> Knockback Conversion
 // =========================================================================
 
+bool TeleportToTeamSpawn(int client)
+{
+	int team = GetClientTeam(client);
+	int spawns[64];
+	int count = 0;
+
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "info_player_teamspawn")) != -1 && count < 64)
+	{
+		int entTeam = GetEntProp(ent, Prop_Data, "m_iTeamNum");
+		if (entTeam == 0 || entTeam == team)
+			spawns[count++] = ent;
+	}
+
+	if (count == 0)
+	{
+		ent = -1;
+		while ((ent = FindEntityByClassname(ent, "info_player_start")) != -1 && count < 64)
+			spawns[count++] = ent;
+	}
+
+	if (count == 0)
+		return false;
+
+	int chosen = spawns[GetRandomInt(0, count - 1)];
+	float pos[3], ang[3], zeroVel[3];
+	GetEntPropVector(chosen, Prop_Send, "m_vecOrigin", pos);
+	GetEntPropVector(chosen, Prop_Send, "m_angRotation", ang);
+	pos[2] += 12.0;
+	TeleportEntity(client, pos, ang, zeroVel);
+	return true;
+}
+
 public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
 {
 	if (!g_cvEnabled.BoolValue)
 		return Plugin_Continue;
 
-	// Allow blast-zone / environmental / trigger_hurt deaths to ring out the player normally!
+	// Blast-zone / environmental / trigger_hurt ring-out handling!
+	// Intercept BEFORE death while player still has > 1 stock so Arena maps (tf_logic_arena)
+	// don't prematurely end the round on the first ring-out!
 	if (attacker <= 0 || attacker > MaxClients)
+	{
+		if (g_bRoundActive && damage >= float(GetClientHealth(victim)))
+		{
+			if (g_iStocks[victim] > 1)
+			{
+				g_iStocks[victim]--;
+				g_iDamagePct[victim] = 0;
+				g_iAirJumpsUsed[victim] = 0;
+				g_fGiantUntil[victim] = 0.0;
+				if (HasEntProp(victim, Prop_Send, "m_flModelScale"))
+					SetEntPropFloat(victim, Prop_Send, "m_flModelScale", 1.0);
+
+				// Clear bleed / fire on stock respawn
+				TF2_RemoveCondition(victim, TFCond_OnFire);
+				TF2_RemoveCondition(victim, TFCond_Bleeding);
+
+				int maxHp = GetEntProp(victim, Prop_Data, "m_iMaxHealth");
+				if (maxHp > 0)
+					SetEntityHealth(victim, maxHp);
+
+				TeleportToTeamSpawn(victim);
+				TF2_AddCondition(victim, TFCond_Ubercharged, 3.0);
+
+				EmitSoundToAll("vo/announcer_am_lastmanalive01.mp3", victim, SNDCHAN_AUTO, 75);
+				PrintToChatAll("%s \x03%N\x01 was knocked out! (\x07FFCC00%d stock(s)\x01 left)", SB_TAG, victim, g_iStocks[victim]);
+
+				damage = 0.0;
+				return Plugin_Handled;
+			}
+			// Final stock (<= 1): let them die normally so Event_PlayerDeath announces ELIMINATED and ends the round!
+		}
 		return Plugin_Continue;
+	}
 
 	// Allow self-damage rocket/sticky jumping without killing yourself
 	if (attacker == victim)
@@ -277,14 +344,33 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (TF2_IsPlayerInCondition(victim, TFCond_Ubercharged))
 		return Plugin_Continue;
 
+	// Detect Damage-over-Time ticks (Afterburn, Bleed, Poison):
+	// They build Smash % cleanly, but do NOT launch the victim!
+	bool isDotTick = false;
+	if ((damagetype & (DMG_BURN | DMG_POISON | DMG_ACID)) && damage <= 12.0)
+		isDotTick = true;
+	else if ((damagetype & DMG_SLASH) && damage <= 8.0 && (weapon == -1 || TF2_IsPlayerInCondition(victim, TFCond_Bleeding)))
+		isDotTick = true;
+
 	// Add damage to victim's Smash %
 	int addedPct = RoundToNearest(damage * 0.65);
-	if (addedPct < 2)
-		addedPct = 2;
+	if (addedPct < 1)
+		addedPct = 1;
 
 	g_iDamagePct[victim] += addedPct;
 	if (g_iDamagePct[victim] > 999)
 		g_iDamagePct[victim] = 999;
+
+	// Keep victim alive so only ring-outs eliminate them
+	int maxHp = GetEntProp(victim, Prop_Data, "m_iMaxHealth");
+	if (maxHp > 0 && GetClientHealth(victim) < maxHp)
+		SetEntityHealth(victim, maxHp);
+
+	if (isDotTick)
+	{
+		damage = 0.0;
+		return Plugin_Changed;
+	}
 
 	// Calculate Smash knockback vector from attacker -> victim
 	float aPos[3], vPos[3], launch[3];
@@ -302,30 +388,28 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	}
 	NormalizeVector(launch, launch);
 
+	// True weapon-power scaling: weak chip shots barely nudge, heavy rockets/melee/crits send players flying!
+	float powerFactor = Pow(damage / 45.0, 0.85);
+	if (powerFactor < 0.14) powerFactor = 0.14;
+	if (powerFactor > 2.60) powerFactor = 2.60;
+
 	float pctScale = 1.0 + (float(g_iDamagePct[victim]) / 65.0);
-	float hitScale = 1.0 + (damage / 75.0);
-	if (hitScale > 2.6)
-		hitScale = 2.6;
 
 	// Giant attacker deals +40% extra launch
 	if (g_fGiantUntil[attacker] > GetGameTime())
-		hitScale *= 1.4;
+		powerFactor *= 1.4;
 
-	float force = 260.0 * pctScale * hitScale * g_cvKnockbackScale.FloatValue;
+	float force = 310.0 * powerFactor * pctScale * g_cvKnockbackScale.FloatValue;
 	if (force > 2400.0)
 		force = 2400.0;
 
 	ScaleVector(launch, force);
-	launch[2] = 240.0 + (float(g_iDamagePct[victim]) * 2.4);
-	if (launch[2] > 950.0)
-		launch[2] = 950.0;
+	float upLift = (180.0 + (float(g_iDamagePct[victim]) * 2.2)) * (0.45 + 0.55 * powerFactor);
+	if (upLift > 950.0)
+		upLift = 950.0;
+	launch[2] = upLift;
 
 	TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, launch);
-
-	// Keep victim alive so only ring-outs eliminate them (deal 1 symbolic damage for hit-sounds & assist tracking)
-	int maxHp = GetEntProp(victim, Prop_Data, "m_iMaxHealth");
-	if (maxHp > 0 && GetClientHealth(victim) < maxHp)
-		SetEntityHealth(victim, maxHp);
 
 	damage = 0.0;
 	return Plugin_Changed;
