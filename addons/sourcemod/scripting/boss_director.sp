@@ -508,11 +508,27 @@ public Action Command_BossSpawn(int client, int args)
 		strcopy(classname, sizeof(classname), "eyeball_boss");
 	else if (StrEqual(kind, "merasmus", false))
 		strcopy(classname, sizeof(classname), "merasmus");
-	else if (StrEqual(kind, "skeleton", false) || StrEqual(kind, "zombie", false))
+	else if (StrEqual(kind, "skeleton", false) || StrEqual(kind, "king", false) || StrEqual(kind, "skeletonking", false))
+	{
+		float eyePos[3], eyeAng[3], endPos[3];
+		GetClientEyePosition(client, eyePos);
+		GetClientEyeAngles(client, eyeAng);
+		TR_TraceRayFilter(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_IgnorePlayers, client);
+		if (TR_DidHit())
+			TR_GetEndPosition(endPos);
+		else
+			GetClientAbsOrigin(client, endPos);
+		endPos[2] += 16.0;
+
+		SpawnSkeletonKing(endPos);
+		PrintToChatAll("%s \x03%N\x01 summoned the \x07FFCC00Skeleton King\x01!", BOSS_TAG, client);
+		return Plugin_Handled;
+	}
+	else if (StrEqual(kind, "minion", false) || StrEqual(kind, "zombie", false))
 		strcopy(classname, sizeof(classname), "tf_zombie");
 	else
 	{
-		ReplyToCommand(client, "[Boss Director] Unknown boss '%s'. Use: hhh, monoculus, merasmus, skeleton", kind);
+		ReplyToCommand(client, "[Boss Director] Unknown boss '%s'. Use: hhh, monoculus, merasmus, skeleton, minion", kind);
 		return Plugin_Handled;
 	}
 
@@ -530,6 +546,32 @@ public Action Command_BossSpawn(int client, int args)
 
 	PrintToChatAll("%s \x03%N\x01 summoned \x03%s\x01!", BOSS_TAG, client, classname);
 	return Plugin_Handled;
+}
+
+void SpawnSkeletonKing(const float pos[3])
+{
+	int spawner = CreateEntityByName("tf_zombie_spawner");
+	if (spawner == -1)
+		return;
+
+	DispatchKeyValueVector(spawner, "origin", pos);
+	DispatchKeyValue(spawner, "zombie_type", "1");       // 1 = Skeleton King
+	DispatchKeyValue(spawner, "max_zombies", "1");
+	DispatchKeyValue(spawner, "infinite_zombies", "0");
+	DispatchKeyValue(spawner, "zombie_lifetime", "0");
+	DispatchSpawn(spawner);
+	AcceptEntityInput(spawner, "Enable");
+
+	// Remove the temporary spawner shortly after it spawns the King
+	CreateTimer(1.0, Timer_KillTempSpawner, EntIndexToEntRef(spawner), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_KillTempSpawner(Handle timer, int entRef)
+{
+	int ent = EntRefToEntIndex(entRef);
+	if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
+		AcceptEntityInput(ent, "Kill");
+	return Plugin_Stop;
 }
 
 public bool TraceFilter_IgnorePlayers(int entity, int contentsMask, any client)
@@ -655,13 +697,14 @@ public void OnEntityCreated(int entity, const char[] classname)
 	if (!g_cvMutantsEnabled.BoolValue)
 		return;
 
-	if (!IsMutatableBossClass(classname))
+	if (!IsMutatableBossClass(classname) && !StrEqual(classname, "tf_zombie", false))
 		return;
 
 	DataPack pack = new DataPack();
 	pack.WriteCell(EntIndexToEntRef(entity));
 	pack.WriteCell(view_as<int>(g_PendingSpawnMutation));
-	g_PendingSpawnMutation = Mutant_None;
+	if (IsMutatableBossClass(classname))
+		g_PendingSpawnMutation = Mutant_None;
 	RequestFrame(Frame_InitMutantBoss, pack);
 }
 
@@ -675,6 +718,17 @@ public void Frame_InitMutantBoss(DataPack pack)
 	int ent = EntRefToEntIndex(entRef);
 	if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
 		return;
+
+	char cls[32];
+	GetEntityClassname(ent, cls, sizeof(cls));
+	if (StrEqual(cls, "tf_zombie", false))
+	{
+		// Only treat real Skeleton Kings (high HP / scaled up) as Mutant Bosses, ignore tiny minions
+		int hp = HasEntProp(ent, Prop_Data, "m_iHealth") ? GetEntProp(ent, Prop_Data, "m_iHealth") : 0;
+		if (hp < 400)
+			return;
+		g_PendingSpawnMutation = Mutant_None;
+	}
 
 	BossMutation mut = (forced != Mutant_None) ? forced : view_as<BossMutation>(GetRandomInt(view_as<int>(Mutant_Gravity), view_as<int>(Mutant_Juggernaut)));
 	RegisterMutantBoss(ent, mut, true);
@@ -709,6 +763,7 @@ void RegisterMutantBoss(int ent, BossMutation mut, bool announce)
 	if (StrEqual(cls, "headless_hatman", false))      strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "HORSEMANN");
 	else if (StrEqual(cls, "eyeball_boss", false))    strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MONOCULUS");
 	else if (StrEqual(cls, "merasmus", false))        strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MERASMUS");
+	else if (StrEqual(cls, "tf_zombie", false))       strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "SKELETON KING");
 	else                                              strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "BOSS");
 
 	ApplyMutantVisuals(ent, mut);
@@ -800,8 +855,8 @@ public Action Timer_MutantBossTick(Handle timer)
 
 		activeCount++;
 
-		// Build Boss Health Bar HUD line (up to 3 bosses shown)
-		if (activeCount <= 3)
+		// Build Boss Health Bar HUD line (skip Merasmus since TF2 already draws his native boss bar)
+		if (activeCount <= 3 && !StrEqual(g_Mutants[i].bossName, "MERASMUS", false))
 		{
 			float pct = (g_Mutants[i].maxHp > 0) ? (float(hp) / float(g_Mutants[i].maxHp)) : 1.0;
 			int bars = RoundToNearest(pct * 12.0);
