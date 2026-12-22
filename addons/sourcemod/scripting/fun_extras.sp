@@ -23,6 +23,8 @@
 #define JUMPPAD_MODEL "models/buildables/teleporter_light.mdl"
 #define JUMPPAD_SOUND "weapons/bumper_car_jump.wav"
 #define MULTIJUMP_SOUND "player/pl_scout_jump1.wav"
+#define AFK_ANNOT_BASE_ID 77000
+#define AFK_TAG "\x0733CCFF[AFK]\x01"
 
 // =========================================================================
 // Data Structures
@@ -171,10 +173,14 @@ bool g_bSfxMuted[MAXPLAYERS + 1];
 float g_fNextSfxTime[MAXPLAYERS + 1];
 float g_fNextPadBounce[MAXPLAYERS + 1];
 
+bool g_bIsAfk[MAXPLAYERS + 1];
+char g_sAfkReason[MAXPLAYERS + 1][48];
+
 // World lists
 ArrayList g_aHomingProjectiles = null;
 JumpPadEntry g_JumpPads[MAX_JUMP_PADS];
 Handle g_hPadTimer = null;
+Handle g_hAfkTimer = null;
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 
@@ -209,6 +215,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_vo", Command_Soundboard, "Open the Stock TF2 Soundboard");
 	RegConsoleCmd("sm_soundboard", Command_Soundboard, "Open the Stock TF2 Soundboard");
 	RegConsoleCmd("sm_mutesfx", Command_MuteSfx, "Mute/unmute soundboard audio for yourself");
+	RegConsoleCmd("sm_afk", Command_Afk, "Toggle floating AFK status above your head: /afk [reason]");
 
 	// Cookies
 	g_hCookieMultiJump = RegClientCookie("fun_multijump", "Saved Multi-Jump count", CookieAccess_Public);
@@ -228,17 +235,27 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		ResetClientState(i);
-		if (IsClientInGame(i) && !IsFakeClient(i) && AreClientCookiesCached(i))
+		if (IsClientInGame(i))
 		{
-			LoadClientCookies(i);
+			SDKHook(i, SDKHook_OnTakeDamage, Hook_AfkOnTakeDamage);
+			if (!IsFakeClient(i) && AreClientCookiesCached(i))
+			{
+				LoadClientCookies(i);
+			}
 		}
 	}
 }
 
 public void OnPluginEnd()
 {
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (g_bIsAfk[i])
+			ClearClientAfk(i, false);
+	}
 	ClearAllJumpPads();
 	delete g_hPadTimer;
+	delete g_hAfkTimer;
 	delete g_aHomingProjectiles;
 }
 
@@ -262,6 +279,9 @@ public void OnMapStart()
 
 	delete g_hPadTimer;
 	g_hPadTimer = CreateTimer(0.1, Timer_JumpPadTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+
+	delete g_hAfkTimer;
+	g_hAfkTimer = CreateTimer(4.0, Timer_RefreshAfkAnnotations, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
@@ -270,6 +290,12 @@ public void OnMapEnd()
 		g_aHomingProjectiles.Clear();
 	ClearAllJumpPads();
 	g_hPadTimer = null;
+	g_hAfkTimer = null;
+}
+
+public void OnClientPutInServer(int client)
+{
+	SDKHook(client, SDKHook_OnTakeDamage, Hook_AfkOnTakeDamage);
 }
 
 public void OnClientCookiesCached(int client)
@@ -286,6 +312,8 @@ public void OnClientCookiesCached(int client)
 
 public void OnClientDisconnect(int client)
 {
+	if (g_bIsAfk[client])
+		HideAfkAnnotation(client);
 	ClearClientJumpPads(client);
 	ResetClientState(client);
 }
@@ -315,6 +343,12 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	if (client > 0 && client <= MaxClients)
 	{
 		g_iAirJumpsUsed[client] = 0;
+		if (g_bIsAfk[client] && IsClientInGame(client))
+		{
+			SetEntityRenderMode(client, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(client, 180, 210, 255, 165);
+			ShowAfkAnnotation(client);
+		}
 	}
 }
 
@@ -357,6 +391,8 @@ void ResetClientState(int client)
 	g_bSfxMuted[client] = false;
 	g_fNextSfxTime[client] = 0.0;
 	g_fNextPadBounce[client] = 0.0;
+	g_bIsAfk[client] = false;
+	g_sAfkReason[client][0] = '\0';
 }
 
 void LoadClientCookies(int client)
@@ -1532,4 +1568,140 @@ public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
 		DisplaySoundboardList(client, g_sSfxCategory[sfxIdx]);
 	}
 	return 0;
+}
+
+// =========================================================================
+// 7. Floating AFK Status (!afk [reason])
+// =========================================================================
+
+public Action Command_Afk(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	char reason[48];
+	reason[0] = '\0';
+	if (args >= 1)
+	{
+		GetCmdArgString(reason, sizeof(reason));
+		TrimString(reason);
+		StripQuotes(reason);
+	}
+
+	// If already AFK and no new reason passed, toggle AFK OFF
+	if (g_bIsAfk[client] && reason[0] == '\0')
+	{
+		ClearClientAfk(client, true);
+		return Plugin_Handled;
+	}
+
+	// Enable AFK (or update custom reason live)
+	g_bIsAfk[client] = true;
+	strcopy(g_sAfkReason[client], sizeof(g_sAfkReason[]), reason);
+
+	if (IsPlayerAlive(client))
+	{
+		SetEntityRenderMode(client, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(client, 180, 210, 255, 165);
+		ShowAfkAnnotation(client);
+	}
+
+	if (reason[0] != '\0')
+		PrintToChatAll("%s \x03%N\x01 is now AFK (\x07FFD700%s\x01).", AFK_TAG, client, reason);
+	else
+		PrintToChatAll("%s \x03%N\x01 is now AFK.", AFK_TAG, client);
+
+	PrintToChat(client, "%s Type \x07FFD700/afk\x01 again when you return.", AFK_TAG);
+	return Plugin_Handled;
+}
+
+void ClearClientAfk(int client, bool announce)
+{
+	g_bIsAfk[client] = false;
+	g_sAfkReason[client][0] = '\0';
+	HideAfkAnnotation(client);
+
+	if (IsClientInGame(client))
+	{
+		SetEntityRenderMode(client, RENDER_NORMAL);
+		SetEntityRenderColor(client, 255, 255, 255, 255);
+		if (announce)
+			PrintToChatAll("%s \x03%N\x01 is back!", AFK_TAG, client);
+	}
+}
+
+void ShowAfkAnnotation(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	int bitfield = 0;
+	for (int i = 1; i <= MaxClients && i < 32; i++)
+	{
+		if (i != client && IsClientInGame(i) && !IsFakeClient(i))
+			bitfield |= (1 << i);
+	}
+	if (bitfield == 0)
+		return;
+
+	char text[64];
+	if (g_sAfkReason[client][0] != '\0')
+		FormatEx(text, sizeof(text), "AFK: %s", g_sAfkReason[client]);
+	else
+		strcopy(text, sizeof(text), "AFK");
+
+	Event ev = CreateEvent("show_annotation");
+	if (ev != null)
+	{
+		ev.SetInt("id", AFK_ANNOT_BASE_ID + client);
+		ev.SetInt("follow_entindex", client);
+		ev.SetFloat("lifetime", 5.5);
+		ev.SetString("text", text);
+		ev.SetString("play_sound", "misc/null.wav");
+		ev.SetBool("show_distance", false);
+		ev.SetBool("show_effect", false);
+		ev.SetInt("visibilityBitfield", bitfield);
+		ev.Fire();
+	}
+}
+
+void HideAfkAnnotation(int client)
+{
+	Event ev = CreateEvent("hide_annotation");
+	if (ev != null)
+	{
+		ev.SetInt("id", AFK_ANNOT_BASE_ID + client);
+		ev.Fire();
+	}
+}
+
+public Action Timer_RefreshAfkAnnotations(Handle timer)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (g_bIsAfk[i] && IsClientInGame(i) && IsPlayerAlive(i))
+		{
+			ShowAfkAnnotation(i);
+		}
+	}
+	return Plugin_Continue;
+}
+
+public Action Hook_AfkOnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
+{
+	if (!g_cvEnabled.BoolValue || !IsSandboxOrLowPop())
+		return Plugin_Continue;
+
+	// In Sandbox/Trade/Low-Pop, AFK players cannot take or deal damage (prevents spawn-farming & godmode abuse)
+	if (victim > 0 && victim <= MaxClients && g_bIsAfk[victim])
+	{
+		damage = 0.0;
+		return Plugin_Handled;
+	}
+	if (attacker > 0 && attacker <= MaxClients && g_bIsAfk[attacker])
+	{
+		damage = 0.0;
+		return Plugin_Handled;
+	}
+	return Plugin_Continue;
 }
