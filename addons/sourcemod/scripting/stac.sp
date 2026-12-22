@@ -367,7 +367,8 @@ void ApplySafeStacModeProfile()
     if (stac_max_tbot_detections != null)     stac_max_tbot_detections.IntValue = -1;
     if (stac_max_bhop_detections != null)     stac_max_bhop_detections.IntValue = -1;
 
-    bool isBareMinimum = (lowPop || StrEqual(mode, "sandbox", false));
+    bool isWarioWare = StrEqual(mode, "microtf2", false);
+    bool isBareMinimum = (lowPop || StrEqual(mode, "sandbox", false) || isWarioWare || StrEqual(mode, "smashbros", false) || StrEqual(mode, "bowling", false));
     bool isSpecialMoveMode = (
         StrEqual(mode, "vsh", false) ||
         StrEqual(mode, "boss", false) ||
@@ -377,13 +378,19 @@ void ApplySafeStacModeProfile()
         StrEqual(mode, "jailbreak", false)
     );
 
+    // WarioWare & Bowling legitimately toggle sv_cheats / host_timescale for microgames & pin bots
+    if (stac_work_with_sv_cheats != null)
+    {
+        stac_work_with_sv_cheats.IntValue = (isWarioWare || StrEqual(mode, "bowling", false)) ? 1 : 0;
+    }
+
     if (isBareMinimum)
     {
-        // Sandbox / Low-Pop Freedom: bare minimum (fakeang + cmdnum log-only)
+        // Sandbox / Low-Pop / WarioWare / Smash / Bowling: bare minimum (no aimsnap/psilent/cvar spam)
         if (stac_max_aimsnap_detections != null) stac_max_aimsnap_detections.IntValue = -1;
         if (stac_max_psilent_detections != null) stac_max_psilent_detections.IntValue = -1;
-        if (stac_max_fakeang_detections != null) stac_max_fakeang_detections.IntValue = 0;
-        if (stac_max_cmdnum_detections != null)  stac_max_cmdnum_detections.IntValue = 0;
+        if (stac_max_fakeang_detections != null) stac_max_fakeang_detections.IntValue = isWarioWare ? -1 : 0;
+        if (stac_max_cmdnum_detections != null)  stac_max_cmdnum_detections.IntValue = isWarioWare ? -1 : 0;
     }
     else if (isSpecialMoveMode)
     {

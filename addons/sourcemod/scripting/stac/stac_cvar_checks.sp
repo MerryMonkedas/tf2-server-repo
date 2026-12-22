@@ -204,21 +204,25 @@ public void ConVarCheck(QueryCookie cookie, int cl, ConVarQueryResult result, co
     // used to bypass VAC: https://github.com/ValveSoftware/Source-1-Games/issues/3911
     else if (StrEqual(cvarName, "host_timescale"))
     {
-        // floatcmpreal is just a ==
-        // only bother if server timescale == 1.0
-        if
-        (
-            // server host_timescale value == 1
-            floatcmpreal(host_timescale.FloatValue, 1.0, 0.01)
-            &&
-            // client host_timescale cvar != 1
-            !floatcmpreal(StringToFloat(cvarValue), 1.0, 0.01)
-        )
+        // Ignore when sv_cheats / timescale modes (e.g. WarioWare) are explicitly allowed
+        if (!stac_work_with_sv_cheats.BoolValue)
         {
-            oobVarsNotify(userid, cvarName, cvarValue);
-            if (stac_ban_for_misccheats.BoolValue)
+            // floatcmpreal is just a ==
+            // only bother if server timescale == 1.0
+            if
+            (
+                // server host_timescale value == 1
+                floatcmpreal(host_timescale.FloatValue, 1.0, 0.01)
+                &&
+                // client host_timescale cvar != 1
+                !floatcmpreal(StringToFloat(cvarValue), 1.0, 0.01)
+            )
             {
-                oobVarBan(userid);
+                oobVarsNotify(userid, cvarName, cvarValue);
+                if (stac_ban_for_misccheats.BoolValue)
+                {
+                    oobVarBan(userid);
+                }
             }
         }
     }
