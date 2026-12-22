@@ -255,9 +255,11 @@ public void OnPluginStart()
 	RegAdminCmd("sm_randomizer", Command_AdminRandomizer, ADMFLAG_GENERIC, "Toggle or set Randomizer: sm_randomizer [0|1|toggle]");
 	RegConsoleCmd("sm_god", Command_God, "Toggle or set god mode on self or target(s): sm_god [target] [0|1|toggle]");
 	RegConsoleCmd("sm_buddha", Command_Buddha, "Toggle or set buddha mode on self or target(s): sm_buddha [target] [0|1|toggle]");
-	RegAdminCmd("sm_hp", Command_HP, ADMFLAG_GENERIC, "Set or add permanent player health (no decay): sm_hp <target> <amount|+amount|reset> [seconds]");
-	RegAdminCmd("sm_sethp", Command_HP, ADMFLAG_GENERIC, "Set exact permanent player health: sm_sethp <target> <amount|reset> [seconds]");
-	RegAdminCmd("sm_givehp", Command_GiveHP, ADMFLAG_GENERIC, "Add permanent player health: sm_givehp <target> <amount> [seconds]");
+	RegAdminCmd("sm_hp", Command_PermHP, ADMFLAG_GENERIC, "Set or add permanent HP (persists across death/class): sm_hp <target> <amount|+amount|reset>");
+	RegAdminCmd("sm_permhp", Command_PermHP, ADMFLAG_GENERIC, "Set or add permanent HP (persists across death/class): sm_permhp <target> <amount|+amount|reset>");
+	RegAdminCmd("sm_sethp", Command_PermHP, ADMFLAG_GENERIC, "Set exact permanent HP: sm_sethp <target> <amount|reset>");
+	RegAdminCmd("sm_temphp", Command_TempHP, ADMFLAG_GENERIC, "Set or add temporary overheal HP (decays, resets on death/class): sm_temphp <target> <amount|+amount> [seconds]");
+	RegAdminCmd("sm_givehp", Command_TempHP, ADMFLAG_GENERIC, "Give temporary overheal HP (decays, resets on death/class): sm_givehp <target> <amount> [seconds]");
 	RegAdminCmd("sm_strip", Command_AdminStrip, ADMFLAG_GENERIC, "Strip all weapons from target(s): sm_strip <target>");
 	RegAdminCmd("sm_stun", Command_AdminStun, ADMFLAG_GENERIC, "Bonk-stun target(s): sm_stun <target> [seconds]");
 	RegAdminCmd("sm_scare", Command_AdminScare, ADMFLAG_GENERIC, "Ghost-scare target(s): sm_scare <target> [seconds]");
@@ -481,22 +483,22 @@ void DisplayCoreHPActionMenu(int admin, const char[] targetArg)
 {
 	Menu menu = new Menu(MenuHandler_HPAction);
 	menu.ExitBackButton = true;
-	menu.SetTitle("Give / Set HP — %s", targetArg);
+	menu.SetTitle("HP — %s", targetArg);
 
-	char a1[64], a2[64], a3[64], a4[64], s1[64], s2[64];
-	FormatEx(a1, sizeof(a1), "%s|100|0|0", targetArg);
-	FormatEx(a2, sizeof(a2), "%s|250|0|0", targetArg);
-	FormatEx(a3, sizeof(a3), "%s|500|0|0", targetArg);
-	FormatEx(a4, sizeof(a4), "%s|500|15.0|0", targetArg);
-	FormatEx(s1, sizeof(s1), "%s|500|0|1", targetArg);
-	FormatEx(s2, sizeof(s2), "%s|1000|0|1", targetArg);
+	char t1[64], t2[64], p1[64], p2[64], p3[64], r1[64];
+	FormatEx(t1, sizeof(t1), "%s|500|0|0|0", targetArg);   // temp +500
+	FormatEx(t2, sizeof(t2), "%s|1000|0|1|0", targetArg);  // temp set 1000
+	FormatEx(p1, sizeof(p1), "%s|500|0|1|1", targetArg);   // perm set 500
+	FormatEx(p2, sizeof(p2), "%s|2000|0|1|1", targetArg);  // perm set 2000
+	FormatEx(p3, sizeof(p3), "%s|10000|0|1|1", targetArg); // perm set 10000
+	FormatEx(r1, sizeof(r1), "%s|0|0|1|2", targetArg);     // reset perm HP
 
-	menu.AddItem(a1, "+100 HP");
-	menu.AddItem(a2, "+250 HP");
-	menu.AddItem(a3, "+500 HP");
-	menu.AddItem(a4, "+500 HP for 15s");
-	menu.AddItem(s1, "Set HP to 500");
-	menu.AddItem(s2, "Set HP to 1000");
+	menu.AddItem(t1, "Temp HP: +500 (Overheal decay)");
+	menu.AddItem(t2, "Temp HP: Set 1000 (Overheal decay)");
+	menu.AddItem(p1, "Perm HP: Set 500 (No decay)");
+	menu.AddItem(p2, "Perm HP: Set 2000 (No decay)");
+	menu.AddItem(p3, "Perm HP: Set 10000 (No decay)");
+	menu.AddItem(r1, "Reset Perm HP to Default");
 
 	menu.Display(admin, 30);
 }
@@ -505,11 +507,14 @@ public int MenuHandler_HPAction(Menu menu, MenuAction action, int param1, int pa
 {
 	if (action == MenuAction_Select)
 	{
-		char info[64], parts[4][24];
+		char info[64], parts[5][24];
 		menu.GetItem(param2, info, sizeof(info));
 		ExplodeString(info, "|", parts, sizeof(parts), sizeof(parts[]));
 
-		ApplyHPToPattern(param1, parts[0], StringToInt(parts[1]), StringToFloat(parts[2]), StringToInt(parts[3]) != 0);
+		int modeFlag = StringToInt(parts[4]);
+		bool isPerm = (modeFlag == 1);
+		bool isReset = (modeFlag == 2);
+		ApplyHPToPattern(param1, parts[0], StringToInt(parts[1]), StringToFloat(parts[2]), StringToInt(parts[3]) != 0, isReset, isPerm);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
@@ -1685,7 +1690,7 @@ int GetClassBaseMaxHealth(TFClassType cls)
 	return 125;
 }
 
-void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float duration, bool exact, bool resetHp = false)
+void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float duration, bool exact, bool resetHp = false, bool permanent = true)
 {
 	char targetName[MAX_TARGET_LENGTH];
 	int targetList[MAXPLAYERS];
@@ -1737,17 +1742,20 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 		if (newHp < 1)
 			newHp = 1;
 
-		// Raise actual Max Health via TF2Attributes so HP does NOT decay like medigun overheal
-		#if defined _tf2attributes_included
-		if (hasAttrib)
+		if (permanent)
 		{
-			int bonus = newHp - baseMax;
-			if (bonus != 0)
-				TF2Attrib_SetByName(target, "max health additive bonus", float(bonus));
-			else
-				TF2Attrib_RemoveByName(target, "max health additive bonus");
+			// Permanent HP: raise Max Health via TF2Attributes (no overheal decay, persists across death/class)
+			#if defined _tf2attributes_included
+			if (hasAttrib)
+			{
+				int bonus = newHp - baseMax;
+				if (bonus != 0)
+					TF2Attrib_SetByName(target, "max health additive bonus", float(bonus));
+				else
+					TF2Attrib_RemoveByName(target, "max health additive bonus");
+			}
+			#endif
 		}
-		#endif
 
 		SetEntityHealth(target, newHp);
 		appliedCount++;
@@ -1758,7 +1766,7 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 			CreateDataTimer(duration, Timer_RestoreHP, pack, TIMER_FLAG_NO_MAPCHANGE);
 			pack.WriteCell(GetClientUserId(target));
 			pack.WriteCell(oldHp);
-			pack.WriteCell(newHp);
+			pack.WriteCell(permanent ? 1 : 0);
 		}
 	}
 
@@ -1770,20 +1778,22 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 
 	if (resetHp)
 	{
-		if (tnIsMl) ReplyToCommand(admin, "[SM] Reset HP to class default for %t.", targetName);
-		else ReplyToCommand(admin, "[SM] Reset HP to class default for %s.", targetName);
+		if (tnIsMl) ReplyToCommand(admin, "[SM] Reset permanent HP to default for %t.", targetName);
+		else ReplyToCommand(admin, "[SM] Reset permanent HP to default for %s.", targetName);
 		return;
 	}
 
+	char kindLabel[40];
+	strcopy(kindLabel, sizeof(kindLabel), permanent ? "permanent HP (no decay)" : "temporary HP (overheal decay)");
 	if (duration > 0.0)
 	{
-		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t (%.1fs).", exact ? "Set" : "Added", amount, targetName, duration);
-		else ReplyToCommand(admin, "[SM] %s %d HP for %s (%.1fs).", exact ? "Set" : "Added", amount, targetName, duration);
+		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d %s for %t (%.1fs).", exact ? "Set" : "Added", amount, kindLabel, targetName, duration);
+		else ReplyToCommand(admin, "[SM] %s %d %s for %s (%.1fs).", exact ? "Set" : "Added", amount, kindLabel, targetName, duration);
 	}
 	else
 	{
-		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d HP for %t (no overheal decay).", exact ? "Set" : "Added", amount, targetName);
-		else ReplyToCommand(admin, "[SM] %s %d HP for %s (no overheal decay).", exact ? "Set" : "Added", amount, targetName);
+		if (tnIsMl) ReplyToCommand(admin, "[SM] %s %d %s for %t.", exact ? "Set" : "Added", amount, kindLabel, targetName);
+		else ReplyToCommand(admin, "[SM] %s %d %s for %s.", exact ? "Set" : "Added", amount, kindLabel, targetName);
 	}
 }
 
@@ -1831,11 +1841,11 @@ public Action Command_Buddha(int client, int args)
 	return Plugin_Handled;
 }
 
-public Action Command_HP(int client, int args)
+public Action Command_PermHP(int client, int args)
 {
 	if (args < 2)
 	{
-		ReplyToCommand(client, "[SM] Usage: !hp <target> <amount|+amount|reset> [seconds]");
+		ReplyToCommand(client, "[SM] Usage: !permhp <target> <amount|+amount|reset> [seconds]");
 		return Plugin_Handled;
 	}
 
@@ -1845,7 +1855,7 @@ public Action Command_HP(int client, int args)
 
 	if (StrEqual(amtArg, "reset", false))
 	{
-		ApplyHPToPattern(client, targetArg, 0, 0.0, true, true);
+		ApplyHPToPattern(client, targetArg, 0, 0.0, true, true, true);
 		return Plugin_Handled;
 	}
 
@@ -1876,15 +1886,15 @@ public Action Command_HP(int client, int args)
 			duration = 0.0;
 	}
 
-	ApplyHPToPattern(client, targetArg, amount, duration, exact, false);
+	ApplyHPToPattern(client, targetArg, amount, duration, exact, false, true);
 	return Plugin_Handled;
 }
 
-public Action Command_GiveHP(int client, int args)
+public Action Command_TempHP(int client, int args)
 {
 	if (args < 2)
 	{
-		ReplyToCommand(client, "[SM] Usage: !givehp <target> <amount> [seconds]");
+		ReplyToCommand(client, "[SM] Usage: !temphp <target> <amount|+amount> [seconds]");
 		return Plugin_Handled;
 	}
 
@@ -1892,10 +1902,21 @@ public Action Command_GiveHP(int client, int args)
 	GetCmdArg(1, targetArg, sizeof(targetArg));
 	GetCmdArg(2, amtArg, sizeof(amtArg));
 
-	int amount = StringToInt(amtArg);
-	if (amount == 0)
+	bool exact = true;
+	int amount = 0;
+	if (amtArg[0] == '+')
 	{
-		ReplyToCommand(client, "[SM] Amount must be non-zero.");
+		exact = false;
+		amount = StringToInt(amtArg[1]);
+	}
+	else
+	{
+		amount = StringToInt(amtArg);
+	}
+
+	if (amount <= 0)
+	{
+		ReplyToCommand(client, "[SM] HP amount must be greater than 0.");
 		return Plugin_Handled;
 	}
 
@@ -1908,7 +1929,7 @@ public Action Command_GiveHP(int client, int args)
 			duration = 0.0;
 	}
 
-	ApplyHPToPattern(client, targetArg, amount, duration, false, false);
+	ApplyHPToPattern(client, targetArg, amount, duration, exact, false, false);
 	return Plugin_Handled;
 }
 
@@ -1917,16 +1938,19 @@ public Action Timer_RestoreHP(Handle timer, DataPack pack)
 	pack.Reset();
 	int userid = pack.ReadCell();
 	int oldHp = pack.ReadCell();
-	pack.ReadCell(); // appliedHp
+	bool wasPerm = (pack.ReadCell() != 0);
 
 	int client = GetClientOfUserId(userid);
 	if (!IsValidHumanOrBot(client) || !IsPlayerAlive(client))
 		return Plugin_Stop;
 
-	#if defined _tf2attributes_included
-	if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_RemoveByName") == FeatureStatus_Available)
-		TF2Attrib_RemoveByName(client, "max health additive bonus");
-	#endif
+	if (wasPerm)
+	{
+		#if defined _tf2attributes_included
+		if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_RemoveByName") == FeatureStatus_Available)
+			TF2Attrib_RemoveByName(client, "max health additive bonus");
+		#endif
+	}
 
 	int baseMax = GetClassBaseMaxHealth(TF2_GetPlayerClass(client));
 	int restoreHp = (oldHp > baseMax) ? baseMax : oldHp;
@@ -2372,7 +2396,8 @@ static HelpCmdEntry g_HelpCommands[] =
 
 	// Admin Commands
 	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
-	{ "admin",   "!hp / !sethp",         "Set permanent Max+Current HP (no overheal decay; +N to add).", "!hp <target> <amt|+amt|reset>", "!hp @me 5000",     "" },
+	{ "admin",   "!permhp / !hp",        "Set permanent Max+Current HP (persists across death/class).",   "!permhp <target> <amt|+amt|reset>", "!permhp @me 5000", "" },
+	{ "admin",   "!temphp / !givehp",    "Set temporary overheal HP (decays, resets on death/class).",    "!temphp <target> <amt|+amt> [sec]", "!temphp @me 500",  "" },
 	{ "admin",   "!strip / !stun / !scare", "Admin targetable fun commands (also !fire, !yeetplayer, !forcerobot).", "!stun <target> [sec]", "!stun @all 5",     "" },
 	{ "admin",   "!grapple",             "Directly toggle or set grappling hooks.",                       "!grapple [0|1|toggle]",     "!grapple 1",              "sm_grapple" },
 	{ "admin",   "!x10",                 "Directly toggle or set TF2x10 mode.",                           "!x10 [0|1|toggle]",         "!x10 1",                  "sm_x10" },

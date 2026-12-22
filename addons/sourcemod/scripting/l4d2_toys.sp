@@ -12,7 +12,7 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define TOYS_TAG "\x0733CCFF[Extra Toys]\x01"
 
 #define MAX_JUKEBOX_TRACKS 8
@@ -437,8 +437,8 @@ public Action OnTakeDamagePre_KillEffect(int victim, int &attacker, int &inflict
 	if (fx == KillFX_Off)
 		return Plugin_Continue;
 
-	// Prevent rockets/explosives from gibbing the victim so a tf_ragdoll is created for Statue/Dissolve effects
-	if (damage >= float(GetClientHealth(victim)))
+	// Account for crit/rampup (up to ~3.2x) so rockets/stickies don't gib the victim before our ragdoll effect spawns
+	if ((damage * 3.2) >= float(GetClientHealth(victim)))
 	{
 		g_PendingVictimKillFX[victim] = fx;
 		if (damagetype & (DMG_BLAST | DMG_ALWAYSGIB))
@@ -463,6 +463,7 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	{
 		ResetClientAmmo(victim);
 		DestroyClientHealProp(victim);
+		DestroyClientJukebox(victim);
 	}
 
 	if (attacker <= 0 || attacker > MaxClients || attacker == victim || !IsClientInGame(attacker))
@@ -472,84 +473,78 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	if (fx == KillFX_Off)
 		return;
 
-	g_PendingVictimKillFX[victim] = fx;
+	float deathPos[3];
+	GetClientAbsOrigin(victim, deathPos);
 
-	// Dissolve effects can also be applied 1 frame later if ragdoll already spawned
-	if (fx == KillFX_CombineDissolve || fx == KillFX_HeavyDissolve || fx == KillFX_CoreDissolve)
-	{
-		DataPack pack = new DataPack();
-		pack.WriteCell(event.GetInt("userid"));
-		pack.WriteCell(view_as<int>(fx));
-		RequestFrame(Frame_ApplyDissolveEffect, pack);
-	}
+	DataPack pack = new DataPack();
+	pack.WriteCell(event.GetInt("userid"));
+	pack.WriteCell(view_as<int>(fx));
+	pack.WriteCell(GetClientTeam(victim));
+	pack.WriteCell(view_as<int>(TF2_GetPlayerClass(victim)));
+	pack.WriteFloat(deathPos[0]);
+	pack.WriteFloat(deathPos[1]);
+	pack.WriteFloat(deathPos[2]);
+	RequestFrame(Frame_ApplyKillEffectRagdoll, pack);
 }
 
-public void OnEntityCreated(int entity, const char[] classname)
-{
-	if (g_cvEnabled != null && g_cvEnabled.BoolValue && StrEqual(classname, "tf_ragdoll", false))
-	{
-		SDKHook(entity, SDKHook_SpawnPost, Hook_RagdollSpawnPost);
-	}
-}
-
-public void Hook_RagdollSpawnPost(int ragdoll)
-{
-	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
-		return;
-	if (!HasEntProp(ragdoll, Prop_Send, "m_iPlayerIndex"))
-		return;
-
-	int victim = GetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex");
-	if (victim <= 0 || victim > MaxClients)
-		return;
-
-	KillEffectType fx = g_PendingVictimKillFX[victim];
-	if (fx == KillFX_Off)
-		return;
-
-	g_PendingVictimKillFX[victim] = KillFX_Off;
-
-	if (fx == KillFX_GoldStatue)
-	{
-		if (HasEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll"))
-			SetEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll", 1);
-	}
-	else if (fx == KillFX_IceStatue)
-	{
-		if (HasEntProp(ragdoll, Prop_Send, "m_bIceRagdoll"))
-			SetEntProp(ragdoll, Prop_Send, "m_bIceRagdoll", 1);
-	}
-	else
-	{
-		ApplyDissolverToRagdoll(ragdoll, fx);
-	}
-}
-
-public void Frame_ApplyDissolveEffect(DataPack pack)
+public void Frame_ApplyKillEffectRagdoll(DataPack pack)
 {
 	pack.Reset();
 	int victimUserId = pack.ReadCell();
 	KillEffectType fx = view_as<KillEffectType>(pack.ReadCell());
+	int team = pack.ReadCell();
+	int cls = pack.ReadCell();
+	float deathPos[3];
+	deathPos[0] = pack.ReadFloat();
+	deathPos[1] = pack.ReadFloat();
+	deathPos[2] = pack.ReadFloat();
 	delete pack;
 
 	int victim = GetClientOfUserId(victimUserId);
 	if (victim <= 0 || !IsClientInGame(victim))
 		return;
 
-	int ragdoll = GetEntPropEnt(victim, Prop_Send, "m_hRagdoll");
-	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
+	// Remove any stock ragdoll first so Golden/Ice Statue & Dissolve work cleanly on rockets, stickies, bullets & melee!
+	int oldRag = GetEntPropEnt(victim, Prop_Send, "m_hRagdoll");
+	if (oldRag > MaxClients && IsValidEntity(oldRag))
+	{
+		AcceptEntityInput(oldRag, "Kill");
+	}
+
+	int ragdoll = CreateEntityByName("tf_ragdoll");
+	if (ragdoll == -1)
 		return;
 
-	ApplyDissolverToRagdoll(ragdoll, fx);
+	SetEntPropVector(ragdoll, Prop_Send, "m_vecRagdollOrigin", deathPos);
+	SetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex", victim);
+	SetEntProp(ragdoll, Prop_Send, "m_iTeam", team);
+	SetEntProp(ragdoll, Prop_Send, "m_iClass", cls);
+	SetEntProp(ragdoll, Prop_Send, "m_bGib", 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bBurning", 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll", (fx == KillFX_GoldStatue) ? 1 : 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bIceRagdoll", (fx == KillFX_IceStatue) ? 1 : 0);
+	DispatchSpawn(ragdoll);
+	ActivateEntity(ragdoll);
+
+	if (fx == KillFX_CombineDissolve || fx == KillFX_HeavyDissolve || fx == KillFX_CoreDissolve)
+	{
+		ApplyDissolverToRagdoll(ragdoll, fx, deathPos);
+	}
+	else
+	{
+		// Golden or Ice sparkle ring feedback
+		if (fx == KillFX_GoldStatue)
+			EmitRing(deathPos, 10.0, 90.0, 255, 215, 40, 0.5);
+		else
+			EmitRing(deathPos, 10.0, 90.0, 120, 220, 255, 0.5);
+	}
 }
 
-void ApplyDissolverToRagdoll(int ragdoll, KillEffectType fx)
+void ApplyDissolverToRagdoll(int ragdoll, KillEffectType fx, const float rPos[3])
 {
 	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
 		return;
 
-	float rPos[3];
-	GetEntPropVector(ragdoll, Prop_Send, "m_vecRagdollOrigin", rPos);
 	EmitRing(rPos, 10.0, 95.0, 80, 210, 255, 0.5);
 	EmitAmbientSound("ambient/energy/zap1.wav", rPos, ragdoll, 80);
 
@@ -793,6 +788,27 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 // 3. Portable Healing Prop / "Healing Gnome" (!healprop / !gnome)
 // =========================================================================
 
+void AttachPropToPlayerBack(int client, int prop, float backDist = 18.0, float heightOffset = 42.0, float scale = 1.0)
+{
+	float origin[3], ang[3], fwd[3], backPos[3];
+	GetClientAbsOrigin(client, origin);
+	GetClientAbsAngles(client, ang);
+	ang[0] = 0.0;
+	ang[2] = 0.0;
+
+	GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
+	backPos[0] = origin[0] - (fwd[0] * backDist);
+	backPos[1] = origin[1] - (fwd[1] * backDist);
+	backPos[2] = origin[2] + heightOffset;
+
+	TeleportEntity(prop, backPos, ang, NULL_VECTOR);
+	if (scale != 1.0 && HasEntProp(prop, Prop_Send, "m_flModelScale"))
+		SetEntPropFloat(prop, Prop_Send, "m_flModelScale", scale);
+
+	SetVariantString("!activator");
+	AcceptEntityInput(prop, "SetParent", client, prop);
+}
+
 public Action Command_HealProp(int client, int args)
 {
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
@@ -820,25 +836,20 @@ public Action Command_HealProp(int client, int args)
 		return Plugin_Handled;
 	}
 
-	float pos[3];
-	GetClientAbsOrigin(client, pos);
-	pos[2] += 36.0;
-
 	int prop = CreateEntityByName("prop_dynamic_override");
 	if (prop == -1)
 		return Plugin_Handled;
 
 	DispatchKeyValue(prop, "model", "models/items/medkit_large.mdl");
 	DispatchKeyValue(prop, "solid", "0");
-	DispatchKeyValueVector(prop, "origin", pos);
 	DispatchSpawn(prop);
 	SetEntityRenderColor(prop, 100, 255, 130, 255);
 
-	// Attach to the carrier's back like an Intelligence briefcase!
-	SetVariantString("!activator");
-	AcceptEntityInput(prop, "SetParent", client, prop);
-	SetVariantString("flag");
-	AcceptEntityInput(prop, "SetParentAttachment", prop, prop);
+	// Attach visibly right behind the player's back (Intelligence backpack style!)
+	AttachPropToPlayerBack(client, prop, 20.0, 40.0, 1.15);
+
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
 
 	g_HealProps[client].entRef = EntIndexToEntRef(prop);
 	g_HealProps[client].ownerUserId = GetClientUserId(client);
@@ -924,20 +935,20 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 {
 	DestroyClientJukebox(client);
 
-	float pos[3];
-	if (!GetClientAimPoint(client, pos, 140.0))
-		GetClientAbsOrigin(client, pos);
-	pos[2] += 4.0;
-
 	int prop = CreateEntityByName("prop_dynamic_override");
 	if (prop == -1)
 		return;
 
 	DispatchKeyValue(prop, "model", "models/props_spytech/tv001.mdl");
 	DispatchKeyValue(prop, "solid", "0");
-	DispatchKeyValueVector(prop, "origin", pos);
 	DispatchSpawn(prop);
 	SetEntityRenderColor(prop, 90, 220, 255, 255);
+
+	// Attach visibly to the player's back like a portable boombox!
+	AttachPropToPlayerBack(client, prop, 22.0, 44.0, 0.7);
+
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
 
 	g_Jukeboxes[client].entRef = EntIndexToEntRef(prop);
 	g_Jukeboxes[client].trackIdx = trackIdx;
@@ -945,10 +956,10 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 	g_Jukeboxes[client].origin[1] = pos[1];
 	g_Jukeboxes[client].origin[2] = pos[2];
 
-	// Room-sized sound level (82 dB): loud near the jukebox, fades out naturally at a distance
+	// Room-sized sound level (82 dB) emitted from the player's backpack jukebox
 	EmitSoundToAll(g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, 82, SND_NOFLAGS, 1.0);
 	EmitRing(pos, 12.0, 140.0, 80, 220, 255, 0.7);
-	PrintToChatAll("%s \x03%N\x01 is playing \x03%s\x01 on their Jukebox!", TOYS_TAG, client, g_sJukeboxNames[trackIdx]);
+	PrintToChatAll("%s \x03%N\x01 is carrying a \x03Jukebox\x01 playing \x03%s\x01!", TOYS_TAG, client, g_sJukeboxNames[trackIdx]);
 }
 
 void DestroyClientJukebox(int client)
