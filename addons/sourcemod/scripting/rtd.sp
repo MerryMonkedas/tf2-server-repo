@@ -206,7 +206,11 @@ bool IsModeAllowedForRTD()
 			|| StrEqual(mode, "prophunt", false)
 			|| StrEqual(mode, "dodgeball", false)
 			|| StrEqual(mode, "jailbreak", false)
-			|| StrEqual(mode, "vsh", false))
+			|| StrEqual(mode, "vsh", false)
+			|| StrEqual(mode, "microtf2", false)
+			|| StrEqual(mode, "smashbros", false)
+			|| StrEqual(mode, "bowling", false)
+			|| StrEqual(mode, "zi", false))
 		{
 			return false;
 		}
