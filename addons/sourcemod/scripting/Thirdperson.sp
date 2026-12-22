@@ -32,8 +32,6 @@ public void OnPluginStart()
     RegConsoleCmd("sm_thirdperson", Command_TP);
     RegConsoleCmd("sm_fp", Command_FP);
     RegConsoleCmd("sm_firstperson", Command_FP);
-    RegConsoleCmd("say", Command_Say);
-    RegConsoleCmd("say_team", Command_Say);
 
     HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 
@@ -185,22 +183,6 @@ public Action Command_FP(int client, int args)
 
     CPrintToChat(client, "%t", "FirstpersonEnabled");
     return Plugin_Handled;
-}
-
-public Action Command_Say(int client, int args)
-{
-    if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
-        return Plugin_Continue;
-
-    char msg[64];
-    GetCmdArgString(msg, sizeof(msg));
-    StripQuotes(msg);
-    TrimString(msg);
-
-    if (StrEqual(msg, "!tp", false)) return Command_TP(client, 0);
-    if (StrEqual(msg, "!fp", false)) return Command_FP(client, 0);
-
-    return Plugin_Continue;
 }
 
 void ForceFirstPerson(int client)
