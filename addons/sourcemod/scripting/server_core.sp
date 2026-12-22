@@ -1040,7 +1040,9 @@ bool IsRandomizerBlockedMode(const char[] mode, const char[] mapName)
 		StrEqual(mode, "jailbreak", false) ||
 		StrEqual(mode, "vsh", false) ||
 		StrEqual(mode, "zi", false) ||
-		StrEqual(mode, "microtf2", false)
+		StrEqual(mode, "microtf2", false) ||
+		StrEqual(mode, "smashbros", false) ||
+		StrEqual(mode, "bowling", false)
 	);
 }
 
@@ -1077,6 +1079,8 @@ void UpdateServerGameDescription()
 	else if (StrEqual(g_sActiveMode, "boss", false))      strcopy(desc, sizeof(desc), "TF2 Boss Fight");
 	else if (StrEqual(g_sActiveMode, "microtf2", false))  strcopy(desc, sizeof(desc), "WarioWare TF2");
 	else if (StrEqual(g_sActiveMode, "zi", false))        strcopy(desc, sizeof(desc), "Zombie Infection");
+	else if (StrEqual(g_sActiveMode, "smashbros", false)) strcopy(desc, sizeof(desc), "Super Smash Bros");
+	else if (StrEqual(g_sActiveMode, "bowling", false))   strcopy(desc, sizeof(desc), "TF2 Bowling");
 	else if (StrEqual(g_sActiveMode, "x10", false))       strcopy(desc, sizeof(desc), "TF2 x10");
 	else                                                  strcopy(desc, sizeof(desc), "Team Fortress");
 
@@ -3015,7 +3019,9 @@ bool IsRestrictedFunMode()
 		|| StrEqual(g_sActiveMode, "jailbreak", false)
 		|| StrEqual(g_sActiveMode, "vsh", false)
 		|| StrEqual(g_sActiveMode, "zi", false)
-		|| StrEqual(g_sActiveMode, "microtf2", false));
+		|| StrEqual(g_sActiveMode, "microtf2", false)
+		|| StrEqual(g_sActiveMode, "smashbros", false)
+		|| StrEqual(g_sActiveMode, "bowling", false));
 }
 
 public void OnMapEnd()

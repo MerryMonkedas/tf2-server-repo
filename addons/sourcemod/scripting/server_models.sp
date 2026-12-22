@@ -158,7 +158,9 @@ bool IsModeAllowedForModels()
 		|| StrEqual(mode, "vsh", false)
 		|| StrEqual(mode, "boss", false)
 		|| StrEqual(mode, "microtf2", false)
-		|| StrEqual(mode, "zi", false));
+		|| StrEqual(mode, "zi", false)
+		|| StrEqual(mode, "smashbros", false)
+		|| StrEqual(mode, "bowling", false));
 }
 
 bool CanUseModels(int client)

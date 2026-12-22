@@ -478,6 +478,8 @@ void FormatActiveModeDisplay(char[] outBuf, int maxlen)
 	else if (StrEqual(mode, "boss", false))      strcopy(outBuf, maxlen, "TF2 Boss Fight");
 	else if (StrEqual(mode, "microtf2", false))  strcopy(outBuf, maxlen, "WarioWare TF2");
 	else if (StrEqual(mode, "zi", false))        strcopy(outBuf, maxlen, "Zombie Infection");
+	else if (StrEqual(mode, "smashbros", false)) strcopy(outBuf, maxlen, "Super Smash Bros");
+	else if (StrEqual(mode, "bowling", false))   strcopy(outBuf, maxlen, "TF2 Bowling");
 	else if (StrEqual(mode, "x10", false))       strcopy(outBuf, maxlen, "TF2 x10");
 	else                                         strcopy(outBuf, maxlen, "Casual / Multi-Mode");
 

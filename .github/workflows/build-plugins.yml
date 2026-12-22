@@ -75,10 +75,12 @@ jobs:
           # Move gamemode plugins into disabled/modes after compilation
           shopt -s nullglob
           mode_files=(
+            dist/plugins/bowling.smx
             dist/plugins/deathrun.smx
             dist/plugins/dodgeball.smx
             dist/plugins/JailbreakFromScratch*.smx
             dist/plugins/microtf2.smx
+            dist/plugins/smashbros.smx
             dist/plugins/tfdb_*.smx
           )
           if [ "${#mode_files[@]}" -gt 0 ]; then

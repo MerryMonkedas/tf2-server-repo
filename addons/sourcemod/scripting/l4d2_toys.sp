@@ -277,7 +277,9 @@ bool IsRestrictedCompetitiveMode()
 		|| StrEqual(mode, "dodgeball", false)
 		|| StrEqual(mode, "jailbreak", false)
 		|| StrEqual(mode, "microtf2", false)
-		|| StrEqual(mode, "zi", false));
+		|| StrEqual(mode, "zi", false)
+		|| StrEqual(mode, "smashbros", false)
+		|| StrEqual(mode, "bowling", false));
 }
 
 bool AreTacticalToysAllowed()
