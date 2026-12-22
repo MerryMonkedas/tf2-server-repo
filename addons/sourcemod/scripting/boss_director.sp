@@ -91,7 +91,59 @@ public void OnPluginStart()
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("teamplay_round_win", Event_RoundEnd, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeath_Pre, EventHookMode_Pre);
 	ClearMutantBosses();
+}
+
+public Action Event_PlayerDeath_Pre(Event event, const char[] name, bool dontBroadcast)
+{
+	if (event.GetInt("attacker") != 0)
+		return Plugin_Continue;
+
+	int inflictor = event.GetInt("inflictor_entindex");
+	if (inflictor <= MaxClients || !IsValidEntity(inflictor))
+		return Plugin_Continue;
+
+	char cls[64];
+	GetEntityClassname(inflictor, cls, sizeof(cls));
+
+	// Check projectile owner if killed by a boss rocket/spell
+	if (!IsMutatableBossClass(cls) && !StrEqual(cls, "tf_zombie", false))
+	{
+		if (HasEntProp(inflictor, Prop_Send, "m_hOwnerEntity"))
+		{
+			int owner = GetEntPropEnt(inflictor, Prop_Send, "m_hOwnerEntity");
+			if (owner > MaxClients && IsValidEntity(owner))
+				GetEntityClassname(owner, cls, sizeof(cls));
+		}
+	}
+
+	if (StrEqual(cls, "headless_hatman", false))
+	{
+		event.SetString("weapon", "headless_hatman");
+		event.SetString("weapon_logclassname", "headless_hatman");
+		return Plugin_Changed;
+	}
+	if (StrEqual(cls, "eyeball_boss", false))
+	{
+		event.SetString("weapon", "eyeball_boss");
+		event.SetString("weapon_logclassname", "eyeball_boss");
+		return Plugin_Changed;
+	}
+	if (StrEqual(cls, "merasmus", false))
+	{
+		event.SetString("weapon", "merasmus_zap");
+		event.SetString("weapon_logclassname", "merasmus_zap");
+		return Plugin_Changed;
+	}
+	if (StrEqual(cls, "tf_zombie", false))
+	{
+		event.SetString("weapon", "spellbook_skeleton");
+		event.SetString("weapon_logclassname", "spellbook_skeleton");
+		return Plugin_Changed;
+	}
+
+	return Plugin_Continue;
 }
 
 public void OnMapStart()
