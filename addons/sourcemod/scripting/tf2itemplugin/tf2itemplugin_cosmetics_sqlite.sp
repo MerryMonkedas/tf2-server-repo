@@ -46,6 +46,17 @@ public void TF2ItemPlugin_SQL_ConnectToDatabase(Database db, const char[] error,
 	// Make sure schemas are created.
 	g_db_cosmetics.Query(TF2ItemPlugin_SQLCallback_NullQueryResults, sqlite_schema_tf2itemplugin_cosmetics);
 
+	// Load preferences for any players already connected (e.g. after a plugin reload).
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientConnected(i) && IsClientAuthorized(i) && !IsFakeClient(i) && !g_bCosmeticPrefsLoaded[i])
+		{
+			g_bIsOnDatabaseCooldown[i] = false;
+			TF2ItemPlugin_InitializeInventory(i);
+			TF2ItemPlugin_SQL_SearchPlayerPreferences(i);
+		}
+	}
+
 	// Log the result.
 	LogMessage("Connected successfully to database.");
 }
@@ -178,6 +189,10 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 
 		results.FieldNameToNum("halloweenVoiceModulation", temp);
 		inventory.halloween.halloweenVoiceModulation			 = view_as<bool>(results.FetchInt(temp));
+
+		// Keep itemDefIndex synced with Any-Hat swap if one is active for this slot.
+		if (g_iAnyHatDef[client][inventory.class][inventory.slotId] > 0)
+			inventory.itemDefIndex = g_iAnyHatDef[client][inventory.class][inventory.slotId];
 
 		// Apply the inventory to the client.
 		g_inventories[client][inventory.class][inventory.slotId] = inventory;

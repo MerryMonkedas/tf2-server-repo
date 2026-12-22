@@ -66,8 +66,9 @@ stock ConVar			   g_cvar_cosmetics_onlySpawn,
  */
 stock void TF2ItemPlugin_Cosmetics_RegenerateLoadout(int client, bool autoSave = true)
 {
-	if (autoSave && client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bCosmeticPrefsLoaded[client])
+	if (autoSave && client > 0 && client <= MaxClients && !IsFakeClient(client))
 	{
+		g_bCosmeticPrefsLoaded[client] = true;
 		TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
 	}
 
@@ -448,9 +449,8 @@ stock void TF2ItemPlugin_ToggleCosmeticSlotOverride(int client, int slot, int it
 	g_inventories[client][class][slot].slotId			= slot;
 	g_inventories[client][class][slot].itemDefIndex		= itemDefIndex;
 
-	// If the override is enabled trigger a player regenerate call.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save whether enabling or disabling.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -470,9 +470,8 @@ stock void TF2ItemPlugin_SetCosmeticSlotUnusualEffect(int client, int slot, int 
 	// Set the Unusual effect ID.
 	g_inventories[client][class][slot].unusualEffect = unusualEffect;
 
-	// If the Unusual effect is set, trigger a player regenerate call.
-	if (unusualEffect != -1)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save (including when clearing to -1).
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -491,9 +490,8 @@ stock void TF2ItemPlugin_ToggleCosmeticSlotPaintOverride(int client, int slot)
 	// Toggle the paint override setting.
 	g_inventories[client][class][slot].paint.isActiveOverride = !g_inventories[client][class][slot].paint.isActiveOverride;
 
-	// If the paint override is enabled, trigger a player regenerate call.
-	if (g_inventories[client][class][slot].paint.isActiveOverride)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save whether enabling or disabling.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -519,9 +517,8 @@ stock void TF2ItemPlugin_SetCosmeticSlotPaintColor(int client, int slot, int pai
 	g_inventories[client][class][slot].paint.paintColor1 = paintColors[0];
 	g_inventories[client][class][slot].paint.paintColor2 = paintColors[1];
 
-	// If the paint ID is set, trigger a player regenerate call.
-	if (paintId != -1)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save (including when clearing to -1).
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -541,9 +538,8 @@ stock void TF2ItemPlugin_SetCosmeticSlotHalloweenSpellPaint(int client, int slot
 	// Set the Halloween spell paint index.
 	g_inventories[client][class][slot].paint.halloweenSpellPaintId = spellPaintId;
 
-	// If the Halloween spell paint index is set, trigger a player regenerate call.
-	if (spellPaintId != -1)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -562,9 +558,8 @@ stock void TF2ItemPlugin_ToggleCosmeticSlotHalloweenOverride(int client, int slo
 	// Toggle the Halloween override setting.
 	g_inventories[client][class][slot].halloween.isActiveOverride = !g_inventories[client][class][slot].halloween.isActiveOverride;
 
-	// If the Halloween override is enabled, trigger a player regenerate call.
-	if (g_inventories[client][class][slot].halloween.isActiveOverride)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -588,9 +583,8 @@ stock void TF2ItemPlugin_SetCosmeticSlotHalloweenFootsteps(int client, int slot,
 	g_inventories[client][class][slot].halloween.halloweenFootstepsIndex = footstepsId;
 	g_inventories[client][class][slot].halloween.halloweenFootsteps		 = footprintValue;
 
-	// If the Halloween footsteps are set, trigger a player regenerate call.
-	if (footstepsId != -1)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -609,9 +603,8 @@ stock void TF2ItemPlugin_ToggleCosmeticSlotHalloweenVoiceModulation(int client, 
 	// Toggle the Halloween voice modulation setting.
 	g_inventories[client][class][slot].halloween.halloweenVoiceModulation = !g_inventories[client][class][slot].halloween.halloweenVoiceModulation;
 
-	// If the Halloween voice modulation is enabled, trigger a player regenerate call.
-	if (g_inventories[client][class][slot].halloween.isActiveOverride)
-		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+	// Trigger a player regenerate & auto-save.
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
