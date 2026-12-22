@@ -21,6 +21,7 @@ int g_iAirJumpsUsed[MAXPLAYERS + 1];
 bool g_bWasJumping[MAXPLAYERS + 1];
 bool g_bRoundActive = false;
 float g_fGiantUntil[MAXPLAYERS + 1];
+float g_fHitstunUntil[MAXPLAYERS + 1];
 
 int g_iSmashOrbRef = INVALID_ENT_REFERENCE;
 int g_iBeamSprite = -1;
@@ -53,6 +54,9 @@ public void OnPluginStart()
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
+	AddCommandListener(Listener_Suicide, "kill");
+	AddCommandListener(Listener_Suicide, "explode");
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i))
@@ -76,6 +80,11 @@ public void OnMapStart()
 
 	g_iSmashOrbRef = INVALID_ENT_REFERENCE;
 	g_bRoundActive = true;
+
+	// Low airaccelerate so launched players cannot easily airstrafe back to the stage
+	ConVar cvAirAccel = FindConVar("sv_airaccelerate");
+	if (cvAirAccel != null)
+		cvAirAccel.IntValue = 3;
 
 	delete g_hHudTimer;
 	g_hHudTimer = CreateTimer(0.2, Timer_SmashHudTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -121,8 +130,48 @@ void ResetPlayerState(int client, bool resetStocks)
 	g_iAirJumpsUsed[client] = 0;
 	g_bWasJumping[client] = false;
 	g_fGiantUntil[client] = 0.0;
+	g_fHitstunUntil[client] = 0.0;
 	if (resetStocks)
 		g_iStocks[client] = g_cvStocks.IntValue;
+}
+
+void ConsumeStockAndRespawn(int client, const char[] reason)
+{
+	g_iStocks[client]--;
+	g_iDamagePct[client] = 0;
+	g_iAirJumpsUsed[client] = 0;
+	g_fGiantUntil[client] = 0.0;
+	g_fHitstunUntil[client] = 0.0;
+	if (HasEntProp(client, Prop_Send, "m_flModelScale"))
+		SetEntPropFloat(client, Prop_Send, "m_flModelScale", 1.0);
+
+	TF2_RemoveCondition(client, TFCond_OnFire);
+	TF2_RemoveCondition(client, TFCond_Bleeding);
+
+	int maxHp = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+	if (maxHp > 0)
+		SetEntityHealth(client, maxHp);
+
+	TeleportToTeamSpawn(client);
+	TF2_AddCondition(client, TFCond_Ubercharged, 3.0);
+
+	EmitSoundToAll("vo/announcer_am_lastmanalive01.mp3", client, SNDCHAN_AUTO, 75);
+	PrintToChatAll("%s \x03%N\x01 %s (\x07FFCC00%d stock(s)\x01 left)", SB_TAG, client, reason, g_iStocks[client]);
+}
+
+public Action Listener_Suicide(int client, const char[] command, int argc)
+{
+	if (!g_cvEnabled.BoolValue || !g_bRoundActive)
+		return Plugin_Continue;
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Continue;
+
+	if (g_iStocks[client] > 1)
+	{
+		ConsumeStockAndRespawn(client, "self-destructed!");
+		return Plugin_Handled;
+	}
+	return Plugin_Continue;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -293,6 +342,13 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (!g_cvEnabled.BoolValue)
 		return Plugin_Continue;
 
+	// Never take fall damage in Smash Bros
+	if (damagetype & DMG_FALL)
+	{
+		damage = 0.0;
+		return Plugin_Handled;
+	}
+
 	// Blast-zone / environmental / trigger_hurt ring-out handling!
 	// Intercept BEFORE death while player still has > 1 stock so Arena maps (tf_logic_arena)
 	// don't prematurely end the round on the first ring-out!
@@ -302,27 +358,7 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 		{
 			if (g_iStocks[victim] > 1)
 			{
-				g_iStocks[victim]--;
-				g_iDamagePct[victim] = 0;
-				g_iAirJumpsUsed[victim] = 0;
-				g_fGiantUntil[victim] = 0.0;
-				if (HasEntProp(victim, Prop_Send, "m_flModelScale"))
-					SetEntPropFloat(victim, Prop_Send, "m_flModelScale", 1.0);
-
-				// Clear bleed / fire on stock respawn
-				TF2_RemoveCondition(victim, TFCond_OnFire);
-				TF2_RemoveCondition(victim, TFCond_Bleeding);
-
-				int maxHp = GetEntProp(victim, Prop_Data, "m_iMaxHealth");
-				if (maxHp > 0)
-					SetEntityHealth(victim, maxHp);
-
-				TeleportToTeamSpawn(victim);
-				TF2_AddCondition(victim, TFCond_Ubercharged, 3.0);
-
-				EmitSoundToAll("vo/announcer_am_lastmanalive01.mp3", victim, SNDCHAN_AUTO, 75);
-				PrintToChatAll("%s \x03%N\x01 was knocked out! (\x07FFCC00%d stock(s)\x01 left)", SB_TAG, victim, g_iStocks[victim]);
-
+				ConsumeStockAndRespawn(victim, "was knocked out!");
 				damage = 0.0;
 				return Plugin_Handled;
 			}
@@ -331,10 +367,15 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 		return Plugin_Continue;
 	}
 
-	// Allow self-damage rocket/sticky jumping without killing yourself
+	// Allow self-damage rocket/sticky jumping without ever killing yourself
 	if (attacker == victim)
 	{
 		damage *= 0.15;
+		if (damage >= float(GetClientHealth(victim)))
+		{
+			damage = 0.0;
+			return Plugin_Handled;
+		}
 		return Plugin_Changed;
 	}
 
@@ -411,12 +452,20 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 
 	TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, launch);
 
+	// Apply Smash Bros hitstun scaled by knockback force (0.30s..1.05s) so double jump can't instantly cancel launches!
+	float hitstun = 0.30 + (force / 2400.0) * 0.75;
+	if (hitstun > 1.05)
+		hitstun = 1.05;
+	float until = GetGameTime() + hitstun;
+	if (until > g_fHitstunUntil[victim])
+		g_fHitstunUntil[victim] = until;
+
 	damage = 0.0;
 	return Plugin_Changed;
 }
 
 // =========================================================================
-// Universal Mid-Air Double Jump (Recovery)
+// Universal Mid-Air Double Jump (Recovery with Hitstun Lockout)
 // =========================================================================
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
@@ -432,17 +481,28 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		return Plugin_Continue;
 	}
 
+	// Block mid-air jumping (including Scout's native double jump) during Smash hitstun
+	if (GetGameTime() < g_fHitstunUntil[client])
+	{
+		buttons &= ~IN_JUMP;
+		g_bWasJumping[client] = true;
+		return Plugin_Changed;
+	}
+
 	bool pressingJump = ((buttons & IN_JUMP) != 0);
 	int maxJumps = g_cvDoubleJumps.IntValue;
 
-	if (pressingJump && !g_bWasJumping[client] && maxJumps > 0 && g_iAirJumpsUsed[client] < maxJumps)
+	// Scout already has his own native double jump; grant universal recovery jump to all other classes
+	if (TF2_GetPlayerClass(client) != TFClass_Scout && pressingJump && !g_bWasJumping[client] && maxJumps > 0 && g_iAirJumpsUsed[client] < maxJumps)
 	{
-		// Scout already has native double-jump; still grant him 1 extra Smash recovery jump!
 		g_iAirJumpsUsed[client]++;
 
 		float curVel[3];
 		GetEntPropVector(client, Prop_Data, "m_vecVelocity", curVel);
-		curVel[2] = 360.0;
+		// Preserve horizontal knockback momentum and apply controlled vertical recovery boost
+		curVel[2] = (curVel[2] < 0.0) ? 310.0 : (curVel[2] + 180.0);
+		if (curVel[2] > 360.0)
+			curVel[2] = 360.0;
 		TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, curVel);
 
 		float pos[3];

@@ -939,7 +939,12 @@ void EvaluateGrappleRules(const char[] mode, const char[] mapName, bool &hardBlo
 		StrEqual(mode, "jailbreak", false) ||
 		StrEqual(mode, "jb", false) ||
 		StrEqual(mode, "deathrun", false) ||
-		StrEqual(mode, "dr", false))
+		StrEqual(mode, "dr", false) ||
+		StrEqual(mode, "smashbros", false) ||
+		StrEqual(mode, "bowling", false) ||
+		StrEqual(mode, "microtf2", false) ||
+		StrEqual(mode, "dodgeball", false) ||
+		StrEqual(mode, "surf", false))
 	{
 		hardBlocked = true;
 		allowedByDefault = false;
@@ -953,7 +958,12 @@ void EvaluateGrappleRules(const char[] mode, const char[] mapName, bool &hardBlo
 		StrContains(mapName, "jail_", false) == 0 ||
 		StrContains(mapName, "ba_", false) == 0 ||
 		StrContains(mapName, "dr_", false) == 0 ||
-		StrContains(mapName, "deathrun_", false) == 0)
+		StrContains(mapName, "deathrun_", false) == 0 ||
+		StrContains(mapName, "sb_", false) == 0 ||
+		StrContains(mapName, "bowl_", false) == 0 ||
+		StrContains(mapName, "warioware_", false) == 0 ||
+		StrContains(mapName, "tfdb_", false) == 0 ||
+		StrContains(mapName, "surf_", false) == 0)
 	{
 		hardBlocked = true;
 		allowedByDefault = false;
