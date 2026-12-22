@@ -137,6 +137,12 @@ jobs:
           -mkdir tf/addons/sourcemod/plugins/disabled
           -mkdir tf/addons/sourcemod/plugins/disabled/modes
           -mkdir tf/addons/sourcemod/plugins/optional
+          -mkdir tf/addons/sourcemod/data
+          -mkdir tf/addons/sourcemod/data/microtf2
+          -mkdir tf/addons/sourcemod/gamedata
+          -mkdir tf/addons/sourcemod/translations
+          -mkdir tf/addons/sourcemod/configs
+          -mkdir tf/addons/sourcemod/configs/bowling
           EOF
 
           for smx in dist/plugins/*.smx; do
@@ -158,6 +164,23 @@ jobs:
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/optional/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
           done
+
+          for f in addons/sourcemod/data/microtf2/*; do
+            [ -f "$f" ] || continue
+            printf 'put "%s" "tf/addons/sourcemod/data/microtf2/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
+          done
+
+          if [ -f "addons/sourcemod/gamedata/microtf2.txt" ]; then
+            printf 'put "addons/sourcemod/gamedata/microtf2.txt" "tf/addons/sourcemod/gamedata/microtf2.txt"\n' >> /tmp/sftp_batch
+          fi
+
+          if [ -f "addons/sourcemod/translations/microtf2.phrases.txt" ]; then
+            printf 'put "addons/sourcemod/translations/microtf2.phrases.txt" "tf/addons/sourcemod/translations/microtf2.phrases.txt"\n' >> /tmp/sftp_batch
+          fi
+
+          if [ -f "addons/sourcemod/configs/bowling/maps.cfg" ]; then
+            printf 'put "addons/sourcemod/configs/bowling/maps.cfg" "tf/addons/sourcemod/configs/bowling/maps.cfg"\n' >> /tmp/sftp_batch
+          fi
 
           sftp -b /tmp/sftp_batch \
             -i ~/.ssh/id_deploy \
