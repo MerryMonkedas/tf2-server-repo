@@ -8,12 +8,16 @@
 #include <clientprefs>
 #include <server_core>
 
+#undef REQUIRE_EXTENSIONS
+#tryinclude <SteamWorks>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <adminmenu>
 #tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0.4.0"
+#define PLUGIN_VERSION "0.4.1"
 #define CORE_TAG "\x04[ServerCore]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
@@ -750,6 +754,7 @@ void RefreshModeAndRules(bool fireModeForward)
 	EnforceX10ConVar();
 	EnforceRandomizerConVar();
 	EvaluateLowPopFreedom(false);
+	UpdateServerGameDescription();
 
 	if (fireModeForward && !StrEqual(prevMode, g_sActiveMode, false))
 	{
@@ -943,6 +948,7 @@ void SetX10State(bool enabled, bool announce = false)
 
 	g_bX10Enabled = enabled;
 	EnforceX10ConVar();
+	UpdateServerGameDescription();
 
 	if (announce)
 	{
@@ -973,11 +979,40 @@ void SetRandomizerState(bool enabled, bool announce = false)
 
 	g_bRandomizerEnabled = enabled;
 	EnforceRandomizerConVar();
+	UpdateServerGameDescription();
 
 	if (announce)
 	{
 		PrintToChatAll("%s Randomizer is now \x03%s\x01.", CORE_TAG, g_bRandomizerEnabled ? "ENABLED" : "DISABLED");
 	}
+}
+
+void UpdateServerGameDescription()
+{
+	#if defined _SteamWorks_Included
+	if (GetFeatureStatus(FeatureType_Native, "SteamWorks_SetGameDescription") != FeatureStatus_Available)
+		return;
+
+	char desc[64];
+	if (StrEqual(g_sActiveMode, "sandbox", false))        strcopy(desc, sizeof(desc), "TF2Sandbox");
+	else if (StrEqual(g_sActiveMode, "dodgeball", false)) strcopy(desc, sizeof(desc), "TF2 Dodgeball");
+	else if (StrEqual(g_sActiveMode, "deathrun", false))  strcopy(desc, sizeof(desc), "TF2 Deathrun");
+	else if (StrEqual(g_sActiveMode, "prophunt", false))  strcopy(desc, sizeof(desc), "TF2 Prop Hunt");
+	else if (StrEqual(g_sActiveMode, "vsh", false))       strcopy(desc, sizeof(desc), "Versus Saxton Hale");
+	else if (StrEqual(g_sActiveMode, "jailbreak", false)) strcopy(desc, sizeof(desc), "TF2 Jailbreak");
+	else if (StrEqual(g_sActiveMode, "boss", false))      strcopy(desc, sizeof(desc), "TF2 Boss Fight");
+	else if (StrEqual(g_sActiveMode, "microtf2", false))  strcopy(desc, sizeof(desc), "WarioWare TF2");
+	else if (StrEqual(g_sActiveMode, "zi", false))        strcopy(desc, sizeof(desc), "Zombie Infection");
+	else if (StrEqual(g_sActiveMode, "x10", false))       strcopy(desc, sizeof(desc), "TF2 x10");
+	else                                                  strcopy(desc, sizeof(desc), "Team Fortress");
+
+	if (g_bX10Enabled && !StrEqual(g_sActiveMode, "x10", false))
+		StrCat(desc, sizeof(desc), " [x10]");
+	if (g_bRandomizerEnabled)
+		StrCat(desc, sizeof(desc), " [Rand]");
+
+	SteamWorks_SetGameDescription(desc);
+	#endif
 }
 
 void EnforceRandomizerConVar()

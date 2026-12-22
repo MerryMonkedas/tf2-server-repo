@@ -373,25 +373,7 @@ public void OnConVarChanged(Handle convar, const char[] oldValue, const char[] n
 
 void SetGameDescription()
 {
-	#if defined _SteamWorks_Included
-	if(GetFeatureStatus(FeatureType_Native, "SteamWorks_SetGameDescription") != FeatureStatus_Available)
-	{
-		return;
-	}
-
-	char description[16];
-	GetGameDescription(description, sizeof(description));
-
-	if(cvarEnabled.BoolValue && cvarGameDesc.BoolValue && StrEqual(description, "Team Fortress"))
-	{
-		Format(description, sizeof(description), "TF2x10 v%s", PLUGIN_VERSION);
-		SteamWorks_SetGameDescription(description);
-	}
-	else if((!cvarEnabled.BoolValue || !cvarGameDesc.BoolValue) && StrContains(description, "TF2x10 ") != -1)
-	{
-		SteamWorks_SetGameDescription("Team Fortress");
-	}
-	#endif
+	// Managed centrally by server_core.sp so the server browser matches the active gamemode.
 }
 
 public void OnAdminMenuReady(Handle topmenu)
