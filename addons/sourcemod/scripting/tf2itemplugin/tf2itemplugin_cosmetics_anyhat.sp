@@ -14,7 +14,6 @@ enum struct AnyHatInfo
 ArrayList g_aAnyHatCatalog = null;
 ArrayList g_aPendingSchemaItems = null;
 int g_iPendingSchemaCursor = 0;
-int g_iMedalEquipMask = 0;
 bool g_bCatalogReady = false;
 Handle g_hEquipWearable = null;
 Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
@@ -71,9 +70,6 @@ void AnyHat_StartAsyncCatalogBuild()
 	g_aPendingSchemaItems = TF2Econ_GetItemList();
 	g_iPendingSchemaCursor = 0;
 
-	g_iMedalEquipMask = 0;
-	TF2Econ_GetEquipRegionMask("medal", g_iMedalEquipMask);
-
 	if (g_aPendingSchemaItems == null)
 		return;
 
@@ -83,6 +79,12 @@ void AnyHat_StartAsyncCatalogBuild()
 static bool AnyHat_IsExcludedMedal(int defIndex, const char[] itemName)
 {
 	char buf[64];
+	if (TF2Econ_GetItemDefinitionString(defIndex, "equip_region", buf, sizeof(buf)) && StrEqual(buf, "medal", false))
+		return true;
+
+	if (TF2Econ_GetItemDefinitionString(defIndex, "equip_regions/medal", buf, sizeof(buf)) && buf[0] != '\0')
+		return true;
+
 	if (TF2Econ_GetItemDefinitionString(defIndex, "item_type_name", buf, sizeof(buf)))
 	{
 		if (StrContains(buf, "TournamentMedal", false) != -1
@@ -130,10 +132,6 @@ public void Frame_BuildAnyHatCatalogChunk()
 	{
 		int defIndex = g_aPendingSchemaItems.Get(i);
 		if (defIndex <= 0 || TF2ItemPlugin_IsCosmeticWearableWeapon(defIndex))
-			continue;
-
-		// Exclude competitive/tournament/event medals immediately via equip_region bitmask
-		if (g_iMedalEquipMask != 0 && (TF2Econ_GetItemEquipRegionMask(defIndex) & g_iMedalEquipMask) != 0)
 			continue;
 
 		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
