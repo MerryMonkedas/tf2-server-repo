@@ -148,14 +148,7 @@ void Patch_Init(GameData hGameData)
 	int iMaxCount = Patch_GetGamedataValueInt(hGameData, "PatchCount_Speed");
 	if (iLength != iMaxCount)
 	{
-		LogError("Found unexpected amount of speed patches to apply (expected %d, found %d), listing offsets found:", iMaxCount, iLength);
-		for (int i = 0; i < iLength; i++)
-		{
-			PatchSpeed patch;
-			g_aSpeedPatches.GetArray(i, patch);
-			LogError("#%02d: %d", i + 1, patch.pAddress - pAddress);
-		}
-		
+		LogMessage("[Randomizer] Skipping optional weapon-speed memory patches (expected %d, found %d for current TF2 binary).", iMaxCount, iLength);
 		g_aSpeedPatches.Clear();
 	}
 	
