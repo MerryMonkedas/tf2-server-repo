@@ -18,6 +18,11 @@ native void Discord_SendEvent(const char[] title, const char[] description, int 
  */
 native void Discord_SendAdminAlert(const char[] title, const char[] description, int color = 0xF39C12);
 
+/**
+ * Sends a rich embed to the #sandbox-blueprints Discord webhook.
+ */
+native void Discord_SendBlueprint(const char[] title, const char[] description, int color = 0x1ABC9C);
+
 public SharedPlugin __pl_server_discord =
 {
 	name = "server_discord",
@@ -35,5 +40,6 @@ public void __pl_server_discord_SetNTVOptional()
 	MarkNativeAsOptional("Discord_SendAnticheat");
 	MarkNativeAsOptional("Discord_SendEvent");
 	MarkNativeAsOptional("Discord_SendAdminAlert");
+	MarkNativeAsOptional("Discord_SendBlueprint");
 }
 #endif

@@ -9,15 +9,19 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define DISCORD_TAG "\x04[Discord]\x01"
 
 ConVar g_cvWebhookAnticheat;
 ConVar g_cvWebhookEvents;
 ConVar g_cvWebhookAdmin;
 ConVar g_cvWebhookChat;
+ConVar g_cvWebhookBlueprints;
 ConVar g_cvBotToken;
 ConVar g_cvChatChannelId;
+ConVar g_cvStatusChannelId;
+ConVar g_cvStatusInterval;
+ConVar g_cvServerIp;
 ConVar g_cvChatPollInterval;
 ConVar g_cvCallAdminCooldown;
 ConVar g_cvFastDLVerify;
@@ -28,8 +32,11 @@ float g_fLastCallAdmin[MAXPLAYERS + 1];
 float g_fLastChatRelay[MAXPLAYERS + 1];
 char g_sCurrentMap[PLATFORM_MAX_PATH];
 char g_sLastDiscordMsgId[32];
+char g_sStatusMsgId[32];
 bool g_bCheckedBz2 = false;
 bool g_bPollInFlight = false;
+bool g_bStatusInFlight = false;
+float g_fLastStatusPush = -999.0;
 
 public Plugin myinfo =
 {
@@ -47,6 +54,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Discord_SendAnticheat", Native_SendAnticheat);
 	CreateNative("Discord_SendEvent", Native_SendEvent);
 	CreateNative("Discord_SendAdminAlert", Native_SendAdminAlert);
+	CreateNative("Discord_SendBlueprint", Native_SendBlueprint);
 
 	RegPluginLibrary("server_discord");
 	RegPluginLibrary("discord");
@@ -59,8 +67,12 @@ public void OnPluginStart()
 	g_cvWebhookEvents     = CreateConVar("sm_discord_webhook_events", "", "Discord webhook URL for #server-events (Boss Fights, mode changes)", FCVAR_PROTECTED);
 	g_cvWebhookAdmin      = CreateConVar("sm_discord_webhook_admin", "", "Discord webhook URL for #admin-alerts (!calladmin, FastDL warnings)", FCVAR_PROTECTED);
 	g_cvWebhookChat       = CreateConVar("sm_discord_webhook_chat", "", "Discord webhook URL for TF2 -> Discord chat relay", FCVAR_PROTECTED);
-	g_cvBotToken          = CreateConVar("sm_discord_bot_token", "", "Discord Bot Token for Discord -> TF2 chat bridge polling", FCVAR_PROTECTED);
+	g_cvWebhookBlueprints = CreateConVar("sm_discord_webhook_blueprints", "", "Discord webhook URL for #sandbox-blueprints", FCVAR_PROTECTED);
+	g_cvBotToken          = CreateConVar("sm_discord_bot_token", "", "Discord Bot Token for chat bridge & live status embed", FCVAR_PROTECTED);
 	g_cvChatChannelId     = CreateConVar("sm_discord_chat_channel_id", "", "Discord Channel ID for Discord -> TF2 chat bridge polling", FCVAR_PROTECTED);
+	g_cvStatusChannelId   = CreateConVar("sm_discord_status_channel_id", "", "Discord Channel ID for the self-updating live server status embed", FCVAR_PROTECTED);
+	g_cvStatusInterval    = CreateConVar("sm_discord_status_interval", "30.0", "Seconds between live Discord status embed updates", FCVAR_NONE, true, 15.0, true, 300.0);
+	g_cvServerIp          = CreateConVar("sm_discord_server_ip", "51.161.180.242:27015", "Public IP:Port displayed in the live Discord status embed", FCVAR_NONE);
 	g_cvChatPollInterval  = CreateConVar("sm_discord_chat_poll_interval", "5.0", "Seconds between Discord -> TF2 chat polls", FCVAR_NONE, true, 3.0, true, 30.0);
 	g_cvCallAdminCooldown = CreateConVar("sm_discord_calladmin_cooldown", "60.0", "Cooldown in seconds between !calladmin requests per player", FCVAR_NONE, true, 5.0, false);
 	g_cvFastDLVerify      = CreateConVar("sm_fastdl_verify", "1", "Verify current map exists on sv_downloadurl on map start (0 = Off, 1 = On)", FCVAR_NONE, true, 0.0, true, 1.0);
@@ -71,8 +83,12 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_calladmin", Command_CallAdmin, "Alert server admins on Discord: sm_calladmin <reason>");
 	RegConsoleCmd("sm_report", Command_CallAdmin, "Alert server admins on Discord: sm_report <reason>");
 	RegAdminCmd("sm_discord_test", Command_TestWebhooks, ADMFLAG_ROOT, "Send a test message to all configured Discord webhooks");
+	RegAdminCmd("sm_discord_status_refresh", Command_RefreshStatus, ADMFLAG_GENERIC, "Force refresh the live Discord server status embed");
+
+	LoadSavedStatusMessageId();
 
 	CreateTimer(g_cvChatPollInterval.FloatValue, Timer_PollDiscordChat, _, TIMER_REPEAT);
+	CreateTimer(g_cvStatusInterval.FloatValue, Timer_UpdateLiveStatus, _, TIMER_REPEAT);
 }
 
 public void OnConfigsExecuted()
@@ -88,6 +104,14 @@ public void OnClientPutInServer(int client)
 {
 	g_fLastCallAdmin[client] = -999.0;
 	g_fLastChatRelay[client] = -999.0;
+	if (!IsFakeClient(client))
+		ScheduleLiveStatusUpdate(3.0);
+}
+
+public void OnClientDisconnect(int client)
+{
+	if (IsClientInGame(client) && !IsFakeClient(client))
+		ScheduleLiveStatusUpdate(3.0);
 }
 
 public void OnClientSayCommand_Post(int client, const char[] command, const char[] sArgs)
@@ -262,7 +286,14 @@ public void OnDiscordPollComplete(Handle hRequest, bool bFailure, bool bRequestS
 
 				if (content[0] != '\0')
 				{
-					PrintToChatAll("\x075865F2[Discord]\x01 \x0700D4FF%s\x01: %s", authorName, content);
+					if (StrEqual(content, "!status", false))
+					{
+						PostQuickStatusToChatWebhook();
+					}
+					else
+					{
+						PrintToChatAll("\x075865F2[Discord]\x01 \x0700D4FF%s\x01: %s", authorName, content);
+					}
 				}
 			}
 			delete author;
@@ -282,10 +313,13 @@ public void OnMapStart()
 		// Delay slightly so server_webhooks.cfg has executed
 		CreateTimer(5.0, Timer_VerifyFastDL, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
+
+	ScheduleLiveStatusUpdate(6.0);
 }
 
 public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
 {
+	ScheduleLiveStatusUpdate(2.5);
 	if (StrEqual(newMode, "boss", false) || StrContains(mapName, "boss_", false) == 0)
 	{
 		char desc[256];
@@ -359,9 +393,297 @@ public Action Command_TestWebhooks(int client, int args)
 		sent++;
 	if (SendEmbedToConVar(g_cvWebhookAdmin, "Webhook Test (#admin-alerts)", "Admin alerts & FastDL verifier webhook is connected!", 0xF39C12))
 		sent++;
+	if (SendEmbedToConVar(g_cvWebhookBlueprints, "Webhook Test (#sandbox-blueprints)", "Sandbox Blueprints webhook is connected!", 0x1ABC9C))
+		sent++;
 
-	ReplyToCommand(client, "[Discord] Sent test embeds to %d configured webhook(s).", sent);
+	PushLiveStatusEmbed(true);
+	ReplyToCommand(client, "[Discord] Sent test embeds to %d configured webhook(s) and refreshed live status.", sent);
 	return Plugin_Handled;
+}
+
+public Action Command_RefreshStatus(int client, int args)
+{
+	PushLiveStatusEmbed(true);
+	ReplyToCommand(client, "[Discord] Triggered live server status embed refresh.");
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// Live Server Status Embed (Auto-Updating PATCH in-place)
+// =========================================================================
+
+void LoadSavedStatusMessageId()
+{
+	g_sStatusMsgId[0] = '\0';
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/discord_status_msg.txt");
+	File f = OpenFile(path, "r");
+	if (f == null)
+		return;
+
+	char line[64];
+	if (f.ReadLine(line, sizeof(line)))
+	{
+		TrimString(line);
+		strcopy(g_sStatusMsgId, sizeof(g_sStatusMsgId), line);
+	}
+	delete f;
+}
+
+void SaveStatusMessageId(const char[] msgId)
+{
+	strcopy(g_sStatusMsgId, sizeof(g_sStatusMsgId), msgId);
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/discord_status_msg.txt");
+	File f = OpenFile(path, "w");
+	if (f == null)
+		return;
+
+	f.WriteLine("%s", g_sStatusMsgId);
+	delete f;
+}
+
+void ScheduleLiveStatusUpdate(float delay)
+{
+	CreateTimer(delay, Timer_DelayedStatusUpdate, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_DelayedStatusUpdate(Handle timer)
+{
+	PushLiveStatusEmbed(false);
+	return Plugin_Stop;
+}
+
+public Action Timer_UpdateLiveStatus(Handle timer)
+{
+	PushLiveStatusEmbed(false);
+	return Plugin_Continue;
+}
+
+void FormatActiveModeDisplay(char[] outBuf, int maxlen)
+{
+	char mode[32];
+	mode[0] = '\0';
+	if (LibraryExists("server_core"))
+		Core_GetActiveMode(mode, sizeof(mode));
+
+	if (StrEqual(mode, "sandbox", false))        strcopy(outBuf, maxlen, "TF2Sandbox");
+	else if (StrEqual(mode, "dodgeball", false)) strcopy(outBuf, maxlen, "TF2 Dodgeball");
+	else if (StrEqual(mode, "deathrun", false))  strcopy(outBuf, maxlen, "TF2 Deathrun");
+	else if (StrEqual(mode, "prophunt", false))  strcopy(outBuf, maxlen, "TF2 Prop Hunt");
+	else if (StrEqual(mode, "vsh", false))       strcopy(outBuf, maxlen, "Versus Saxton Hale");
+	else if (StrEqual(mode, "jailbreak", false)) strcopy(outBuf, maxlen, "TF2 Jailbreak");
+	else if (StrEqual(mode, "boss", false))      strcopy(outBuf, maxlen, "TF2 Boss Fight");
+	else if (StrEqual(mode, "microtf2", false))  strcopy(outBuf, maxlen, "WarioWare TF2");
+	else if (StrEqual(mode, "zi", false))        strcopy(outBuf, maxlen, "Zombie Infection");
+	else if (StrEqual(mode, "x10", false))       strcopy(outBuf, maxlen, "TF2 x10");
+	else                                         strcopy(outBuf, maxlen, "Casual / Multi-Mode");
+
+	ConVar cvX10 = FindConVar("tf2x10_enabled");
+	if (cvX10 != null && cvX10.BoolValue && !StrEqual(mode, "x10", false))
+		StrCat(outBuf, maxlen, " [x10]");
+
+	ConVar cvRand = FindConVar("randomizer_enabled");
+	if (cvRand != null && cvRand.BoolValue)
+		StrCat(outBuf, maxlen, " [Randomizer]");
+}
+
+void BuildLiveStatusPayload(char[] outJson, int maxlen)
+{
+	char hostname[128], modeDisp[64], serverIp[64];
+	if (g_cvHostname != null)
+		g_cvHostname.GetString(hostname, sizeof(hostname));
+	else
+		strcopy(hostname, sizeof(hostname), "TF2 Multi-Mode Server");
+
+	FormatActiveModeDisplay(modeDisp, sizeof(modeDisp));
+	g_cvServerIp.GetString(serverIp, sizeof(serverIp));
+	TrimString(serverIp);
+
+	int humans = CountHumanPlayers();
+	char playersLine[32];
+	FormatEx(playersLine, sizeof(playersLine), "%d / %d", humans, MaxClients);
+
+	char playerNames[512];
+	playerNames[0] = '\0';
+	int listed = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+
+		char pName[64];
+		GetClientName(i, pName, sizeof(pName));
+		SanitizeDiscordText(pName, sizeof(pName));
+		if (listed > 0)
+			StrCat(playerNames, sizeof(playerNames), ", ");
+		StrCat(playerNames, sizeof(playerNames), pName);
+		listed++;
+		if (listed >= 16)
+		{
+			if (humans > listed)
+			{
+				char more[32];
+				FormatEx(more, sizeof(more), " (+%d more)", humans - listed);
+				StrCat(playerNames, sizeof(playerNames), more);
+			}
+			break;
+		}
+	}
+	if (playerNames[0] == '\0')
+		strcopy(playerNames, sizeof(playerNames), "*No players online — hop in!*");
+
+	char mapField[128], connectField[192], updatedField[64];
+	FormatEx(mapField, sizeof(mapField), "`%s`", g_sCurrentMap);
+	FormatEx(connectField, sizeof(connectField), "steam://connect/%s\n`connect %s`", serverIp, serverIp);
+	FormatEx(updatedField, sizeof(updatedField), "<t:%d:R>", GetTime());
+
+	Handle root = json_object();
+	Handle embeds = json_array();
+	Handle embed = json_object();
+	Handle fields = json_array();
+	Handle footer = json_object();
+
+	json_object_set_new(embed, "title", json_string(hostname));
+	json_object_set_new(embed, "color", json_integer((humans > 0) ? 0x2ECC71 : 0x3498DB));
+
+	AddEmbedField(fields, "Status", (humans > 0) ? "Online (Active)" : "Online (Ready)", true);
+	AddEmbedField(fields, "Gamemode", modeDisp, true);
+	AddEmbedField(fields, "Players", playersLine, true);
+	AddEmbedField(fields, "Current Map", mapField, true);
+	AddEmbedField(fields, "Last Updated", updatedField, true);
+	AddEmbedField(fields, "Online Players", playerNames, false);
+	AddEmbedField(fields, "Quick Connect", connectField, false);
+
+	json_object_set_new(embed, "fields", fields);
+	json_object_set_new(footer, "text", json_string("Auto-updates live • Type !status in chat bridge anytime"));
+	json_object_set_new(embed, "footer", footer);
+	json_array_append_new(embeds, embed);
+	json_object_set_new(root, "embeds", embeds);
+
+	json_dump(root, outJson, maxlen, 0, true);
+	delete root;
+}
+
+void AddEmbedField(Handle fieldsArray, const char[] name, const char[] value, bool isInline)
+{
+	Handle f = json_object();
+	json_object_set_new(f, "name", json_string(name));
+	json_object_set_new(f, "value", json_string(value));
+	json_object_set_new(f, "inline", json_boolean(isInline));
+	json_array_append_new(fieldsArray, f);
+}
+
+void PostQuickStatusToChatWebhook()
+{
+	char url[512];
+	g_cvWebhookChat.GetString(url, sizeof(url));
+	TrimString(url);
+	if (url[0] == '\0')
+		return;
+
+	char body[4096];
+	BuildLiveStatusPayload(body, sizeof(body));
+	SendRawDiscordJson(url, body);
+}
+
+void PushLiveStatusEmbed(bool force)
+{
+	if (g_bStatusInFlight)
+		return;
+
+	float now = GetEngineTime();
+	if (!force && (now - g_fLastStatusPush) < 5.0)
+		return;
+
+	char token[256], channelId[64];
+	g_cvBotToken.GetString(token, sizeof(token));
+	g_cvStatusChannelId.GetString(channelId, sizeof(channelId));
+	TrimString(token);
+	TrimString(channelId);
+	if (token[0] == '\0' || channelId[0] == '\0')
+		return;
+
+	char url[256];
+	bool isPatch = (g_sStatusMsgId[0] != '\0');
+	if (isPatch)
+		FormatEx(url, sizeof(url), "https://discord.com/api/v10/channels/%s/messages/%s", channelId, g_sStatusMsgId);
+	else
+		FormatEx(url, sizeof(url), "https://discord.com/api/v10/channels/%s/messages", channelId);
+
+	Handle req = SteamWorks_CreateHTTPRequest(isPatch ? k_EHTTPMethodPATCH : k_EHTTPMethodPOST, url);
+	if (req == null)
+		return;
+
+	char body[4096];
+	BuildLiveStatusPayload(body, sizeof(body));
+
+	char authHeader[300];
+	FormatEx(authHeader, sizeof(authHeader), "Bot %s", token);
+	SteamWorks_SetHTTPRequestHeaderValue(req, "Authorization", authHeader);
+	SteamWorks_SetHTTPRequestHeaderValue(req, "User-Agent", "DiscordBot (https://github.com/MerryMonkedas/tf2-server-repo, 1.1)");
+	SteamWorks_SetHTTPRequestRawPostBody(req, "application/json", body, strlen(body));
+	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
+	SteamWorks_SetHTTPRequestContextValue(req, isPatch ? 1 : 0);
+	SteamWorks_SetHTTPCallbacks(req, OnDiscordStatusUpdateComplete);
+
+	if (SteamWorks_SendHTTPRequest(req))
+	{
+		g_bStatusInFlight = true;
+		g_fLastStatusPush = now;
+	}
+	else
+	{
+		delete req;
+	}
+}
+
+public void OnDiscordStatusUpdateComplete(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode, any wasPatch)
+{
+	g_bStatusInFlight = false;
+
+	if (bFailure || !bRequestSuccessful)
+	{
+		delete hRequest;
+		return;
+	}
+
+	// If someone deleted the pinned status message in Discord, clear saved ID so next tick posts a fresh one
+	if (wasPatch && eStatusCode == k_EHTTPStatusCode404NotFound)
+	{
+		SaveStatusMessageId("");
+		delete hRequest;
+		return;
+	}
+
+	if (!wasPatch && (eStatusCode == k_EHTTPStatusCode200OK || eStatusCode == k_EHTTPStatusCode201Created))
+	{
+		int bodySize = 0;
+		SteamWorks_GetHTTPResponseBodySize(hRequest, bodySize);
+		if (bodySize > 2 && bodySize < 16384)
+		{
+			char[] resp = new char[bodySize + 1];
+			SteamWorks_GetHTTPResponseBodyData(hRequest, resp, bodySize);
+			resp[bodySize] = '\0';
+
+			Handle obj = json_load(resp);
+			if (obj != null && json_is_object(obj))
+			{
+				char msgId[32];
+				json_object_get_string(obj, "id", msgId, sizeof(msgId));
+				if (msgId[0] != '\0')
+					SaveStatusMessageId(msgId);
+			}
+			delete obj;
+		}
+	}
+	else if (eStatusCode != k_EHTTPStatusCode200OK && eStatusCode != k_EHTTPStatusCode201Created && eStatusCode != k_EHTTPStatusCode204NoContent)
+	{
+		LogError("[Discord] Live status embed %s failed (HTTP %d) — check sm_discord_status_channel_id & bot Send Messages permission.",
+			wasPatch ? "PATCH" : "POST", view_as<int>(eStatusCode));
+	}
+
+	delete hRequest;
 }
 
 // =========================================================================
@@ -497,6 +819,15 @@ public int Native_SendAdminAlert(Handle plugin, int numParams)
 	GetNativeString(2, desc, sizeof(desc));
 	int color = GetNativeCell(3);
 	return SendEmbedToConVar(g_cvWebhookAdmin, title, desc, color) ? 1 : 0;
+}
+
+public int Native_SendBlueprint(Handle plugin, int numParams)
+{
+	char title[128], desc[1024];
+	GetNativeString(1, title, sizeof(title));
+	GetNativeString(2, desc, sizeof(desc));
+	int color = GetNativeCell(3);
+	return SendEmbedToConVar(g_cvWebhookBlueprints, title, desc, color) ? 1 : 0;
 }
 
 bool SendEmbedToConVar(ConVar cvUrl, const char[] title, const char[] description, int color)
