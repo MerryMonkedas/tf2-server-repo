@@ -17,7 +17,7 @@
 #define DEBUG
 
 #define PLUGIN_AUTHOR "Battlefield Duck, maintained by Yuuki795 and Monkedas"
-#define PLUGIN_VERSION "9.8"
+#define PLUGIN_VERSION "9.9"
 
 #include <sourcemod>
 #include <sdktools>
@@ -26,6 +26,10 @@
 #include <vphysics>
 #include <build>
 #include <clientprefs>
+
+#undef REQUIRE_PLUGIN
+#include <server_discord>
+#define REQUIRE_PLUGIN
 
 Cookie g_hCookieDisableTips = null;
 bool g_bDisableTips[MAXPLAYERS + 1];
@@ -135,6 +139,7 @@ public void OnPluginStart()
 	}
 
 	AutoExecConfig();
+	Blueprints_OnPluginStart();
 	CreateTimer(5.0, Timer_LoadMap, 0);
 	AddCommandListener(CmdListener_TipsToggle, "sm_tips");
 	AddCommandListener(CmdListener_TipsToggle, "sm_toggletips");
@@ -287,6 +292,7 @@ public void OnMapStart()
 
 public void OnClientPutInServer(int client)
 {
+	Blueprints_OnClientPutInServer(client);
 	g_iCoolDown[client] = 0;
 	g_bDisableTips[client] = false;
 	for (int j = 0; j <= 50; j++)
@@ -554,6 +560,9 @@ public Action Command_MainMenu(int client, int args)
 	if (GetClientInGame() > 1) menu.AddItem("LOADOTHERS", menuinfo);
 	else menu.AddItem("LOADOTHERS", menuinfo, ITEMDRAW_DISABLED);
 	
+	Format(menuinfo, sizeof(menuinfo), " Community Blueprints... ");
+	menu.AddItem("BLUEPRINTS", menuinfo);
+
 	Format(menuinfo, sizeof(menuinfo), " Cache System... ");
 	menu.AddItem("CACHE", menuinfo);
 	
@@ -579,6 +588,7 @@ public int Handler_MainMenu(Menu menu, MenuAction action, int client, int select
 		else if (StrEqual(info, "DELETE")) Command_DeleteMenu(client, -1);
 		else if (StrEqual(info, "PERMISSION")) Command_PermissionMenu(client, -1);
 		else if (StrEqual(info, "LOADOTHERS")) Command_LoadOthersMenu(client, -1);
+		else if (StrEqual(info, "BLUEPRINTS")) Command_BlueprintsMenu(client, -1);
 		else if (StrEqual(info, "CACHE")) Command_CheckCacheMenu(client, -1);
 		else if (StrEqual(info, "CLOUD"))
 		{
@@ -1392,6 +1402,7 @@ void LoadFunction(int loader, int slot, char cFileName[255])
 						g_hCacheTimer[loader] = CreateTimer(5.0, Timer_Save, loader, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 					}
 				}
+				else if (slot == -1) Build_PrintToChat(loader, "Load Result >> Loaded: \x04%i\x01, Error: \x04%i\x01 >> Community Blueprint Loaded!", g_iCountEntity, g_iCountLoop - g_iCountEntity);
 				else Build_PrintToChat(loader, "Load Result >> Loaded: \x04%i\x01, Error: \x04%i\x01 >> Loaded Slot\x04%i\x01", g_iCountEntity, g_iCountLoop - g_iCountEntity, slot);
 			}
 		}
@@ -1449,6 +1460,7 @@ public Action Timer_LoadProps(Handle timer, Handle dp)
 					
 					return Plugin_Stop;
 				}
+				else if (slot == -1) Build_PrintToChat(loader, "Load Result >> Loaded: \x04%i\x01, Error: \x04%i\x01 >> Community Blueprint Loaded!", g_iCountEntity, g_iCountLoop - g_iCountEntity);
 				else Build_PrintToChat(loader, "Load Result >> Loaded: \x04%i\x01, Error: \x04%i\x01 >> Loaded Slot\x04%i\x01", g_iCountEntity, g_iCountLoop - g_iCountEntity, slot);
 			}
 			else
@@ -2266,3 +2278,5 @@ public Action Timer_SqlRunning(Handle timer, Handle dp)
 	}
 	return Plugin_Stop;
 }
+
+#include "tf2sb/blueprints.sp"
