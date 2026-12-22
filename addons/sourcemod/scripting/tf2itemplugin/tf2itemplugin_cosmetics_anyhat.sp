@@ -12,6 +12,9 @@ enum struct AnyHatInfo
 }
 
 ArrayList g_aAnyHatCatalog = null;
+ArrayList g_aPendingSchemaItems = null;
+int g_iPendingSchemaCursor = 0;
+bool g_bCatalogReady = false;
 Handle g_hEquipWearable = null;
 Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
 
@@ -43,6 +46,87 @@ void AnyHat_OnPluginStart()
 		{
 			AnyHat_LoadClientCookies(i);
 		}
+	}
+
+	// Pre-build the cosmetic catalog asynchronously in small chunks so client menu clicks take <1ms!
+	CreateTimer(1.0, Timer_StartAnyHatCatalogBuild, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_StartAnyHatCatalogBuild(Handle timer)
+{
+	AnyHat_StartAsyncCatalogBuild();
+	return Plugin_Stop;
+}
+
+void AnyHat_StartAsyncCatalogBuild()
+{
+	if (g_bCatalogReady || g_aPendingSchemaItems != null)
+		return;
+
+	delete g_aAnyHatCatalog;
+	g_aAnyHatCatalog = new ArrayList(sizeof(AnyHatInfo));
+	g_aPendingSchemaItems = TF2Econ_GetItemList();
+	g_iPendingSchemaCursor = 0;
+
+	if (g_aPendingSchemaItems == null)
+		return;
+
+	RequestFrame(Frame_BuildAnyHatCatalogChunk);
+}
+
+public void Frame_BuildAnyHatCatalogChunk()
+{
+	if (g_aPendingSchemaItems == null)
+		return;
+
+	char clsName[64], itemName[64];
+	int len = g_aPendingSchemaItems.Length;
+	int end = g_iPendingSchemaCursor + 150;
+	if (end > len)
+		end = len;
+
+	for (int i = g_iPendingSchemaCursor; i < end; i++)
+	{
+		int defIndex = g_aPendingSchemaItems.Get(i);
+		if (defIndex <= 0 || TF2ItemPlugin_IsCosmeticWearableWeapon(defIndex))
+			continue;
+
+		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
+			continue;
+		if (!StrEqual(clsName, "tf_wearable", false))
+			continue;
+
+		int classMask = 0;
+		for (int c = 1; c <= 9; c++)
+		{
+			int slot = TF2Econ_GetItemLoadoutSlot(defIndex, view_as<TFClassType>(c));
+			if (slot == 7 || slot == 8 || slot == 10)
+				classMask |= (1 << c);
+		}
+		if (classMask == 0)
+			continue;
+
+		if (!TF2Econ_GetItemName(defIndex, itemName, sizeof(itemName)) || itemName[0] == '\0')
+			continue;
+
+		AnyHatInfo info;
+		info.defIndex = defIndex;
+		info.classMask = classMask;
+		strcopy(info.name, sizeof(info.name), itemName);
+		g_aAnyHatCatalog.PushArray(info);
+	}
+
+	g_iPendingSchemaCursor = end;
+	if (g_iPendingSchemaCursor < len)
+	{
+		RequestFrame(Frame_BuildAnyHatCatalogChunk);
+	}
+	else
+	{
+		delete g_aPendingSchemaItems;
+		g_aAnyHatCatalog.SortCustom(SortAnyHatCatalog);
+		g_bCatalogReady = true;
+		LogMessage("[Cosmetics] Cached %d wearable cosmetics for Any-Hat equipper.", g_aAnyHatCatalog.Length);
 	}
 }
 
@@ -160,56 +244,6 @@ void AnyHat_RemoveSpawnedWearables(int client)
 	}
 }
 
-void AnyHat_EnsureCatalogBuilt()
-{
-	if (g_aAnyHatCatalog != null && g_aAnyHatCatalog.Length > 0)
-		return;
-
-	delete g_aAnyHatCatalog;
-	g_aAnyHatCatalog = new ArrayList(sizeof(AnyHatInfo));
-
-	ArrayList allItems = TF2Econ_GetItemList();
-	if (allItems == null)
-		return;
-
-	char clsName[64], itemName[64];
-	int len = allItems.Length;
-	for (int i = 0; i < len; i++)
-	{
-		int defIndex = allItems.Get(i);
-		if (defIndex <= 0 || TF2ItemPlugin_IsCosmeticWearableWeapon(defIndex))
-			continue;
-
-		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
-			continue;
-		if (!StrEqual(clsName, "tf_wearable", false))
-			continue;
-
-		int classMask = 0;
-		for (int c = 1; c <= 9; c++)
-		{
-			int slot = TF2Econ_GetItemLoadoutSlot(defIndex, view_as<TFClassType>(c));
-			// Cosmetic slots in TF2 schema: head (7), misc (8 / 10)
-			if (slot == 7 || slot == 8 || slot == 10)
-				classMask |= (1 << c);
-		}
-		if (classMask == 0)
-			continue;
-
-		if (!TF2Econ_GetItemName(defIndex, itemName, sizeof(itemName)) || itemName[0] == '\0')
-			continue;
-
-		AnyHatInfo info;
-		info.defIndex = defIndex;
-		info.classMask = classMask;
-		strcopy(info.name, sizeof(info.name), itemName);
-		g_aAnyHatCatalog.PushArray(info);
-	}
-	delete allItems;
-
-	g_aAnyHatCatalog.SortCustom(SortAnyHatCatalog);
-}
-
 public int SortAnyHatCatalog(int idx1, int idx2, Handle array, Handle hndl)
 {
 	ArrayList list = view_as<ArrayList>(array);
@@ -309,7 +343,12 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex)
 
 void AnyHat_DisplayPickerMenu(int client, int slot)
 {
-	AnyHat_EnsureCatalogBuilt();
+	if (!g_bCatalogReady)
+	{
+		AnyHat_StartAsyncCatalogBuild();
+		CPrintToChat(client, "%s Still indexing TF2 hats... try again in 2 seconds!", PLUGIN_CHATTAG);
+		return;
+	}
 
 	int cls = TF2_GetPlayerClassInt(client);
 	char className[32];
@@ -408,7 +447,12 @@ public Action Timer_AnyHatSearchTimeout(Handle timer, int userId)
 
 void AnyHat_RunSearch(int client, int slot, const char[] query)
 {
-	AnyHat_EnsureCatalogBuilt();
+	if (!g_bCatalogReady)
+	{
+		AnyHat_StartAsyncCatalogBuild();
+		CPrintToChat(client, "%s Still indexing TF2 hats... try again in 2 seconds!", PLUGIN_CHATTAG);
+		return;
+	}
 
 	int cls = TF2_GetPlayerClassInt(client);
 	int bit = (1 << cls);
