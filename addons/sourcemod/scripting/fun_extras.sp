@@ -1502,8 +1502,9 @@ public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
 		if (!IsClientInGame(client))
 			return 0;
 
+		bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
 		float now = GetGameTime();
-		if (now < g_fNextSfxTime[client])
+		if (!isAdmin && now < g_fNextSfxTime[client])
 		{
 			PrintToChat(client, "%s Soundboard cooldown: %.1fs remaining.", FUN_TAG, g_fNextSfxTime[client] - now);
 			return 0;
@@ -1515,8 +1516,11 @@ public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
 		if (sfxIdx < 0 || sfxIdx >= MAX_SFX_ITEMS)
 			return 0;
 
-		float cd = IsVipOrAdmin(client) ? 1.5 : 4.0;
-		g_fNextSfxTime[client] = now + cd;
+		if (!isAdmin)
+		{
+			float cd = IsVipOrAdmin(client) ? 1.5 : 4.0;
+			g_fNextSfxTime[client] = now + cd;
+		}
 
 		for (int i = 1; i <= MaxClients; i++)
 		{
