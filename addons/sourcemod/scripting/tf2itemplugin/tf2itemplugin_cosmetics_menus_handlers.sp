@@ -15,7 +15,7 @@ DataPack g_searchData[MAXPLAYERS + 1];
  *
  * @return True if everything is okay.
  */
-bool	 TF2ItemPlugin_Menus_ValidateMenuAction(int client, int slot, int cosmetic)
+bool	 TF2ItemPlugin_Menus_ValidateMenuAction(int client, int slot, int &cosmetic)
 {
 	// Ensure the client is valid.
 	if (client < 1 || !IsClientInGame(client) || IsClientObserver(client) || IsClientSourceTV(client) || !IsPlayerAlive(client))
@@ -25,19 +25,52 @@ bool	 TF2ItemPlugin_Menus_ValidateMenuAction(int client, int slot, int cosmetic)
 	if (slot < 0 || slot >= MAX_COSMETICS)
 		return false;
 
-	// Ensure the cosmetic is a valid entity.
-	if (!IsValidEdict(cosmetic))
-		return false;
+	// Check if the cached cosmetic entity is still a valid tf_wearable owned by this client.
+	bool valid = false;
+	if (IsValidEdict(cosmetic))
+	{
+		char classname[64];
+		GetEdictClassname(cosmetic, classname, sizeof(classname));
+		if (StrContains(classname, "tf_wearable") != -1 && GetEntPropEnt(cosmetic, Prop_Send, "m_hOwnerEntity") == client)
+			valid = true;
+	}
 
-	// Ensure the cosmetic is a wearable.
-	char classname[64];
-	GetEdictClassname(cosmetic, classname, sizeof(classname));
+	// If RegenerateLoadout replaced the wearable with a new edict index, re-resolve it cleanly!
+	if (!valid)
+	{
+		int cls = TF2_GetPlayerClassInt(client);
+		int wantDef = (g_iAnyHatDef[client][cls][slot] > 0) ? g_iAnyHatDef[client][cls][slot] : g_inventories[client][cls][slot].itemDefIndex;
+		int fallbackEnt = -1;
+		int seen = 0;
 
-	if (StrContains(classname, "tf_wearable") == -1)
-		return false;
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1)
+		{
+			if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
+				continue;
+			int def = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
+			if (TF2ItemPlugin_IsCosmeticWearableWeapon(def))
+				continue;
 
-	// Everything is fine.
-	return true;
+			if (wantDef > 0 && def == wantDef)
+			{
+				cosmetic = ent;
+				valid = true;
+				break;
+			}
+			if (seen == slot)
+				fallbackEnt = ent;
+			seen++;
+		}
+
+		if (!valid && fallbackEnt != -1)
+		{
+			cosmetic = fallbackEnt;
+			valid = true;
+		}
+	}
+
+	return valid;
 }
 
 /**

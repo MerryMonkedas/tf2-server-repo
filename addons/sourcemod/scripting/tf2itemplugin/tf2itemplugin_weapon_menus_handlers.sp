@@ -5,6 +5,41 @@ bool	 g_isSearchingForWarPaint[MAXPLAYERS + 1];
 DataPack g_searchData[MAXPLAYERS + 1];
 
 /**
+ * Validates the weapon edict in a submenu; if RegenerateLoadout replaced it with a new edict index,
+ * transparently re-resolves it from the player's current weapon slot so the menu never randomly closes.
+ */
+static bool TF2ItemPlugin_Weapon_ValidateAndRefresh(int client, int slot, int &weapon)
+{
+	if (client < 1 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return false;
+
+	char edictClassName[64];
+	if (IsValidEdict(weapon))
+	{
+		GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
+		if ((StrContains(edictClassName, "tf_weapon_", false) != -1 || StrEqual(edictClassName, "saxxy"))
+			&& HasEntProp(weapon, Prop_Send, "m_hOwnerEntity")
+			&& GetEntPropEnt(weapon, Prop_Send, "m_hOwnerEntity") == client)
+		{
+			return true;
+		}
+	}
+
+	int refreshed = GetPlayerWeaponSlot(client, slot);
+	if (refreshed > MaxClients && IsValidEdict(refreshed))
+	{
+		GetEdictClassname(refreshed, edictClassName, sizeof(edictClassName));
+		if (StrContains(edictClassName, "tf_weapon_", false) != -1 || StrEqual(edictClassName, "saxxy"))
+		{
+			weapon = refreshed;
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/**
  * Callback handler for the main menu selections.
  */
 public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
@@ -159,14 +194,8 @@ public int WeaponMenuHandler(Menu menu, MenuAction action, int client, int param
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -287,14 +316,8 @@ public int KillstreakMenuHandler(Menu menu, MenuAction action, int client, int p
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -373,14 +396,8 @@ public int KillstreakOptionsMenuHandler(Menu menu, MenuAction action, int client
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -442,14 +459,8 @@ public int SpellsMenuHandler(Menu menu, MenuAction action, int client, int param
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -516,14 +527,8 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -586,14 +591,8 @@ public int WarPaintMenuHandler(Menu menu, MenuAction action, int client, int par
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
@@ -679,14 +678,8 @@ public int WarPaintWearMenuHandler(Menu menu, MenuAction action, int client, int
 	// Convert the weapon string to an integer.
 	int weapon = StringToInt(weaponStr), slot = StringToInt(slotStr);
 
-	// If client had changed classes or the weapon entity is no longer valid, return and do nothing.
-	if (!IsValidEdict(weapon) || !IsValidEdict(client)) return 0;
-
-	// If the weapon edict is not a weapon, return and do nothing.
-	char edictClassName[64];
-	GetEdictClassname(weapon, edictClassName, sizeof(edictClassName));
-
-	if (StrContains(edictClassName, "tf_weapon_", false) == -1 && !StrEqual(edictClassName, "saxxy")) return 0;
+	// Validate and auto-refresh weapon edict if RegenerateLoadout replaced it.
+	if (!TF2ItemPlugin_Weapon_ValidateAndRefresh(client, slot, weapon)) return 0;
 
 	switch (action)
 	{
