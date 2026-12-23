@@ -70,6 +70,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("Build_ReturnEntityOwner");
 	CreateNative("Dim_GetClientDimension", Native_GetClientDimension);
 	CreateNative("Dim_GetEntityDimension", Native_GetEntityDimension);
+	CreateNative("Dim_SetClientDimension", Native_SetClientDimension);
 	RegPluginLibrary("dimensions");
 	return APLRes_Success;
 }
@@ -86,6 +87,15 @@ public int Native_GetEntityDimension(Handle plugin, int numParams)
 {
 	int ent = GetNativeCell(1);
 	return GetEntityDimensionFast(ent);
+}
+
+public int Native_SetClientDimension(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int dim = GetNativeCell(2);
+	bool silent = view_as<bool>(GetNativeCell(3));
+	SetClientDimension(client, dim, silent);
+	return 0;
 }
 
 // =========================================================================

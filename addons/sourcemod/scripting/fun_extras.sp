@@ -10,6 +10,7 @@
 
 #undef REQUIRE_PLUGIN
 #include <server_core>
+#include <dimensions>
 #include <tf2attributes>
 #define REQUIRE_PLUGIN
 
@@ -1417,6 +1418,8 @@ public Action Timer_JumpPadTick(Handle timer)
 		for (int c = 1; c <= MaxClients; c++)
 		{
 			if (!IsClientInGame(c) || !IsPlayerAlive(c) || now < g_fNextPadBounce[c])
+				continue;
+			if (!Dim_IsSameDimension(c, ent))
 				continue;
 
 			GetClientAbsOrigin(c, pPos);

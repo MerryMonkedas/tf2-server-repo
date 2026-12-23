@@ -14,6 +14,7 @@
 
 #undef REQUIRE_PLUGIN
 #include <adminmenu>
+#include <dimensions>
 #tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
@@ -2385,6 +2386,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Low-Pop <3).",         "!build",                    "!build",                  "sm_build" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
+	{ "regular", "!dim / !dimensions",   "Switch to a parallel Sandbox dimension or private build room.", "!dim [1-4|private]",        "!dim 2",                  "sm_dim" },
 	{ "regular", "!publish",             "Publish a saved Sandbox slot to Community Blueprints.",         "!publish <slot> [title]",   "!publish 1 Castle Fort",  "" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
@@ -3187,6 +3189,16 @@ public Action Command_TPAccept(int client, int args)
 	GetClientAbsOrigin(client, pos);
 	GetClientAbsAngles(client, ang);
 	pos[2] += 10.0;
+
+	// Sync requester into target's dimension if they are in different dimensions
+	if (LibraryExists("dimensions"))
+	{
+		int targetDim = Dim_GetClientDimension(client);
+		if (Dim_GetClientDimension(requester) != targetDim)
+		{
+			Dim_SetClientDimension(requester, targetDim, false);
+		}
+	}
 
 	TeleportEntity(requester, pos, ang, view_as<float>({0.0, 0.0, 0.0}));
 	PrintToChat(client, "%s Accepted teleport request from \x03%N\x01.", CORE_TAG, requester);

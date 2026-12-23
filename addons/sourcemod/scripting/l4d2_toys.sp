@@ -10,6 +10,7 @@
 
 #undef REQUIRE_PLUGIN
 #include <server_core>
+#include <dimensions>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.2.0"
@@ -1184,6 +1185,8 @@ public Action Timer_WorldTick(Handle timer)
 				{
 					if (!IsClientInGame(c) || !IsPlayerAlive(c) || GetClientTeam(c) != g_AmmoBoxes[owner].team)
 						continue;
+					if (!Dim_IsSameDimension(c, ent))
+						continue;
 					if (g_ClientAmmoType[c] == g_AmmoBoxes[owner].ammoType && g_iClientAmmoShots[c] >= 12)
 						continue;
 
@@ -1214,6 +1217,8 @@ public Action Timer_WorldTick(Handle timer)
 				for (int c = 1; c <= MaxClients; c++)
 				{
 					if (!IsClientInGame(c) || !IsPlayerAlive(c) || GetClientTeam(c) != g_HealProps[owner].team)
+						continue;
+					if (!Dim_IsSameDimension(c, owner))
 						continue;
 
 					float pPos[3];
