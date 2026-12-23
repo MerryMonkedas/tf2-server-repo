@@ -79,8 +79,9 @@ public void TF2ItemPlugin_RequestUnusualEffectsData_Callback(Handle hRequest, bo
 
 	LogMessage("Received %d Unusual effect entries.", size);
 
-	// Iterate over each Unusual effect entry.
-	for (int i = 0; i < size; i++)
+	// Iterate over each Unusual effect entry, keeping ONLY hat/cosmetic effects.
+	int outIdx = 0;
+	for (int i = 0; i < size && outIdx < MAX_UNUSUAL_EFFECTS; i++)
 	{
 		Handle entry = json_array_get(json, i);
 		if (entry == null)
@@ -89,14 +90,22 @@ public void TF2ItemPlugin_RequestUnusualEffectsData_Callback(Handle hRequest, bo
 		// Obtain the Unusual ID and name.
 		int	   id	 = json_object_get_int(entry, "id");
 
+		// Exclude Weapon Unusuals (700-799), Killstreak eye effects (2000-2999), and Taunt Unusuals (3000+).
+		if (id <= 0 || (id >= 700 && id <= 799) || id >= 2000)
+		{
+			delete entry;
+			continue;
+		}
+
 		char   name[128];
 		json_object_get_string(entry, "name", name, sizeof(name));
 
-		// Store the unusual information on the global variable.
-		g_unusualEffects[i] = new StringMap();
+		// Store the unusual information contiguously in the global array.
+		g_unusualEffects[outIdx] = new StringMap();
 
-		g_unusualEffects[i].SetValue("id", id);
-		g_unusualEffects[i].SetString("name", name);
+		g_unusualEffects[outIdx].SetValue("id", id);
+		g_unusualEffects[outIdx].SetString("name", name);
+		outIdx++;
 
 		// Free the entry from memory.
 		delete entry;
@@ -105,5 +114,5 @@ public void TF2ItemPlugin_RequestUnusualEffectsData_Callback(Handle hRequest, bo
 	// Free the JSON object from memory.
 	delete json;
 
-	LogMessage("Unusual data has been successfully loaded.");
+	LogMessage("Unusual data loaded: %d cosmetic-only effects (filtered from %d total).", outIdx, size);
 }
