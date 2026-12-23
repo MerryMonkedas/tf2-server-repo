@@ -1121,12 +1121,9 @@ void OnClientEnteredVehicle(int client, int vehicle)
 	if (!IsFakeClient(client))
 		SendConVarValue(client, FindConVar("sv_client_predict"), "0");
 
-	VehicleConfig config;
-	if (IsEntityVehicle(vehicle) && GetConfigByVehicleEnt(vehicle, config) && !config.is_passenger_visible)
-	{
-		SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") | EF_NODRAW);
-		g_ClientHiddenInVehicle[client] = true;
-	}
+	// Keep driver player model visible inside vehicles (prevents invisible body with floating cosmetics)
+	SetEntProp(client, Prop_Send, "m_fEffects", GetEntProp(client, Prop_Send, "m_fEffects") & ~EF_NODRAW);
+	g_ClientHiddenInVehicle[client] = false;
 
 	// Re-snap seat position and camera on the next frame after engine entry settles
 	RequestFrame(Frame_FixVehicleCamera, GetClientUserId(client));
@@ -2051,7 +2048,7 @@ public MRESReturn DHookCallback_IsPassengerVisiblePost(Address serverVehicle, DH
 	VehicleConfig config;
 	if (GetConfigByVehicleEnt(SDKCall_GetVehicleEnt(serverVehicle), config))
 	{
-		ret.Value = config.is_passenger_visible;
+		ret.Value = true;
 		return MRES_Supercede;
 	}
 	

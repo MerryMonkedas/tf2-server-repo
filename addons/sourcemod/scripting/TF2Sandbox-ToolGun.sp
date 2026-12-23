@@ -422,6 +422,15 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	
 	if (IsHoldingToolGun(client))
 	{
+		// Keep stock weapon viewmodel (e.g. frying pan) hidden even if Deploy() clears EF_NODRAW on initial equip
+		if (IsValidEntity(iViewModel))
+		{
+			int iEffects = GetEntProp(iViewModel, Prop_Send, "m_fEffects");
+			if (!(iEffects & EF_NODRAW))
+			{
+				SetEntProp(iViewModel, Prop_Send, "m_fEffects", iEffects | EF_NODRAW);
+			}
+		}
 		int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
 		
 		if (buttons & IN_ATTACK || buttons & IN_ATTACK2)
