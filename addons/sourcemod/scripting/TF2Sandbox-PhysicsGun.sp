@@ -121,6 +121,7 @@ bool g_bBeamModeCurved[MAXPLAYERS + 1];
 bool g_bBeamActive[MAXPLAYERS + 1];
 bool g_bHookedWeaponSwitch[MAXPLAYERS + 1];
 bool g_bWasHoldingPhysGun[MAXPLAYERS + 1];
+bool g_bRestorePhysMotion[MAXPLAYERS + 1];
 float g_fClientVMFov[MAXPLAYERS + 1];
 bool g_bClientFlipVM[MAXPLAYERS + 1];
 
@@ -190,11 +191,18 @@ void CleanupClientPhysGun(int client)
 	if (iGrabbed != INVALID_ENT_REFERENCE && IsValidEntity(iGrabbed))
 	{
 		AcceptEntityInput(iGrabbed, "ClearParent");
+		if (g_bRestorePhysMotion[client] && Phys_IsPhysicsObject(iGrabbed))
+		{
+			AcceptEntityInput(iGrabbed, "EnableMotion");
+			Phys_EnableMotion(iGrabbed, true);
+			Phys_Wake(iGrabbed);
+		}
 		if (iGrabbed >= 1 && iGrabbed <= MaxClients && IsClientInGame(iGrabbed))
 		{
 			SetEntityMoveType(iGrabbed, g_mtOriginal[iGrabbed] != MOVETYPE_NONE ? g_mtOriginal[iGrabbed] : MOVETYPE_WALK);
 		}
 	}
+	g_bRestorePhysMotion[client] = false;
 	g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
 
 	int iVM = EntRefToEntIndex(g_iClientVMRef[client]);
@@ -1496,9 +1504,17 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			//Set entity velocity to 0
 			char szClass[32];
 			GetEdictClassname(iEntity, szClass, sizeof(szClass));
-			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "tf_dropped_weapon") || (iEntity > 0 && iEntity <= MaxClients))
+			g_bRestorePhysMotion[client] = false;
+			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "prop_physics_override") || StrEqual(szClass, "tf_dropped_weapon") || (iEntity > 0 && iEntity <= MaxClients))
 			{
 				TeleportEntity(iEntity, NULL_VECTOR, NULL_VECTOR, ZERO_VECTOR);
+
+				if (StrContains(szClass, "prop_physics", false) == 0 && Phys_IsPhysicsObject(iEntity))
+				{
+					g_bRestorePhysMotion[client] = Phys_IsGravityEnabled(iEntity);
+					AcceptEntityInput(iEntity, "DisableMotion");
+					Phys_EnableMotion(iEntity, false);
+				}
 
 				if(iEntity > 0 && iEntity <= MaxClients && IsClientInGame(iEntity) && IsPlayerAlive(iEntity))
 				{
@@ -1765,6 +1781,8 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 									Phys_EnableGravity(iEntity, false);
 									Phys_EnableDrag(iEntity, false);
 									Phys_EnableMotion(iEntity, false);
+									AcceptEntityInput(iEntity, "DisableMotion");
+									g_bRestorePhysMotion[client] = false;
 								}
 							}
 							else
@@ -1778,8 +1796,8 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 									Phys_EnableCollisions(iEntity, true);
 									Phys_EnableGravity(iEntity, true);
 									Phys_EnableDrag(iEntity, true);
-									Phys_EnableMotion(iEntity, true);
-									Phys_Wake(iEntity);
+									// Keep motion disabled while still parented to the physgun; re-enable smoothly on release
+									g_bRestorePhysMotion[client] = true;
 								}
 							}
 						}
@@ -1857,11 +1875,20 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 		{
 			//Unstick
 			AcceptEntityInput(entity, "ClearParent");
+
+			// Re-enable physics motion if this prop was unfrozen before/during grab
+			if (g_bRestorePhysMotion[client] && Phys_IsPhysicsObject(entity))
+			{
+				AcceptEntityInput(entity, "EnableMotion");
+				Phys_EnableMotion(entity, true);
+				Phys_Wake(entity);
+			}
+			g_bRestorePhysMotion[client] = false;
 			
 			//Apply velocity
 			char szClass[32];
 			GetEdictClassname(entity, szClass, sizeof(szClass));
-			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "tf_dropped_weapon") || (entity > 0 && entity <= MaxClients))
+			if(StrEqual(szClass, "prop_physics") || StrEqual(szClass, "prop_physics_override") || StrEqual(szClass, "tf_dropped_weapon") || (entity > 0 && entity <= MaxClients))
 			{
 				if(entity > 0 && entity <= MaxClients && IsClientInGame(entity) && IsPlayerAlive(entity))
 				{
