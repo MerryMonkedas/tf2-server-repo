@@ -414,10 +414,10 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_cosmetic");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{
@@ -485,10 +485,10 @@ public int PaintMenuHandler(Menu menu, MenuAction action, int client, int param)
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_paint");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{
@@ -541,10 +541,10 @@ public int PaintColorsMenuHandler(Menu menu, MenuAction action, int client, int 
 				DataPack data = new DataPack();
 				data.WriteCell(client);
 				data.WriteCell(slot);
-				data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+				data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 				data.WriteString("rebuild_cosmetic");
 
-				CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+				CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 
 				return 0;
 			}
@@ -559,10 +559,10 @@ public int PaintColorsMenuHandler(Menu menu, MenuAction action, int client, int 
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_paint");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{
@@ -615,10 +615,10 @@ public int SpellPaintsMenuHandler(Menu menu, MenuAction action, int client, int 
 				DataPack data = new DataPack();
 				data.WriteCell(client);
 				data.WriteCell(slot);
-				data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+				data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 				data.WriteString("rebuild_paint");
 
-				CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+				CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 
 				return 0;
 			}
@@ -633,10 +633,10 @@ public int SpellPaintsMenuHandler(Menu menu, MenuAction action, int client, int 
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_paint");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{
@@ -700,10 +700,10 @@ public int HalloweenMenuHandler(Menu menu, MenuAction action, int client, int pa
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_halloween");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{
@@ -756,10 +756,10 @@ public int HalloweenFootprintsMenuHandler(Menu menu, MenuAction action, int clie
 				DataPack data = new DataPack();
 				data.WriteCell(client);
 				data.WriteCell(slot);
-				data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+				data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 				data.WriteString("rebuild_halloween");
 
-				CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+				CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 
 				return 0;
 			}
@@ -774,10 +774,10 @@ public int HalloweenFootprintsMenuHandler(Menu menu, MenuAction action, int clie
 			DataPack data = new DataPack();
 			data.WriteCell(client);
 			data.WriteCell(slot);
-			data.WriteCell(GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"));
+			data.WriteCell(IsValidEdict(cosmetic) ? GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex") : g_inventories[client][TF2_GetPlayerClassInt(client)][slot].itemDefIndex);
 			data.WriteString("rebuild_halloween");
 
-			CreateTimer(0.1, TF2ItemPlugin_Menus_HandleMenuRebuild, data);
+			CreateTimer(0.15, TF2ItemPlugin_Menus_HandleMenuRebuild, data, TIMER_FLAG_NO_MAPCHANGE);
 		}
 		case MenuAction_Cancel:
 		{

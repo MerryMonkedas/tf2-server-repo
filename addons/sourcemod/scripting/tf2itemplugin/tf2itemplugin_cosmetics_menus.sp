@@ -785,41 +785,55 @@ public Action TF2ItemPlugin_Menus_HandleMenuRebuild(Handle timer, DataPack data)
 	char rebuildAction[24];
 	data.ReadString(rebuildAction, sizeof(rebuildAction));
 
-	// If the client is dead, return and do nothing.
-	if (!IsPlayerAlive(client)) return Plugin_Stop;
+	// Free up the data pack immediately so early returns never leak it.
+	delete data;
 
-	// Obtain the client's cosmetic that matches this item index.
+	// If the client is disconnected or dead, return and do nothing.
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Stop;
+
+	// Obtain the client's cosmetic matching itemDefIndex, falling back to AnyHat defIndex or slot position.
+	int cls = TF2_GetPlayerClassInt(client);
+	int altDef = (slot >= 0 && slot < MAX_COSMETICS && g_iAnyHatDef[client][cls][slot] > 0) ? g_iAnyHatDef[client][cls][slot] : -1;
+
 	int cosmetic = -1;
-	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1)
+	int fallbackEnt = -1;
+	int seen = 0;
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1)
 	{
-		// Obtain the item definition index for this cosmetic.
-		int cosmeticItemDefIndex = GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex");
-
-		// Skip if the item definition index does not match.
-		if (cosmeticItemDefIndex != itemDefIndex)
+		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
 			continue;
 
-		// Obtain the owner of this cosmetic.
-		int owner = GetEntPropEnt(cosmetic, Prop_Send, "m_hOwnerEntity");
-
-		// Skip if the owner does not match.
-		if (owner != client)
+		int cosmeticItemDefIndex = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
+		if (TF2ItemPlugin_IsCosmeticWearableWeapon(cosmeticItemDefIndex))
 			continue;
 
-		// Break the loop if the cosmetic is found.
-		break;
+		if ((itemDefIndex > 0 && cosmeticItemDefIndex == itemDefIndex) || (altDef > 0 && cosmeticItemDefIndex == altDef))
+		{
+			cosmetic = ent;
+			break;
+		}
+
+		if (seen == slot)
+			fallbackEnt = ent;
+		seen++;
 	}
 
-	// If the entity is not valid, return and do nothing.
-	if (!IsValidEdict(cosmetic)) return Plugin_Stop;
+	if (!IsValidEdict(cosmetic))
+		cosmetic = fallbackEnt;
+
+	// If still not found, fall back to Main Menu rather than silently closing!
+	if (!IsValidEdict(cosmetic))
+	{
+		TF2ItemPlugin_Menus_MainMenu(client);
+		return Plugin_Stop;
+	}
 
 	// Rebuild the desired menu.
 	if (StrEqual(rebuildAction, "rebuild_cosmetic")) TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
 	if (StrEqual(rebuildAction, "rebuild_paint")) TF2ItemPlugin_Menus_PaintMenu(client, slot, cosmetic);
 	if (StrEqual(rebuildAction, "rebuild_halloween")) TF2ItemPlugin_Menus_HalloweenMenu(client, slot, cosmetic);
-
-	// Free up the data pack.
-	delete data;
 
 	return Plugin_Stop;
 }
