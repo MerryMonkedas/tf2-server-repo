@@ -2642,7 +2642,7 @@ public Action Timer_ServerAdverts(Handle timer)
 	if (CountHumanPlayers() <= 0)
 		return Plugin_Continue;
 
-	switch (g_iAdvertIndex % 3)
+	switch (g_iAdvertIndex % 6)
 	{
 		case 0:
 			PrintToChatAll("\x075865F2[Discord]\x01 Join our community Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
@@ -2650,8 +2650,14 @@ public Action Timer_ServerAdverts(Handle timer)
 			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group! Type \x03!steam\x01 to open it (\x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
 		case 2:
 			PrintToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01 (\x03!discord\x01).");
+		case 3:
+			PrintToChatAll("\x0733CCFF[Commands]\x01 Want to see all available commands and server features? Type \x03!help\x01 in chat!");
+		case 4:
+			PrintToChatAll("\x07FFAA00[Blueprints]\x01 Browse and spawn community Sandbox builds with \x03!bp\x01, or share your own creations with \x03!publish\x01!");
+		case 5:
+			PrintToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle Sandbox chat tips on or off.");
 	}
-	g_iAdvertIndex = (g_iAdvertIndex + 1) % 3;
+	g_iAdvertIndex = (g_iAdvertIndex + 1) % 6;
 	return Plugin_Continue;
 }
 
