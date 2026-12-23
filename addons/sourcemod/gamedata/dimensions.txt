@@ -1,0 +1,37 @@
+"Games"
+{
+	"tf"
+	{
+		"Functions"
+		{
+			"PassServerEntityFilter"
+			{
+				"signature"		"PassServerEntityFilter"
+				"callconv"		"cdecl"
+				"return"		"bool"
+				"this"			"ignore"
+				"arguments"
+				{
+					"pTouch"
+					{
+						"type"	"cbaseentity"
+					}
+					"pPass"
+					{
+						"type"	"cbaseentity"
+					}
+				}
+			}
+		}
+
+		"Signatures"
+		{
+			"PassServerEntityFilter"
+			{
+				"library"	"server"
+				"linux"		"@_Z22PassServerEntityFilterPK13IHandleEntityS1_"
+				"linux64"	"@_Z22PassServerEntityFilterPK13IHandleEntityS1_"
+			}
+		}
+	}
+}

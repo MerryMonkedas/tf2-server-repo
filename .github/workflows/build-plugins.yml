@@ -174,6 +174,10 @@ jobs:
             printf 'put "addons/sourcemod/gamedata/microtf2.txt" "tf/addons/sourcemod/gamedata/microtf2.txt"\n' >> /tmp/sftp_batch
           fi
 
+          if [ -f "addons/sourcemod/gamedata/dimensions.txt" ]; then
+            printf 'put "addons/sourcemod/gamedata/dimensions.txt" "tf/addons/sourcemod/gamedata/dimensions.txt"\n' >> /tmp/sftp_batch
+          fi
+
           if [ -f "addons/sourcemod/translations/microtf2.phrases.txt" ]; then
             printf 'put "addons/sourcemod/translations/microtf2.phrases.txt" "tf/addons/sourcemod/translations/microtf2.phrases.txt"\n' >> /tmp/sftp_batch
           fi
