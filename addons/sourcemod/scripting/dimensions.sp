@@ -105,14 +105,28 @@ public int Native_SetEntityDimension(Handle plugin, int numParams)
 	int dim = GetNativeCell(2);
 	if (entity > MaxClients && entity < 2048 && IsValidEntity(entity))
 	{
-		g_iEntityDim[entity] = dim;
-		if (dim > 0)
-		{
-			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
-			SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
-		}
+		TagAndHookPropDimension(entity, dim);
 	}
 	return 0;
+}
+
+void TagAndHookPropDimension(int entity, int dim)
+{
+	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
+		return;
+
+	g_iEntityDim[entity] = dim;
+	if (dim > 0)
+	{
+		if (IsValidEdict(entity))
+		{
+			int flags = GetEdictFlags(entity);
+			if (flags & FL_EDICT_ALWAYS)
+				SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
+		}
+		SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+		SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
+	}
 }
 
 // =========================================================================
@@ -146,6 +160,21 @@ public void OnPluginStart()
 		if (IsClientInGame(i))
 		{
 			HookClientEntities(i);
+		}
+	}
+
+	// Re-tag any already-spawned player props/vehicles (supports hot-reloading mid-map)
+	static const char scanClasses[][] = { "prop_dynamic*", "prop_physics*", "prop_vehicle*", "prop_ragdoll", "func_physbox", "obj_*" };
+	for (int c = 0; c < sizeof(scanClasses); c++)
+	{
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, scanClasses[c])) != -1)
+		{
+			if (ent <= MaxClients || ent >= 2048)
+				continue;
+			int owner = ResolvePropOwner(ent);
+			if (owner > 0 && owner <= MaxClients)
+				TagAndHookPropDimension(ent, g_iPlayerDim[owner]);
 		}
 	}
 
@@ -420,9 +449,7 @@ public void Frame_ResolvePropDimension(int entRef)
 	int owner = ResolvePropOwner(entity);
 	if (owner > 0 && owner <= MaxClients)
 	{
-		g_iEntityDim[entity] = g_iPlayerDim[owner];
-		SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
-		SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
+		TagAndHookPropDimension(entity, g_iPlayerDim[owner]);
 	}
 }
 
@@ -486,6 +513,11 @@ public Action Hook_PropSetTransmit(int entity, int client)
 {
 	if (!g_bAnyNonDefaultDim)
 		return Plugin_Continue;
+
+	// Prevent FL_EDICT_ALWAYS from bypassing SetTransmit on vehicles/glowing props
+	int flags = GetEdictFlags(entity);
+	if (flags & FL_EDICT_ALWAYS)
+		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
 	int dim = g_iEntityDim[entity];
 	if (dim > 0 && dim != g_iPlayerDim[client])
