@@ -27,6 +27,7 @@
 #include <tf2_stocks>
 #include <vphysics>
 #undef REQUIRE_PLUGIN
+#include <dimensions>
 #tryinclude <updater>
 #tryinclude <tf2idb>
 #tryinclude <tf2items_giveweapon>

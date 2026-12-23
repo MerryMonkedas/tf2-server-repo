@@ -1,0 +1,38 @@
+#if defined _dimensions_included
+ #endinput
+#endif
+#define _dimensions_included
+
+native int Dim_GetClientDimension(int client);
+native int Dim_GetEntityDimension(int entity);
+
+stock bool Dim_IsSameDimension(int client, int entity)
+{
+	if (!LibraryExists("dimensions"))
+		return true;
+
+	int eDim = Dim_GetEntityDimension(entity);
+	if (eDim <= 0)
+		return true; // shared world/map entity
+
+	return (Dim_GetClientDimension(client) == eDim);
+}
+
+public SharedPlugin __pl_dimensions =
+{
+	name = "dimensions",
+	file = "dimensions.smx",
+#if defined REQUIRE_PLUGIN
+	required = 1,
+#else
+	required = 0,
+#endif
+};
+
+#if !defined REQUIRE_PLUGIN
+public void __pl_dimensions_SetNTVOptional()
+{
+	MarkNativeAsOptional("Dim_GetClientDimension");
+	MarkNativeAsOptional("Dim_GetEntityDimension");
+}
+#endif

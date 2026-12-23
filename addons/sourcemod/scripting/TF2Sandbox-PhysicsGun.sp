@@ -12,6 +12,9 @@
 #include <build>
 #include <tf2_stocks>
 #include <vphysics>
+#undef REQUIRE_PLUGIN
+#include <dimensions>
+#define REQUIRE_PLUGIN
 
 #pragma newdecls required
 
@@ -749,7 +752,8 @@ public bool TraceEntityFilter(int entity, int mask, int client)
 	return (IsValidEntity(entity)
 			&& entity != client
 			&& entity != EntRefToEntIndex(g_iGrabEntityRef[client])
-			&& entity != EntRefToEntIndex(g_iGrabPointRef[client]));
+			&& entity != EntRefToEntIndex(g_iGrabPointRef[client])
+			&& Dim_IsSameDimension(client, entity));
 }
 
 float[] GetAngleYOnly(const float angles[3])

@@ -942,7 +942,11 @@ public int Native_ClientAimEntity(Handle hPlugin, int iNumParams)
 
 public bool TraceEntityFilter(int entity, int mask, any data) 
 {
-	return data != entity;
+	if (data == entity)
+		return false;
+	if (data > 0 && data <= MaxClients && entity > 0 && !Dim_IsSameDimension(data, entity))
+		return false;
+	return true;
 }
 
 public int Native_IsOwner(Handle hPlugin, int iNumParams) 

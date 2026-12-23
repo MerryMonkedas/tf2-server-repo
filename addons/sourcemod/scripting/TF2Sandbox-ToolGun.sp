@@ -11,6 +11,9 @@
 #include <build>
 #include <tf2_stocks>
 #include <vphysics>
+#undef REQUIRE_PLUGIN
+#include <dimensions>
+#define REQUIRE_PLUGIN
 
 #pragma newdecls required
 
@@ -1101,7 +1104,7 @@ int GetClientAimEntity(int client)
 
 public bool TraceEntityFilter(int entity, int mask, int client)
 {
-	return (IsValidEntity(entity) && entity != client && MaxClients < entity);
+	return (IsValidEntity(entity) && entity != client && MaxClients < entity && Dim_IsSameDimension(client, entity));
 }
 
 int Duplicator(int client, int iEntity)
