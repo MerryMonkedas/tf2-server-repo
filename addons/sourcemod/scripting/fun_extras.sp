@@ -1329,6 +1329,7 @@ void SpawnJumpPadAtAim(int client, const float launchVel[3])
 	DispatchKeyValue(prop, "model", JUMPPAD_MODEL);
 	DispatchKeyValue(prop, "solid", "0");
 	DispatchSpawn(prop);
+	Dim_TagEntityToClient(prop, client);
 	TeleportEntity(prop, endPos, NULL_VECTOR, NULL_VECTOR);
 
 	SetEntityRenderMode(prop, RENDER_TRANSCOLOR);
@@ -1567,7 +1568,7 @@ public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
 
 		for (int i = 1; i <= MaxClients; i++)
 		{
-			if (!IsClientInGame(i) || IsFakeClient(i) || g_bSfxMuted[i])
+			if (!IsClientInGame(i) || IsFakeClient(i) || g_bSfxMuted[i] || !Dim_IsSameDimension(i, client))
 				continue;
 			EmitSoundToClient(i, g_sSfxPaths[sfxIdx], client, SNDCHAN_AUTO, SNDLEVEL_TRAFFIC, SND_NOFLAGS, 0.85);
 		}

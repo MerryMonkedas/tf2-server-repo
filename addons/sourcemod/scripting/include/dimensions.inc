@@ -6,6 +6,14 @@
 native int Dim_GetClientDimension(int client);
 native int Dim_GetEntityDimension(int entity);
 native void Dim_SetClientDimension(int client, int dim, bool silent = false);
+native void Dim_SetEntityDimension(int entity, int dim);
+
+stock void Dim_TagEntityToClient(int entity, int client)
+{
+	if (!LibraryExists("dimensions") || client <= 0 || client > MaxClients)
+		return;
+	Dim_SetEntityDimension(entity, Dim_GetClientDimension(client));
+}
 
 stock bool Dim_IsSameDimension(int client, int entity)
 {
@@ -36,5 +44,6 @@ public void __pl_dimensions_SetNTVOptional()
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_GetEntityDimension");
 	MarkNativeAsOptional("Dim_SetClientDimension");
+	MarkNativeAsOptional("Dim_SetEntityDimension");
 }
 #endif

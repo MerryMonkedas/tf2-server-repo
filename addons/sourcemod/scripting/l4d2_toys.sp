@@ -671,6 +671,7 @@ void DeployAmmoBox(int client, UpgradeAmmoType ammoType)
 	DispatchKeyValue(prop, "solid", "0");
 	DispatchKeyValueVector(prop, "origin", pos);
 	DispatchSpawn(prop);
+	Dim_TagEntityToClient(prop, client);
 
 	if (ammoType == Ammo_Incendiary)
 		SetEntityRenderColor(prop, 255, 110, 20, 255);
@@ -764,6 +765,8 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 		{
 			if (!IsClientInGame(i) || !IsPlayerAlive(i) || GetClientTeam(i) == attackerTeam)
 				continue;
+			if (!Dim_IsSameDimension(i, attacker))
+				continue;
 			float tPos[3];
 			GetClientAbsOrigin(i, tPos);
 			if (GetVectorDistance(vPos, tPos) <= 135.0)
@@ -846,6 +849,7 @@ public Action Command_HealProp(int client, int args)
 	DispatchKeyValue(prop, "model", "models/items/medkit_large.mdl");
 	DispatchKeyValue(prop, "solid", "0");
 	DispatchSpawn(prop);
+	Dim_TagEntityToClient(prop, client);
 	SetEntityRenderColor(prop, 100, 255, 130, 255);
 
 	// Attach visibly right behind the player's back (Intelligence backpack style!)
@@ -945,6 +949,7 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 	DispatchKeyValue(prop, "model", "models/props_spytech/tv001.mdl");
 	DispatchKeyValue(prop, "solid", "0");
 	DispatchSpawn(prop);
+	Dim_TagEntityToClient(prop, client);
 	SetEntityRenderColor(prop, 90, 220, 255, 255);
 
 	// Attach visibly to the player's back like a portable boombox!
@@ -959,8 +964,14 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 	g_Jukeboxes[client].origin[1] = pos[1];
 	g_Jukeboxes[client].origin[2] = pos[2];
 
-	// Room-sized sound level (82 dB) emitted from the player's backpack jukebox
-	EmitSoundToAll(g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, 82, SND_NOFLAGS, 1.0);
+	// Room-sized sound level (82 dB) emitted ONLY to players in the same dimension
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && Dim_IsSameDimension(i, client))
+		{
+			EmitSoundToClient(i, g_sJukeboxPaths[trackIdx], prop, SNDCHAN_STATIC, 82, SND_NOFLAGS, 1.0);
+		}
+	}
 	EmitRing(pos, 12.0, 140.0, 80, 220, 255, 0.7);
 	PrintToChatAll("%s \x03%N\x01 is carrying a \x03Jukebox\x01 playing \x03%s\x01!", TOYS_TAG, client, g_sJukeboxNames[trackIdx]);
 }
@@ -1087,9 +1098,15 @@ public Action Timer_AirstrikeBarrage(Handle timer, DataPack pack)
 	strikePos[1] = basePos[1] + (fwd[1] * offset) + GetRandomFloat(-35.0, 35.0);
 	strikePos[2] = basePos[2] + 12.0;
 
-	// Visual blast + sound
+	// Visual blast + dimension-isolated sound
 	EmitRing(strikePos, 15.0, 210.0, 255, 130, 30, 0.55);
-	EmitAmbientSound("ambient/explosions/explode_1.wav", strikePos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+	for (int s = 1; s <= MaxClients; s++)
+	{
+		if (IsClientInGame(s) && !IsFakeClient(s) && Dim_IsSameDimension(s, attacker))
+		{
+			EmitSoundToClient(s, "ambient/explosions/explode_1.wav", SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 1.0, SNDPITCH_NORMAL, -1, strikePos);
+		}
+	}
 
 	int explosion = CreateEntityByName("env_explosion");
 	if (explosion != -1)
@@ -1102,10 +1119,12 @@ public Action Timer_AirstrikeBarrage(Handle timer, DataPack pack)
 		AcceptEntityInput(explosion, "Kill");
 	}
 
-	// Fair team-safe & godmode-safe splash damage
+	// Fair team-safe, godmode-safe, & dimension-isolated splash damage
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+		if (!Dim_IsSameDimension(i, attacker))
 			continue;
 		if (i != attacker && GetClientTeam(i) == team)
 			continue;

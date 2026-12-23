@@ -20,6 +20,10 @@
 #include <adminmenu>
 #include <dhooks>
 
+#undef REQUIRE_PLUGIN
+#include <dimensions>
+#define REQUIRE_PLUGIN
+
 #pragma semicolon 1
 #pragma newdecls required
 
@@ -650,6 +654,8 @@ int CreateVehicleNoSpawn(VehicleConfig config, float origin[3], float angles[3],
 	SetEntProp(vehicle, Prop_Data, "m_nVehicleType", config.type);
 	
 	Vehicle(vehicle).Owner = owner;
+	if (owner > 0 && owner <= MaxClients)
+		Dim_TagEntityToClient(vehicle, owner);
 	
 	return vehicle;
 }
@@ -761,6 +767,10 @@ bool IsOverturned(int vehicle)
 // This is pretty much an exact copy of CPropVehicleDriveable::CanEnterVehicle
 bool CanEnterVehicle(int client, int vehicle)
 {
+	// Block entering vehicles from another Sandbox dimension
+	if (!Dim_IsSameDimension(client, vehicle))
+		return false;
+
 	// Prevent entering if the vehicle's being driven by another player
 	int driver = GetEntPropEnt(vehicle, Prop_Data, "m_hPlayer");
 	if (driver != -1 && driver != client)

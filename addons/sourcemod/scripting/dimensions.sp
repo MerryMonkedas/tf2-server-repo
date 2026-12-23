@@ -71,6 +71,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Dim_GetClientDimension", Native_GetClientDimension);
 	CreateNative("Dim_GetEntityDimension", Native_GetEntityDimension);
 	CreateNative("Dim_SetClientDimension", Native_SetClientDimension);
+	CreateNative("Dim_SetEntityDimension", Native_SetEntityDimension);
 	RegPluginLibrary("dimensions");
 	return APLRes_Success;
 }
@@ -95,6 +96,22 @@ public int Native_SetClientDimension(Handle plugin, int numParams)
 	int dim = GetNativeCell(2);
 	bool silent = view_as<bool>(GetNativeCell(3));
 	SetClientDimension(client, dim, silent);
+	return 0;
+}
+
+public int Native_SetEntityDimension(Handle plugin, int numParams)
+{
+	int entity = GetNativeCell(1);
+	int dim = GetNativeCell(2);
+	if (entity > MaxClients && entity < 2048 && IsValidEntity(entity))
+	{
+		g_iEntityDim[entity] = dim;
+		if (dim > 0)
+		{
+			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
+		}
+	}
 	return 0;
 }
 
@@ -349,6 +366,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	if (StrContains(classname, "prop_dynamic", false) == 0
 		|| StrContains(classname, "prop_physics", false) == 0
+		|| StrContains(classname, "prop_vehicle", false) == 0
 		|| StrEqual(classname, "prop_ragdoll", false)
 		|| StrEqual(classname, "func_physbox", false)
 		|| StrContains(classname, "obj_", false) == 0)
