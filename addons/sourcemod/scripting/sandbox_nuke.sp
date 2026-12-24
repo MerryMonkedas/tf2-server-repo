@@ -221,13 +221,21 @@ public void Hook_NukeRagdollSpawnPost(int entity)
 	force[1] = g_fPendingNukePush[victim][1] * 45.0;
 	force[2] = 35000.0;
 
-	initVel[0] = g_fPendingNukePush[victim][0];
-	initVel[1] = g_fPendingNukePush[victim][1];
+	// Clamp initial velocity to Source's [-2048, 2048] SendPropVector limit to avoid DataTable warnings
+	initVel[0] = ClampFloat(g_fPendingNukePush[victim][0], -1900.0, 1900.0);
+	initVel[1] = ClampFloat(g_fPendingNukePush[victim][1], -1900.0, 1900.0);
 	initVel[2] = 1200.0;
 
 	SetEntPropVector(entity, Prop_Send, "m_vecForce", force);
 	SetEntPropVector(entity, Prop_Send, "m_vecInitialVelocity", initVel);
 	SetEntProp(entity, Prop_Send, "m_bBurning", 1);
+}
+
+float ClampFloat(float val, float minVal, float maxVal)
+{
+	if (val < minVal) return minVal;
+	if (val > maxVal) return maxVal;
+	return val;
 }
 
 // =========================================================================
@@ -746,9 +754,9 @@ void DetonateNuke(int slot, int detonator)
 	capBase[2] += 180.0;
 	SpawnMushroomSmokestack(capBase, 22.0, 3200, 360, 420, 1800, 320, 55, 48, 42); // Massive dark billowing mushroom cloud
 
-	// Huge ground-level shockwave rings (visible map-wide)
-	SendDimRing(dim, pos, 80.0, 6500.0, 255, 220, 110, 1.8, 110.0);
-	SendDimRing(dim, pos, 40.0, 4000.0, 255, 110, 20, 2.2, 85.0);
+	// Huge ground-level shockwave rings (clamped to Source's 4096 max radius)
+	SendDimRing(dim, pos, 80.0, 4000.0, 255, 220, 110, 1.8, 110.0);
+	SendDimRing(dim, pos, 40.0, 3200.0, 255, 110, 20, 2.2, 85.0);
 
 	// Spawn 10 roaring scorching crater fires across a 480 HU blast zone for 25s!
 	SpawnCraterFires(pos, 25.0);
@@ -887,8 +895,9 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		SpawnTempParticle(stemPos, "cinefx_goldrush", 12.0);
 		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 10.0);
 		SpawnFireballSprite(stemPos, 42.0, 255, 140, 40, 4.0);
-		SendDimRing(dim, pos, 300.0, 7500.0, 255, 100, 20, 1.8, 120.0);
+		SendDimRing(dim, pos, 300.0, 4000.0, 255, 100, 20, 1.8, 120.0);
 		ApplyNukeShockwave(pos, dim, attacker, 2400.0);
+		TriggerPhysExplosion(pos, 4500.0, 4000.0);
 	}
 	else if (stage == 2)
 	{
@@ -909,6 +918,7 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		}
 		SendDimRing(dim, capPos, 200.0, 3200.0, 255, 165, 50, 2.5, 120.0);
 		ApplyNukeShockwave(pos, dim, attacker, 5500.0);
+		TriggerPhysExplosion(pos, 5000.0, 6500.0);
 	}
 	else if (stage == 3)
 	{
@@ -917,7 +927,7 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		crownPos = pos;
 		crownPos[2] += 1750.0;
 		SpawnTempParticle(crownPos, "cinefx_goldrush", 14.0);
-		SendDimRing(dim, crownPos, 250.0, 4200.0, 255, 120, 30, 2.8, 100.0);
+		SendDimRing(dim, crownPos, 250.0, 4000.0, 255, 120, 30, 2.8, 100.0);
 		ApplyNukeShockwave(pos, dim, attacker, 24000.0);
 	}
 	else if (stage == 4)
@@ -977,8 +987,6 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 	bool hasCounts = (GetFeatureStatus(FeatureType_Native, "Build_AddToPropCount") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "Build_RemoveFromPropCount") == FeatureStatus_Available);
 
-	int physLaunched = 0;
-	int dynShattered = 0;
 	char cls[48];
 
 	// Collect dynamic props to shatter first so killing/spawning doesn't disturb iteration
@@ -1010,10 +1018,14 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 
 		if (isPhys)
 		{
-			bool wasFrozen = (hasVPhys && Phys_IsPhysicsObject(ent) && !Phys_IsGravityEnabled(ent));
+			bool isVPhysObj = (hasVPhys && Phys_IsPhysicsObject(ent));
+			bool wasFrozen = (isVPhysObj && !Phys_IsGravityEnabled(ent));
+			if (StrContains(cls, "prop_physics", false) == 0)
+				SetEntityMoveType(ent, isVPhysObj ? MOVETYPE_VPHYSICS : MOVETYPE_FLYGRAVITY);
+
 			AcceptEntityInput(ent, "EnableMotion");
 			AcceptEntityInput(ent, "Wake");
-			if (hasVPhys && Phys_IsPhysicsObject(ent))
+			if (isVPhysObj)
 			{
 				Phys_EnableCollisions(ent, true);
 				Phys_EnableGravity(ent, true);
@@ -1048,10 +1060,9 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			spin[1] = GetRandomFloat(-360.0, 360.0);
 			spin[2] = GetRandomFloat(-360.0, 360.0);
 
-			if (hasVPhys && hasSetVel && Phys_IsPhysicsObject(ent))
+			if (isVPhysObj && hasSetVel)
 				Phys_SetVelocity(ent, push, spin, true);
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
-			physLaunched++;
 		}
 		else if (isDyn && hasOwner && dynCount < 48 && dist <= 5500.0)
 		{
@@ -1141,10 +1152,27 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 		}
 
 		CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
-		dynShattered++;
 	}
+}
 
-	LogMessage("[Nuke] Wave r=%.0f | phys=%d dynShattered=%d | hasOwner=%d hasVPhys=%d", radius, physLaunched, dynShattered, hasOwner, hasVPhys);
+void TriggerPhysExplosion(const float pos[3], float magnitude, float radius)
+{
+	int exp = CreateEntityByName("env_physexplosion");
+	if (exp == -1)
+		return;
+
+	float ePos[3];
+	ePos = pos;
+	ePos[2] += 48.0;
+
+	char buf[24];
+	DispatchKeyValueVector(exp, "origin", ePos);
+	FloatToString(magnitude, buf, sizeof(buf)); DispatchKeyValue(exp, "magnitude", buf);
+	FloatToString(radius, buf, sizeof(buf));    DispatchKeyValue(exp, "radius", buf);
+	DispatchKeyValue(exp, "spawnflags", "1"); // SF_PHYSEXPLOSION_NODAMAGE (pure VPhysics blast impulse!)
+	DispatchSpawn(exp);
+	AcceptEntityInput(exp, "Explode");
+	CreateTimer(0.2, Timer_KillEntRef, EntIndexToEntRef(exp), TIMER_FLAG_NO_MAPCHANGE);
 }
 
 // =========================================================================
