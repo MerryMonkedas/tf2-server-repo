@@ -66,6 +66,7 @@ bool g_bHasTF2Attrib = false;
 ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
+float g_fNextLifesteal[MAXPLAYERS + 1];
 
 // =========================================================================
 // Plugin Info & Lifecycle
@@ -106,8 +107,10 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		ResetAllClientSlots(i);
+		g_fNextLifesteal[i] = 0.0;
 		if (IsClientInGame(i))
 		{
+			SDKHook(i, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 			SDKHook(i, SDKHook_OnTakeDamagePost, Hook_OnTakeDamagePost);
 		}
 	}
@@ -154,6 +157,8 @@ public void OnClientPutInServer(int client)
 	ResetAllClientSlots(client);
 	g_iEditSlot[client] = 0;
 	g_fNextPublish[client] = 0.0;
+	g_fNextLifesteal[client] = 0.0;
+	SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	SDKHook(client, SDKHook_OnTakeDamagePost, Hook_OnTakeDamagePost);
 }
 
@@ -307,7 +312,6 @@ void StripWeaponForgeAttributes(int weapon)
 	TF2Attrib_RemoveByName(weapon, "damage causes airblast");
 	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
 	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
-	TF2Attrib_RemoveByName(weapon, "heal on hit for rapidfire");
 	TF2Attrib_ClearCache(weapon);
 }
 
@@ -371,9 +375,6 @@ void ApplyForgeToSlot(int client, int slot)
 	else if (r.kbMode == view_as<int>(KB_MegaYeet))
 		TF2Attrib_SetByName(wep, "apply look velocity on damage", 800.0);
 
-	if (r.lifesteal > 0)
-		TF2Attrib_SetByName(wep, "heal on hit for rapidfire", float(r.lifesteal));
-
 	TF2Attrib_ClearCache(wep);
 }
 
@@ -409,8 +410,138 @@ public void Frame_ReapplyForges(int userid)
 }
 
 // =========================================================================
-// On-Hit Effects Hook
+// Projectile Launch Velocity Fix + Damage Floor + On-Hit Effects
 // =========================================================================
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (entity > MaxClients && strncmp(classname, "tf_projectile_", 14) == 0)
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
+	}
+}
+
+public void Hook_ProjectileSpawnPost(int entity)
+{
+	if (!IsValidEntity(entity))
+		return;
+
+	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner) || !IsPlayerAlive(owner))
+		return;
+
+	if (!IsForgeAllowed(owner, false))
+		return;
+
+	int slot = GetActiveWeaponSlot(owner);
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[owner][slot].active)
+		return;
+
+	int projType = g_ClientForge[owner][slot].projType;
+	if (projType <= 1)
+		return;
+
+	// Hitscan weapons firing overridden projectiles (pipes, cannonballs, arrows, bolts, ornaments)
+	// often spawn them with 0 velocity so they fall straight down. Give them proper launch momentum!
+	float curVel[3];
+	GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", curVel);
+	if (GetVectorLength(curVel) >= 250.0)
+		return;
+
+	float baseSpeed = 1200.0;
+	float upwardArc = 0.0;
+	switch (projType)
+	{
+		case 2:  { baseSpeed = 1100.0; upwardArc = 0.0; }   // Rockets
+		case 3:  { baseSpeed = 1215.0; upwardArc = 180.0; } // Grenade Pills
+		case 5:  { baseSpeed = 1000.0; upwardArc = 60.0; }  // Syringes
+		case 6:  { baseSpeed = 2000.0; upwardArc = 40.0; }  // Flares
+		case 8:  { baseSpeed = 2100.0; upwardArc = 60.0; }  // Huntsman Arrows
+		case 12: { baseSpeed = 1800.0; upwardArc = 140.0; } // Festive Ornaments
+		case 13: { baseSpeed = 1200.0; upwardArc = 0.0; }   // Energy Bolts
+		case 17: { baseSpeed = 1450.0; upwardArc = 160.0; } // Loose Cannonballs
+		case 18: { baseSpeed = 2400.0; upwardArc = 0.0; }   // Rescue Ranger Bolts
+	}
+
+	float speedMult = g_ClientForge[owner][slot].projSpeed;
+	if (speedMult <= 0.1)
+		speedMult = 1.0;
+
+	float eyeAng[3], fwd[3], launchVel[3];
+	GetClientEyeAngles(owner, eyeAng);
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	NormalizeVector(fwd, fwd);
+
+	launchVel[0] = fwd[0] * (baseSpeed * speedMult);
+	launchVel[1] = fwd[1] * (baseSpeed * speedMult);
+	launchVel[2] = fwd[2] * (baseSpeed * speedMult) + upwardArc;
+
+	TeleportEntity(entity, NULL_VECTOR, eyeAng, launchVel);
+}
+
+public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
+{
+	if (attacker <= 0 || attacker > MaxClients || victim <= 0 || victim > MaxClients || attacker == victim)
+		return Plugin_Continue;
+
+	if (!IsClientInGame(attacker) || !IsClientInGame(victim) || damage <= 0.0)
+		return Plugin_Continue;
+
+	if (!IsForgeAllowed(attacker, false))
+		return Plugin_Continue;
+
+	if (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available)
+	{
+		if (!Dim_IsSameDimension(attacker, victim))
+			return Plugin_Continue;
+	}
+
+	int slot = ResolveDamageSlot(attacker, weapon);
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
+		return Plugin_Continue;
+
+	int projType = g_ClientForge[attacker][slot].projType;
+	if (projType >= 2 && inflictor > MaxClients && IsValidEntity(inflictor))
+	{
+		char cls[32];
+		GetEntityClassname(inflictor, cls, sizeof(cls));
+		if (strncmp(cls, "tf_projectile_", 14) == 0)
+		{
+			// Overridden projectiles fired from pellet/rapidfire weapons inherit tiny per-pellet damage.
+			// Apply a proper projectile base damage floor scaled by the recipe's dmgMult.
+			float baseFloor = 0.0;
+			switch (projType)
+			{
+				case 2, 3, 8, 17: baseFloor = 85.0; // Rockets, Pills, Arrows, Cannonballs
+				case 6, 13, 18:   baseFloor = 40.0; // Flares, Energy Bolts, Rescue Bolts
+				case 12:          baseFloor = 30.0; // Festive Ornaments
+				case 5:           baseFloor = 15.0; // Syringes
+			}
+
+			float targetMin = baseFloor * g_ClientForge[attacker][slot].dmgMult;
+			if (damage < targetMin)
+			{
+				damage = targetMin;
+				return Plugin_Changed;
+			}
+		}
+	}
+
+	return Plugin_Continue;
+}
+
+int ResolveDamageSlot(int attacker, int weapon)
+{
+	if (weapon > MaxClients && IsValidEntity(weapon))
+	{
+		for (int s = 0; s < MAX_SLOTS; s++)
+		{
+			if (GetPlayerWeaponSlot(attacker, s) == weapon)
+				return s;
+		}
+	}
+	return GetActiveWeaponSlot(attacker);
+}
 
 public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[3], const float damagePosition[3])
 {
@@ -429,23 +560,30 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 			return;
 	}
 
-	int slot = -1;
-	if (weapon > MaxClients && IsValidEntity(weapon))
+	int slot = ResolveDamageSlot(attacker, weapon);
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
+		return;
+
+	// Exact Vampire Lifesteal (+10/+25/+50 HP per hit, up to 150% overheal cap)
+	int steal = g_ClientForge[attacker][slot].lifesteal;
+	if (steal > 0 && IsPlayerAlive(attacker))
 	{
-		for (int s = 0; s < MAX_SLOTS; s++)
+		float now = GetGameTime();
+		if (now >= g_fNextLifesteal[attacker])
 		{
-			if (GetPlayerWeaponSlot(attacker, s) == weapon)
+			g_fNextLifesteal[attacker] = now + 0.05;
+			int curHp = GetClientHealth(attacker);
+			int maxHp = GetEntProp(attacker, Prop_Data, "m_iMaxHealth");
+			int overhealCap = RoundToFloor(float(maxHp) * 1.5);
+			if (curHp < overhealCap)
 			{
-				slot = s;
-				break;
+				int newHp = curHp + steal;
+				if (newHp > overhealCap)
+					newHp = overhealCap;
+				SetEntityHealth(attacker, newHp);
 			}
 		}
 	}
-	if (slot == -1)
-		slot = GetActiveWeaponSlot(attacker);
-
-	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
-		return;
 
 	OnHitEffect eff = view_as<OnHitEffect>(g_ClientForge[attacker][slot].onHitEffect);
 	switch (eff)
@@ -625,7 +763,6 @@ void GetProjectileLabel(int projType, char[] out, int maxlen)
 		case 13: strcopy(out, maxlen, "Energy Bolts");
 		case 17: strcopy(out, maxlen, "Cannonballs");
 		case 18: strcopy(out, maxlen, "Rescue Bolts");
-		case 26: strcopy(out, maxlen, "Dragon Fireballs");
 		default: Format(out, maxlen, "Type #%d", projType);
 	}
 }
@@ -744,7 +881,7 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	return 0;
 }
 
-void ShowCustomizeMenu(int client)
+void ShowCustomizeMenu(int client, int firstItem = 0)
 {
 	int slot = g_iEditSlot[client];
 	ForgeRecipe r;
@@ -790,7 +927,7 @@ void ShowCustomizeMenu(int client)
 	menu.AddItem("onhit", line);
 
 	menu.ExitBackButton = true;
-	menu.Display(client, MENU_TIME_FOREVER);
+	menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
 }
 
 public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int item)
@@ -878,7 +1015,7 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
-	ShowCustomizeMenu(client);
+	ShowCustomizeMenu(client, menu.Selection);
 	return 0;
 }
 
@@ -904,7 +1041,6 @@ void ShowProjectileSubMenu(int client)
 	menu.AddItem("3",  "Grenade Pills");
 	menu.AddItem("8",  "Huntsman Arrows");
 	menu.AddItem("17", "Loose Cannonballs");
-	menu.AddItem("26", "Dragon's Fury Fireballs");
 	menu.AddItem("13", "Energy Bolts (Bison/Pomson)");
 	menu.AddItem("6",  "Flare Gun Flares");
 	menu.AddItem("5",  "Syringes");
@@ -942,7 +1078,7 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 	g_ClientForge[client][slot].projType = StringToInt(info);
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
-	ShowCustomizeMenu(client);
+	ShowCustomizeMenu(client, menu.Selection);
 	return 0;
 }
 
@@ -960,7 +1096,7 @@ void ShowPresetsMenu(int client)
 	menu.AddItem("arrow_storm", "Arrow Storm (Arrows + 3x Fire + Bleed)");
 	menu.AddItem("laser_shot",  "Laser Runner (Energy Bolts + 2x Fire + Speed)");
 	menu.AddItem("sky_pipe",    "Sky Launcher (Grenades + Launch Up + Ignite)");
-	menu.AddItem("dragon_fury", "Dragon Rapid-Fire (Fireballs + 2x Fire + Mini-Crits)");
+	menu.AddItem("flare_inferno", "Flare Inferno (Flares + 2x Fire + Mini-Crits)");
 
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -1038,10 +1174,10 @@ public int Handler_PresetsMenu(Menu menu, MenuAction action, int client, int ite
 		r.kbMode = view_as<int>(KB_SkyLaunch);
 		r.onHitEffect = view_as<int>(OnHit_Ignite);
 	}
-	else if (StrEqual(info, "dragon_fury"))
+	else if (StrEqual(info, "flare_inferno"))
 	{
-		strcopy(presetName, sizeof(presetName), "Dragon Rapid-Fire");
-		r.projType = 26;
+		strcopy(presetName, sizeof(presetName), "Flare Inferno");
+		r.projType = 6;
 		r.fireRate = 0.5;
 		r.clipMult = 3.0;
 		r.onHitEffect = view_as<int>(OnHit_MiniCrits);
