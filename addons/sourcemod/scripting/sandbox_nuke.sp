@@ -13,16 +13,17 @@
 #include <vphysics>
 #define REQUIRE_PLUGIN
 
-// Optional TF2Sandbox prop-ownership registration so Physics Gun can haul the nuke
+// Optional TF2Sandbox prop-ownership natives
 native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false, bool phys = false);
+native int Build_ReturnEntityOwner(int entity);
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define NUKE_TAG "\x07FF5500[Nuke]\x01"
 #define MAX_ACTIVE_NUKES 2
 #define NUKE_ANNOT_BASE 88000
 
-// Stock TF2 physics hull (Concrete Pipe 1 — large cylinder matching 2.8x atomic bomb) + stock Doomsday atomic bomb visual
-#define NUKE_PHYS_HULL_MODEL "models/props_pipes/concrete_pipe001a.mdl"
+// Flat-bottomed stock TF2 crate hull (guaranteed .phy, never rolls) + stock Doomsday atomic bomb visual
+#define NUKE_PHYS_HULL_MODEL "models/props_2fort/mining_crate002.mdl"
 #define DEFAULT_NUKE_MODEL "models/props_td/atom_bomb.mdl"
 
 #define SOUND_ALARM "mvm/mvm_bomb_warning.wav"
@@ -89,6 +90,7 @@ public Plugin myinfo =
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	MarkNativeAsOptional("Build_RegisterEntityOwner");
+	MarkNativeAsOptional("Build_ReturnEntityOwner");
 	return APLRes_Success;
 }
 
@@ -394,14 +396,15 @@ public Action Command_SpawnNuke(int client, int args)
 	DispatchKeyValueVector(physHull, "origin", endPos);
 	DispatchSpawn(physHull);
 
-	// Hide the invisible collision barrel while keeping full solid VPhysics + shootability + PhysGun grab!
-	SetEntityRenderMode(physHull, RENDER_NONE);
-
 	// Register hull with TF2Sandbox so the owner can lift & throw it with the Physics Gun!
 	if (GetFeatureStatus(FeatureType_Native, "Build_RegisterEntityOwner") == FeatureStatus_Available)
 	{
 		Build_RegisterEntityOwner(physHull, client, false, true);
 	}
+
+	// Hide the collision crate AFTER Build_RegisterEntityOwner (which resets render mode!)
+	SetEntityRenderMode(physHull, RENDER_NONE);
+	SetEntityRenderColor(physHull, 255, 255, 255, 0);
 
 	// Force DAMAGE_YES after Build_RegisterEntityOwner so bullets/rockets/melee always hit!
 	SetEntProp(physHull, Prop_Data, "m_takedamage", 2);
@@ -1008,6 +1011,79 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			ScaleVector(push, strength);
 			push[2] += 850.0;
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+		}
+	}
+
+	// 3. Shatter player-built Blueprint / Static props (prop_dynamic*) into flying physics debris!
+	if (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available)
+	{
+		int converted = 0;
+		static const char dynClasses[][] = { "prop_dynamic", "prop_dynamic_override" };
+		for (int c = 0; c < sizeof(dynClasses) && converted < 45; c++)
+		{
+			int ent = -1;
+			while ((ent = FindEntityByClassname(ent, dynClasses[c])) != -1 && converted < 45)
+			{
+				if (ent <= MaxClients || ent >= 2048)
+					continue;
+				int propOwner = Build_ReturnEntityOwner(ent);
+				if (propOwner <= 0)
+					continue; // Never touch map-built static props!
+
+				if (LibraryExists("dimensions"))
+				{
+					int eDim = Dim_GetEntityDimension(ent);
+					if (eDim > 0 && eDim != dim)
+						continue;
+				}
+
+				GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
+				float dist = GetVectorDistance(origin, pPos);
+				if (dist > radius || dist > 4500.0)
+					continue;
+
+				char mdl[PLATFORM_MAX_PATH];
+				GetEntPropString(ent, Prop_Data, "m_ModelName", mdl, sizeof(mdl));
+				if (mdl[0] == '\0')
+					continue;
+
+				float ang[3];
+				GetEntPropVector(ent, Prop_Send, "m_angRotation", ang);
+				int skin = HasEntProp(ent, Prop_Send, "m_nSkin") ? GetEntProp(ent, Prop_Send, "m_nSkin") : 0;
+
+				AcceptEntityInput(ent, "Kill");
+
+				int debris = CreateEntityByName("prop_physics_override");
+				if (debris == -1)
+					continue;
+
+				DispatchKeyValue(debris, "model", mdl);
+				DispatchKeyValueVector(debris, "origin", pPos);
+				DispatchKeyValueVector(debris, "angles", ang);
+				DispatchSpawn(debris);
+				if (HasEntProp(debris, Prop_Send, "m_nSkin"))
+					SetEntProp(debris, Prop_Send, "m_nSkin", skin);
+
+				if (LibraryExists("dimensions"))
+					Dim_SetEntityDimension(debris, dim);
+
+				MakeVectorFromPoints(origin, pPos, push);
+				if (GetVectorLength(push) < 1.0)
+				{
+					push[0] = 1.0; push[1] = 0.0; push[2] = 0.5;
+				}
+				NormalizeVector(push, push);
+				float strength = 2400.0 * (1.0 - (dist / 5200.0));
+				if (strength < 550.0)
+					strength = 550.0;
+				ScaleVector(push, strength);
+				push[2] += 800.0;
+				TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
+
+				// Auto-clean blown-apart debris after 18s so the map doesn't stay cluttered
+				CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
+				converted++;
+			}
 		}
 	}
 }
