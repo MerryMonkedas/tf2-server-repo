@@ -24,7 +24,7 @@ native bool Build_RegisterEntityOwner(int entity_index, int client_index, bool D
 #define MAX_PADS_REGULAR 2
 #define MAX_PADS_VIP 5
 
-#define JUMPPAD_MODEL "models/buildables/teleporter_light.mdl"
+#define JUMPPAD_MODEL "models/props_gameplay/cap_point_base.mdl"
 #define JUMPPAD_SOUND "weapons/bumper_car_jump.wav"
 #define MULTIJUMP_SOUND "player/pl_scout_jump1.wav"
 #define AFK_ANNOT_BASE_ID 77000
@@ -1337,18 +1337,10 @@ void SpawnJumpPadAtAim(int client, const float launchVel[3])
 
 	DispatchKeyValue(prop, "model", JUMPPAD_MODEL);
 	DispatchKeyValue(prop, "targetname", "Jump Pad");
-	DispatchKeyValue(prop, "solid", "2");
+	DispatchKeyValue(prop, "solid", "6");
 	DispatchSpawn(prop);
 	ActivateEntity(prop);
-
-	// teleporter_light.mdl has no .phy hull, so SOLID_VPHYSICS (6) is non-solid.
-	// Use SOLID_BBOX (2) with an explicit bounding box so Physics Gun raytraces hit it reliably.
-	SetEntProp(prop, Prop_Send, "m_nSolidType", 2);
-	SetEntProp(prop, Prop_Send, "m_usSolidFlags", 0);
-	float mins[3] = { -24.0, -24.0, 0.0 };
-	float maxs[3] = { 24.0, 24.0, 14.0 };
-	SetEntPropVector(prop, Prop_Send, "m_vecMins", mins);
-	SetEntPropVector(prop, Prop_Send, "m_vecMaxs", maxs);
+	SetEntPropFloat(prop, Prop_Send, "m_flModelScale", 0.55);
 
 	Dim_TagEntityToClient(prop, client);
 	TeleportEntity(prop, endPos, NULL_VECTOR, NULL_VECTOR);
@@ -1448,7 +1440,7 @@ public Action Timer_JumpPadTick(Handle timer)
 		g_JumpPads[i].origin = padPos;
 
 		// Pause launching while actively grabbed by a Physics Gun
-		if (GetEntPropEnt(ent, Prop_Data, "m_hMoveParent") != -1)
+		if (HasEntProp(ent, Prop_Send, "moveparent") && GetEntPropEnt(ent, Prop_Send, "moveparent") != -1)
 			continue;
 
 		for (int c = 1; c <= MaxClients; c++)
