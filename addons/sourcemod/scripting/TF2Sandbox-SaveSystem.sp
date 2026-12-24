@@ -1734,10 +1734,10 @@ bool LoadProps(int loader, char[] szLoadString)
 			}
 
 			// Keep all loaded props frozen so saved builds and cache loads do not collapse
+			// (Use DisableMotion + Phys_EnableMotion only — never MOVETYPE_NONE, which breaks PhysGun unfreezing!)
 			if (StrContains(szClass, "prop_physics") >= 0)
 			{
 				AcceptEntityInput(Obj_LoadEntity, "DisableMotion");
-				SetEntityMoveType(Obj_LoadEntity, MOVETYPE_NONE);
 			}
 			if (Phys_IsPhysicsObject(Obj_LoadEntity))
 			{

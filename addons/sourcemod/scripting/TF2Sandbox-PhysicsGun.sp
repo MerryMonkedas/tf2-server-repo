@@ -1797,6 +1797,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 								{
 									Build_RemoveFromPropCount(client, false);
 									Build_AddToPropCount(client, true);
+									SetEntityMoveType(iEntity, MOVETYPE_VPHYSICS);
 									Phys_EnableCollisions(iEntity, true);
 									Phys_EnableGravity(iEntity, true);
 									Phys_EnableDrag(iEntity, true);
