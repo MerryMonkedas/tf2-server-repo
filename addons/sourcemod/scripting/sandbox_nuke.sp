@@ -970,34 +970,46 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 		SDKHooks_TakeDamage(i, dmgAttacker, dmgAttacker, 99999.0, DMG_BURN | DMG_CLUB);
 	}
 
-	// 2. Unfreeze ALL frozen physics props & violently fling props + vehicles across the map!
-	static const char physClasses[][] = { "prop_physics", "prop_physics_override", "prop_vehicle_driveable" };
-	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
+	// 2. Unfreeze & fling ALL physics props/vehicles AND shatter player-built static/Blueprint props!
+	bool hasVPhys  = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
 	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
-	bool hasOwner = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+	bool hasOwner  = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
 	bool hasCounts = (GetFeatureStatus(FeatureType_Native, "Build_AddToPropCount") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "Build_RemoveFromPropCount") == FeatureStatus_Available);
 
-	for (int c = 0; c < sizeof(physClasses); c++)
+	int physLaunched = 0;
+	int dynShattered = 0;
+	char cls[48];
+
+	// Collect dynamic props to shatter first so killing/spawning doesn't disturb iteration
+	int dynTargets[48];
+	int dynCount = 0;
+
+	for (int ent = MaxClients + 1; ent < 2048; ent++)
 	{
-		int ent = -1;
-		while ((ent = FindEntityByClassname(ent, physClasses[c])) != -1)
+		if (!IsValidEntity(ent))
+			continue;
+
+		GetEntityClassname(ent, cls, sizeof(cls));
+		bool isPhys = (StrContains(cls, "prop_physics", false) == 0 || StrContains(cls, "prop_vehicle", false) == 0);
+		bool isDyn  = (!isPhys && StrContains(cls, "prop_dynamic", false) == 0);
+		if (!isPhys && !isDyn)
+			continue;
+
+		if (LibraryExists("dimensions"))
 		{
-			if (ent <= MaxClients || ent >= 2048)
+			int eDim = Dim_GetEntityDimension(ent);
+			if (eDim > 0 && eDim != dim)
 				continue;
-			if (LibraryExists("dimensions"))
-			{
-				int eDim = Dim_GetEntityDimension(ent);
-				if (eDim > 0 && eDim != dim)
-					continue;
-			}
+		}
 
-			GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
-			float dist = GetVectorDistance(origin, pPos);
-			if (dist > radius || dist > 8000.0)
-				continue;
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
+		float dist = GetVectorDistance(origin, pPos);
+		if (dist > radius || dist > 8000.0)
+			continue;
 
-			// Unfreeze frozen Sandbox/Blueprint physics props and update Static -> Physics prop count
+		if (isPhys)
+		{
 			bool wasFrozen = (hasVPhys && Phys_IsPhysicsObject(ent) && !Phys_IsGravityEnabled(ent));
 			AcceptEntityInput(ent, "EnableMotion");
 			AcceptEntityInput(ent, "Wake");
@@ -1039,110 +1051,100 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			if (hasVPhys && hasSetVel && Phys_IsPhysicsObject(ent))
 				Phys_SetVelocity(ent, push, spin, true);
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+			physLaunched++;
 		}
-	}
-
-	// 3. Shatter player-built Blueprint / Static props (prop_dynamic*) into flying physics debris!
-	if (hasOwner)
-	{
-		int converted = 0;
-		static const char dynClasses[][] = { "prop_dynamic", "prop_dynamic_override" };
-		for (int c = 0; c < sizeof(dynClasses) && converted < 45; c++)
+		else if (isDyn && hasOwner && dynCount < 48 && dist <= 5500.0)
 		{
-			int ent = -1;
-			while ((ent = FindEntityByClassname(ent, dynClasses[c])) != -1 && converted < 45)
+			int propOwner = Build_ReturnEntityOwner(ent);
+			if (propOwner > 0)
 			{
-				if (ent <= MaxClients || ent >= 2048)
-					continue;
-				int propOwner = Build_ReturnEntityOwner(ent);
-				if (propOwner <= 0)
-					continue; // Never touch map-built static props!
-
-				if (LibraryExists("dimensions"))
-				{
-					int eDim = Dim_GetEntityDimension(ent);
-					if (eDim > 0 && eDim != dim)
-						continue;
-				}
-
-				GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
-				float dist = GetVectorDistance(origin, pPos);
-				if (dist > radius || dist > 4500.0)
-					continue;
-
-				char mdl[PLATFORM_MAX_PATH];
-				GetEntPropString(ent, Prop_Data, "m_ModelName", mdl, sizeof(mdl));
-				if (mdl[0] == '\0')
-					continue;
-
-				float ang[3];
-				GetEntPropVector(ent, Prop_Data, "m_angRotation", ang);
-				int skin = HasEntProp(ent, Prop_Send, "m_nSkin") ? GetEntProp(ent, Prop_Send, "m_nSkin") : 0;
-				float scale = HasEntProp(ent, Prop_Send, "m_flModelScale") ? GetEntPropFloat(ent, Prop_Send, "m_flModelScale") : 1.0;
-				int cr = 255, cg = 255, cb = 255, ca = 255;
-				GetEntityRenderColor(ent, cr, cg, cb, ca);
-
-				AcceptEntityInput(ent, "Kill");
-
-				int debris = CreateEntityByName("prop_physics_override");
-				if (debris == -1)
-					continue;
-
-				DispatchKeyValue(debris, "model", mdl);
-				DispatchKeyValueVector(debris, "origin", pPos);
-				DispatchKeyValueVector(debris, "angles", ang);
-				DispatchSpawn(debris);
-				if (HasEntProp(debris, Prop_Send, "m_nSkin"))
-					SetEntProp(debris, Prop_Send, "m_nSkin", skin);
-				if (HasEntProp(debris, Prop_Send, "m_flModelScale") && scale > 0.0 && scale != 1.0)
-					SetEntPropFloat(debris, Prop_Send, "m_flModelScale", scale);
-				SetEntityRenderColor(debris, cr, cg, cb, ca);
-
-				if (LibraryExists("dimensions"))
-					Dim_SetEntityDimension(debris, dim);
-
-				MakeVectorFromPoints(origin, pPos, push);
-				if (GetVectorLength(push) < 1.0)
-				{
-					push[0] = 1.0; push[1] = 0.0; push[2] = 0.5;
-				}
-				NormalizeVector(push, push);
-				float strength = 2400.0 * (1.0 - (dist / 5200.0));
-				if (strength < 550.0)
-					strength = 550.0;
-				ScaleVector(push, strength);
-				push[2] += 800.0;
-
-				float spin[3];
-				spin[0] = GetRandomFloat(-360.0, 360.0);
-				spin[1] = GetRandomFloat(-360.0, 360.0);
-				spin[2] = GetRandomFloat(-360.0, 360.0);
-
-				if (hasVPhys && Phys_IsPhysicsObject(debris))
-				{
-					if (hasSetVel)
-						Phys_SetVelocity(debris, push, spin, true);
-					TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
-				}
-				else
-				{
-					// Model has no .phy hull — launch it with Source's native parabolic fly-gravity!
-					SetEntityMoveType(debris, MOVETYPE_FLYGRAVITY);
-					TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
-				}
-
-				if (hasCounts && propOwner <= MaxClients && IsClientInGame(propOwner))
-				{
-					Build_RemoveFromPropCount(propOwner, false);
-					Build_AddToPropCount(propOwner, true);
-				}
-
-				// Auto-clean blown-apart debris after 18s
-				CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
-				converted++;
+				dynTargets[dynCount++] = ent;
 			}
 		}
 	}
+
+	// Shatter collected player-built Blueprint / Static props into flying debris
+	for (int d = 0; d < dynCount; d++)
+	{
+		int ent = dynTargets[d];
+		if (!IsValidEntity(ent))
+			continue;
+
+		int propOwner = Build_ReturnEntityOwner(ent);
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
+		float dist = GetVectorDistance(origin, pPos);
+
+		char mdl[PLATFORM_MAX_PATH];
+		GetEntPropString(ent, Prop_Data, "m_ModelName", mdl, sizeof(mdl));
+		if (mdl[0] == '\0')
+			continue;
+
+		float ang[3];
+		GetEntPropVector(ent, Prop_Data, "m_angRotation", ang);
+		int skin = HasEntProp(ent, Prop_Send, "m_nSkin") ? GetEntProp(ent, Prop_Send, "m_nSkin") : 0;
+		float scale = HasEntProp(ent, Prop_Send, "m_flModelScale") ? GetEntPropFloat(ent, Prop_Send, "m_flModelScale") : 1.0;
+		int cr = 255, cg = 255, cb = 255, ca = 255;
+		GetEntityRenderColor(ent, cr, cg, cb, ca);
+
+		AcceptEntityInput(ent, "Kill");
+
+		int debris = CreateEntityByName("prop_physics_override");
+		if (debris == -1)
+			continue;
+
+		DispatchKeyValue(debris, "model", mdl);
+		DispatchKeyValueVector(debris, "origin", pPos);
+		DispatchKeyValueVector(debris, "angles", ang);
+		DispatchSpawn(debris);
+		if (HasEntProp(debris, Prop_Send, "m_nSkin"))
+			SetEntProp(debris, Prop_Send, "m_nSkin", skin);
+		if (HasEntProp(debris, Prop_Send, "m_flModelScale") && scale > 0.0 && scale != 1.0)
+			SetEntPropFloat(debris, Prop_Send, "m_flModelScale", scale);
+		SetEntityRenderColor(debris, cr, cg, cb, ca);
+
+		if (LibraryExists("dimensions"))
+			Dim_SetEntityDimension(debris, dim);
+
+		MakeVectorFromPoints(origin, pPos, push);
+		if (GetVectorLength(push) < 1.0)
+		{
+			push[0] = 1.0; push[1] = 0.0; push[2] = 0.5;
+		}
+		NormalizeVector(push, push);
+		float strength = 2400.0 * (1.0 - (dist / 6000.0));
+		if (strength < 650.0)
+			strength = 650.0;
+		ScaleVector(push, strength);
+		push[2] += 850.0;
+
+		float spin[3];
+		spin[0] = GetRandomFloat(-360.0, 360.0);
+		spin[1] = GetRandomFloat(-360.0, 360.0);
+		spin[2] = GetRandomFloat(-360.0, 360.0);
+
+		if (hasVPhys && Phys_IsPhysicsObject(debris))
+		{
+			if (hasSetVel)
+				Phys_SetVelocity(debris, push, spin, true);
+			TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
+		}
+		else
+		{
+			SetEntityMoveType(debris, MOVETYPE_FLYGRAVITY);
+			TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
+		}
+
+		if (hasCounts && propOwner > 0 && propOwner <= MaxClients && IsClientInGame(propOwner))
+		{
+			Build_RemoveFromPropCount(propOwner, false);
+			Build_AddToPropCount(propOwner, true);
+		}
+
+		CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
+		dynShattered++;
+	}
+
+	LogMessage("[Nuke] Wave r=%.0f | phys=%d dynShattered=%d | hasOwner=%d hasVPhys=%d", radius, physLaunched, dynShattered, hasOwner, hasVPhys);
 }
 
 // =========================================================================
