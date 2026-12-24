@@ -27,6 +27,15 @@ Allow players on the **same Sandbox map** to switch between isolated parallel di
 ## Priority 2 — Live Weapon Forge (`!forge`)
 - Interactive menu using `TF2Attributes` to customize weapons live in Sandbox (projectile type overrides, knockback, blast radius, lifesteal, clip/reload, custom trails) with strict crash-safe clamps.
 - SQLite recipe saving & community sharing (like `!bp` / `!publish` for custom weapons).
+- Automatically pauses when `tf2x10` or `randomizer` is active so attributes never stack dangerously.
+
+---
+
+## Priority 2.5 — Physical G-Bombs Style Nuke (`!nuke`)
+- Heavy `prop_physics_override` bomb (uses stock TF2 `models/props_td/atom_bomb.mdl` by default, swappable to a custom G-Bombs `.mdl` anytime) that can be carried with the Physics Gun or loaded into vehicles.
+- Press **`+use` (`E`)** near it to arm a 10s countdown with rising alarms, flashing red glow, and floating 3D countdown annotation.
+- **Unstable Trigger:** Shooting it before it's armed (~250 HP) causes sparks/smoke and premature detonation.
+- **Detonation Spectacle:** Blinding white flash, massive `env_shake` earthquake, multi-stage rising mushroom cloud + expanding shockwave ring that vaporizes players & flings physics props across the active dimension, followed by a brief scorched orange fallout aftermath.
 
 ---
 
