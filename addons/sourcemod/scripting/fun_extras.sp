@@ -1337,8 +1337,19 @@ void SpawnJumpPadAtAim(int client, const float launchVel[3])
 
 	DispatchKeyValue(prop, "model", JUMPPAD_MODEL);
 	DispatchKeyValue(prop, "targetname", "Jump Pad");
-	DispatchKeyValue(prop, "solid", "6");
+	DispatchKeyValue(prop, "solid", "2");
 	DispatchSpawn(prop);
+	ActivateEntity(prop);
+
+	// teleporter_light.mdl has no .phy hull, so SOLID_VPHYSICS (6) is non-solid.
+	// Use SOLID_BBOX (2) with an explicit bounding box so Physics Gun raytraces hit it reliably.
+	SetEntProp(prop, Prop_Send, "m_nSolidType", 2);
+	SetEntProp(prop, Prop_Send, "m_usSolidFlags", 0);
+	float mins[3] = { -24.0, -24.0, 0.0 };
+	float maxs[3] = { 24.0, 24.0, 14.0 };
+	SetEntPropVector(prop, Prop_Send, "m_vecMins", mins);
+	SetEntPropVector(prop, Prop_Send, "m_vecMaxs", maxs);
+
 	Dim_TagEntityToClient(prop, client);
 	TeleportEntity(prop, endPos, NULL_VECTOR, NULL_VECTOR);
 
