@@ -10,6 +10,7 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
+#include <vphysics>
 #define REQUIRE_PLUGIN
 
 // Optional TF2Sandbox prop-ownership registration so Physics Gun can haul the nuke
@@ -131,6 +132,8 @@ public void OnMapStart()
 
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	PrecacheModel("materials/sprites/glow01.vmt", true);
+	PrecacheModel("materials/particle/particle_smokegrenade1.vmt", true);
 
 	PrecacheSound(SOUND_ALARM, true);
 	PrecacheSound(SOUND_BEEP, true);
@@ -696,54 +699,139 @@ void DetonateNuke(int slot, int detonator)
 	// Remove bomb immediately
 	ClearNukeSlot(slot);
 
-	// Arm 20s persistent nuclear fallout state (starts after initial flash)
+	// Arm 25s persistent nuclear fallout state (survives player respawns!)
 	g_iFalloutDim = dim;
 	g_fFalloutOrigin = pos;
-	g_fFalloutUntil = GetGameTime() + 22.0;
+	g_fFalloutUntil = GetGameTime() + 26.0;
 
 	// 1. Blinding White Nuclear Flash (0.45s dramatic lead-in BEFORE shockwave kills you!)
-	SendDimFade(dim, 1800, 700, 0x0001, 255, 250, 230, 255);
+	SendDimFade(dim, 2200, 900, 0x0001, 255, 250, 230, 255);
 
-	// 2. Massive Stacked Earthquake
-	TriggerNukeShake(pos, 25.0, 50.0, 7.0, 8000.0);
+	// 2. Massive Stacked Map-Wide Earthquake
+	TriggerNukeShake(pos, 25.0, 50.0, 9.0, 16000.0);
 
 	// 3. Layered Nuclear Boom Audio
-	EmitSoundToDim(dim, SOUND_EXPLODE_1, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 80);
-	EmitSoundToDim(dim, SOUND_EXPLODE_2, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 90);
-	EmitSoundToDim(dim, SOUND_EXPLODE_3, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 75);
+	EmitSoundToDim(dim, SOUND_EXPLODE_1, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 75);
+	EmitSoundToDim(dim, SOUND_EXPLODE_2, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 85);
+	EmitSoundToDim(dim, SOUND_EXPLODE_3, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 68);
 
-	// 4. Ground Zero Fireball + Expanding Shockwave Rings
-	SpawnTempParticle(pos, "mvm_hatch_destroy", 10.0);
-	SpawnTempParticle(pos, "fluidSmokeExpl_ring_mvm", 10.0);
-	SpawnTempParticle(pos, "ExplosionCore_MidAir", 7.0);
-	SendDimRing(dim, pos, 50.0, 3200.0, 255, 210, 90, 1.2, 32.0);
-	SendDimRing(dim, pos, 20.0, 1800.0, 255, 110, 20, 1.6, 22.0);
+	// 4. GIGANTIC Ground Zero Payload-Finale Fireball + Blinding Sun Sprite + Towering Mushroom Smokestacks!
+	SpawnTempParticle(pos, "cinefx_goldrush", 14.0);
+	SpawnTempParticle(pos, "mvm_hatch_destroy", 12.0);
+	SpawnFireballSprite(pos, 48.0, 255, 210, 120, 4.5);
 
-	// Spawn scorching crater fires around ground zero for 20s!
-	SpawnCraterFires(pos, 20.0);
+	// Outer base fireball ring (6 giant explosions in a 320 HU ring)
+	for (int i = 0; i < 6; i++)
+	{
+		float ang = (float(i) / 6.0) * 6.283185;
+		float rPos[3];
+		rPos[0] = pos[0] + Cosine(ang) * 320.0;
+		rPos[1] = pos[1] + Sine(ang) * 320.0;
+		rPos[2] = pos[2] + 60.0;
+		SpawnTempParticle(rPos, "mvm_hatch_destroy", 10.0);
+	}
 
-	// 5. Staged Rising Mushroom Cloud + Delayed Expanding Shockwave (so you SEE & FEEL the blast!)
+	// Sky-scraping 2600-HU-tall Nuclear Mushroom Cloud Stem + Cap (visible from the other side of the map!)
+	SpawnMushroomSmokestack(pos, 18.0, 2600, 480, 220, 900, 110, 255, 130, 40);  // Glowing fiery inner stem
+	float capBase[3];
+	capBase = pos;
+	capBase[2] += 180.0;
+	SpawnMushroomSmokestack(capBase, 22.0, 3200, 360, 420, 1800, 320, 55, 48, 42); // Massive dark billowing mushroom cloud
+
+	// Huge ground-level shockwave rings (visible map-wide)
+	SendDimRing(dim, pos, 80.0, 6500.0, 255, 220, 110, 1.8, 110.0);
+	SendDimRing(dim, pos, 40.0, 4000.0, 255, 110, 20, 2.2, 85.0);
+
+	// Spawn 10 roaring scorching crater fires across a 480 HU blast zone for 25s!
+	SpawnCraterFires(pos, 25.0);
+
+	// 5. Staged Rising Mushroom Cap Explosions + 4 Map-Wide Devastating Shockwaves!
 	ScheduleNukeStage(0.45, pos, dim, detUid, 1);
 	ScheduleNukeStage(0.95, pos, dim, detUid, 2);
-	ScheduleNukeStage(1.50, pos, dim, detUid, 3);
-	ScheduleNukeStage(2.40, pos, dim, detUid, 4);
+	ScheduleNukeStage(1.55, pos, dim, detUid, 3);
+	ScheduleNukeStage(2.20, pos, dim, detUid, 4);
+}
+
+void SpawnFireballSprite(const float pos[3], float scale, int r, int g, int b, float life)
+{
+	int spr = CreateEntityByName("env_sprite");
+	if (spr == -1)
+		return;
+
+	char scaleStr[16], colorStr[24];
+	FloatToString(scale, scaleStr, sizeof(scaleStr));
+	FormatEx(colorStr, sizeof(colorStr), "%d %d %d", r, g, b);
+
+	float sPos[3];
+	sPos = pos;
+	sPos[2] += 180.0;
+
+	DispatchKeyValueVector(spr, "origin", sPos);
+	DispatchKeyValue(spr, "model", "materials/sprites/glow01.vmt");
+	DispatchKeyValue(spr, "rendermode", "5"); // Additive glow
+	DispatchKeyValue(spr, "renderamt", "255");
+	DispatchKeyValue(spr, "rendercolor", colorStr);
+	DispatchKeyValue(spr, "scale", scaleStr);
+	DispatchSpawn(spr);
+	AcceptEntityInput(spr, "ShowSprite");
+
+	CreateTimer(life, Timer_KillEntRef, EntIndexToEntRef(spr), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void SpawnMushroomSmokestack(const float pos[3], float burnTime, int jetLength, int speed, int startSize, int endSize, int spread, int r, int g, int b)
+{
+	int stack = CreateEntityByName("env_smokestack");
+	if (stack == -1)
+		return;
+
+	char buf[32];
+	DispatchKeyValueVector(stack, "origin", pos);
+	DispatchKeyValue(stack, "SmokeMaterial", "particle/particle_smokegrenade1.vmt");
+	DispatchKeyValue(stack, "InitialState", "1");
+	DispatchKeyValue(stack, "Rate", "28");
+	IntToString(speed, buf, sizeof(buf));     DispatchKeyValue(stack, "Speed", buf);
+	IntToString(jetLength, buf, sizeof(buf)); DispatchKeyValue(stack, "JetLength", buf);
+	IntToString(startSize, buf, sizeof(buf)); DispatchKeyValue(stack, "StartSize", buf);
+	IntToString(endSize, buf, sizeof(buf));   DispatchKeyValue(stack, "EndSize", buf);
+	IntToString(spread, buf, sizeof(buf));    DispatchKeyValue(stack, "SpreadSpeed", buf);
+	DispatchKeyValue(stack, "BaseSpread", "160");
+	DispatchKeyValue(stack, "Twist", "20");
+	DispatchKeyValue(stack, "Roll", "25");
+	DispatchKeyValue(stack, "renderamt", "245");
+	FormatEx(buf, sizeof(buf), "%d %d %d", r, g, b);
+	DispatchKeyValue(stack, "rendercolor", buf);
+	DispatchSpawn(stack);
+	ActivateEntity(stack);
+	AcceptEntityInput(stack, "TurnOn");
+
+	// Turn off emitter after burnTime, then kill entity once particles dissipate
+	CreateTimer(burnTime, Timer_StopSmokestack, EntIndexToEntRef(stack), TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(burnTime + 10.0, Timer_KillEntRef, EntIndexToEntRef(stack), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_StopSmokestack(Handle timer, int entRef)
+{
+	int ent = EntRefToEntIndex(entRef);
+	if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
+		AcceptEntityInput(ent, "TurnOff");
+	return Plugin_Stop;
 }
 
 void SpawnCraterFires(const float origin[3], float life)
 {
-	for (int i = 0; i < 6; i++)
+	for (int i = 0; i < 10; i++)
 	{
-		float angle = (float(i) / 6.0) * 6.283185;
+		float angle = (float(i) / 10.0) * 6.283185;
 		float fPos[3];
-		fPos[0] = origin[0] + Cosine(angle) * GetRandomFloat(70.0, 220.0);
-		fPos[1] = origin[1] + Sine(angle) * GetRandomFloat(70.0, 220.0);
+		fPos[0] = origin[0] + Cosine(angle) * GetRandomFloat(90.0, 480.0);
+		fPos[1] = origin[1] + Sine(angle) * GetRandomFloat(90.0, 480.0);
 		fPos[2] = origin[2] + 8.0;
 
 		int fire = CreateEntityByName("env_fire");
 		if (fire != -1)
 		{
 			DispatchKeyValueVector(fire, "origin", fPos);
-			DispatchKeyValue(fire, "firesize", "140");
+			DispatchKeyValue(fire, "firesize", "220");
 			DispatchKeyValue(fire, "fireattack", "1");
 			DispatchKeyValue(fire, "firetype", "0");
 			DispatchKeyValue(fire, "damagescale", "0.5");
@@ -784,39 +872,49 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 
 	if (stage == 1)
 	{
-		// Rising stem + inner shockwave (1600 HU)
+		// Massive rising stem fireball + inner devastation shockwave (2400 HU)
 		float stemPos[3];
 		stemPos = pos;
-		stemPos[2] += 200.0;
-		SpawnTempParticle(stemPos, "ExplosionCore_MidAir", 8.0);
-		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 8.0);
-		SendDimRing(dim, pos, 250.0, 3800.0, 255, 100, 20, 1.3, 28.0);
-		ApplyNukeShockwave(pos, dim, attacker, 1600.0);
+		stemPos[2] += 480.0;
+		SpawnTempParticle(stemPos, "cinefx_goldrush", 12.0);
+		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 10.0);
+		SpawnFireballSprite(stemPos, 42.0, 255, 140, 40, 4.0);
+		SendDimRing(dim, pos, 300.0, 7500.0, 255, 100, 20, 1.8, 120.0);
+		ApplyNukeShockwave(pos, dim, attacker, 2400.0);
 	}
 	else if (stage == 2)
 	{
-		// Mushroom cap bloom + mid shockwave (3400 HU)
+		// Giant 1100-HU-high mushroom cap bloom (6-point fireball ring) + mid shockwave (5500 HU)
 		float capPos[3];
 		capPos = pos;
-		capPos[2] += 460.0;
-		SpawnTempParticle(capPos, "mvm_hatch_destroy", 10.0);
-		SpawnTempParticle(capPos, "fluidSmokeExpl_ring_mvm", 10.0);
-		SendDimRing(dim, capPos, 100.0, 1800.0, 255, 165, 50, 1.8, 34.0);
-		ApplyNukeShockwave(pos, dim, attacker, 3400.0);
+		capPos[2] += 1100.0;
+		SpawnTempParticle(capPos, "cinefx_goldrush", 14.0);
+		SpawnFireballSprite(capPos, 50.0, 255, 160, 50, 5.0);
+		for (int i = 0; i < 6; i++)
+		{
+			float ang = (float(i) / 6.0) * 6.283185;
+			float cPos[3];
+			cPos[0] = capPos[0] + Cosine(ang) * 480.0;
+			cPos[1] = capPos[1] + Sine(ang) * 480.0;
+			cPos[2] = capPos[2];
+			SpawnTempParticle(cPos, "mvm_hatch_destroy", 12.0);
+		}
+		SendDimRing(dim, capPos, 200.0, 3200.0, 255, 165, 50, 2.5, 120.0);
+		ApplyNukeShockwave(pos, dim, attacker, 5500.0);
 	}
 	else if (stage == 3)
 	{
-		// High mushroom cap crown + map-wide blast wave
+		// Towering 1750-HU mushroom crown + map-wide kill & unfreeze wave
 		float crownPos[3];
 		crownPos = pos;
-		crownPos[2] += 700.0;
-		SpawnTempParticle(crownPos, "ExplosionCore_MidAir", 9.0);
-		SpawnTempParticle(crownPos, "fluidSmokeExpl_ring_mvm", 10.0);
-		ApplyNukeShockwave(pos, dim, attacker, 18000.0);
+		crownPos[2] += 1750.0;
+		SpawnTempParticle(crownPos, "cinefx_goldrush", 14.0);
+		SendDimRing(dim, crownPos, 250.0, 4200.0, 255, 120, 30, 2.8, 100.0);
+		ApplyNukeShockwave(pos, dim, attacker, 24000.0);
 	}
 	else if (stage == 4)
 	{
-		EmitSoundToDim(dim, SOUND_WIND, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.85, 80);
+		EmitSoundToDim(dim, SOUND_WIND, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.9, 75);
 	}
 
 	return Plugin_Stop;
@@ -864,8 +962,9 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 		SDKHooks_TakeDamage(i, dmgAttacker, dmgAttacker, 99999.0, DMG_BURN | DMG_CLUB);
 	}
 
-	// 2. Violently fling physics props & vehicles in this dimension
+	// 2. Unfreeze ALL frozen physics props & violently fling props + vehicles across the map!
 	static const char physClasses[][] = { "prop_physics", "prop_physics_override", "prop_vehicle_driveable" };
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
 	for (int c = 0; c < sizeof(physClasses); c++)
 	{
 		int ent = -1;
@@ -882,18 +981,32 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 
 			GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
 			float dist = GetVectorDistance(origin, pPos);
-			if (dist > radius || dist > 3500.0)
+			if (dist > radius || dist > 8000.0)
 				continue;
+
+			// Unfreeze frozen Sandbox physics props so the blast rips forts apart!
+			AcceptEntityInput(ent, "EnableMotion");
+			AcceptEntityInput(ent, "Wake");
+			if (hasVPhys && Phys_IsPhysicsObject(ent))
+			{
+				Phys_EnableCollisions(ent, true);
+				Phys_EnableGravity(ent, true);
+				Phys_EnableDrag(ent, true);
+				Phys_EnableMotion(ent, true);
+				Phys_Wake(ent);
+			}
 
 			MakeVectorFromPoints(origin, pPos, push);
 			if (GetVectorLength(push) < 1.0)
-				continue;
+			{
+				push[0] = 1.0; push[1] = 0.0; push[2] = 0.4;
+			}
 			NormalizeVector(push, push);
-			float strength = 1800.0 * (1.0 - (dist / 4000.0));
-			if (strength < 400.0)
-				strength = 400.0;
+			float strength = 2800.0 * (1.0 - (dist / 9000.0));
+			if (strength < 650.0)
+				strength = 650.0;
 			ScaleVector(push, strength);
-			push[2] += 550.0;
+			push[2] += 850.0;
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
 		}
 	}
