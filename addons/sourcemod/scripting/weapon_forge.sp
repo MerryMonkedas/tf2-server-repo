@@ -51,6 +51,8 @@ enum struct ForgeRecipe
 	int lifesteal;      // 0, 10, 25, 50 HP/hit
 	int onHitEffect;    // OnHitEffect
 	bool homing;        // Homing projectiles toggle
+	bool touchedFireRate;
+	bool touchedProjSpeed;
 }
 
 enum struct ForgeHomingEntry
@@ -296,6 +298,8 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.lifesteal = 0;
 	recipe.onHitEffect = view_as<int>(OnHit_None);
 	recipe.homing = false;
+	recipe.touchedFireRate = false;
+	recipe.touchedProjSpeed = false;
 }
 
 void ResetAllClientSlots(int client)
@@ -330,18 +334,20 @@ int GetActiveWeaponSlot(int client)
 	return 0;
 }
 
-void StripWeaponForgeAttributes(int weapon)
+void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stripProjSpeed = true)
 {
 	if (!g_bHasTF2Attrib || weapon <= MaxClients || !IsValidEntity(weapon))
 		return;
 
 	TF2Attrib_RemoveByName(weapon, "override projectile type");
 	TF2Attrib_RemoveByName(weapon, "damage bonus");
-	TF2Attrib_RemoveByName(weapon, "fire rate bonus");
+	if (stripFireRate)
+		TF2Attrib_RemoveByName(weapon, "fire rate bonus");
 	TF2Attrib_RemoveByName(weapon, "clip size bonus");
 	TF2Attrib_RemoveByName(weapon, "Reload time decreased");
 	TF2Attrib_RemoveByName(weapon, "Blast radius increased");
-	TF2Attrib_RemoveByName(weapon, "Projectile speed increased");
+	if (stripProjSpeed)
+		TF2Attrib_RemoveByName(weapon, "Projectile speed increased");
 	TF2Attrib_RemoveByName(weapon, "damage causes airblast");
 	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
 	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
@@ -354,7 +360,7 @@ void StripAllClientForges(int client)
 	{
 		int wep = GetPlayerWeaponSlot(client, s);
 		if (wep != -1 && IsValidEntity(wep))
-			StripWeaponForgeAttributes(wep);
+			StripWeaponForgeAttributes(wep, g_ClientForge[client][s].touchedFireRate, g_ClientForge[client][s].touchedProjSpeed);
 	}
 }
 
@@ -373,12 +379,18 @@ void ApplyForgeToSlot(int client, int slot)
 	if (wep == -1 || !IsValidEntity(wep))
 		return;
 
-	StripWeaponForgeAttributes(wep);
-
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
+
+	// Preserve server_core !firespeed / !projspeed unless Weapon Forge actually modified them
+	StripWeaponForgeAttributes(wep, r.touchedFireRate, r.touchedProjSpeed);
+
 	if (!r.active)
+	{
+		g_ClientForge[client][slot].touchedFireRate = false;
+		g_ClientForge[client][slot].touchedProjSpeed = false;
 		return;
+	}
 
 	if (r.projType > 0)
 		TF2Attrib_SetByName(wep, "override projectile type", float(r.projType));
@@ -387,7 +399,14 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "damage bonus", r.dmgMult);
 
 	if (r.fireRate != 1.0)
+	{
 		TF2Attrib_SetByName(wep, "fire rate bonus", r.fireRate);
+		g_ClientForge[client][slot].touchedFireRate = true;
+	}
+	else
+	{
+		g_ClientForge[client][slot].touchedFireRate = false;
+	}
 
 	if (r.clipMult != 1.0)
 		TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
@@ -399,7 +418,14 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "Blast radius increased", r.blastMult);
 
 	if (r.projSpeed != 1.0)
+	{
 		TF2Attrib_SetByName(wep, "Projectile speed increased", r.projSpeed);
+		g_ClientForge[client][slot].touchedProjSpeed = true;
+	}
+	else
+	{
+		g_ClientForge[client][slot].touchedProjSpeed = false;
+	}
 
 	if (r.kbMode == view_as<int>(KB_Airblast))
 		TF2Attrib_SetByName(wep, "damage causes airblast", 1.0);
@@ -1057,7 +1083,7 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 		int slot = g_iEditSlot[client];
 		int wep = GetPlayerWeaponSlot(client, slot);
 		if (wep != -1 && IsValidEntity(wep))
-			StripWeaponForgeAttributes(wep);
+			StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
 		ResetRecipe(g_ClientForge[client][slot]);
 
 		char slotName[16];
