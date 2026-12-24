@@ -304,7 +304,7 @@ void StripWeaponForgeAttributes(int weapon)
 	TF2Attrib_RemoveByName(weapon, "Reload time decreased");
 	TF2Attrib_RemoveByName(weapon, "Blast radius increased");
 	TF2Attrib_RemoveByName(weapon, "Projectile speed increased");
-	TF2Attrib_RemoveByName(weapon, "damage causes airblast pushback");
+	TF2Attrib_RemoveByName(weapon, "damage causes airblast");
 	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
 	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
 	TF2Attrib_RemoveByName(weapon, "heal on hit for rapidfire");
@@ -365,7 +365,7 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "Projectile speed increased", r.projSpeed);
 
 	if (r.kbMode == view_as<int>(KB_Airblast))
-		TF2Attrib_SetByName(wep, "damage causes airblast pushback", 1.0);
+		TF2Attrib_SetByName(wep, "damage causes airblast", 1.0);
 	else if (r.kbMode == view_as<int>(KB_SkyLaunch))
 		TF2Attrib_SetByName(wep, "apply z velocity on damage", 450.0);
 	else if (r.kbMode == view_as<int>(KB_MegaYeet))
