@@ -84,7 +84,10 @@ public void OnPluginStart()
 	g_cvNukeHP        = CreateConVar("sm_nuke_hp", "250.0", "Damage required to prematurely detonate an unarmed nuke", FCVAR_NONE, true, 50.0, true, 5000.0);
 
 	RegConsoleCmd("sm_nuke", Command_SpawnNuke, "Spawn a heavy physical nuclear bomb (Sandbox / Low-Pop)");
+	RegConsoleCmd("sm_armnuke", Command_ArmNuke, "Arm a nearby physical nuclear bomb");
 	RegAdminCmd("sm_clearnukes", Command_ClearNukes, ADMFLAG_SLAY, "Remove all active physical nukes");
+
+	AddCommandListener(Listener_VoiceMenu, "voicemenu");
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -308,12 +311,10 @@ public Action Command_SpawnNuke(int client, int args)
 	DispatchKeyValue(nuke, "model", mdl);
 	DispatchKeyValue(nuke, "massScale", "8.0");
 	DispatchKeyValue(nuke, "physdamagescale", "0.0");
+	DispatchKeyValue(nuke, "health", "999999");
 	DispatchKeyValue(nuke, "targetname", "sandbox_nuke_bomb");
 	DispatchKeyValueVector(nuke, "origin", endPos);
 	DispatchSpawn(nuke);
-
-	SetEntProp(nuke, Prop_Data, "m_takedamage", 2);
-	SetEntProp(nuke, Prop_Data, "m_iHealth", 999999);
 
 	// Register with TF2Sandbox so the owner can haul it with the Physics Gun!
 	if (GetFeatureStatus(FeatureType_Native, "Build_RegisterEntityOwner") == FeatureStatus_Available)
@@ -321,9 +322,14 @@ public Action Command_SpawnNuke(int client, int args)
 		Build_RegisterEntityOwner(nuke, client, false, true);
 	}
 
+	// Set DAMAGE_YES AFTER Build_RegisterEntityOwner so Sandbox cannot disable damage on the nuke!
+	SetEntProp(nuke, Prop_Data, "m_takedamage", 2);
+	SetEntProp(nuke, Prop_Data, "m_iHealth", 999999);
+
 	int dim = LibraryExists("dimensions") ? Dim_GetClientDimension(client) : 1;
 	Dim_TagEntityToClient(nuke, client);
 
+	SDKHook(nuke, SDKHook_TraceAttack, Hook_NukeTraceAttack);
 	SDKHook(nuke, SDKHook_OnTakeDamage, Hook_NukeTakeDamage);
 
 	g_Nukes[slot].active = true;
@@ -352,6 +358,34 @@ public bool TraceFilter_IgnorePlayer(int entity, int contentsMask, int client)
 // +use Arming & Unstable Gunshot Trigger
 // =========================================================================
 
+public Action Command_ArmNuke(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Handled;
+
+	if (!TryArmNearbyNuke(client))
+		PrintToChat(client, "%s Move closer to an unarmed nuke to arm it!", NUKE_TAG);
+
+	return Plugin_Handled;
+}
+
+public Action Listener_VoiceMenu(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client) || argc < 2)
+		return Plugin_Continue;
+
+	// In TF2, the E key sends "voicemenu 0 0" (MEDIC!) by default
+	char arg1[4], arg2[4];
+	GetCmdArg(1, arg1, sizeof(arg1));
+	GetCmdArg(2, arg2, sizeof(arg2));
+	if (arg1[0] == '0' && arg2[0] == '0')
+	{
+		if (TryArmNearbyNuke(client))
+			return Plugin_Handled;
+	}
+	return Plugin_Continue;
+}
+
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
 {
 	if (client <= 0 || client > MaxClients || IsFakeClient(client))
@@ -363,7 +397,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	if (!IsPlayerAlive(client))
 		return Plugin_Continue;
 
-	// Rising edge of +use (E)
+	// Rising edge of +use (if player has +use bound)
 	if ((buttons & IN_USE) && !(prev & IN_USE))
 	{
 		TryArmNearbyNuke(client);
@@ -372,7 +406,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	return Plugin_Continue;
 }
 
-void TryArmNearbyNuke(int client)
+bool TryArmNearbyNuke(int client)
 {
 	float pPos[3], nPos[3];
 	GetClientAbsOrigin(client, pPos);
@@ -393,12 +427,26 @@ void TryArmNearbyNuke(int client)
 			continue;
 
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", nPos);
-		if (GetVectorDistance(pPos, nPos) <= 145.0)
+		if (GetVectorDistance(pPos, nPos) <= 155.0)
 		{
 			ArmNuke(i, client);
-			return;
+			return true;
 		}
 	}
+	return false;
+}
+
+public Action Hook_NukeTraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &ammotype, int hitbox, int hitgroup)
+{
+	int slot = FindNukeSlotByEnt(victim);
+	if (slot == -1)
+		return Plugin_Continue;
+
+	// Ensure DAMAGE_YES is always active so OnTakeDamage fires for bullets, melee, and explosives
+	if (GetEntProp(victim, Prop_Data, "m_takedamage") != 2)
+		SetEntProp(victim, Prop_Data, "m_takedamage", 2);
+
+	return Plugin_Continue;
 }
 
 void ArmNuke(int slot, int client)
