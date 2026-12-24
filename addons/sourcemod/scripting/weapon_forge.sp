@@ -50,6 +50,15 @@ enum struct ForgeRecipe
 	int kbMode;         // KnockbackMode
 	int lifesteal;      // 0, 10, 25, 50 HP/hit
 	int onHitEffect;    // OnHitEffect
+	bool homing;        // Homing projectiles toggle
+}
+
+enum struct ForgeHomingEntry
+{
+	int entRef;
+	int ownerUserId;
+	int ownerTeam;
+	float createdAt;
 }
 
 // =========================================================================
@@ -67,6 +76,7 @@ ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
+ArrayList g_aHomingProjs = null;
 
 // =========================================================================
 // Plugin Info & Lifecycle
@@ -103,6 +113,8 @@ public void OnPluginStart()
 	RegAdminCmd("sm_forgedelete", Command_ForgeDelete, ADMFLAG_GENERIC, "Delete a community recipe by ID: !forgedelete <id>");
 
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
+
+	g_aHomingProjs = new ArrayList(sizeof(ForgeHomingEntry));
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -141,6 +153,12 @@ public void OnLibraryRemoved(const char[] name)
 {
 	if (StrEqual(name, "tf2attributes"))
 		g_bHasTF2Attrib = false;
+}
+
+public void OnMapStart()
+{
+	if (g_aHomingProjs != null)
+		g_aHomingProjs.Clear();
 }
 
 public void OnPluginEnd()
@@ -263,6 +281,7 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.kbMode = view_as<int>(KB_None);
 	recipe.lifesteal = 0;
 	recipe.onHitEffect = view_as<int>(OnHit_None);
+	recipe.homing = false;
 }
 
 void ResetAllClientSlots(int client)
@@ -437,9 +456,40 @@ public void Hook_ProjectileSpawnPost(int entity)
 	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[owner][slot].active)
 		return;
 
-	int projType = g_ClientForge[owner][slot].projType;
+	ForgeRecipe r;
+	r = g_ClientForge[owner][slot];
+
+	// Track homing projectile if enabled on this forged slot
+	if (r.homing && g_aHomingProjs != null)
+	{
+		ForgeHomingEntry entry;
+		entry.entRef = EntIndexToEntRef(entity);
+		entry.ownerUserId = GetClientUserId(owner);
+		entry.ownerTeam = GetClientTeam(owner);
+		entry.createdAt = GetGameTime();
+		g_aHomingProjs.PushArray(entry);
+	}
+
+	int projType = r.projType;
 	if (projType <= 1)
 		return;
+
+	// Fix team, thrower, and explosion damage on overridden grenades/cannonballs
+	// (TF2 spawns override pipes from non-Demo weapons with unassigned thrower/damage so they only hurt self!)
+	if (HasEntProp(entity, Prop_Send, "m_iTeamNum"))
+		SetEntProp(entity, Prop_Send, "m_iTeamNum", GetClientTeam(owner));
+	if (HasEntProp(entity, Prop_Send, "m_hThrower"))
+		SetEntPropEnt(entity, Prop_Send, "m_hThrower", owner);
+
+	if (projType == 3 || projType == 17)
+	{
+		if (HasEntProp(entity, Prop_Data, "m_flDamage"))
+			SetEntPropFloat(entity, Prop_Data, "m_flDamage", 100.0 * r.dmgMult);
+		if (HasEntProp(entity, Prop_Data, "m_DmgRadius"))
+			SetEntPropFloat(entity, Prop_Data, "m_DmgRadius", 146.0 * r.blastMult);
+		if (HasEntProp(entity, Prop_Send, "m_iType"))
+			SetEntProp(entity, Prop_Send, "m_iType", 0); // Normal exploding grenade
+	}
 
 	// Hitscan weapons firing overridden projectiles (pipes, cannonballs, arrows, bolts, ornaments)
 	// often spawn them with 0 velocity so they fall straight down. Give them proper launch momentum!
@@ -463,7 +513,7 @@ public void Hook_ProjectileSpawnPost(int entity)
 		case 18: { baseSpeed = 2400.0; upwardArc = 0.0; }   // Rescue Ranger Bolts
 	}
 
-	float speedMult = g_ClientForge[owner][slot].projSpeed;
+	float speedMult = r.projSpeed;
 	if (speedMult <= 0.1)
 		speedMult = 1.0;
 
@@ -477,6 +527,90 @@ public void Hook_ProjectileSpawnPost(int entity)
 	launchVel[2] = fwd[2] * (baseSpeed * speedMult) + upwardArc;
 
 	TeleportEntity(entity, NULL_VECTOR, eyeAng, launchVel);
+}
+
+public void OnGameFrame()
+{
+	if (g_aHomingProjs == null || g_aHomingProjs.Length == 0)
+		return;
+
+	float now = GetGameTime();
+	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
+
+	for (int i = g_aHomingProjs.Length - 1; i >= 0; i--)
+	{
+		ForgeHomingEntry entry;
+		g_aHomingProjs.GetArray(i, entry);
+
+		int ent = EntRefToEntIndex(entry.entRef);
+		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent) || (now - entry.createdAt) > 10.0)
+		{
+			g_aHomingProjs.Erase(i);
+			continue;
+		}
+
+		int owner = GetClientOfUserId(entry.ownerUserId);
+		if (owner <= 0 || !IsClientInGame(owner))
+		{
+			g_aHomingProjs.Erase(i);
+			continue;
+		}
+
+		float projPos[3], vel[3];
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", projPos);
+		GetEntPropVector(ent, Prop_Data, "m_vecAbsVelocity", vel);
+		float speed = GetVectorLength(vel);
+		if (speed < 50.0)
+			continue;
+
+		int bestTarget = -1;
+		float bestDist = 1800.0;
+		float targetPos[3], bestPos[3];
+
+		for (int c = 1; c <= MaxClients; c++)
+		{
+			if (c == owner || !IsClientInGame(c) || !IsPlayerAlive(c))
+				continue;
+			if (GetClientTeam(c) == entry.ownerTeam)
+				continue;
+			if (TF2_IsPlayerInCondition(c, TFCond_Cloaked) || TF2_IsPlayerInCondition(c, TFCond_Disguised))
+				continue;
+			if (hasDim && !Dim_IsSameDimension(owner, c))
+				continue;
+
+			GetClientEyePosition(c, targetPos);
+			targetPos[2] -= 18.0; // Aim for torso
+			float dist = GetVectorDistance(projPos, targetPos);
+			if (dist < bestDist)
+			{
+				bestDist = dist;
+				bestTarget = c;
+				bestPos = targetPos;
+			}
+		}
+
+		if (bestTarget != -1)
+		{
+			float desired[3], curDir[3], newDir[3], newVel[3], newAng[3];
+			SubtractVectors(bestPos, projPos, desired);
+			NormalizeVector(desired, desired);
+
+			curDir = vel;
+			NormalizeVector(curDir, curDir);
+
+			// Smooth steering blend
+			const float turnRate = 0.14;
+			newDir[0] = curDir[0] * (1.0 - turnRate) + desired[0] * turnRate;
+			newDir[1] = curDir[1] * (1.0 - turnRate) + desired[1] * turnRate;
+			newDir[2] = curDir[2] * (1.0 - turnRate) + desired[2] * turnRate;
+			NormalizeVector(newDir, newDir);
+
+			ScaleVector(newDir, speed);
+			newVel = newDir;
+			GetVectorAngles(newVel, newAng);
+			TeleportEntity(ent, NULL_VECTOR, newAng, newVel);
+		}
+	}
 }
 
 public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
@@ -693,11 +827,11 @@ public Action Command_ForgePublish(int client, int args)
 	char query[768];
 	Format(query, sizeof(query),
 		"INSERT INTO weapon_forge_recipes "
-		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, created_at) "
-		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d);",
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d);",
 		escName, escAuthor, escSteam,
 		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, GetTime());
+		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, GetTime());
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
@@ -899,6 +1033,9 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Projectile: %s", proj);
 	menu.AddItem("proj", line);
 
+	Format(line, sizeof(line), "Homing Projectiles: %s", r.homing ? "ON" : "OFF");
+	menu.AddItem("homing", line);
+
 	Format(line, sizeof(line), "Damage: %.1fx", r.dmgMult);
 	menu.AddItem("dmg", line);
 
@@ -958,6 +1095,10 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	{
 		ShowProjectileSubMenu(client);
 		return 0;
+	}
+	else if (StrEqual(info, "homing"))
+	{
+		g_ClientForge[client][slot].homing = !g_ClientForge[client][slot].homing;
 	}
 	else if (StrEqual(info, "dmg"))
 	{
@@ -1230,10 +1371,18 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 		... "kb_mode INTEGER DEFAULT 0, "
 		... "lifesteal INTEGER DEFAULT 0, "
 		... "onhit_effect INTEGER DEFAULT 0, "
+		... "homing INTEGER DEFAULT 0, "
 		... "created_at INTEGER DEFAULT 0"
 		... ");");
 
 	g_hDB.Query(SQL_OnGenericResult, query);
+	// Safe schema migration for existing DBs created before homing column
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN homing INTEGER DEFAULT 0;");
+}
+
+public void SQL_OnSilentMigration(Database db, DBResultSet results, const char[] error, any data)
+{
+	// Ignore duplicate column name errors on already-migrated DBs
 }
 
 public void SQL_OnGenericResult(Database db, DBResultSet results, const char[] error, any data)
@@ -1345,7 +1494,7 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	char query[256];
 	Format(query, sizeof(query),
-		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect "
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing "
 		... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 	DataPack dp = new DataPack();
@@ -1385,6 +1534,7 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.kbMode = results.FetchInt(9);
 	r.lifesteal = results.FetchInt(10);
 	r.onHitEffect = results.FetchInt(11);
+	r.homing = (results.FetchInt(12) != 0);
 
 	int slot = g_iEditSlot[client];
 	g_ClientForge[client][slot] = r;
