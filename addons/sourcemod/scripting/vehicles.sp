@@ -1096,10 +1096,6 @@ public void Frame_FixVehicleCamera(int userid)
 		ResetVehicleToIdle(vehicle);
 
 	AttachClientToVehicleSeat(client, vehicle);
-
-	LogMessage("[Vehicles] Frame_FixVehicleCamera client=%d veh=%d parent=%d prevSeq=%d prevExit=%d seq=%d",
-		client, vehicle, GetEntPropEnt(client, Prop_Data, "m_hParent"),
-		prevSeq, prevExit, GetEntProp(vehicle, Prop_Send, "m_nSequence"));
 }
 
 void OnClientEnteredVehicle(int client, int vehicle)
