@@ -1076,8 +1076,11 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 					continue;
 
 				float ang[3];
-				GetEntPropVector(ent, Prop_Send, "m_angRotation", ang);
+				GetEntPropVector(ent, Prop_Data, "m_angRotation", ang);
 				int skin = HasEntProp(ent, Prop_Send, "m_nSkin") ? GetEntProp(ent, Prop_Send, "m_nSkin") : 0;
+				float scale = HasEntProp(ent, Prop_Send, "m_flModelScale") ? GetEntPropFloat(ent, Prop_Send, "m_flModelScale") : 1.0;
+				int cr = 255, cg = 255, cb = 255, ca = 255;
+				GetEntityRenderColor(ent, cr, cg, cb, ca);
 
 				AcceptEntityInput(ent, "Kill");
 
@@ -1091,6 +1094,9 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 				DispatchSpawn(debris);
 				if (HasEntProp(debris, Prop_Send, "m_nSkin"))
 					SetEntProp(debris, Prop_Send, "m_nSkin", skin);
+				if (HasEntProp(debris, Prop_Send, "m_flModelScale") && scale > 0.0 && scale != 1.0)
+					SetEntPropFloat(debris, Prop_Send, "m_flModelScale", scale);
+				SetEntityRenderColor(debris, cr, cg, cb, ca);
 
 				if (LibraryExists("dimensions"))
 					Dim_SetEntityDimension(debris, dim);
