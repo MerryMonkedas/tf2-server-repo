@@ -143,6 +143,8 @@ jobs:
           -mkdir tf/addons/sourcemod/translations
           -mkdir tf/addons/sourcemod/configs
           -mkdir tf/addons/sourcemod/configs/bowling
+          -mkdir tf/cfg
+          -mkdir tf/cfg/gamemodes
           EOF
 
           for smx in dist/plugins/*.smx; do
@@ -185,6 +187,15 @@ jobs:
           if [ -f "addons/sourcemod/configs/bowling/maps.cfg" ]; then
             printf 'put "addons/sourcemod/configs/bowling/maps.cfg" "tf/addons/sourcemod/configs/bowling/maps.cfg"\n' >> /tmp/sftp_batch
           fi
+
+          if [ -f "addons/sourcemod/configs/gamemodes.cfg" ]; then
+            printf 'put "addons/sourcemod/configs/gamemodes.cfg" "tf/addons/sourcemod/configs/gamemodes.cfg"\n' >> /tmp/sftp_batch
+          fi
+
+          for f in cfg/gamemodes/*.cfg; do
+            [ -f "$f" ] || continue
+            printf 'put "%s" "tf/cfg/gamemodes/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
+          done
 
           sftp -b /tmp/sftp_batch \
             -i ~/.ssh/id_deploy \

@@ -18,7 +18,7 @@ Always compile-verify every modified plugin with **0 errors and 0 warnings** bef
 ### CI Routing Notes
 - **Mode-isolated plugins** automatically move to `plugins/disabled/modes/` and are loaded/unloaded dynamically by `TF2MultiMode.sp` via `addons/sourcemod/configs/gamemodes.cfg`:
   - `bowling.smx`, `deathrun.smx`, `dodgeball.smx`, `JailbreakFromScratch*.smx`, `microtf2.smx`, `smashbros.smx`, `tfdb_*.smx`
-- **Support files synced by CI SFTP:** `addons/sourcemod/data/microtf2/*`, `addons/sourcemod/gamedata/microtf2.txt`, `addons/sourcemod/translations/microtf2.phrases.txt`, `addons/sourcemod/configs/bowling/maps.cfg`.
+- **Support files synced by CI SFTP:** `addons/sourcemod/data/microtf2/*`, `addons/sourcemod/gamedata/microtf2.txt`, `addons/sourcemod/gamedata/dimensions.txt`, `addons/sourcemod/translations/microtf2.phrases.txt`, `addons/sourcemod/configs/bowling/maps.cfg`, `addons/sourcemod/configs/gamemodes.cfg`, `cfg/gamemodes/*.cfg`.
 - **GitHub Pages** ([.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) for `docs/join.html`) is manual-only (`workflow_dispatch`).
 
 ---
@@ -48,6 +48,10 @@ Never stage or commit local/secret/untracked files:
 | `boss_director.sp` | Multi-phase mutant bosses, live Boss HP HUD (skips Merasmus), real Skeleton King. |
 | `smashbros.sp` | Super Smash Bros (`sb_*`) — Damage %, weapon-power knockback, zero-KB DoT, Smash Hitstun double-jump lockout, stock-safe ring-outs/suicide, `sv_airaccelerate 3`, no fall damage, grapple blocked. |
 | `bowling.sp` | TF2 Bowling (`bowl_*`) — Native `TF2Items` + silent `sv_cheats` toggle for pin bot spawning. |
+| `dimensions.sp` | Parallel Sandbox Dimensions (`!dim`, `!dim private`, `!dim invite`) with `SetTransmit`, `PassServerEntityFilter`, `CCollisionEvent::ShouldCollide`, combat & audio isolation. |
+| `weapon_forge.sp` | Live Weapon Forge (`!forge`, `!forgepublish`) — real-time projectile overrides, homing, damage/knockback/lifesteal/on-hit effects, SQLite community recipes, auto-pauses during x10/Randomizer. |
+| `sandbox_nuke.sp` | Physical G-Bombs style nuke (`!nuke`, `E`/`+use`/`!armnuke`) — Physics Gun grabbable, gunshot detonation, towering mushroom cloud, Blueprint-compatible `env_physexplosion`, persistent fallout haze. |
+| `blackhole.sp` | Black Hole Launcher (`!blackhole` / `!bh`) — swirling gravitational vortex pulling players, projectiles, and physics props before supernova collapse (dimension-safe & mode-gated). |
 | `fastdl_trigger.sp` | `sm_syncfastdl` host trigger + throttled progress monitor. |
 
 ---

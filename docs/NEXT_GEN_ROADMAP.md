@@ -5,7 +5,7 @@ High-impact, zero-FastDL features leveraging underutilized SourceMod 1.13, DHook
 ---
 
 ## Priority 1 — Parallel Sandbox Dimensions (`dimensions.sp`)
-**Status:** Next Up (Architecture Ready)
+**Status:** Completed (`!dim`, `!dim private`, `!dim invite`)
 
 Allow players on the **same Sandbox map** to switch between isolated parallel dimensions (`!dim`):
 - **Dimension 1:** Main Hub (default)
@@ -25,6 +25,7 @@ Allow players on the **same Sandbox map** to switch between isolated parallel di
 ---
 
 ## Priority 2 — Live Weapon Forge (`!forge`)
+**Status:** Completed (`weapon_forge.sp` — projectile overrides, homing, lifesteal, on-hit effects, SQLite community recipes, x10/Randomizer auto-pause)
 - Interactive menu using `TF2Attributes` to customize weapons live in Sandbox (projectile type overrides, knockback, blast radius, lifesteal, clip/reload, custom trails) with strict crash-safe clamps.
 - SQLite recipe saving & community sharing (like `!bp` / `!publish` for custom weapons).
 - Automatically pauses when `tf2x10` or `randomizer` is active so attributes never stack dangerously.
@@ -32,6 +33,7 @@ Allow players on the **same Sandbox map** to switch between isolated parallel di
 ---
 
 ## Priority 2.5 — Physical G-Bombs Style Nuke (`!nuke`)
+**Status:** Completed (`sandbox_nuke.sp` — upright concrete pipe physics hull + 2.8x `atom_bomb.mdl`, `E`/`+use`/`!armnuke`, gunshot trigger, mushroom cloud, Blueprint-compatible `env_physexplosion`, fallout haze)
 - Heavy `prop_physics_override` bomb (uses stock TF2 `models/props_td/atom_bomb.mdl` by default, swappable to a custom G-Bombs `.mdl` anytime) that can be carried with the Physics Gun or loaded into vehicles.
 - Press **`+use` (`E`)** near it to arm a 10s countdown with rising alarms, flashing red glow, and floating 3D countdown annotation.
 - **Unstable Trigger:** Shooting it before it's armed (~250 HP) causes sparks/smoke and premature detonation.
@@ -54,7 +56,7 @@ Allow players on the **same Sandbox map** to switch between isolated parallel di
 ---
 
 ## Priority 5 — Black Hole Launcher & Sweeping Laser Bosses
-- **Black Hole (`!blackhole`):** Swirling dark-energy vortex pulling players, ragdolls, rockets, and `prop_physics` inward before detonating.
+- **Black Hole (`!blackhole` / `!bh`):** **Completed** (`blackhole.sp` — swirling dark-purple singularity pulling players, projectiles, and physics props before supernova collapse; dimension-safe & mode-gated).
 - **Boss Director Laser Beams:** Rotating `env_beam` + raytrace sweep attacks that players must jump/duck over.
 
 ---
