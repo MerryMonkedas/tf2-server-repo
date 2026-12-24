@@ -459,7 +459,22 @@ public void Hook_ProjectileSpawnPost(int entity)
 	if (!IsValidEntity(entity))
 		return;
 
-	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	// Defer 1 frame so TF2 finishes assigning m_hOwnerEntity / m_hThrower and initial velocity
+	RequestFrame(Frame_OnProjectileSpawned, EntIndexToEntRef(entity));
+}
+
+public void Frame_OnProjectileSpawned(int entRef)
+{
+	int entity = EntRefToEntIndex(entRef);
+	if (entity == INVALID_ENT_REFERENCE || !IsValidEntity(entity))
+		return;
+
+	int owner = -1;
+	if (HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
+		owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if ((owner <= 0 || owner > MaxClients) && HasEntProp(entity, Prop_Send, "m_hThrower"))
+		owner = GetEntPropEnt(entity, Prop_Send, "m_hThrower");
+
 	if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner) || !IsPlayerAlive(owner))
 		return;
 
@@ -477,7 +492,7 @@ public void Hook_ProjectileSpawnPost(int entity)
 	if (r.homing && g_aHomingProjs != null)
 	{
 		ForgeHomingEntry entry;
-		entry.entRef = EntIndexToEntRef(entity);
+		entry.entRef = entRef;
 		entry.ownerUserId = GetClientUserId(owner);
 		entry.ownerTeam = GetClientTeam(owner);
 		entry.createdAt = GetGameTime();
@@ -489,27 +504,35 @@ public void Hook_ProjectileSpawnPost(int entity)
 		return;
 
 	// Fix team, thrower, and explosion damage on overridden grenades/cannonballs
-	// (TF2 spawns override pipes from non-Demo weapons with unassigned thrower/damage so they only hurt self!)
+	int team = GetClientTeam(owner);
 	if (HasEntProp(entity, Prop_Send, "m_iTeamNum"))
-		SetEntProp(entity, Prop_Send, "m_iTeamNum", GetClientTeam(owner));
+		SetEntProp(entity, Prop_Send, "m_iTeamNum", team);
+	if (HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
+		SetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity", owner);
 	if (HasEntProp(entity, Prop_Send, "m_hThrower"))
 		SetEntPropEnt(entity, Prop_Send, "m_hThrower", owner);
 
 	if (projType == 3 || projType == 17)
 	{
+		float dmg = 100.0 * r.dmgMult;
+		float rad = 146.0 * r.blastMult;
 		if (HasEntProp(entity, Prop_Data, "m_flDamage"))
-			SetEntPropFloat(entity, Prop_Data, "m_flDamage", 100.0 * r.dmgMult);
+			SetEntPropFloat(entity, Prop_Data, "m_flDamage", dmg);
+		if (HasEntProp(entity, Prop_Send, "m_flDamage"))
+			SetEntPropFloat(entity, Prop_Send, "m_flDamage", dmg);
 		if (HasEntProp(entity, Prop_Data, "m_DmgRadius"))
-			SetEntPropFloat(entity, Prop_Data, "m_DmgRadius", 146.0 * r.blastMult);
+			SetEntPropFloat(entity, Prop_Data, "m_DmgRadius", rad);
+		if (HasEntProp(entity, Prop_Send, "m_DmgRadius"))
+			SetEntPropFloat(entity, Prop_Send, "m_DmgRadius", rad);
 		if (HasEntProp(entity, Prop_Send, "m_iType"))
 			SetEntProp(entity, Prop_Send, "m_iType", 0); // Normal exploding grenade
 	}
 
-	// Hitscan weapons firing overridden projectiles (pipes, cannonballs, arrows, bolts, ornaments)
-	// often spawn them with 0 velocity so they fall straight down. Give them proper launch momentum!
+	// Hitscan/other weapons firing overridden projectiles (pipes, cannonballs, arrows, bolts, plasma)
+	// often spawn them with 0 or tiny velocity so they drop at the shooter's feet.
 	float curVel[3];
 	GetEntPropVector(entity, Prop_Data, "m_vecAbsVelocity", curVel);
-	if (GetVectorLength(curVel) >= 250.0)
+	if (GetVectorLength(curVel) >= 400.0)
 		return;
 
 	float baseSpeed = 1200.0;
@@ -520,8 +543,8 @@ public void Hook_ProjectileSpawnPost(int entity)
 		case 3:  { baseSpeed = 1215.0; upwardArc = 180.0; } // Grenade Pills
 		case 5:  { baseSpeed = 1000.0; upwardArc = 60.0; }  // Syringes
 		case 6:  { baseSpeed = 2000.0; upwardArc = 40.0; }  // Flares
-		case 8:  { baseSpeed = 2100.0; upwardArc = 60.0; }  // Huntsman Arrows
-		case 12: { baseSpeed = 1800.0; upwardArc = 140.0; } // Festive Ornaments
+		case 8:  { baseSpeed = 2300.0; upwardArc = 40.0; }  // Huntsman Arrows
+		case 12: { baseSpeed = 1100.0; upwardArc = 0.0; }   // Cow Mangler Plasma
 		case 13: { baseSpeed = 1200.0; upwardArc = 0.0; }   // Energy Bolts
 		case 17: { baseSpeed = 1450.0; upwardArc = 160.0; } // Loose Cannonballs
 		case 18: { baseSpeed = 2400.0; upwardArc = 0.0; }   // Rescue Ranger Bolts
@@ -531,7 +554,8 @@ public void Hook_ProjectileSpawnPost(int entity)
 	if (speedMult <= 0.1)
 		speedMult = 1.0;
 
-	float eyeAng[3], fwd[3], launchVel[3];
+	float eyePos[3], eyeAng[3], fwd[3], launchVel[3];
+	GetClientEyePosition(owner, eyePos);
 	GetClientEyeAngles(owner, eyeAng);
 	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
 	NormalizeVector(fwd, fwd);
@@ -540,7 +564,16 @@ public void Hook_ProjectileSpawnPost(int entity)
 	launchVel[1] = fwd[1] * (baseSpeed * speedMult);
 	launchVel[2] = fwd[2] * (baseSpeed * speedMult) + upwardArc;
 
-	TeleportEntity(entity, NULL_VECTOR, eyeAng, launchVel);
+	// If the projectile dropped into the ground/feet on frame 0, re-place it cleanly in front of the player's eyes
+	float spawnPos[3];
+	spawnPos[0] = eyePos[0] + fwd[0] * 32.0;
+	spawnPos[1] = eyePos[1] + fwd[1] * 32.0;
+	spawnPos[2] = eyePos[2] + fwd[2] * 32.0;
+
+	if (HasEntProp(entity, Prop_Send, "m_vInitialVelocity"))
+		SetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", launchVel);
+
+	TeleportEntity(entity, spawnPos, eyeAng, launchVel);
 }
 
 public void OnGameFrame()
@@ -557,7 +590,7 @@ public void OnGameFrame()
 		g_aHomingProjs.GetArray(i, entry);
 
 		int ent = EntRefToEntIndex(entry.entRef);
-		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent) || (now - entry.createdAt) > 10.0)
+		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent) || (now - entry.createdAt) > 20.0)
 		{
 			g_aHomingProjs.Erase(i);
 			continue;
@@ -578,7 +611,7 @@ public void OnGameFrame()
 			continue;
 
 		int bestTarget = -1;
-		float bestDist = 1800.0;
+		float bestDist = 5000.0;
 		float targetPos[3], bestPos[3];
 
 		for (int c = 1; c <= MaxClients; c++)
@@ -613,7 +646,7 @@ public void OnGameFrame()
 			NormalizeVector(curDir, curDir);
 
 			// Smooth steering blend
-			const float turnRate = 0.14;
+			const float turnRate = 0.18;
 			newDir[0] = curDir[0] * (1.0 - turnRate) + desired[0] * turnRate;
 			newDir[1] = curDir[1] * (1.0 - turnRate) + desired[1] * turnRate;
 			newDir[2] = curDir[2] * (1.0 - turnRate) + desired[2] * turnRate;
@@ -921,7 +954,7 @@ void GetProjectileLabel(int projType, char[] out, int maxlen)
 		case 5:  strcopy(out, maxlen, "Syringes");
 		case 6:  strcopy(out, maxlen, "Flares");
 		case 8:  strcopy(out, maxlen, "Huntsman Arrows");
-		case 12: strcopy(out, maxlen, "Festive Ornaments");
+		case 12: strcopy(out, maxlen, "Cow Mangler Plasma");
 		case 13: strcopy(out, maxlen, "Energy Bolts");
 		case 17: strcopy(out, maxlen, "Cannonballs");
 		case 18: strcopy(out, maxlen, "Rescue Bolts");
@@ -1214,7 +1247,7 @@ void ShowProjectileSubMenu(int client)
 	menu.AddItem("6",  "Flare Gun Flares");
 	menu.AddItem("5",  "Syringes");
 	menu.AddItem("18", "Rescue Ranger Bolts");
-	menu.AddItem("12", "Festive Ornaments");
+	menu.AddItem("12", "Cow Mangler Plasma");
 	menu.AddItem("1",  "Bullets (Hitscan)");
 
 	menu.ExitBackButton = true;
