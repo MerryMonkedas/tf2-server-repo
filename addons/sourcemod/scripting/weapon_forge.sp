@@ -76,6 +76,7 @@ ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
+float g_fNextOnHit[MAXPLAYERS + 1][MAXPLAYERS + 1];
 ArrayList g_aHomingProjs = null;
 
 // =========================================================================
@@ -159,6 +160,14 @@ public void OnMapStart()
 {
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_fNextPublish[i] = 0.0;
+		g_fNextLifesteal[i] = 0.0;
+		for (int j = 1; j <= MaxClients; j++)
+			g_fNextOnHit[i][j] = 0.0;
+	}
 }
 
 public void OnPluginEnd()
@@ -176,6 +185,11 @@ public void OnClientPutInServer(int client)
 	g_iEditSlot[client] = 0;
 	g_fNextPublish[client] = 0.0;
 	g_fNextLifesteal[client] = 0.0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		g_fNextOnHit[client][i] = 0.0;
+		g_fNextOnHit[i][client] = 0.0;
+	}
 	SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	SDKHook(client, SDKHook_OnTakeDamagePost, Hook_OnTakeDamagePost);
 }
@@ -688,6 +702,10 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 	if (damage <= 0.0 || !IsForgeAllowed(attacker, false))
 		return;
 
+	// Never re-trigger On-Hit effects or lifesteal from Burn/Bleed DoT ticks!
+	if ((damagetype & DMG_BURN) != 0 || ((damagetype & DMG_SLASH) != 0 && inflictor == attacker))
+		return;
+
 	if (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available)
 	{
 		if (!Dim_IsSameDimension(attacker, victim))
@@ -698,11 +716,12 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
 		return;
 
+	float now = GetGameTime();
+
 	// Exact Vampire Lifesteal (+10/+25/+50 HP per hit, up to 150% overheal cap)
 	int steal = g_ClientForge[attacker][slot].lifesteal;
 	if (steal > 0 && IsPlayerAlive(attacker))
 	{
-		float now = GetGameTime();
 		if (now >= g_fNextLifesteal[attacker])
 		{
 			g_fNextLifesteal[attacker] = now + 0.05;
@@ -719,13 +738,22 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 		}
 	}
 
+	// Guard against multi-pellet shotgun hits stacking DoT (especially TF2_MakeBleed!)
+	if (now < g_fNextOnHit[attacker][victim])
+		return;
+	g_fNextOnHit[attacker][victim] = now + 0.35;
+
 	OnHitEffect eff = view_as<OnHitEffect>(g_ClientForge[attacker][slot].onHitEffect);
 	switch (eff)
 	{
 		case OnHit_Ignite:
 			TF2_IgnitePlayer(victim, attacker, 3.0);
 		case OnHit_Bleed:
-			TF2_MakeBleed(victim, attacker, 4.0);
+		{
+			// Never stack bleed instances — only apply if not already bleeding
+			if (!TF2_IsPlayerInCondition(victim, TFCond_Bleeding))
+				TF2_MakeBleed(victim, attacker, 4.0);
+		}
 		case OnHit_Jarate:
 			TF2_AddCondition(victim, TFCond_Jarated, 5.0, attacker);
 		case OnHit_MadMilk:
