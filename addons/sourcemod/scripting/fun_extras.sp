@@ -14,6 +14,9 @@
 #include <tf2attributes>
 #define REQUIRE_PLUGIN
 
+// Optional TF2Sandbox native so spawned Jump Pads can be moved with the Physics Gun
+native bool Build_RegisterEntityOwner(int entity_index, int client_index, bool Doll = false, bool Phys = false);
+
 #define PLUGIN_VERSION "1.0.0"
 #define FUN_TAG "\x07FFAA00[Fun Extras]\x01"
 
@@ -197,6 +200,12 @@ public Plugin myinfo =
 	version = PLUGIN_VERSION,
 	url = ""
 };
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	MarkNativeAsOptional("Build_RegisterEntityOwner");
+	return APLRes_Success;
+}
 
 public void OnPluginStart()
 {
@@ -1327,10 +1336,16 @@ void SpawnJumpPadAtAim(int client, const float launchVel[3])
 		return;
 
 	DispatchKeyValue(prop, "model", JUMPPAD_MODEL);
-	DispatchKeyValue(prop, "solid", "0");
+	DispatchKeyValue(prop, "targetname", "Jump Pad");
+	DispatchKeyValue(prop, "solid", "6");
 	DispatchSpawn(prop);
 	Dim_TagEntityToClient(prop, client);
 	TeleportEntity(prop, endPos, NULL_VECTOR, NULL_VECTOR);
+
+	if (GetFeatureStatus(FeatureType_Native, "Build_RegisterEntityOwner") == FeatureStatus_Available)
+	{
+		Build_RegisterEntityOwner(prop, client, false, false);
+	}
 
 	SetEntityRenderMode(prop, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(prop, 0, 220, 255, 255);
@@ -1341,7 +1356,7 @@ void SpawnJumpPadAtAim(int client, const float launchVel[3])
 	g_JumpPads[slot].origin = endPos;
 	g_JumpPads[slot].launchVel = launchVel;
 
-	PrintToChat(client, "%s Jump Pad spawned! Step on it to launch.", FUN_TAG);
+	PrintToChat(client, "%s Jump Pad spawned! Step on it to launch (moveable with Physics Gun).", FUN_TAG);
 }
 
 public bool TraceFilter_IgnoreClient(int entity, int contentsMask, int client)
@@ -1415,6 +1430,15 @@ public Action Timer_JumpPadTick(Handle timer)
 			g_JumpPads[i].active = false;
 			continue;
 		}
+
+		// Sync live origin so Jump Pads moved with the Physics Gun launch from their new position
+		float padPos[3];
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", padPos);
+		g_JumpPads[i].origin = padPos;
+
+		// Pause launching while actively grabbed by a Physics Gun
+		if (GetEntPropEnt(ent, Prop_Data, "m_hMoveParent") != -1)
+			continue;
 
 		for (int c = 1; c <= MaxClients; c++)
 		{

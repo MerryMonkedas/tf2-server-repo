@@ -148,6 +148,15 @@ public void OnNextFrame(StringMap mMessage) {
 
             ccp_replaceColors(szBuffer, false);
 
+            bool bNeedsParams = (szBuffer[0] == '#' || StrContains(szBuffer, "%s1") != -1);
+
+            // TF2 BitBuffer SayText2 has a hard 255-byte payload cap (2 header bytes + szBuffer + 4 params + null bytes).
+            // Avoid duplicating params[] when szBuffer is already rendered, and UTF-8-safely clamp szBuffer so long
+            // messages with colored tags are truncated cleanly instead of being silently dropped by the engine.
+            if(!umType && !bNeedsParams) {
+                TruncateSayText2Buffer(szBuffer, 244);
+            }
+
             Handle uMessage;
             if((uMessage = StartMessageOne("SayText2", recipients[i], USERMSG_RELIABLE|USERMSG_BLOCKHOOKS)) != null) {
                 j = 0;
@@ -156,14 +165,16 @@ public void OnNextFrame(StringMap mMessage) {
                     BfWriteByte(uMessage, true);
                     BfWriteString(uMessage, szBuffer);
                     while(j < MAX_PARAMS) {
-                        BfWriteString(uMessage, params[j++]);
+                        BfWriteString(uMessage, bNeedsParams ? params[j] : "");
+                        j++;
                     }
                 } else {
                     PbSetInt(uMessage, "ent_idx", sender);
                     PbSetBool(uMessage, "chat", true);
                     PbSetString(uMessage, "msg_name", szBuffer);
                     while(j < MAX_PARAMS) {
-                        PbAddString(uMessage, "params", params[j++]);
+                        PbAddString(uMessage, "params", bNeedsParams ? params[j] : "");
+                        j++;
                     }
                 }
                 
@@ -219,4 +230,32 @@ StringMap ReadUserMessage(Handle msg) {
     }
 
     return params;
+}
+
+stock void TruncateSayText2Buffer(char[] buffer, int maxBytes) {
+    int len = strlen(buffer);
+    if(len <= maxBytes)
+        return;
+
+    int cut = maxBytes;
+
+    // Back up past any trailing UTF-8 continuation bytes (10xxxxxx)
+    while(cut > 0 && ((buffer[cut] & 0xC0) == 0x80)) {
+        cut--;
+    }
+
+    // Avoid cutting inside a \x07RRGGBB (7 bytes) or \x08RRGGBBAA (9 bytes) color escape
+    int scanStart = (cut > 9) ? (cut - 9) : 0;
+    for(int p = scanStart; p < cut; p++) {
+        if(buffer[p] == 0x07 && (p + 7) > cut) {
+            cut = p;
+            break;
+        }
+        if(buffer[p] == 0x08 && (p + 9) > cut) {
+            cut = p;
+            break;
+        }
+    }
+
+    buffer[cut] = '\0';
 }
