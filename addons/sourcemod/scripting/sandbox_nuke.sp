@@ -447,7 +447,6 @@ public Action Command_SpawnNuke(int client, int args)
 	if (!isAdmin)
 		g_fNextNukeTime[client] = now + g_cvCooldown.FloatValue;
 
-	PrintToChatDim(dim, "%s \x03%N\x01 dropped a \x07FF5500Nuclear Bomb\x01! Lift it with the PhysGun, press \x07FFD700E\x01 near it to arm, or shoot it to blow it up!", NUKE_TAG, client);
 	return Plugin_Handled;
 }
 
@@ -550,7 +549,6 @@ void ArmNuke(int slot, int client)
 	}
 
 	EmitSoundToDim(g_Nukes[slot].dim, SOUND_ALARM, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.95, 100);
-	PrintToChatDim(g_Nukes[slot].dim, "%s \x03%N\x01 \x07FF2222ARMED THE NUKE!\x01 Detonation in \x07FFD70010 seconds\x01!", NUKE_TAG, client);
 	ShowNukeAnnotation(slot, "NUKE ARMED — 10s!");
 }
 
@@ -600,13 +598,11 @@ public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, flo
 			SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
 			SetEntityRenderColor(vis, 255, 140, 30, 255);
 		}
-		PrintToChatDim(g_Nukes[slot].dim, "%s \x07FFAA00WARNING:\x01 The nuke is unstable! Keep shooting and it WILL detonate!", NUKE_TAG);
 		ShowNukeAnnotation(slot, "UNSTABLE NUKE!");
 	}
 
 	if (g_Nukes[slot].hp <= 0.0)
 	{
-		PrintToChatDim(g_Nukes[slot].dim, "%s \x03%N\x01 shot the nuke until it went \x07FF2222CRITICAL\x01!", NUKE_TAG, attacker);
 		DetonateNuke(slot, attacker);
 	}
 
@@ -821,7 +817,6 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 	else if (stage == 4)
 	{
 		EmitSoundToDim(dim, SOUND_WIND, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.85, 80);
-		PrintToChatDim(dim, "%s The area is blanketed in \x07FF5500scorched nuclear fallout\x01 (20s)!", NUKE_TAG);
 	}
 
 	return Plugin_Stop;
@@ -1057,17 +1052,6 @@ void EmitSoundToDim(int dim, const char[] sample, int entity, int channel, int l
 		{
 			EmitSoundToClient(i, sample, entity, channel, level, SND_NOFLAGS, volume, pitch);
 		}
-	}
-}
-
-void PrintToChatDim(int dim, const char[] fmt, any ...)
-{
-	char msg[256];
-	VFormat(msg, sizeof(msg), fmt, 3);
-	for (int i = 1; i <= MaxClients; i++)
-	{
-		if (IsClientInGame(i) && !IsFakeClient(i) && IsClientInDimension(i, dim))
-			PrintToChat(i, "%s", msg);
 	}
 }
 
