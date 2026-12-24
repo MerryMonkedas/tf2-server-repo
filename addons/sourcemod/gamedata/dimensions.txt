@@ -22,6 +22,33 @@
 					}
 				}
 			}
+
+			"CCollisionEvent::ShouldCollide"
+			{
+				"signature"		"CCollisionEvent::ShouldCollide"
+				"callconv"		"thiscall"
+				"return"		"int"
+				"this"			"ignore"
+				"arguments"
+				{
+					"pObj0"
+					{
+						"type"	"objectptr"
+					}
+					"pObj1"
+					{
+						"type"	"objectptr"
+					}
+					"pGameData0"
+					{
+						"type"	"cbaseentity"
+					}
+					"pGameData1"
+					{
+						"type"	"cbaseentity"
+					}
+				}
+			}
 		}
 
 		"Signatures"
@@ -31,6 +58,13 @@
 				"library"	"server"
 				"linux"		"@_Z22PassServerEntityFilterPK13IHandleEntityS1_"
 				"linux64"	"@_Z22PassServerEntityFilterPK13IHandleEntityS1_"
+			}
+
+			"CCollisionEvent::ShouldCollide"
+			{
+				"library"	"server"
+				"linux"		"@_ZN15CCollisionEvent13ShouldCollideEP14IPhysicsObjectS1_PvS2_"
+				"linux64"	"@_ZN15CCollisionEvent13ShouldCollideEP14IPhysicsObjectS1_PvS2_"
 			}
 		}
 	}

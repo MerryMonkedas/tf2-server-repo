@@ -46,7 +46,9 @@ float g_fPendingInviteExpires[MAXPLAYERS + 1];
 
 // DHooks
 DynamicDetour g_hPassFilterDetour = null;
+DynamicDetour g_hVPhysCollideDetour = null;
 bool g_bCollisionDetourActive = false;
+bool g_bVPhysDetourActive = false;
 
 // HUD
 Handle g_hHudSync = null;
@@ -186,6 +188,7 @@ public void OnPluginEnd()
 	delete g_hHudTimer;
 	delete g_hHudSync;
 	delete g_hPassFilterDetour;
+	delete g_hVPhysCollideDetour;
 }
 
 public void OnMapStart()
@@ -299,24 +302,62 @@ void SetupCollisionDetour()
 	}
 
 	g_hPassFilterDetour = DynamicDetour.FromConf(gd, "PassServerEntityFilter");
+	if (g_hPassFilterDetour != null)
+	{
+		if (g_hPassFilterDetour.Enable(Hook_Pre, Detour_PassServerEntityFilter))
+		{
+			g_bCollisionDetourActive = true;
+			LogMessage("[Dimensions] Enabled DHooks PassServerEntityFilter collision isolation!");
+		}
+		else
+		{
+			LogError("[Dimensions] Failed to enable PassServerEntityFilter detour.");
+			delete g_hPassFilterDetour;
+		}
+	}
+
+	g_hVPhysCollideDetour = DynamicDetour.FromConf(gd, "CCollisionEvent::ShouldCollide");
+	if (g_hVPhysCollideDetour != null)
+	{
+		if (g_hVPhysCollideDetour.Enable(Hook_Pre, Detour_VPhysShouldCollide))
+		{
+			g_bVPhysDetourActive = true;
+			LogMessage("[Dimensions] Enabled DHooks CCollisionEvent::ShouldCollide VPhysics isolation!");
+		}
+		else
+		{
+			LogError("[Dimensions] Failed to enable CCollisionEvent::ShouldCollide detour.");
+			delete g_hVPhysCollideDetour;
+		}
+	}
+
 	delete gd;
+}
 
-	if (g_hPassFilterDetour == null)
+public MRESReturn Detour_VPhysShouldCollide(DHookReturn hReturn, DHookParam hParams)
+{
+	if (!g_bAnyNonDefaultDim)
+		return MRES_Ignored;
+
+	if (hParams.IsNull(3) || hParams.IsNull(4))
+		return MRES_Ignored;
+
+	int ent1 = hParams.Get(3);
+	int ent2 = hParams.Get(4);
+
+	if (ent1 <= 0 || ent1 >= 2048 || ent2 <= 0 || ent2 >= 2048)
+		return MRES_Ignored;
+
+	int d1 = GetEntityDimensionFast(ent1);
+	int d2 = GetEntityDimensionFast(ent2);
+
+	if (d1 > 0 && d2 > 0 && d1 != d2)
 	{
-		LogMessage("[Dimensions] PassServerEntityFilter signature not available on this OS — running visual/combat/audio isolation only.");
-		return;
+		hReturn.Value = 0;
+		return MRES_Supercede;
 	}
 
-	if (g_hPassFilterDetour.Enable(Hook_Pre, Detour_PassServerEntityFilter))
-	{
-		g_bCollisionDetourActive = true;
-		LogMessage("[Dimensions] Enabled DHooks PassServerEntityFilter collision isolation!");
-	}
-	else
-	{
-		LogError("[Dimensions] Failed to enable PassServerEntityFilter detour.");
-		delete g_hPassFilterDetour;
-	}
+	return MRES_Ignored;
 }
 
 public MRESReturn Detour_PassServerEntityFilter(DHookReturn hReturn, DHookParam hParams)
@@ -708,8 +749,10 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 	{
 		char label[64];
 		GetDimensionLabel(newDim, label, sizeof(label));
-		PrintToChat(client, "%s Warped to \x07AA66FF%s\x01! (Collision isolation: %s)",
-			DIM_TAG, label, g_bCollisionDetourActive ? "\x0755FF55Full\x01" : "\x07FFCC00Visual/Combat\x01");
+		PrintToChat(client, "%s Warped to \x07AA66FF%s\x01! (Collision: %s | VPhysics: %s)",
+			DIM_TAG, label,
+			g_bCollisionDetourActive ? "\x0755FF55On\x01" : "\x07FFCC00Off\x01",
+			g_bVPhysDetourActive ? "\x0755FF55On\x01" : "\x07FFCC00Off\x01");
 	}
 }
 
