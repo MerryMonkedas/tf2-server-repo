@@ -15,22 +15,28 @@
 // Optional TF2Sandbox prop-ownership registration so Physics Gun can haul the nuke
 native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false, bool phys = false);
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define NUKE_TAG "\x07FF5500[Nuke]\x01"
 #define MAX_ACTIVE_NUKES 2
 #define NUKE_ANNOT_BASE 88000
 
+// Stock TF2 physics hull (guaranteed .phy collision model) + stock giant Doomsday atomic bomb visual
+#define NUKE_PHYS_HULL_MODEL "models/props_2fort/oildrum.mdl"
 #define DEFAULT_NUKE_MODEL "models/props_td/atom_bomb.mdl"
+
 #define SOUND_ALARM "mvm/mvm_bomb_warning.wav"
 #define SOUND_BEEP "buttons/blip1.wav"
 #define SOUND_EXPLODE_1 "mvm/mvm_bomb_explode.wav"
 #define SOUND_EXPLODE_2 "ambient/explosions/citadel_end_explosion2.wav"
+#define SOUND_EXPLODE_3 "ambient/explosions/explode_1.wav"
 #define SOUND_RICOCHET "physics/metal/metal_solid_impact_bullet1.wav"
+#define SOUND_WIND "ambient/levels/labs/teleport_winddown1.wav"
 
 enum struct NukeEntry
 {
 	bool active;
-	int entRef;
+	int physRef;         // solid prop_physics_override hull (touchable, shootable, PhysGun-grabbable)
+	int visualRef;       // parented prop_dynamic_override (atom_bomb.mdl)
 	int ownerUserId;
 	int dim;
 	float hp;
@@ -52,6 +58,15 @@ NukeEntry g_Nukes[MAX_ACTIVE_NUKES];
 float g_fNextNukeTime[MAXPLAYERS + 1];
 int g_iPrevButtons[MAXPLAYERS + 1];
 
+// Ragdoll yeet state for nuke victims
+bool g_bPendingNukeRagdoll[MAXPLAYERS + 1];
+float g_fPendingNukePush[MAXPLAYERS + 1][3];
+
+// Persistent fallout state (survives player respawns!)
+float g_fFalloutUntil = 0.0;
+int g_iFalloutDim = 1;
+float g_fFalloutOrigin[3];
+
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 Handle g_hTickTimer = null;
@@ -64,7 +79,7 @@ public Plugin myinfo =
 {
 	name = "TF2 Sandbox Physical Nuke (G-Bombs Style)",
 	author = "Monkedas Server",
-	description = "Heavy physical atomic bomb: +use to arm countdown, shoot to prematurely detonate, mushroom cloud + map-wide shockwave",
+	description = "Heavy physical atomic bomb: PhysGun-grabbable, E/+use to arm, shoot to blow up, mushroom cloud, ragdoll shockwave & persistent scorched fallout",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -80,20 +95,20 @@ public void OnPluginStart()
 	g_cvEnabled       = CreateConVar("sm_nuke_enabled", "1", "Enable Sandbox Physical Nuke (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvPublicAllowed = CreateConVar("sm_nuke_public", "1", "Allow regular players to spawn nukes in Sandbox/Low-Pop (0=VIP/Admin only, 1=everyone)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvCooldown      = CreateConVar("sm_nuke_cooldown", "90.0", "Cooldown in seconds between nuke spawns for non-admins", FCVAR_NONE, true, 5.0, true, 600.0);
-	g_cvNukeModel     = CreateConVar("sm_nuke_model", DEFAULT_NUKE_MODEL, "Model path for the physical nuke prop");
-	g_cvNukeHP        = CreateConVar("sm_nuke_hp", "250.0", "Damage required to prematurely detonate an unarmed nuke", FCVAR_NONE, true, 50.0, true, 5000.0);
+	g_cvNukeModel     = CreateConVar("sm_nuke_model", DEFAULT_NUKE_MODEL, "Visual model path for the physical nuke prop");
+	g_cvNukeHP        = CreateConVar("sm_nuke_hp", "220.0", "Damage required to prematurely detonate an unarmed nuke", FCVAR_NONE, true, 50.0, true, 5000.0);
 
 	RegConsoleCmd("sm_nuke", Command_SpawnNuke, "Spawn a heavy physical nuclear bomb (Sandbox / Low-Pop)");
 	RegConsoleCmd("sm_armnuke", Command_ArmNuke, "Arm a nearby physical nuclear bomb");
 	RegAdminCmd("sm_clearnukes", Command_ClearNukes, ADMFLAG_SLAY, "Remove all active physical nukes");
 
 	AddCommandListener(Listener_VoiceMenu, "voicemenu");
-
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 
 	ClearAllNukes();
-	g_hTickTimer = CreateTimer(1.0, Timer_NukeCountdownTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(1.0, Timer_NukeTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnPluginEnd()
@@ -104,12 +119,14 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
+	PrecacheModel(NUKE_PHYS_HULL_MODEL, true);
+
 	char mdl[PLATFORM_MAX_PATH];
 	g_cvNukeModel.GetString(mdl, sizeof(mdl));
 	if (mdl[0] == '\0')
 		strcopy(mdl, sizeof(mdl), DEFAULT_NUKE_MODEL);
-
 	PrecacheModel(mdl, true);
+
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
 
@@ -117,15 +134,19 @@ public void OnMapStart()
 	PrecacheSound(SOUND_BEEP, true);
 	PrecacheSound(SOUND_EXPLODE_1, true);
 	PrecacheSound(SOUND_EXPLODE_2, true);
+	PrecacheSound(SOUND_EXPLODE_3, true);
 	PrecacheSound(SOUND_RICOCHET, true);
+	PrecacheSound(SOUND_WIND, true);
 
+	g_fFalloutUntil = 0.0;
 	ClearAllNukes();
 	delete g_hTickTimer;
-	g_hTickTimer = CreateTimer(1.0, Timer_NukeCountdownTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(1.0, Timer_NukeTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
 {
+	g_fFalloutUntil = 0.0;
 	ClearAllNukes();
 	g_hTickTimer = null;
 }
@@ -134,17 +155,68 @@ public void OnClientDisconnect(int client)
 {
 	g_fNextNukeTime[client] = 0.0;
 	g_iPrevButtons[client] = 0;
+	g_bPendingNukeRagdoll[client] = false;
 }
 
 public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
 {
 	if (!AreNukesAllowed())
+	{
+		g_fFalloutUntil = 0.0;
 		ClearAllNukes();
+	}
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
+	g_fFalloutUntil = 0.0;
 	ClearAllNukes();
+}
+
+public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	// Re-apply nuclear fallout haze immediately when respawning during fallout!
+	if (GetGameTime() < g_fFalloutUntil && IsClientInDimension(client, g_iFalloutDim))
+	{
+		SendClientFade(client, 800, 2200, 0x0001, 185, 78, 22, 85);
+	}
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (entity > MaxClients && StrEqual(classname, "tf_ragdoll"))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_NukeRagdollSpawnPost);
+	}
+}
+
+public void Hook_NukeRagdollSpawnPost(int entity)
+{
+	if (!IsValidEntity(entity))
+		return;
+
+	int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+	if (victim <= 0 || victim > MaxClients || !g_bPendingNukeRagdoll[victim])
+		return;
+
+	g_bPendingNukeRagdoll[victim] = false;
+
+	float force[3], initVel[3];
+	force[0] = g_fPendingNukePush[victim][0] * 45.0;
+	force[1] = g_fPendingNukePush[victim][1] * 45.0;
+	force[2] = 35000.0;
+
+	initVel[0] = g_fPendingNukePush[victim][0];
+	initVel[1] = g_fPendingNukePush[victim][1];
+	initVel[2] = 1200.0;
+
+	SetEntPropVector(entity, Prop_Send, "m_vecForce", force);
+	SetEntPropVector(entity, Prop_Send, "m_vecInitialVelocity", initVel);
+	SetEntProp(entity, Prop_Send, "m_bBurning", 1);
 }
 
 // =========================================================================
@@ -184,12 +256,17 @@ void ClearNukeSlot(int idx)
 
 	HideNukeAnnotation(idx);
 
-	int ent = EntRefToEntIndex(g_Nukes[idx].entRef);
-	if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
-		AcceptEntityInput(ent, "Kill");
+	int vis = EntRefToEntIndex(g_Nukes[idx].visualRef);
+	if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+		AcceptEntityInput(vis, "Kill");
+
+	int phys = EntRefToEntIndex(g_Nukes[idx].physRef);
+	if (phys != INVALID_ENT_REFERENCE && IsValidEntity(phys))
+		AcceptEntityInput(phys, "Kill");
 
 	g_Nukes[idx].active = false;
-	g_Nukes[idx].entRef = INVALID_ENT_REFERENCE;
+	g_Nukes[idx].physRef = INVALID_ENT_REFERENCE;
+	g_Nukes[idx].visualRef = INVALID_ENT_REFERENCE;
 	g_Nukes[idx].ownerUserId = 0;
 	g_Nukes[idx].dim = 1;
 	g_Nukes[idx].hp = 0.0;
@@ -210,7 +287,7 @@ int FindNukeSlotByEnt(int entity)
 	int ref = EntIndexToEntRef(entity);
 	for (int i = 0; i < MAX_ACTIVE_NUKES; i++)
 	{
-		if (g_Nukes[i].active && g_Nukes[i].entRef == ref)
+		if (g_Nukes[i].active && (g_Nukes[i].physRef == ref || g_Nukes[i].visualRef == ref))
 			return i;
 	}
 	return -1;
@@ -223,6 +300,7 @@ int FindNukeSlotByEnt(int entity)
 public Action Command_ClearNukes(int client, int args)
 {
 	ClearAllNukes();
+	g_fFalloutUntil = 0.0;
 	ReplyToCommand(client, "[Nuke] Cleared all active physical nukes.");
 	return Plugin_Handled;
 }
@@ -258,7 +336,7 @@ public Action Command_SpawnNuke(int client, int args)
 	{
 		if (g_Nukes[i].active)
 		{
-			int existing = EntRefToEntIndex(g_Nukes[i].entRef);
+			int existing = EntRefToEntIndex(g_Nukes[i].physRef);
 			if (existing == INVALID_ENT_REFERENCE || !IsValidEntity(existing))
 				ClearNukeSlot(i);
 		}
@@ -291,49 +369,69 @@ public Action Command_SpawnNuke(int client, int args)
 		GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
 		endPos[0] = eyePos[0] + fwd[0] * 120.0;
 		endPos[1] = eyePos[1] + fwd[1] * 120.0;
-		endPos[2] = eyePos[2] + 16.0;
+		endPos[2] = eyePos[2] + 24.0;
 	}
 	else
 	{
-		endPos[2] += 36.0;
+		endPos[2] += 40.0;
 	}
 
-	int nuke = CreateEntityByName("prop_physics_override");
-	if (nuke == -1)
+	// 1. Spawn a real solid VPhysics hull (oildrum.mdl has a guaranteed .phy collision model!)
+	int physHull = CreateEntityByName("prop_physics_override");
+	if (physHull == -1)
 		return Plugin_Handled;
 
-	char mdl[PLATFORM_MAX_PATH];
-	g_cvNukeModel.GetString(mdl, sizeof(mdl));
-	if (mdl[0] == '\0')
-		strcopy(mdl, sizeof(mdl), DEFAULT_NUKE_MODEL);
-	PrecacheModel(mdl, true);
+	DispatchKeyValue(physHull, "model", NUKE_PHYS_HULL_MODEL);
+	DispatchKeyValue(physHull, "massScale", "6.0");
+	DispatchKeyValue(physHull, "physdamagescale", "0.0");
+	DispatchKeyValue(physHull, "health", "999999");
+	DispatchKeyValue(physHull, "targetname", "sandbox_nuke_hull");
+	DispatchKeyValueVector(physHull, "origin", endPos);
+	DispatchSpawn(physHull);
 
-	DispatchKeyValue(nuke, "model", mdl);
-	DispatchKeyValue(nuke, "massScale", "8.0");
-	DispatchKeyValue(nuke, "physdamagescale", "0.0");
-	DispatchKeyValue(nuke, "health", "999999");
-	DispatchKeyValue(nuke, "targetname", "sandbox_nuke_bomb");
-	DispatchKeyValueVector(nuke, "origin", endPos);
-	DispatchSpawn(nuke);
+	// Hide the invisible collision barrel while keeping full solid VPhysics + shootability + PhysGun grab!
+	SetEntityRenderMode(physHull, RENDER_NONE);
 
-	// Register with TF2Sandbox so the owner can haul it with the Physics Gun!
+	// Register hull with TF2Sandbox so the owner can lift & throw it with the Physics Gun!
 	if (GetFeatureStatus(FeatureType_Native, "Build_RegisterEntityOwner") == FeatureStatus_Available)
 	{
-		Build_RegisterEntityOwner(nuke, client, false, true);
+		Build_RegisterEntityOwner(physHull, client, false, true);
 	}
 
-	// Set DAMAGE_YES AFTER Build_RegisterEntityOwner so Sandbox cannot disable damage on the nuke!
-	SetEntProp(nuke, Prop_Data, "m_takedamage", 2);
-	SetEntProp(nuke, Prop_Data, "m_iHealth", 999999);
+	// Force DAMAGE_YES after Build_RegisterEntityOwner so bullets/rockets/melee always hit!
+	SetEntProp(physHull, Prop_Data, "m_takedamage", 2);
+	SetEntProp(physHull, Prop_Data, "m_iHealth", 999999);
+
+	// 2. Spawn the visible giant atomic bomb prop parented to the solid VPhysics hull!
+	int visual = CreateEntityByName("prop_dynamic_override");
+	if (visual != -1)
+	{
+		char mdl[PLATFORM_MAX_PATH];
+		g_cvNukeModel.GetString(mdl, sizeof(mdl));
+		if (mdl[0] == '\0')
+			strcopy(mdl, sizeof(mdl), DEFAULT_NUKE_MODEL);
+		PrecacheModel(mdl, true);
+
+		DispatchKeyValue(visual, "model", mdl);
+		DispatchKeyValue(visual, "solid", "0");
+		DispatchKeyValue(visual, "targetname", "sandbox_nuke_visual");
+		DispatchKeyValueVector(visual, "origin", endPos);
+		DispatchSpawn(visual);
+
+		SetVariantString("!activator");
+		AcceptEntityInput(visual, "SetParent", physHull);
+		Dim_TagEntityToClient(visual, client);
+	}
 
 	int dim = LibraryExists("dimensions") ? Dim_GetClientDimension(client) : 1;
-	Dim_TagEntityToClient(nuke, client);
+	Dim_TagEntityToClient(physHull, client);
 
-	SDKHook(nuke, SDKHook_TraceAttack, Hook_NukeTraceAttack);
-	SDKHook(nuke, SDKHook_OnTakeDamage, Hook_NukeTakeDamage);
+	SDKHook(physHull, SDKHook_TraceAttack, Hook_NukeTraceAttack);
+	SDKHook(physHull, SDKHook_OnTakeDamage, Hook_NukeTakeDamage);
 
 	g_Nukes[slot].active = true;
-	g_Nukes[slot].entRef = EntIndexToEntRef(nuke);
+	g_Nukes[slot].physRef = EntIndexToEntRef(physHull);
+	g_Nukes[slot].visualRef = (visual != -1) ? EntIndexToEntRef(visual) : INVALID_ENT_REFERENCE;
 	g_Nukes[slot].ownerUserId = GetClientUserId(client);
 	g_Nukes[slot].dim = dim;
 	g_Nukes[slot].hp = g_cvNukeHP.FloatValue;
@@ -345,7 +443,7 @@ public Action Command_SpawnNuke(int client, int args)
 	if (!isAdmin)
 		g_fNextNukeTime[client] = now + g_cvCooldown.FloatValue;
 
-	PrintToChatDim(dim, "%s \x03%N\x01 dropped a \x07FF5500Nuclear Bomb\x01! Press \x07FFD700E (+use)\x01 near it to arm, or shoot it to blow it up!", NUKE_TAG, client);
+	PrintToChatDim(dim, "%s \x03%N\x01 dropped a \x07FF5500Nuclear Bomb\x01! Lift it with the PhysGun, press \x07FFD700E\x01 near it to arm, or shoot it to blow it up!", NUKE_TAG, client);
 	return Plugin_Handled;
 }
 
@@ -355,7 +453,7 @@ public bool TraceFilter_IgnorePlayer(int entity, int contentsMask, int client)
 }
 
 // =========================================================================
-// +use Arming & Unstable Gunshot Trigger
+// E / +use Arming & Unstable Gunshot Trigger
 // =========================================================================
 
 public Action Command_ArmNuke(int client, int args)
@@ -374,7 +472,6 @@ public Action Listener_VoiceMenu(int client, const char[] command, int argc)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client) || argc < 2)
 		return Plugin_Continue;
 
-	// In TF2, the E key sends "voicemenu 0 0" (MEDIC!) by default
 	char arg1[4], arg2[4];
 	GetCmdArg(1, arg1, sizeof(arg1));
 	GetCmdArg(2, arg2, sizeof(arg2));
@@ -397,7 +494,6 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	if (!IsPlayerAlive(client))
 		return Plugin_Continue;
 
-	// Rising edge of +use (if player has +use bound)
 	if ((buttons & IN_USE) && !(prev & IN_USE))
 	{
 		TryArmNearbyNuke(client);
@@ -416,7 +512,7 @@ bool TryArmNearbyNuke(int client)
 		if (!g_Nukes[i].active || g_Nukes[i].armed)
 			continue;
 
-		int ent = EntRefToEntIndex(g_Nukes[i].entRef);
+		int ent = EntRefToEntIndex(g_Nukes[i].physRef);
 		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
 		{
 			ClearNukeSlot(i);
@@ -427,7 +523,7 @@ bool TryArmNearbyNuke(int client)
 			continue;
 
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", nPos);
-		if (GetVectorDistance(pPos, nPos) <= 155.0)
+		if (GetVectorDistance(pPos, nPos) <= 165.0)
 		{
 			ArmNuke(i, client);
 			return true;
@@ -436,35 +532,34 @@ bool TryArmNearbyNuke(int client)
 	return false;
 }
 
-public Action Hook_NukeTraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &ammotype, int hitbox, int hitgroup)
-{
-	int slot = FindNukeSlotByEnt(victim);
-	if (slot == -1)
-		return Plugin_Continue;
-
-	// Ensure DAMAGE_YES is always active so OnTakeDamage fires for bullets, melee, and explosives
-	if (GetEntProp(victim, Prop_Data, "m_takedamage") != 2)
-		SetEntProp(victim, Prop_Data, "m_takedamage", 2);
-
-	return Plugin_Continue;
-}
-
 void ArmNuke(int slot, int client)
 {
 	g_Nukes[slot].armed = true;
 	g_Nukes[slot].countdown = 10;
 	g_Nukes[slot].armingClientUserId = GetClientUserId(client);
 
-	int ent = EntRefToEntIndex(g_Nukes[slot].entRef);
-	if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
+	int vis = EntRefToEntIndex(g_Nukes[slot].visualRef);
+	if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
 	{
-		SetEntityRenderMode(ent, RENDER_TRANSCOLOR);
-		SetEntityRenderColor(ent, 255, 70, 40, 255);
+		SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(vis, 255, 70, 40, 255);
 	}
 
-	EmitSoundToDim(g_Nukes[slot].dim, SOUND_ALARM, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.9, 100);
+	EmitSoundToDim(g_Nukes[slot].dim, SOUND_ALARM, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.95, 100);
 	PrintToChatDim(g_Nukes[slot].dim, "%s \x03%N\x01 \x07FF2222ARMED THE NUKE!\x01 Detonation in \x07FFD70010 seconds\x01!", NUKE_TAG, client);
 	ShowNukeAnnotation(slot, "NUKE ARMED — 10s!");
+}
+
+public Action Hook_NukeTraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &ammotype, int hitbox, int hitgroup)
+{
+	int slot = FindNukeSlotByEnt(victim);
+	if (slot == -1)
+		return Plugin_Continue;
+
+	if (GetEntProp(victim, Prop_Data, "m_takedamage") != 2)
+		SetEntProp(victim, Prop_Data, "m_takedamage", 2);
+
+	return Plugin_Continue;
 }
 
 public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
@@ -473,7 +568,6 @@ public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, flo
 	if (slot == -1)
 		return Plugin_Continue;
 
-	// Ignore cross-dimension damage or non-player crush damage
 	if (attacker <= 0 || attacker > MaxClients || !IsClientInGame(attacker))
 	{
 		damage = 0.0;
@@ -486,22 +580,22 @@ public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, flo
 		return Plugin_Handled;
 	}
 
-	float nPos[3];
-	GetEntPropVector(victim, Prop_Send, "m_vecOrigin", nPos);
-
 	float sparkDir[3] = { 0.0, 0.0, 1.0 };
-	TE_SetupSparks(damagePosition, sparkDir, 6, 2);
+	TE_SetupSparks(damagePosition, sparkDir, 8, 2);
 	TE_SendToDim(g_Nukes[slot].dim);
-	EmitSoundToDim(g_Nukes[slot].dim, SOUND_RICOCHET, victim, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.85, GetRandomInt(95, 115));
+	EmitSoundToDim(g_Nukes[slot].dim, SOUND_RICOCHET, victim, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.9, GetRandomInt(95, 115));
 
-	// Already armed — shooting it speeds up instability!
 	g_Nukes[slot].hp -= damage;
 
 	if (!g_Nukes[slot].warnedUnstable && g_Nukes[slot].hp <= (g_cvNukeHP.FloatValue * 0.5) && g_Nukes[slot].hp > 0.0)
 	{
 		g_Nukes[slot].warnedUnstable = true;
-		SetEntityRenderMode(victim, RENDER_TRANSCOLOR);
-		SetEntityRenderColor(victim, 255, 150, 40, 255);
+		int vis = EntRefToEntIndex(g_Nukes[slot].visualRef);
+		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+		{
+			SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(vis, 255, 140, 30, 255);
+		}
 		PrintToChatDim(g_Nukes[slot].dim, "%s \x07FFAA00WARNING:\x01 The nuke is unstable! Keep shooting and it WILL detonate!", NUKE_TAG);
 		ShowNukeAnnotation(slot, "UNSTABLE NUKE!");
 	}
@@ -512,20 +606,34 @@ public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, flo
 		DetonateNuke(slot, attacker);
 	}
 
-	// Keep engine from destroying the prop prematurely before our detonation runs
 	damage = 0.0;
 	return Plugin_Handled;
 }
 
-public Action Timer_NukeCountdownTick(Handle timer)
+public Action Timer_NukeTick(Handle timer)
 {
+	float now = GetGameTime();
+
+	// 1. Refresh persistent nuclear fallout haze & embers for 20s after detonation (survives respawns!)
+	if (now < g_fFalloutUntil)
+	{
+		SendDimFade(g_iFalloutDim, 600, 1500, 0x0001, 175, 72, 20, 82);
+		// Occasional smoke puff at ground zero
+		float puffPos[3];
+		puffPos[0] = g_fFalloutOrigin[0] + GetRandomFloat(-180.0, 180.0);
+		puffPos[1] = g_fFalloutOrigin[1] + GetRandomFloat(-180.0, 180.0);
+		puffPos[2] = g_fFalloutOrigin[2] + 20.0;
+		SpawnTempParticle(puffPos, "fluidSmokeExpl_ring_mvm", 3.5);
+	}
+
+	// 2. Tick armed nuke countdowns
 	for (int i = 0; i < MAX_ACTIVE_NUKES; i++)
 	{
 		if (!g_Nukes[i].active)
 			continue;
 
-		int ent = EntRefToEntIndex(g_Nukes[i].entRef);
-		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+		int phys = EntRefToEntIndex(g_Nukes[i].physRef);
+		if (phys == INVALID_ENT_REFERENCE || !IsValidEntity(phys))
 		{
 			ClearNukeSlot(i);
 			continue;
@@ -544,70 +652,108 @@ public Action Timer_NukeCountdownTick(Handle timer)
 			continue;
 		}
 
-		// Flash red/yellow & ramp beep pitch
-		if (g_Nukes[i].countdown % 2 == 0)
-			SetEntityRenderColor(ent, 255, 40, 20, 255);
-		else
-			SetEntityRenderColor(ent, 255, 220, 40, 255);
+		int vis = EntRefToEntIndex(g_Nukes[i].visualRef);
+		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+		{
+			if (g_Nukes[i].countdown % 2 == 0)
+				SetEntityRenderColor(vis, 255, 35, 15, 255);
+			else
+				SetEntityRenderColor(vis, 255, 225, 45, 255);
+		}
 
 		int pitch = 100 + ((10 - g_Nukes[i].countdown) * 10);
-		EmitSoundToDim(g_Nukes[i].dim, SOUND_BEEP, ent, SNDCHAN_AUTO, SNDLEVEL_TRAFFIC, 1.0, pitch);
+		EmitSoundToDim(g_Nukes[i].dim, SOUND_BEEP, phys, SNDCHAN_AUTO, SNDLEVEL_TRAFFIC, 1.0, pitch);
 
 		char msg[48];
 		FormatEx(msg, sizeof(msg), "NUKE ARMED — %ds!", g_Nukes[i].countdown);
 		ShowNukeAnnotation(i, msg);
 
 		if (g_Nukes[i].countdown <= 5)
-		{
 			PrintCenterTextDim(g_Nukes[i].dim, "NUKE DETONATION IN %d...", g_Nukes[i].countdown);
-		}
 	}
 
 	return Plugin_Continue;
 }
 
 // =========================================================================
-// Full G-Bombs Detonation Sequence (Flash, Mushroom Cloud, Shockwave, Fallout)
+// Full G-Bombs Detonation Sequence
 // =========================================================================
 
 void DetonateNuke(int slot, int detonator)
 {
-	int ent = EntRefToEntIndex(g_Nukes[slot].entRef);
-	if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+	int phys = EntRefToEntIndex(g_Nukes[slot].physRef);
+	if (phys == INVALID_ENT_REFERENCE || !IsValidEntity(phys))
 	{
 		ClearNukeSlot(slot);
 		return;
 	}
 
 	float pos[3];
-	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
+	GetEntPropVector(phys, Prop_Send, "m_vecOrigin", pos);
 	int dim = g_Nukes[slot].dim;
 	int detUid = (detonator > 0 && detonator <= MaxClients && IsClientInGame(detonator)) ? GetClientUserId(detonator) : 0;
 
-	// Remove bomb prop immediately
+	// Remove bomb immediately
 	ClearNukeSlot(slot);
 
-	// 1. Blinding White Nuclear Flash
-	SendDimFade(dim, 2600, 900, 0x0001, 255, 250, 235, 255);
+	// Arm 20s persistent nuclear fallout state (starts after initial flash)
+	g_iFalloutDim = dim;
+	g_fFalloutOrigin = pos;
+	g_fFalloutUntil = GetGameTime() + 22.0;
 
-	// 2. Massive Earthquake
-	TriggerNukeShake(pos, 16.0, 45.0, 6.5, 6500.0);
+	// 1. Blinding White Nuclear Flash (0.45s dramatic lead-in BEFORE shockwave kills you!)
+	SendDimFade(dim, 1800, 700, 0x0001, 255, 250, 230, 255);
 
-	// 3. Thunderous Explosion Audio
-	EmitSoundToDim(dim, SOUND_EXPLODE_1, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 85);
-	EmitSoundToDim(dim, SOUND_EXPLODE_2, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 95);
+	// 2. Massive Stacked Earthquake
+	TriggerNukeShake(pos, 25.0, 50.0, 7.0, 8000.0);
 
-	// 4. Ground Zero Fireball + Expanding Ring
-	SpawnTempParticle(pos, "mvm_hatch_destroy", 8.0);
-	SpawnTempParticle(pos, "fluidSmokeExpl_ring_mvm", 8.0);
-	SpawnTempParticle(pos, "ExplosionCore_MidAir", 5.0);
-	SendDimRing(dim, pos, 40.0, 2600.0, 255, 190, 80, 1.4, 24.0);
+	// 3. Layered Nuclear Boom Audio
+	EmitSoundToDim(dim, SOUND_EXPLODE_1, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 80);
+	EmitSoundToDim(dim, SOUND_EXPLODE_2, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 90);
+	EmitSoundToDim(dim, SOUND_EXPLODE_3, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 75);
 
-	// 5. Staged Rising Mushroom Cloud + Expanding Kill Shockwaves + Scorched Fallout
-	ScheduleNukeStage(0.15, pos, dim, detUid, 1);
-	ScheduleNukeStage(0.55, pos, dim, detUid, 2);
-	ScheduleNukeStage(1.05, pos, dim, detUid, 3);
-	ScheduleNukeStage(2.60, pos, dim, detUid, 4);
+	// 4. Ground Zero Fireball + Expanding Shockwave Rings
+	SpawnTempParticle(pos, "mvm_hatch_destroy", 10.0);
+	SpawnTempParticle(pos, "fluidSmokeExpl_ring_mvm", 10.0);
+	SpawnTempParticle(pos, "ExplosionCore_MidAir", 7.0);
+	SendDimRing(dim, pos, 50.0, 3200.0, 255, 210, 90, 1.2, 32.0);
+	SendDimRing(dim, pos, 20.0, 1800.0, 255, 110, 20, 1.6, 22.0);
+
+	// Spawn scorching crater fires around ground zero for 20s!
+	SpawnCraterFires(pos, 20.0);
+
+	// 5. Staged Rising Mushroom Cloud + Delayed Expanding Shockwave (so you SEE & FEEL the blast!)
+	ScheduleNukeStage(0.45, pos, dim, detUid, 1);
+	ScheduleNukeStage(0.95, pos, dim, detUid, 2);
+	ScheduleNukeStage(1.50, pos, dim, detUid, 3);
+	ScheduleNukeStage(2.40, pos, dim, detUid, 4);
+}
+
+void SpawnCraterFires(const float origin[3], float life)
+{
+	for (int i = 0; i < 6; i++)
+	{
+		float angle = (float(i) / 6.0) * 6.283185;
+		float fPos[3];
+		fPos[0] = origin[0] + Cosine(angle) * GetRandomFloat(70.0, 220.0);
+		fPos[1] = origin[1] + Sine(angle) * GetRandomFloat(70.0, 220.0);
+		fPos[2] = origin[2] + 8.0;
+
+		int fire = CreateEntityByName("env_fire");
+		if (fire != -1)
+		{
+			DispatchKeyValueVector(fire, "origin", fPos);
+			DispatchKeyValue(fire, "firesize", "140");
+			DispatchKeyValue(fire, "fireattack", "1");
+			DispatchKeyValue(fire, "firetype", "0");
+			DispatchKeyValue(fire, "damagescale", "0.5");
+			DispatchKeyValue(fire, "spawnflags", "13"); // infinite + start on + smoke
+			DispatchSpawn(fire);
+			ActivateEntity(fire);
+			AcceptEntityInput(fire, "StartFire");
+			CreateTimer(life, Timer_KillEntRef, EntIndexToEntRef(fire), TIMER_FLAG_NO_MAPCHANGE);
+		}
+	}
 }
 
 void ScheduleNukeStage(float delay, const float pos[3], int dim, int detUid, int stage)
@@ -638,41 +784,40 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 
 	if (stage == 1)
 	{
-		// Rising stem + inner vaporization shockwave (1200 HU)
+		// Rising stem + inner shockwave (1600 HU)
 		float stemPos[3];
 		stemPos = pos;
-		stemPos[2] += 180.0;
-		SpawnTempParticle(stemPos, "ExplosionCore_MidAir", 6.0);
-		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 6.0);
-		SendDimRing(dim, pos, 200.0, 3200.0, 255, 110, 25, 1.2, 18.0);
-		ApplyNukeShockwave(pos, dim, attacker, 1400.0);
+		stemPos[2] += 200.0;
+		SpawnTempParticle(stemPos, "ExplosionCore_MidAir", 8.0);
+		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 8.0);
+		SendDimRing(dim, pos, 250.0, 3800.0, 255, 100, 20, 1.3, 28.0);
+		ApplyNukeShockwave(pos, dim, attacker, 1600.0);
 	}
 	else if (stage == 2)
 	{
-		// Mid-stem + mushroom cap bloom + wide shockwave (2800 HU)
+		// Mushroom cap bloom + mid shockwave (3400 HU)
 		float capPos[3];
 		capPos = pos;
-		capPos[2] += 420.0;
-		SpawnTempParticle(capPos, "mvm_hatch_destroy", 8.0);
-		SpawnTempParticle(capPos, "fluidSmokeExpl_ring_mvm", 8.0);
-		SendDimRing(dim, capPos, 80.0, 1400.0, 255, 160, 50, 1.6, 28.0);
-		ApplyNukeShockwave(pos, dim, attacker, 3000.0);
+		capPos[2] += 460.0;
+		SpawnTempParticle(capPos, "mvm_hatch_destroy", 10.0);
+		SpawnTempParticle(capPos, "fluidSmokeExpl_ring_mvm", 10.0);
+		SendDimRing(dim, capPos, 100.0, 1800.0, 255, 165, 50, 1.8, 34.0);
+		ApplyNukeShockwave(pos, dim, attacker, 3400.0);
 	}
 	else if (stage == 3)
 	{
-		// High mushroom cap crown + map-wide kill wave
+		// High mushroom cap crown + map-wide blast wave
 		float crownPos[3];
 		crownPos = pos;
-		crownPos[2] += 650.0;
-		SpawnTempParticle(crownPos, "ExplosionCore_MidAir", 7.0);
-		SpawnTempParticle(crownPos, "fluidSmokeExpl_ring_mvm", 8.0);
-		ApplyNukeShockwave(pos, dim, attacker, 16000.0);
+		crownPos[2] += 700.0;
+		SpawnTempParticle(crownPos, "ExplosionCore_MidAir", 9.0);
+		SpawnTempParticle(crownPos, "fluidSmokeExpl_ring_mvm", 10.0);
+		ApplyNukeShockwave(pos, dim, attacker, 18000.0);
 	}
 	else if (stage == 4)
 	{
-		// Scorched orange nuclear fallout haze (fades cleanly after ~8s)
-		SendDimFade(dim, 4000, 4500, 0x0001, 175, 70, 18, 70);
-		PrintToChatDim(dim, "%s The area has been \x07FF5500scorched\x01 by nuclear fallout!", NUKE_TAG);
+		EmitSoundToDim(dim, SOUND_WIND, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 0.85, 80);
+		PrintToChatDim(dim, "%s The area is blanketed in \x07FF5500scorched nuclear fallout\x01 (20s)!", NUKE_TAG);
 	}
 
 	return Plugin_Stop;
@@ -682,7 +827,7 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 {
 	float pPos[3], push[3];
 
-	// 1. Vaporize / launch all living players in this dimension within radius
+	// 1. Blast & yeet burning ragdolls of all living players in this dimension within radius
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || !IsPlayerAlive(i))
@@ -696,22 +841,28 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			continue;
 
 		MakeVectorFromPoints(origin, pPos, push);
+		push[2] = 0.0;
 		if (GetVectorLength(push) < 1.0)
 		{
-			push[0] = 1.0; push[1] = 0.0; push[2] = 0.5;
+			push[0] = 1.0; push[1] = 0.0;
 		}
 		NormalizeVector(push, push);
-		ScaleVector(push, 1600.0);
-		push[2] = 650.0;
-		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
+		ScaleVector(push, 2200.0);
+		push[2] = 950.0;
 
-		// Ignite & kill (bypassing normal HP so everyone gets wiped in the blast)
+		// Queue massive burning ragdoll launch on death!
+		g_bPendingNukeRagdoll[i] = true;
+		g_fPendingNukePush[i] = push;
+
+		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 		TF2_IgnitePlayer(i, (attacker > 0 && IsClientInGame(attacker)) ? attacker : i);
+
 		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0)
 			SetEntProp(i, Prop_Data, "m_takedamage", 2);
 
 		int dmgAttacker = (attacker > 0 && IsClientInGame(attacker)) ? attacker : 0;
-		SDKHooks_TakeDamage(i, dmgAttacker, dmgAttacker, 99999.0, DMG_BLAST | DMG_BURN | DMG_ALWAYSGIB);
+		// No DMG_ALWAYSGIB so the player becomes a screaming, burning ragdoll flying across the map!
+		SDKHooks_TakeDamage(i, dmgAttacker, dmgAttacker, 99999.0, DMG_BURN | DMG_CLUB);
 	}
 
 	// 2. Violently fling physics props & vehicles in this dimension
@@ -732,18 +883,18 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 
 			GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pPos);
 			float dist = GetVectorDistance(origin, pPos);
-			if (dist > radius || dist > 3200.0)
+			if (dist > radius || dist > 3500.0)
 				continue;
 
 			MakeVectorFromPoints(origin, pPos, push);
 			if (GetVectorLength(push) < 1.0)
 				continue;
 			NormalizeVector(push, push);
-			float strength = 1400.0 * (1.0 - (dist / 3600.0));
-			if (strength < 300.0)
-				strength = 300.0;
+			float strength = 1800.0 * (1.0 - (dist / 4000.0));
+			if (strength < 400.0)
+				strength = 400.0;
 			ScaleVector(push, strength);
-			push[2] += 420.0;
+			push[2] += 550.0;
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
 		}
 	}
@@ -788,7 +939,7 @@ void TriggerNukeShake(const float pos[3], float amplitude, float freq, float dur
 	FloatToString(freq, buf, sizeof(buf));      DispatchKeyValue(shake, "frequency", buf);
 	FloatToString(duration, buf, sizeof(buf));  DispatchKeyValue(shake, "duration", buf);
 	FloatToString(radius, buf, sizeof(buf));    DispatchKeyValue(shake, "radius", buf);
-	DispatchKeyValue(shake, "spawnflags", "1"); // SF_SHAKE_EVERYONE
+	DispatchKeyValue(shake, "spawnflags", "1");
 	DispatchSpawn(shake);
 	AcceptEntityInput(shake, "StartShake");
 	CreateTimer(duration + 0.5, Timer_KillEntRef, EntIndexToEntRef(shake), TIMER_FLAG_NO_MAPCHANGE);
@@ -796,7 +947,7 @@ void TriggerNukeShake(const float pos[3], float amplitude, float freq, float dur
 
 void ShowNukeAnnotation(int slot, const char[] text)
 {
-	int ent = EntRefToEntIndex(g_Nukes[slot].entRef);
+	int ent = EntRefToEntIndex(g_Nukes[slot].physRef);
 	if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
 		return;
 
@@ -811,7 +962,7 @@ void ShowNukeAnnotation(int slot, const char[] text)
 
 	float pos[3];
 	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
-	pos[2] += 48.0;
+	pos[2] += 54.0;
 
 	Event ev = CreateEvent("show_annotation");
 	if (ev != null)
@@ -844,25 +995,29 @@ void HideNukeAnnotation(int slot)
 	}
 }
 
+void SendClientFade(int client, int duration, int hold, int flags, int r, int g, int b, int a)
+{
+	Handle msg = StartMessageOne("Fade", client);
+	if (msg != null)
+	{
+		BfWriteShort(msg, duration);
+		BfWriteShort(msg, hold);
+		BfWriteShort(msg, flags);
+		BfWriteByte(msg, r);
+		BfWriteByte(msg, g);
+		BfWriteByte(msg, b);
+		BfWriteByte(msg, a);
+		EndMessage();
+	}
+}
+
 void SendDimFade(int dim, int duration, int hold, int flags, int r, int g, int b, int a)
 {
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || IsFakeClient(i) || !IsClientInDimension(i, dim))
 			continue;
-
-		Handle msg = StartMessageOne("Fade", i);
-		if (msg != null)
-		{
-			BfWriteShort(msg, duration);
-			BfWriteShort(msg, hold);
-			BfWriteShort(msg, flags);
-			BfWriteByte(msg, r);
-			BfWriteByte(msg, g);
-			BfWriteByte(msg, b);
-			BfWriteByte(msg, a);
-			EndMessage();
-		}
+		SendClientFade(i, duration, hold, flags, r, g, b, a);
 	}
 }
 
@@ -872,7 +1027,7 @@ void SendDimRing(int dim, const float pos[3], float startR, float endR, int r, i
 		return;
 
 	int color[4];
-	color[0] = r; color[1] = g; color[2] = b; color[3] = 230;
+	color[0] = r; color[1] = g; color[2] = b; color[3] = 235;
 	TE_SetupBeamRingPoint(pos, startR, endR, g_iBeamSprite, g_iHaloSprite, 0, 15, life, width, 0.0, color, 10, 0);
 	TE_SendToDim(dim);
 }
