@@ -192,6 +192,14 @@ jobs:
             printf 'put "addons/sourcemod/configs/gamemodes.cfg" "tf/addons/sourcemod/configs/gamemodes.cfg"\n' >> /tmp/sftp_batch
           fi
 
+          if [ -f "addons/sourcemod/configs/admins.cfg" ]; then
+            printf 'put "addons/sourcemod/configs/admins.cfg" "tf/addons/sourcemod/configs/admins.cfg"\n' >> /tmp/sftp_batch
+          fi
+
+          if [ -f "addons/sourcemod/configs/admin_groups.cfg" ]; then
+            printf 'put "addons/sourcemod/configs/admin_groups.cfg" "tf/addons/sourcemod/configs/admin_groups.cfg"\n' >> /tmp/sftp_batch
+          fi
+
           for f in cfg/gamemodes/*.cfg; do
             [ -f "$f" ] || continue
             printf 'put "%s" "tf/cfg/gamemodes/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch

@@ -76,6 +76,11 @@ Cookie g_hCookieSpeedo;
 bool g_bSpeedoEnabled[MAXPLAYERS + 1];
 Handle g_hSpeedoHud = null;
 
+// First-time player Welcome Pop-Up
+Cookie g_hCookieWelcomed;
+bool g_bWelcomed[MAXPLAYERS + 1];
+bool g_bWelcomeScheduled[MAXPLAYERS + 1];
+
 // Teleport Request (!tpa)
 int g_iTpaRequesterUserId[MAXPLAYERS + 1];
 float g_fTpaExpiresAt[MAXPLAYERS + 1];
@@ -205,6 +210,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_voterandomizer", Command_VoteRandomizer, "Vote to toggle Randomizer on or off");
 	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
+	RegConsoleCmd("sm_welcome", Command_Welcome, "Open the New Player Quick-Start Welcome menu");
 	RegConsoleCmd("sm_pitch", Command_VoicePitch, "Set your character voice pitch (25-255, 100 = normal): sm_pitch [value|reset]");
 	RegConsoleCmd("sm_voicepitch", Command_VoicePitch, "Set your character voice pitch (25-255, 100 = normal): sm_voicepitch [value|reset]");
 	AddCommandListener(CommandListener_Help, "sm_help");
@@ -244,6 +250,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_event", Command_MiniEvent, ADMFLAG_GENERIC, "Start or stop a 60s mini-event: sm_event <lowgrav|hotpotato|classswap|stop>");
 
 	g_hCookieSpeedo = RegClientCookie("sm_core_speedo", "Toggle ServerCore speedometer HUD", CookieAccess_Protected);
+	g_hCookieWelcomed = RegClientCookie("sm_core_welcomed", "Tracks whether a player has seen the first-time welcome pop-up", CookieAccess_Protected);
 	g_hSpeedoHud = CreateHudSynchronizer();
 	g_cvGravity = FindConVar("sv_gravity");
 
@@ -648,6 +655,8 @@ public void OnClientPutInServer(int client)
 	g_fProjSize[client] = 1.0;
 	g_fFireSpeed[client] = 1.0;
 	g_bSpeedoEnabled[client] = false;
+	g_bWelcomed[client] = false;
+	g_bWelcomeScheduled[client] = false;
 	g_iTpaRequesterUserId[client] = 0;
 	g_fTpaExpiresAt[client] = 0.0;
 	g_fLastTpaRequest[client] = -999.0;
@@ -675,11 +684,11 @@ public void OnClientDisconnect(int client)
 	g_fProjSize[client] = 1.0;
 	g_fFireSpeed[client] = 1.0;
 	g_bSpeedoEnabled[client] = false;
+	g_bWelcomed[client] = false;
+	g_bWelcomeScheduled[client] = false;
 	g_iTpaRequesterUserId[client] = 0;
 	g_fTpaExpiresAt[client] = 0.0;
 	g_fLastTpaRequest[client] = -999.0;
-	if (AreClientCookiesCached(client))
-		OnClientCookiesCached(client);
 
 	RequestFrame(Frame_EvaluateLowPop);
 }
@@ -771,6 +780,12 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 		EnforceX10ConVar();
 		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
 			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
+
+		if (!IsFakeClient(client) && AreClientCookiesCached(client) && !g_bWelcomed[client] && !g_bWelcomeScheduled[client])
+		{
+			g_bWelcomeScheduled[client] = true;
+			CreateTimer(5.0, Timer_ShowFirstTimeWelcome, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+		}
 	}
 }
 
@@ -792,6 +807,12 @@ public void Event_PostInventoryApplication(Event event, const char[] name, bool 
 		EnforceX10ConVar();
 		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
 			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
+
+		if (!IsFakeClient(client) && AreClientCookiesCached(client) && !g_bWelcomed[client] && !g_bWelcomeScheduled[client])
+		{
+			g_bWelcomeScheduled[client] = true;
+			CreateTimer(5.0, Timer_ShowFirstTimeWelcome, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+		}
 	}
 }
 
@@ -2353,6 +2374,7 @@ enum struct HelpCmdEntry
 static HelpCmdEntry g_HelpCommands[] =
 {
 	// Regular Player Commands (one command per line; true aliases grouped)
+	{ "regular", "!welcome",             "Open the New Player Quick-Start Welcome guide.",                "!welcome",                  "!welcome",                "sm_welcome" },
 	{ "regular", "!style / !colors",     "Open your Name, Chat, Tag, Trail & Footprint style menu.",      "!style",                    "!style",                  "sm_style" },
 	{ "regular", "!trail / !trails",     "Equip a colored player trail behind your feet.",                "!trail",                    "!trail",                  "sm_trail" },
 	{ "regular", "!footprints",          "Equip Halloween spell footprints.",                             "!footprints",               "!footprints",             "sm_footprints" },
@@ -2360,6 +2382,10 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!model / !models",     "Swap to robot, giant, boss, or alternate class models.",        "!models",                   "!models",                 "sm_models" },
 	{ "regular", "!hats / !givehat",     "Equip/search any TF2 hat & customize Unusuals/Paints/Spells.",  "!givehat [name] or !hats",  "!givehat backwards",      "sm_hats" },
 	{ "regular", "!weapons / !wep",      "Customize weapons (War Paints, Australium, Killstreaks).",      "!weapons",                  "!weapons",                "sm_weapons" },
+	{ "regular", "!ks / !sheen",         "Configure Professional Killstreak eye effects & weapon sheens.","!ks",                       "!ks",                     "sm_ks" },
+	{ "regular", "!ragdoll",             "Choose Yeet, Space Program, or Moon Gravity ragdoll physics.",  "!ragdoll",                  "!ragdoll",                "sm_ragdoll" },
+	{ "regular", "!vo / !sfx / !mutesfx","Open the Stock TF2 Soundboard (or !mutesfx to mute it).",       "!vo",                       "!vo",                     "sm_vo" },
+	{ "regular", "!afk [reason]",        "Toggle a floating 3D AFK sign above your head.",                "!afk [reason]",             "!afk getting snacks",     "sm_afk" },
 	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
 	{ "regular", "!tp",                  "Switch camera to Thirdperson view.",                            "!tp",                       "!tp",                     "sm_tp" },
 	{ "regular", "!fp",                  "Switch camera back to Firstperson view.",                       "!fp",                       "!fp",                     "sm_fp" },
@@ -2384,13 +2410,21 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
+	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Low-Pop / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
+	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (Sandbox / Low-Pop / VIP).",      "!multijump",                "!multijump",              "sm_multijump" },
+	{ "regular", "!jumppad / !clearpads","Spawn movable booster jump pads (grab with Physics Gun!).",     "!jumppad",                  "!jumppad",                "sm_jumppad" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Low-Pop <3).",         "!build",                    "!build",                  "sm_build" },
+	{ "regular", "!physgun / !toolgun",  "Equip the Sandbox Physics Gun or Tool Gun.",                    "!physgun / !toolgun",       "!physgun",                "sm_physgun" },
+	{ "regular", "!ss / !ssload",        "Open the Sandbox SaveSystem to save/load your builds.",         "!ss",                       "!ss",                     "sm_ss" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
-	{ "regular", "!dim / !dimensions",   "Switch to a parallel Sandbox dimension or private build room.", "!dim [1-4|private]",        "!dim 2",                  "sm_dim" },
-	{ "regular", "!forge / !forgepublish","Customize weapon projectiles/stats & browse community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
-	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!publish",             "Publish a saved Sandbox slot to Community Blueprints.",         "!publish <slot> [title]",   "!publish 1 Castle Fort",  "" },
+	{ "regular", "!teleporter / !delteleporter", "Teleport to or delete your Sandbox Teleporters.",       "!teleporter",               "!teleporter",             "sm_teleporter" },
+	{ "regular", "!dim / !dimensions",   "Switch to a parallel Sandbox dimension or private build room.", "!dim [1-4|private]",        "!dim 2",                  "sm_dim" },
+	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
+	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !clearnukes",       "!nuke",                   "sm_nuke" },
+	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
+	{ "regular", "!tips",                "Toggle Sandbox chat tip messages on or off.",                   "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Low-Pop <3).",      "!resupply",                 "!resupply",               "sm_resupply" },
 	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
@@ -2398,7 +2432,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
 	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },
 	{ "regular", "!tpaccept / !tpdeny",  "Accept or deny an incoming teleport request.",                  "!tpaccept",                 "!tpaccept",               "sm_tpaccept" },
-	{ "regular", "!resizeme",            "Open the self-resize menu (Sandbox / Low-Pop <3 / Admin).",     "!resizeme",                 "!resizeme",               "sm_resizeme" },
+	{ "regular", "!resizeme / !resizeresetme", "Resize yourself or reset size back to 1.0x.",             "!resizeme",                 "!resizeme",               "sm_resizeme" },
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop <3 / Admin).",        "!aiame",                    "!aiame",                  "sm_aiame" },
 	{ "regular", "!killeffect / !dissolve", "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.","!killeffect",               "!killeffect",             "sm_killeffect" },
 	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
@@ -2412,9 +2446,9 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "vip",     "!tag",                 "Set or clear your personal chat tag.",                          "!tag <text|clear>",         "!tag [Builder]",          "" },
 	{ "vip",     "!tagcolor / !tagmenu", "Customize your personal chat tag color and style.",             "!tagmenu",                  "!tagmenu",                "sm_tagmenu" },
 	{ "vip",     "!airstrike",           "Call in a Tactical Airstrike carpet bomb (VIP/Admin/Low-Pop).", "!airstrike",                "!airstrike",              "sm_airstrike" },
-	{ "vip",     "!projspeed",           "Scale your projectile speed (VIP: 0.1-10.0, Admin: unlimited).", "!projspeed <value|reset>", "!projspeed 5.0",          "" },
-	{ "vip",     "!projsize",            "Scale your projectile size (VIP: 0.25-10.0, Admin: unlimited).", "!projsize <value|reset>",  "!projsize 3.0",           "" },
-	{ "vip",     "!firespeed",           "Scale your fire rate (VIP: 0.1-10.0, Admin: unlimited).",        "!firespeed <value|reset>", "!firespeed 5.0",          "" },
+	{ "vip",     "!projspeed",           "Scale your projectile speed (VIP: 0.1-10.0, Admin: unlimited).", "!projspeed [target] <val|reset>", "!projspeed 5.0",   "" },
+	{ "vip",     "!projsize",            "Scale your projectile size (VIP: 0.25-10.0, Admin: unlimited).", "!projsize [target] <val|reset>",  "!projsize 3.0",    "" },
+	{ "vip",     "!firespeed",           "Scale your fire rate (VIP: 0.1-10.0, Admin: unlimited).",        "!firespeed [target] <val|reset>", "!firespeed 5.0",   "" },
 
 	// Admin Commands
 	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
@@ -2426,6 +2460,10 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!randomizer",          "Directly toggle or set Randomizer.",                            "!randomizer [0|1|toggle]",  "!randomizer 1",           "sm_randomizer" },
 	{ "admin",   "!event",               "Trigger a 60s mini-event (lowgrav, hotpotato, classswap).",     "!event <type|stop>",        "!event hotpotato",        "" },
 	{ "admin",   "!bpdelete",            "Delete a Community Blueprint by ID.",                           "!bpdelete <id>",            "!bpdelete 3",             "" },
+	{ "admin",   "!forgedelete",         "Delete a Community Weapon Forge recipe by ID.",                 "!forgedelete <id>",         "!forgedelete 2",          "" },
+	{ "admin",   "!vehicle_remove",      "Remove a player's vehicles (or !vehicle_removeall).",            "!vehicle_remove <target>",  "!vehicle_remove @all",    "" },
+	{ "admin",   "!bots / !kickbots",    "Spawn or kick test bots/puppets (!puppets).",                   "!bots <count> / !kickbots", "!bots 4",                 "" },
+	{ "admin",   "!resize / !resizereset","Resize any target player or reset their scale.",               "!resize <target> <scale>",  "!resize @me 2.0",         "" },
 	{ "admin",   "!resizemyhead",        "Open the head resize menu (0.2x - 5.0x).",                      "!resizemyhead",             "!resizemyhead",           "sm_resizemyhead" },
 	{ "admin",   "!resizemytorso",       "Open the torso resize menu (0.2x - 5.0x).",                     "!resizemytorso",            "!resizemytorso",          "sm_resizemytorso" },
 	{ "admin",   "!resizemyhands",       "Open the hands resize menu (0.2x - 5.0x).",                     "!resizemyhands",            "!resizemyhands",          "sm_resizemyhands" },
@@ -2438,17 +2476,22 @@ static HelpCmdEntry g_HelpCommands[] =
 	// Root Commands
 	{ "root",    "!setmode",             "Force switch to any gamemode (optional map).",                  "!setmode <mode> [map]",     "!setmode sandbox",        "" },
 	{ "root",    "!votemode",            "Force start a gamemode vote immediately.",                      "!votemode",                 "!votemode",               "sm_votemode" },
+	{ "root",    "!sboxtoggle",          "Force toggle Sandbox building on any map.",                     "!sboxtoggle",               "!sboxtoggle",             "sm_sboxtoggle" },
 	{ "root",    "!bossforce",           "Force trigger a Boss Fight event.",                             "!bossforce",                "!bossforce",              "sm_bossforce" },
 	{ "root",    "!bossspawn",           "Summon a TF2 boss at your crosshair.",                          "!bossspawn <hhh|monoculus|merasmus|skeleton>", "!bossspawn hhh", "" },
 	{ "root",    "!bosskill",            "Remove all spawned TF2 bosses and skeleton minions.",           "!bosskill",                 "!bosskill",               "sm_bosskill" },
 	{ "root",    "!bossphase",           "Force a Boss Director phase (1, 2, 3, or stop).",               "!bossphase <1|2|3|stop>",   "!bossphase 2",            "" },
 	{ "root",    "!bossmutant",          "Mutate active bosses (gravity, inferno, vampire, shockwave, juggernaut).", "!bossmutant <type|random|none>", "!bossmutant gravity", "" },
+	{ "root",    "!bemerasmus",          "Transform a player into playable Merasmus.",                    "!bemerasmus <target> [hp]", "!bemerasmus @me 5000",    "" },
+	{ "root",    "!forcetaunt / !utaunt","Force a taunt on a player or test unusual taunt effects.",      "!forcetaunt <target> <id>", "!forcetaunt @me 1157",    "" },
 	{ "root",    "!god",                 "Toggle god mode on self or target.",                            "!god [target] [0|1]",       "!god @me",                "sm_god" },
 	{ "root",    "!buddha",              "Toggle buddha mode on self or target.",                         "!buddha [target] [0|1]",    "!buddha @me",             "sm_buddha" },
 	{ "root",    "!aia",                 "Toggle Advanced Infinite Ammo on a target.",                    "!aia <target> <0|1>",       "!aia @me 1",              "" },
 	{ "root",    "!noclip",              "Toggle noclip on self or target.",                              "!noclip [target]",          "!noclip",                 "sm_noclip" },
 	{ "root",    "!bring / !goto",       "Teleport a player to you or teleport to them.",                 "!bring <target>",           "!bring Player",           "" },
-	{ "root",    "!discord_test",        "Send test embeds to all 3 Discord webhooks.",                   "!discord_test",             "!discord_test",           "sm_discord_test" }
+	{ "root",    "!syncfastdl",          "Trigger FastDL sync and monitor upload progress.",              "!syncfastdl",               "!syncfastdl",             "sm_syncfastdl" },
+	{ "root",    "!discord_test",        "Send test embeds to all 3 Discord webhooks.",                   "!discord_test",             "!discord_test",           "sm_discord_test" },
+	{ "root",    "!discord_status_refresh", "Force refresh the live Discord Server Status embed.",        "!discord_status_refresh",   "!discord_status_refresh", "sm_discord_status_refresh" }
 };
 
 int g_iHelpSelectedIdx[MAXPLAYERS + 1];
@@ -3120,12 +3163,103 @@ public void OnPluginEnd()
 
 public void OnClientCookiesCached(int client)
 {
-	if (IsFakeClient(client) || g_hCookieSpeedo == null)
+	if (IsFakeClient(client))
 		return;
 
 	char val[8];
-	g_hCookieSpeedo.Get(client, val, sizeof(val));
-	g_bSpeedoEnabled[client] = StrEqual(val, "1");
+	if (g_hCookieSpeedo != null)
+	{
+		g_hCookieSpeedo.Get(client, val, sizeof(val));
+		g_bSpeedoEnabled[client] = StrEqual(val, "1");
+	}
+	if (g_hCookieWelcomed != null)
+	{
+		g_hCookieWelcomed.Get(client, val, sizeof(val));
+		g_bWelcomed[client] = StrEqual(val, "1");
+	}
+}
+
+public Action Command_Welcome(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Handled;
+
+	DisplayWelcomeMenu(client);
+	return Plugin_Handled;
+}
+
+public Action Timer_ShowFirstTimeWelcome(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Stop;
+
+	if (g_bWelcomed[client])
+		return Plugin_Stop;
+
+	MarkClientWelcomed(client);
+	DisplayWelcomeMenu(client);
+	return Plugin_Stop;
+}
+
+void MarkClientWelcomed(int client)
+{
+	g_bWelcomed[client] = true;
+	g_bWelcomeScheduled[client] = true;
+	if (g_hCookieWelcomed != null && AreClientCookiesCached(client))
+	{
+		g_hCookieWelcomed.Set(client, "1");
+	}
+}
+
+void DisplayWelcomeMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_Welcome);
+	menu.SetTitle("Welcome to [AU] Monkedas Multi-Mode & Sandbox!\nQuick-start guide (type !help anytime):");
+
+	menu.AddItem("help",    "Open Full Commands & Rules Menu (!help)");
+	menu.AddItem("hats",    "Equip Any Hat & Unusuals (!hats)");
+	menu.AddItem("build",   "Open Sandbox Builder & Props (!build)");
+	menu.AddItem("forge",   "Forge Custom Weapons & Projectiles (!forge)");
+	menu.AddItem("rtv",     "Switch Gamemode or Map (!rtv)");
+	menu.AddItem("discord", "Join Our Community Discord (!discord)");
+	menu.AddItem("close",   "Got it — Close (won't show again)");
+
+	menu.ExitButton = true;
+	menu.Display(client, 45);
+}
+
+public int MenuHandler_Welcome(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	MarkClientWelcomed(client);
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "help"))
+		DisplayHelpMainMenu(client);
+	else if (StrEqual(info, "hats"))
+		FakeClientCommand(client, "sm_hats");
+	else if (StrEqual(info, "build"))
+		FakeClientCommand(client, "sm_build");
+	else if (StrEqual(info, "forge"))
+		FakeClientCommand(client, "sm_forge");
+	else if (StrEqual(info, "rtv"))
+		FakeClientCommand(client, "sm_rtv");
+	else if (StrEqual(info, "discord"))
+		FakeClientCommand(client, "sm_discord");
+	else
+		PrintToChat(client, "%s Type \x03!help\x01 anytime for all commands, or \x03!welcome\x01 to reopen this guide.", CORE_TAG);
+
+	return 0;
 }
 
 // =========================================================================
