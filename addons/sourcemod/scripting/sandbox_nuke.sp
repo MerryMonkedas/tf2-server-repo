@@ -22,8 +22,8 @@ native int Build_ReturnEntityOwner(int entity);
 #define MAX_ACTIVE_NUKES 2
 #define NUKE_ANNOT_BASE 88000
 
-// Flat-bottomed stock TF2 crate hull (guaranteed .phy, never rolls) + stock Doomsday atomic bomb visual
-#define NUKE_PHYS_HULL_MODEL "models/props_2fort/mining_crate002.mdl"
+// Proven solid TF2 physics hull (Concrete Pipe 1 stood upright at 90 deg pitch so it sits flat & never rolls!)
+#define NUKE_PHYS_HULL_MODEL "models/props_pipes/concrete_pipe001a.mdl"
 #define DEFAULT_NUKE_MODEL "models/props_td/atom_bomb.mdl"
 
 #define SOUND_ALARM "mvm/mvm_bomb_warning.wav"
@@ -394,6 +394,7 @@ public Action Command_SpawnNuke(int client, int args)
 	DispatchKeyValue(physHull, "health", "999999");
 	DispatchKeyValue(physHull, "targetname", "sandbox_nuke_hull");
 	DispatchKeyValueVector(physHull, "origin", endPos);
+	DispatchKeyValueVector(physHull, "angles", view_as<float>({90.0, 0.0, 0.0}));
 	DispatchSpawn(physHull);
 
 	// Register hull with TF2Sandbox so the owner can lift & throw it with the Physics Gun!
