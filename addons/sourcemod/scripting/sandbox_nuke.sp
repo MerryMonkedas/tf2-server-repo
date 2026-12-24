@@ -51,6 +51,7 @@ ConVar g_cvEnabled;
 ConVar g_cvPublicAllowed;
 ConVar g_cvCooldown;
 ConVar g_cvNukeModel;
+ConVar g_cvNukeScale;
 ConVar g_cvNukeHP;
 
 // State
@@ -96,6 +97,7 @@ public void OnPluginStart()
 	g_cvPublicAllowed = CreateConVar("sm_nuke_public", "1", "Allow regular players to spawn nukes in Sandbox/Low-Pop (0=VIP/Admin only, 1=everyone)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvCooldown      = CreateConVar("sm_nuke_cooldown", "90.0", "Cooldown in seconds between nuke spawns for non-admins", FCVAR_NONE, true, 5.0, true, 600.0);
 	g_cvNukeModel     = CreateConVar("sm_nuke_model", DEFAULT_NUKE_MODEL, "Visual model path for the physical nuke prop");
+	g_cvNukeScale     = CreateConVar("sm_nuke_scale", "2.8", "Visual scale multiplier for the physical nuke prop", FCVAR_NONE, true, 0.5, true, 8.0);
 	g_cvNukeHP        = CreateConVar("sm_nuke_hp", "220.0", "Damage required to prematurely detonate an unarmed nuke", FCVAR_NONE, true, 50.0, true, 5000.0);
 
 	RegConsoleCmd("sm_nuke", Command_SpawnNuke, "Spawn a heavy physical nuclear bomb (Sandbox / Low-Pop)");
@@ -417,6 +419,8 @@ public Action Command_SpawnNuke(int client, int args)
 		DispatchKeyValue(visual, "targetname", "sandbox_nuke_visual");
 		DispatchKeyValueVector(visual, "origin", endPos);
 		DispatchSpawn(visual);
+		if (HasEntProp(visual, Prop_Send, "m_flModelScale"))
+			SetEntPropFloat(visual, Prop_Send, "m_flModelScale", g_cvNukeScale.FloatValue);
 
 		SetVariantString("!activator");
 		AcceptEntityInput(visual, "SetParent", physHull);
