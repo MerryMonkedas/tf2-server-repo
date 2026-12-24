@@ -16,6 +16,8 @@
 // Optional TF2Sandbox prop-ownership natives
 native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false, bool phys = false);
 native int Build_ReturnEntityOwner(int entity);
+native void Build_AddToPropCount(int client, bool phys = false);
+native void Build_RemoveFromPropCount(int client, bool phys = false);
 
 #define PLUGIN_VERSION "1.2.0"
 #define NUKE_TAG "\x07FF5500[Nuke]\x01"
@@ -91,6 +93,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Build_RegisterEntityOwner");
 	MarkNativeAsOptional("Build_ReturnEntityOwner");
+	MarkNativeAsOptional("Build_AddToPropCount");
+	MarkNativeAsOptional("Build_RemoveFromPropCount");
 	return APLRes_Success;
 }
 
@@ -969,6 +973,11 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 	// 2. Unfreeze ALL frozen physics props & violently fling props + vehicles across the map!
 	static const char physClasses[][] = { "prop_physics", "prop_physics_override", "prop_vehicle_driveable" };
 	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
+	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
+	bool hasOwner = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+	bool hasCounts = (GetFeatureStatus(FeatureType_Native, "Build_AddToPropCount") == FeatureStatus_Available
+		&& GetFeatureStatus(FeatureType_Native, "Build_RemoveFromPropCount") == FeatureStatus_Available);
+
 	for (int c = 0; c < sizeof(physClasses); c++)
 	{
 		int ent = -1;
@@ -988,7 +997,8 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			if (dist > radius || dist > 8000.0)
 				continue;
 
-			// Unfreeze frozen Sandbox physics props so the blast rips forts apart!
+			// Unfreeze frozen Sandbox/Blueprint physics props and update Static -> Physics prop count
+			bool wasFrozen = (hasVPhys && Phys_IsPhysicsObject(ent) && !Phys_IsGravityEnabled(ent));
 			AcceptEntityInput(ent, "EnableMotion");
 			AcceptEntityInput(ent, "Wake");
 			if (hasVPhys && Phys_IsPhysicsObject(ent))
@@ -998,6 +1008,15 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 				Phys_EnableDrag(ent, true);
 				Phys_EnableMotion(ent, true);
 				Phys_Wake(ent);
+			}
+			if (wasFrozen && hasOwner && hasCounts)
+			{
+				int pOwner = Build_ReturnEntityOwner(ent);
+				if (pOwner > 0 && pOwner <= MaxClients && IsClientInGame(pOwner))
+				{
+					Build_RemoveFromPropCount(pOwner, false);
+					Build_AddToPropCount(pOwner, true);
+				}
 			}
 
 			MakeVectorFromPoints(origin, pPos, push);
@@ -1011,12 +1030,20 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 				strength = 650.0;
 			ScaleVector(push, strength);
 			push[2] += 850.0;
+
+			float spin[3];
+			spin[0] = GetRandomFloat(-360.0, 360.0);
+			spin[1] = GetRandomFloat(-360.0, 360.0);
+			spin[2] = GetRandomFloat(-360.0, 360.0);
+
+			if (hasVPhys && hasSetVel && Phys_IsPhysicsObject(ent))
+				Phys_SetVelocity(ent, push, spin, true);
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
 		}
 	}
 
 	// 3. Shatter player-built Blueprint / Static props (prop_dynamic*) into flying physics debris!
-	if (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available)
+	if (hasOwner)
 	{
 		int converted = 0;
 		static const char dynClasses[][] = { "prop_dynamic", "prop_dynamic_override" };
@@ -1079,9 +1106,32 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 					strength = 550.0;
 				ScaleVector(push, strength);
 				push[2] += 800.0;
-				TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
 
-				// Auto-clean blown-apart debris after 18s so the map doesn't stay cluttered
+				float spin[3];
+				spin[0] = GetRandomFloat(-360.0, 360.0);
+				spin[1] = GetRandomFloat(-360.0, 360.0);
+				spin[2] = GetRandomFloat(-360.0, 360.0);
+
+				if (hasVPhys && Phys_IsPhysicsObject(debris))
+				{
+					if (hasSetVel)
+						Phys_SetVelocity(debris, push, spin, true);
+					TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
+				}
+				else
+				{
+					// Model has no .phy hull — launch it with Source's native parabolic fly-gravity!
+					SetEntityMoveType(debris, MOVETYPE_FLYGRAVITY);
+					TeleportEntity(debris, NULL_VECTOR, NULL_VECTOR, push);
+				}
+
+				if (hasCounts && propOwner <= MaxClients && IsClientInGame(propOwner))
+				{
+					Build_RemoveFromPropCount(propOwner, false);
+					Build_AddToPropCount(propOwner, true);
+				}
+
+				// Auto-clean blown-apart debris after 18s
 				CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
 				converted++;
 			}
