@@ -2387,6 +2387,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Low-Pop <3).",         "!build",                    "!build",                  "sm_build" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
 	{ "regular", "!dim / !dimensions",   "Switch to a parallel Sandbox dimension or private build room.", "!dim [1-4|private]",        "!dim 2",                  "sm_dim" },
+	{ "regular", "!forge / !forgepublish","Customize weapon projectiles/stats & browse community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "regular", "!publish",             "Publish a saved Sandbox slot to Community Blueprints.",         "!publish <slot> [title]",   "!publish 1 Castle Fort",  "" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },

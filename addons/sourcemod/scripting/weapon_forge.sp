@@ -1,0 +1,1265 @@
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <sdktools>
+#include <sdkhooks>
+#include <tf2>
+#include <tf2_stocks>
+
+#undef REQUIRE_PLUGIN
+#include <server_core>
+#include <dimensions>
+#include <tf2attributes>
+#define REQUIRE_PLUGIN
+
+#define PLUGIN_VERSION "1.0.0"
+#define FORGE_TAG "\x07FF6A00[Weapon Forge]\x01"
+
+#define MAX_SLOTS 3 // 0 = Primary, 1 = Secondary, 2 = Melee
+
+enum OnHitEffect
+{
+	OnHit_None = 0,
+	OnHit_Ignite,
+	OnHit_Bleed,
+	OnHit_Jarate,
+	OnHit_MadMilk,
+	OnHit_SpeedBoost,
+	OnHit_MiniCrits
+}
+
+enum KnockbackMode
+{
+	KB_None = 0,
+	KB_Airblast,
+	KB_SkyLaunch,
+	KB_MegaYeet
+}
+
+enum struct ForgeRecipe
+{
+	bool active;
+	int projType;       // 0 = default, else TF2 override projectile type
+	float dmgMult;      // 1.0 = default
+	float fireRate;     // 1.0 = default (<1.0 faster)
+	float clipMult;     // 1.0 = default
+	float reloadMult;   // 1.0 = default (<1.0 faster)
+	float blastMult;    // 1.0 = default
+	float projSpeed;    // 1.0 = default
+	int kbMode;         // KnockbackMode
+	int lifesteal;      // 0, 10, 25, 50 HP/hit
+	int onHitEffect;    // OnHitEffect
+}
+
+// =========================================================================
+// Globals
+// =========================================================================
+
+ConVar g_cvEnabled = null;
+ConVar g_cvX10Enable = null;
+ConVar g_cvRandomizerEnable = null;
+
+Database g_hDB = null;
+bool g_bHasTF2Attrib = false;
+
+ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
+int g_iEditSlot[MAXPLAYERS + 1];
+float g_fNextPublish[MAXPLAYERS + 1];
+
+// =========================================================================
+// Plugin Info & Lifecycle
+// =========================================================================
+
+public Plugin myinfo =
+{
+	name = "Live Weapon Forge",
+	author = "Monkedas Server",
+	description = "Real-time custom weapon modifier & community recipe database (!forge)",
+	version = PLUGIN_VERSION,
+	url = ""
+};
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	MarkNativeAsOptional("Core_GetActiveMode");
+	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Dim_IsSameDimension");
+	MarkNativeAsOptional("TF2Attrib_SetByName");
+	MarkNativeAsOptional("TF2Attrib_RemoveByName");
+	MarkNativeAsOptional("TF2Attrib_ClearCache");
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	g_cvEnabled = CreateConVar("sm_forge_enabled", "1", "Enable Live Weapon Forge (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+
+	RegConsoleCmd("sm_forge", Command_Forge, "Open the Live Weapon Forge menu");
+	RegConsoleCmd("sm_weaponforge", Command_Forge, "Open the Live Weapon Forge menu");
+	RegConsoleCmd("sm_forgereset", Command_ForgeReset, "Reset your forged weapons back to stock");
+	RegConsoleCmd("sm_forgepublish", Command_ForgePublish, "Publish your active weapon recipe: !forgepublish <name>");
+	RegAdminCmd("sm_forgedelete", Command_ForgeDelete, ADMFLAG_GENERIC, "Delete a community recipe by ID: !forgedelete <id>");
+
+	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		ResetAllClientSlots(i);
+		if (IsClientInGame(i))
+		{
+			SDKHook(i, SDKHook_OnTakeDamagePost, Hook_OnTakeDamagePost);
+		}
+	}
+
+	InitDatabase();
+}
+
+public void OnAllPluginsLoaded()
+{
+	g_bHasTF2Attrib = (GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") == FeatureStatus_Available);
+
+	g_cvX10Enable = FindConVar("tf2x10_enabled");
+	if (g_cvX10Enable != null)
+		g_cvX10Enable.AddChangeHook(OnModifierCvarChanged);
+
+	g_cvRandomizerEnable = FindConVar("randomizer_enabled");
+	if (g_cvRandomizerEnable != null)
+		g_cvRandomizerEnable.AddChangeHook(OnModifierCvarChanged);
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (StrEqual(name, "tf2attributes"))
+		g_bHasTF2Attrib = true;
+}
+
+public void OnLibraryRemoved(const char[] name)
+{
+	if (StrEqual(name, "tf2attributes"))
+		g_bHasTF2Attrib = false;
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i))
+			StripAllClientForges(i);
+	}
+}
+
+public void OnClientPutInServer(int client)
+{
+	ResetAllClientSlots(client);
+	g_iEditSlot[client] = 0;
+	g_fNextPublish[client] = 0.0;
+	SDKHook(client, SDKHook_OnTakeDamagePost, Hook_OnTakeDamagePost);
+}
+
+public void OnClientDisconnect(int client)
+{
+	ResetAllClientSlots(client);
+}
+
+public void OnModifierCvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (StringToInt(newValue) != 0)
+	{
+		bool strippedAny = false;
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && HasAnyActiveForge(i))
+			{
+				StripAllClientForges(i);
+				strippedAny = true;
+			}
+		}
+		if (strippedAny)
+		{
+			PrintToChatAll("%s Auto-paused while x10 / Randomizer is active.", FORGE_TAG);
+		}
+	}
+}
+
+// =========================================================================
+// Mode & Conflict Gating
+// =========================================================================
+
+bool IsForgeAllowed(int client, bool notify)
+{
+	if (g_cvEnabled == null || !g_cvEnabled.BoolValue)
+	{
+		if (notify)
+			PrintToChat(client, "%s Weapon Forge is currently disabled.", FORGE_TAG);
+		return false;
+	}
+
+	if (!g_bHasTF2Attrib)
+	{
+		if (notify)
+			PrintToChat(client, "%s TF2Attributes is not loaded on this server.", FORGE_TAG);
+		return false;
+	}
+
+	if (g_cvX10Enable != null && g_cvX10Enable.BoolValue)
+	{
+		if (notify)
+			PrintToChat(client, "%s Weapon Forge is paused while \x03TF2x10\x01 is active.", FORGE_TAG);
+		return false;
+	}
+
+	if (g_cvRandomizerEnable != null && g_cvRandomizerEnable.BoolValue)
+	{
+		if (notify)
+			PrintToChat(client, "%s Weapon Forge is paused while \x03Randomizer\x01 is active.", FORGE_TAG);
+		return false;
+	}
+
+	if (GetFeatureStatus(FeatureType_Native, "Core_GetActiveMode") == FeatureStatus_Available)
+	{
+		char mode[32];
+		Core_GetActiveMode(mode, sizeof(mode));
+
+		if (StrEqual(mode, "deathrun", false)
+			|| StrEqual(mode, "prophunt", false)
+			|| StrEqual(mode, "vsh", false)
+			|| StrEqual(mode, "dodgeball", false)
+			|| StrEqual(mode, "jailbreak", false)
+			|| StrEqual(mode, "microtf2", false)
+			|| StrEqual(mode, "zi", false)
+			|| StrEqual(mode, "smashbros", false)
+			|| StrEqual(mode, "bowling", false)
+			|| StrEqual(mode, "surf", false))
+		{
+			if (notify)
+				PrintToChat(client, "%s Weapon Forge is disabled in \x03%s\x01 mode.", FORGE_TAG, mode);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// =========================================================================
+// Recipe Defaults & Application
+// =========================================================================
+
+void ResetRecipe(ForgeRecipe recipe)
+{
+	recipe.active = false;
+	recipe.projType = 0;
+	recipe.dmgMult = 1.0;
+	recipe.fireRate = 1.0;
+	recipe.clipMult = 1.0;
+	recipe.reloadMult = 1.0;
+	recipe.blastMult = 1.0;
+	recipe.projSpeed = 1.0;
+	recipe.kbMode = view_as<int>(KB_None);
+	recipe.lifesteal = 0;
+	recipe.onHitEffect = view_as<int>(OnHit_None);
+}
+
+void ResetAllClientSlots(int client)
+{
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		ResetRecipe(g_ClientForge[client][s]);
+	}
+}
+
+bool HasAnyActiveForge(int client)
+{
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (g_ClientForge[client][s].active)
+			return true;
+	}
+	return false;
+}
+
+int GetActiveWeaponSlot(int client)
+{
+	int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (active == -1 || !IsValidEntity(active))
+		return 0;
+
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (GetPlayerWeaponSlot(client, s) == active)
+			return s;
+	}
+	return 0;
+}
+
+void StripWeaponForgeAttributes(int weapon)
+{
+	if (!g_bHasTF2Attrib || weapon <= MaxClients || !IsValidEntity(weapon))
+		return;
+
+	TF2Attrib_RemoveByName(weapon, "override projectile type");
+	TF2Attrib_RemoveByName(weapon, "damage bonus");
+	TF2Attrib_RemoveByName(weapon, "fire rate bonus");
+	TF2Attrib_RemoveByName(weapon, "clip size bonus");
+	TF2Attrib_RemoveByName(weapon, "Reload time decreased");
+	TF2Attrib_RemoveByName(weapon, "Blast radius increased");
+	TF2Attrib_RemoveByName(weapon, "Projectile speed increased");
+	TF2Attrib_RemoveByName(weapon, "damage causes airblast pushback");
+	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
+	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
+	TF2Attrib_RemoveByName(weapon, "heal on hit for rapidfire");
+	TF2Attrib_ClearCache(weapon);
+}
+
+void StripAllClientForges(int client)
+{
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		int wep = GetPlayerWeaponSlot(client, s);
+		if (wep != -1 && IsValidEntity(wep))
+			StripWeaponForgeAttributes(wep);
+	}
+}
+
+void ApplyForgeToSlot(int client, int slot)
+{
+	if (slot < 0 || slot >= MAX_SLOTS)
+		return;
+
+	if (!IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	if (!IsForgeAllowed(client, false))
+		return;
+
+	int wep = GetPlayerWeaponSlot(client, slot);
+	if (wep == -1 || !IsValidEntity(wep))
+		return;
+
+	StripWeaponForgeAttributes(wep);
+
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+	if (!r.active)
+		return;
+
+	if (r.projType > 0)
+		TF2Attrib_SetByName(wep, "override projectile type", float(r.projType));
+
+	if (r.dmgMult != 1.0)
+		TF2Attrib_SetByName(wep, "damage bonus", r.dmgMult);
+
+	if (r.fireRate != 1.0)
+		TF2Attrib_SetByName(wep, "fire rate bonus", r.fireRate);
+
+	if (r.clipMult != 1.0)
+		TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
+
+	if (r.reloadMult != 1.0)
+		TF2Attrib_SetByName(wep, "Reload time decreased", r.reloadMult);
+
+	if (r.blastMult != 1.0)
+		TF2Attrib_SetByName(wep, "Blast radius increased", r.blastMult);
+
+	if (r.projSpeed != 1.0)
+		TF2Attrib_SetByName(wep, "Projectile speed increased", r.projSpeed);
+
+	if (r.kbMode == view_as<int>(KB_Airblast))
+		TF2Attrib_SetByName(wep, "damage causes airblast pushback", 1.0);
+	else if (r.kbMode == view_as<int>(KB_SkyLaunch))
+		TF2Attrib_SetByName(wep, "apply z velocity on damage", 450.0);
+	else if (r.kbMode == view_as<int>(KB_MegaYeet))
+		TF2Attrib_SetByName(wep, "apply look velocity on damage", 800.0);
+
+	if (r.lifesteal > 0)
+		TF2Attrib_SetByName(wep, "heal on hit for rapidfire", float(r.lifesteal));
+
+	TF2Attrib_ClearCache(wep);
+}
+
+public void Event_PostInventory(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (!HasAnyActiveForge(client))
+		return;
+
+	if (!IsForgeAllowed(client, false))
+		return;
+
+	RequestFrame(Frame_ReapplyForges, GetClientUserId(client));
+}
+
+public void Frame_ReapplyForges(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	if (!IsForgeAllowed(client, false))
+		return;
+
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (g_ClientForge[client][s].active)
+			ApplyForgeToSlot(client, s);
+	}
+}
+
+// =========================================================================
+// On-Hit Effects Hook
+// =========================================================================
+
+public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[3], const float damagePosition[3])
+{
+	if (attacker <= 0 || attacker > MaxClients || victim <= 0 || victim > MaxClients || attacker == victim)
+		return;
+
+	if (!IsClientInGame(attacker) || !IsClientInGame(victim) || !IsPlayerAlive(victim))
+		return;
+
+	if (damage <= 0.0 || !IsForgeAllowed(attacker, false))
+		return;
+
+	if (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available)
+	{
+		if (!Dim_IsSameDimension(attacker, victim))
+			return;
+	}
+
+	int slot = -1;
+	if (weapon > MaxClients && IsValidEntity(weapon))
+	{
+		for (int s = 0; s < MAX_SLOTS; s++)
+		{
+			if (GetPlayerWeaponSlot(attacker, s) == weapon)
+			{
+				slot = s;
+				break;
+			}
+		}
+	}
+	if (slot == -1)
+		slot = GetActiveWeaponSlot(attacker);
+
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
+		return;
+
+	OnHitEffect eff = view_as<OnHitEffect>(g_ClientForge[attacker][slot].onHitEffect);
+	switch (eff)
+	{
+		case OnHit_Ignite:
+			TF2_IgnitePlayer(victim, attacker, 3.0);
+		case OnHit_Bleed:
+			TF2_MakeBleed(victim, attacker, 4.0);
+		case OnHit_Jarate:
+			TF2_AddCondition(victim, TFCond_Jarated, 5.0, attacker);
+		case OnHit_MadMilk:
+			TF2_AddCondition(victim, TFCond_Milked, 5.0, attacker);
+		case OnHit_SpeedBoost:
+			TF2_AddCondition(attacker, TFCond_SpeedBuffAlly, 3.0);
+		case OnHit_MiniCrits:
+			TF2_AddCondition(attacker, TFCond_Buffed, 3.0);
+	}
+}
+
+// =========================================================================
+// Commands
+// =========================================================================
+
+public Action Command_Forge(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!IsForgeAllowed(client, true))
+		return Plugin_Handled;
+
+	g_iEditSlot[client] = GetActiveWeaponSlot(client);
+	ShowForgeMainMenu(client);
+	return Plugin_Handled;
+}
+
+public Action Command_ForgeReset(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	StripAllClientForges(client);
+	ResetAllClientSlots(client);
+	PrintToChat(client, "%s All forged weapon attributes reset to stock.", FORGE_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_ForgePublish(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!IsForgeAllowed(client, true))
+		return Plugin_Handled;
+
+	if (g_hDB == null)
+	{
+		PrintToChat(client, "%s Community recipe database is not ready yet.", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	int slot = GetActiveWeaponSlot(client);
+	if (!g_ClientForge[client][slot].active)
+	{
+		PrintToChat(client, "%s Your current weapon has no active forge modifiers. Use \x03!forge\x01 first!", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!forgepublish <Recipe Name>\x01 (e.g. !forgepublish Rocket Sniper)", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextPublish[client])
+	{
+		PrintToChat(client, "%s Please wait %.0fs before publishing another recipe.", FORGE_TAG, g_fNextPublish[client] - now);
+		return Plugin_Handled;
+	}
+
+	char rawName[64];
+	GetCmdArgString(rawName, sizeof(rawName));
+	TrimString(rawName);
+	StripQuotes(rawName);
+
+	if (strlen(rawName) < 2 || strlen(rawName) > 40)
+	{
+		PrintToChat(client, "%s Recipe name must be between 2 and 40 characters.", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	g_fNextPublish[client] = now + 15.0;
+
+	char authorName[64], steamId[32];
+	GetClientName(client, authorName, sizeof(authorName));
+	GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+
+	char escName[128], escAuthor[128], escSteam[64];
+	g_hDB.Escape(rawName, escName, sizeof(escName));
+	g_hDB.Escape(authorName, escAuthor, sizeof(escAuthor));
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	char query[768];
+	Format(query, sizeof(query),
+		"INSERT INTO weapon_forge_recipes "
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d);",
+		escName, escAuthor, escSteam,
+		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
+		r.kbMode, r.lifesteal, r.onHitEffect, GetTime());
+
+	DataPack dp = new DataPack();
+	dp.WriteCell(GetClientUserId(client));
+	dp.WriteString(rawName);
+	g_hDB.Query(SQL_OnPublishRecipe, query, dp);
+	return Plugin_Handled;
+}
+
+public Action Command_ForgeDelete(int client, int args)
+{
+	if (g_hDB == null)
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[Weapon Forge] Usage: !forgedelete <recipe_id>");
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	int id = StringToInt(arg);
+	if (id <= 0)
+	{
+		ReplyToCommand(client, "[Weapon Forge] Invalid recipe ID.");
+		return Plugin_Handled;
+	}
+
+	char query[128];
+	Format(query, sizeof(query), "DELETE FROM weapon_forge_recipes WHERE id = %d;", id);
+	g_hDB.Query(SQL_OnGenericResult, query);
+	ReplyToCommand(client, "[Weapon Forge] Deleted community recipe #%d (if it existed).", id);
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// Menus
+// =========================================================================
+
+void GetSlotLabel(int slot, char[] out, int maxlen)
+{
+	switch (slot)
+	{
+		case 0: strcopy(out, maxlen, "Primary");
+		case 1: strcopy(out, maxlen, "Secondary");
+		case 2: strcopy(out, maxlen, "Melee");
+		default: strcopy(out, maxlen, "Weapon");
+	}
+}
+
+void GetProjectileLabel(int projType, char[] out, int maxlen)
+{
+	switch (projType)
+	{
+		case 0:  strcopy(out, maxlen, "Default");
+		case 1:  strcopy(out, maxlen, "Bullets");
+		case 2:  strcopy(out, maxlen, "Rockets");
+		case 3:  strcopy(out, maxlen, "Grenade Pills");
+		case 5:  strcopy(out, maxlen, "Syringes");
+		case 6:  strcopy(out, maxlen, "Flares");
+		case 8:  strcopy(out, maxlen, "Huntsman Arrows");
+		case 12: strcopy(out, maxlen, "Festive Ornaments");
+		case 13: strcopy(out, maxlen, "Energy Bolts");
+		case 17: strcopy(out, maxlen, "Cannonballs");
+		case 18: strcopy(out, maxlen, "Rescue Bolts");
+		case 26: strcopy(out, maxlen, "Dragon Fireballs");
+		default: Format(out, maxlen, "Type #%d", projType);
+	}
+}
+
+void GetKBLabel(int kbMode, char[] out, int maxlen)
+{
+	switch (view_as<KnockbackMode>(kbMode))
+	{
+		case KB_None:      strcopy(out, maxlen, "Off");
+		case KB_Airblast:  strcopy(out, maxlen, "Airblast Push");
+		case KB_SkyLaunch: strcopy(out, maxlen, "Sky Launcher");
+		case KB_MegaYeet:  strcopy(out, maxlen, "Mega Yeet");
+		default:           strcopy(out, maxlen, "Off");
+	}
+}
+
+void GetOnHitLabel(int eff, char[] out, int maxlen)
+{
+	switch (view_as<OnHitEffect>(eff))
+	{
+		case OnHit_None:       strcopy(out, maxlen, "None");
+		case OnHit_Ignite:     strcopy(out, maxlen, "Ignite (3s)");
+		case OnHit_Bleed:      strcopy(out, maxlen, "Bleed (4s)");
+		case OnHit_Jarate:     strcopy(out, maxlen, "Jarate (5s)");
+		case OnHit_MadMilk:    strcopy(out, maxlen, "Mad Milk (5s)");
+		case OnHit_SpeedBoost: strcopy(out, maxlen, "Speed Boost (3s)");
+		case OnHit_MiniCrits:  strcopy(out, maxlen, "Mini-Crits (3s)");
+		default:               strcopy(out, maxlen, "None");
+	}
+}
+
+void ShowForgeMainMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	if (slot < 0 || slot >= MAX_SLOTS)
+		slot = 0;
+
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+
+	Menu menu = new Menu(Handler_ForgeMain);
+	menu.SetTitle("Live Weapon Forge — Editing: %s\n(Use !forgepublish <name> to share)", slotName);
+
+	menu.AddItem("customize", "Customize Active Slot Attributes");
+	menu.AddItem("presets", "Built-In Fun Presets");
+	menu.AddItem("community", "Browse Community Recipes");
+
+	char switchLabel[64];
+	int nextSlot = (slot + 1) % MAX_SLOTS;
+	char nextSlotName[16];
+	GetSlotLabel(nextSlot, nextSlotName, sizeof(nextSlotName));
+	Format(switchLabel, sizeof(switchLabel), "Switch Target Slot -> %s", nextSlotName);
+	menu.AddItem("switch_slot", switchLabel);
+
+	menu.AddItem("reset_slot", "Reset This Slot to Stock");
+	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
+
+	menu.ExitButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[24];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "customize"))
+	{
+		ShowCustomizeMenu(client);
+	}
+	else if (StrEqual(info, "presets"))
+	{
+		ShowPresetsMenu(client);
+	}
+	else if (StrEqual(info, "community"))
+	{
+		ShowCommunityRecipes(client);
+	}
+	else if (StrEqual(info, "switch_slot"))
+	{
+		g_iEditSlot[client] = (g_iEditSlot[client] + 1) % MAX_SLOTS;
+		ShowForgeMainMenu(client);
+	}
+	else if (StrEqual(info, "reset_slot"))
+	{
+		int slot = g_iEditSlot[client];
+		int wep = GetPlayerWeaponSlot(client, slot);
+		if (wep != -1 && IsValidEntity(wep))
+			StripWeaponForgeAttributes(wep);
+		ResetRecipe(g_ClientForge[client][slot]);
+
+		char slotName[16];
+		GetSlotLabel(slot, slotName, sizeof(slotName));
+		PrintToChat(client, "%s Reset %s slot to stock.", FORGE_TAG, slotName);
+		ShowForgeMainMenu(client);
+	}
+	else if (StrEqual(info, "reset_all"))
+	{
+		StripAllClientForges(client);
+		ResetAllClientSlots(client);
+		PrintToChat(client, "%s Reset all weapon slots to stock.", FORGE_TAG);
+		ShowForgeMainMenu(client);
+	}
+
+	return 0;
+}
+
+void ShowCustomizeMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	char slotName[16], proj[32], kb[32], eff[32], line[96];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+	GetProjectileLabel(r.projType, proj, sizeof(proj));
+	GetKBLabel(r.kbMode, kb, sizeof(kb));
+	GetOnHitLabel(r.onHitEffect, eff, sizeof(eff));
+
+	Menu menu = new Menu(Handler_CustomizeMenu);
+	menu.SetTitle("Weapon Forge — %s Slot", slotName);
+
+	Format(line, sizeof(line), "Projectile: %s", proj);
+	menu.AddItem("proj", line);
+
+	Format(line, sizeof(line), "Damage: %.1fx", r.dmgMult);
+	menu.AddItem("dmg", line);
+
+	Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
+	menu.AddItem("fire", line);
+
+	Format(line, sizeof(line), "Clip Size: %.1fx", r.clipMult);
+	menu.AddItem("clip", line);
+
+	Format(line, sizeof(line), "Reload Speed: %.2fx (lower = faster)", r.reloadMult);
+	menu.AddItem("reload", line);
+
+	Format(line, sizeof(line), "Blast Radius: %.1fx", r.blastMult);
+	menu.AddItem("blast", line);
+
+	Format(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
+	menu.AddItem("pspeed", line);
+
+	Format(line, sizeof(line), "Knockback: %s", kb);
+	menu.AddItem("kb", line);
+
+	Format(line, sizeof(line), "Vampire Lifesteal: +%d HP/hit", r.lifesteal);
+	menu.AddItem("vamp", line);
+
+	Format(line, sizeof(line), "On-Hit Effect: %s", eff);
+	menu.AddItem("onhit", line);
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowForgeMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+
+	int slot = g_iEditSlot[client];
+
+	if (StrEqual(info, "proj"))
+	{
+		ShowProjectileSubMenu(client);
+		return 0;
+	}
+	else if (StrEqual(info, "dmg"))
+	{
+		static const float vals[] = { 0.5, 1.0, 1.5, 2.0, 3.0 };
+		g_ClientForge[client][slot].dmgMult = NextFloatOption(g_ClientForge[client][slot].dmgMult, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "fire"))
+	{
+		static const float vals[] = { 1.0, 0.75, 0.5, 0.33, 1.5 };
+		g_ClientForge[client][slot].fireRate = NextFloatOption(g_ClientForge[client][slot].fireRate, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "clip"))
+	{
+		static const float vals[] = { 1.0, 2.0, 3.0, 5.0 };
+		g_ClientForge[client][slot].clipMult = NextFloatOption(g_ClientForge[client][slot].clipMult, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "reload"))
+	{
+		static const float vals[] = { 1.0, 0.6, 0.35 };
+		g_ClientForge[client][slot].reloadMult = NextFloatOption(g_ClientForge[client][slot].reloadMult, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "blast"))
+	{
+		static const float vals[] = { 1.0, 1.5, 2.0, 2.5 };
+		g_ClientForge[client][slot].blastMult = NextFloatOption(g_ClientForge[client][slot].blastMult, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "pspeed"))
+	{
+		static const float vals[] = { 1.0, 1.5, 2.0, 0.5 };
+		g_ClientForge[client][slot].projSpeed = NextFloatOption(g_ClientForge[client][slot].projSpeed, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "kb"))
+	{
+		g_ClientForge[client][slot].kbMode = (g_ClientForge[client][slot].kbMode + 1) % 4;
+	}
+	else if (StrEqual(info, "vamp"))
+	{
+		static const int vals[] = { 0, 10, 25, 50 };
+		int cur = g_ClientForge[client][slot].lifesteal;
+		int next = vals[0];
+		for (int i = 0; i < sizeof(vals); i++)
+		{
+			if (vals[i] == cur)
+			{
+				next = vals[(i + 1) % sizeof(vals)];
+				break;
+			}
+		}
+		g_ClientForge[client][slot].lifesteal = next;
+	}
+	else if (StrEqual(info, "onhit"))
+	{
+		g_ClientForge[client][slot].onHitEffect = (g_ClientForge[client][slot].onHitEffect + 1) % 7;
+	}
+
+	g_ClientForge[client][slot].active = true;
+	ApplyForgeToSlot(client, slot);
+	ShowCustomizeMenu(client);
+	return 0;
+}
+
+float NextFloatOption(float current, const float[] options, int count)
+{
+	for (int i = 0; i < count; i++)
+	{
+		if (FloatAbs(current - options[i]) < 0.02)
+		{
+			return options[(i + 1) % count];
+		}
+	}
+	return options[0];
+}
+
+void ShowProjectileSubMenu(int client)
+{
+	Menu menu = new Menu(Handler_ProjectileSubMenu);
+	menu.SetTitle("Select Projectile Override");
+
+	menu.AddItem("0",  "Default (Weapon Stock)");
+	menu.AddItem("2",  "Rockets");
+	menu.AddItem("3",  "Grenade Pills");
+	menu.AddItem("8",  "Huntsman Arrows");
+	menu.AddItem("17", "Loose Cannonballs");
+	menu.AddItem("26", "Dragon's Fury Fireballs");
+	menu.AddItem("13", "Energy Bolts (Bison/Pomson)");
+	menu.AddItem("6",  "Flare Gun Flares");
+	menu.AddItem("5",  "Syringes");
+	menu.AddItem("18", "Rescue Ranger Bolts");
+	menu.AddItem("12", "Festive Ornaments");
+	menu.AddItem("1",  "Bullets (Hitscan)");
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowCustomizeMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[8];
+	menu.GetItem(item, info, sizeof(info));
+
+	int slot = g_iEditSlot[client];
+	g_ClientForge[client][slot].projType = StringToInt(info);
+	g_ClientForge[client][slot].active = true;
+	ApplyForgeToSlot(client, slot);
+	ShowCustomizeMenu(client);
+	return 0;
+}
+
+// =========================================================================
+// Built-In Presets
+// =========================================================================
+
+void ShowPresetsMenu(int client)
+{
+	Menu menu = new Menu(Handler_PresetsMenu);
+	menu.SetTitle("Weapon Forge — Built-In Presets");
+
+	menu.AddItem("rocket_mg",   "Rocket Minigun (Rockets + 3x Fire + 5x Clip)");
+	menu.AddItem("vamp_cannon", "Vampire Cannon (Cannonballs + 50 HP/hit + Yeet)");
+	menu.AddItem("arrow_storm", "Arrow Storm (Arrows + 3x Fire + Bleed)");
+	menu.AddItem("laser_shot",  "Laser Runner (Energy Bolts + 2x Fire + Speed)");
+	menu.AddItem("sky_pipe",    "Sky Launcher (Grenades + Launch Up + Ignite)");
+	menu.AddItem("dragon_fury", "Dragon Rapid-Fire (Fireballs + 2x Fire + Mini-Crits)");
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_PresetsMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowForgeMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[24];
+	menu.GetItem(item, info, sizeof(info));
+
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	ResetRecipe(r);
+	r.active = true;
+
+	char presetName[48];
+	if (StrEqual(info, "rocket_mg"))
+	{
+		strcopy(presetName, sizeof(presetName), "Rocket Minigun");
+		r.projType = 2;
+		r.fireRate = 0.33;
+		r.clipMult = 5.0;
+		r.reloadMult = 0.35;
+		r.projSpeed = 1.5;
+	}
+	else if (StrEqual(info, "vamp_cannon"))
+	{
+		strcopy(presetName, sizeof(presetName), "Vampire Cannon");
+		r.projType = 17;
+		r.dmgMult = 1.5;
+		r.blastMult = 1.5;
+		r.kbMode = view_as<int>(KB_MegaYeet);
+		r.lifesteal = 50;
+	}
+	else if (StrEqual(info, "arrow_storm"))
+	{
+		strcopy(presetName, sizeof(presetName), "Arrow Storm");
+		r.projType = 8;
+		r.fireRate = 0.33;
+		r.clipMult = 5.0;
+		r.projSpeed = 1.5;
+		r.onHitEffect = view_as<int>(OnHit_Bleed);
+	}
+	else if (StrEqual(info, "laser_shot"))
+	{
+		strcopy(presetName, sizeof(presetName), "Laser Runner");
+		r.projType = 13;
+		r.fireRate = 0.5;
+		r.clipMult = 3.0;
+		r.reloadMult = 0.6;
+		r.onHitEffect = view_as<int>(OnHit_SpeedBoost);
+	}
+	else if (StrEqual(info, "sky_pipe"))
+	{
+		strcopy(presetName, sizeof(presetName), "Sky Launcher");
+		r.projType = 3;
+		r.blastMult = 2.0;
+		r.kbMode = view_as<int>(KB_SkyLaunch);
+		r.onHitEffect = view_as<int>(OnHit_Ignite);
+	}
+	else if (StrEqual(info, "dragon_fury"))
+	{
+		strcopy(presetName, sizeof(presetName), "Dragon Rapid-Fire");
+		r.projType = 26;
+		r.fireRate = 0.5;
+		r.clipMult = 3.0;
+		r.onHitEffect = view_as<int>(OnHit_MiniCrits);
+	}
+
+	g_ClientForge[client][slot] = r;
+	ApplyForgeToSlot(client, slot);
+
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+	PrintToChat(client, "%s Applied preset \x03%s\x01 to your %s weapon!", FORGE_TAG, presetName, slotName);
+	ShowForgeMainMenu(client);
+	return 0;
+}
+
+// =========================================================================
+// SQLite Community Recipes
+// =========================================================================
+
+void InitDatabase()
+{
+	Database.Connect(SQL_OnDatabaseConnect, "storage-local");
+}
+
+public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
+{
+	if (db == null)
+	{
+		LogError("[Weapon Forge] Failed to connect to storage-local SQLite DB: %s", error);
+		return;
+	}
+
+	g_hDB = db;
+
+	char query[512];
+	Format(query, sizeof(query),
+		"CREATE TABLE IF NOT EXISTS weapon_forge_recipes ("
+		... "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+		... "name TEXT NOT NULL, "
+		... "author_name TEXT NOT NULL, "
+		... "author_steamid TEXT NOT NULL, "
+		... "uses INTEGER DEFAULT 0, "
+		... "proj_type INTEGER DEFAULT 0, "
+		... "dmg_mult REAL DEFAULT 1.0, "
+		... "fire_rate REAL DEFAULT 1.0, "
+		... "clip_mult REAL DEFAULT 1.0, "
+		... "reload_mult REAL DEFAULT 1.0, "
+		... "blast_mult REAL DEFAULT 1.0, "
+		... "proj_speed REAL DEFAULT 1.0, "
+		... "kb_mode INTEGER DEFAULT 0, "
+		... "lifesteal INTEGER DEFAULT 0, "
+		... "onhit_effect INTEGER DEFAULT 0, "
+		... "created_at INTEGER DEFAULT 0"
+		... ");");
+
+	g_hDB.Query(SQL_OnGenericResult, query);
+}
+
+public void SQL_OnGenericResult(Database db, DBResultSet results, const char[] error, any data)
+{
+	if (error[0] != '\0')
+	{
+		LogError("[Weapon Forge] SQL error: %s", error);
+	}
+}
+
+public void SQL_OnPublishRecipe(Database db, DBResultSet results, const char[] error, DataPack dp)
+{
+	dp.Reset();
+	int client = GetClientOfUserId(dp.ReadCell());
+	char recipeName[64];
+	dp.ReadString(recipeName, sizeof(recipeName));
+	delete dp;
+
+	if (error[0] != '\0')
+	{
+		LogError("[Weapon Forge] Failed to publish recipe: %s", error);
+		if (client > 0 && IsClientInGame(client))
+			PrintToChat(client, "%s Failed to publish recipe (database error).", FORGE_TAG);
+		return;
+	}
+
+	if (client > 0 && IsClientInGame(client))
+	{
+		PrintToChatAll("%s \x03%N\x01 published a new weapon recipe: \x03%s\x01! Type \x03!forge\x01 to try it.", FORGE_TAG, client, recipeName);
+	}
+}
+
+void ShowCommunityRecipes(int client)
+{
+	if (g_hDB == null)
+	{
+		PrintToChat(client, "%s Community recipe database is not ready yet.", FORGE_TAG);
+		return;
+	}
+
+	char query[192];
+	Format(query, sizeof(query),
+		"SELECT id, name, author_name, uses FROM weapon_forge_recipes ORDER BY uses DESC, id DESC LIMIT 40;");
+
+	g_hDB.Query(SQL_OnListRecipes, query, GetClientUserId(client));
+}
+
+public void SQL_OnListRecipes(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	if (error[0] != '\0' || results == null)
+	{
+		PrintToChat(client, "%s Could not load community recipes.", FORGE_TAG);
+		return;
+	}
+
+	if (results.RowCount == 0)
+	{
+		PrintToChat(client, "%s No community recipes yet! Forge a weapon and type \x03!forgepublish <name>\x01.", FORGE_TAG);
+		ShowForgeMainMenu(client);
+		return;
+	}
+
+	Menu menu = new Menu(Handler_CommunityList);
+	menu.SetTitle("Community Weapon Recipes (Click to Equip)");
+
+	char idStr[16], name[64], author[48], line[128];
+	while (results.FetchRow())
+	{
+		int id = results.FetchInt(0);
+		results.FetchString(1, name, sizeof(name));
+		results.FetchString(2, author, sizeof(author));
+		int uses = results.FetchInt(3);
+
+		IntToString(id, idStr, sizeof(idStr));
+		Format(line, sizeof(line), "#%d %s by %s (%d uses)", id, name, author, uses);
+		menu.AddItem(idStr, line);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_CommunityList(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowForgeMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client) || g_hDB == null)
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char idStr[16];
+	menu.GetItem(item, idStr, sizeof(idStr));
+	int id = StringToInt(idStr);
+
+	char query[256];
+	Format(query, sizeof(query),
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect "
+		... "FROM weapon_forge_recipes WHERE id = %d;", id);
+
+	DataPack dp = new DataPack();
+	dp.WriteCell(GetClientUserId(client));
+	dp.WriteCell(id);
+	g_hDB.Query(SQL_OnLoadRecipe, query, dp);
+	return 0;
+}
+
+public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] error, DataPack dp)
+{
+	dp.Reset();
+	int client = GetClientOfUserId(dp.ReadCell());
+	int id = dp.ReadCell();
+	delete dp;
+
+	if (client <= 0 || !IsClientInGame(client) || results == null || !results.FetchRow())
+		return;
+
+	if (!IsForgeAllowed(client, true))
+		return;
+
+	char name[64], author[48];
+	results.FetchString(0, name, sizeof(name));
+	results.FetchString(1, author, sizeof(author));
+
+	ForgeRecipe r;
+	ResetRecipe(r);
+	r.active = true;
+	r.projType = results.FetchInt(2);
+	r.dmgMult = results.FetchFloat(3);
+	r.fireRate = results.FetchFloat(4);
+	r.clipMult = results.FetchFloat(5);
+	r.reloadMult = results.FetchFloat(6);
+	r.blastMult = results.FetchFloat(7);
+	r.projSpeed = results.FetchFloat(8);
+	r.kbMode = results.FetchInt(9);
+	r.lifesteal = results.FetchInt(10);
+	r.onHitEffect = results.FetchInt(11);
+
+	int slot = g_iEditSlot[client];
+	g_ClientForge[client][slot] = r;
+	ApplyForgeToSlot(client, slot);
+
+	char upd[128];
+	Format(upd, sizeof(upd), "UPDATE weapon_forge_recipes SET uses = uses + 1 WHERE id = %d;", id);
+	g_hDB.Query(SQL_OnGenericResult, upd);
+
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+	PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot!", FORGE_TAG, name, author, slotName);
+	ShowForgeMainMenu(client);
+}
