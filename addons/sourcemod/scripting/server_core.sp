@@ -2830,6 +2830,47 @@ bool CanUseFunModifier(int client)
 	return false;
 }
 
+bool ResolveModifierCommandArgs(int client, int args, bool isAdmin, int &targetOut, char[] valArg, int valMaxLen)
+{
+	targetOut = client;
+	valArg[0] = '\0';
+
+	if (args >= 2)
+	{
+		char targetStr[64];
+		GetCmdArg(1, targetStr, sizeof(targetStr));
+		GetCmdArg(2, valArg, valMaxLen);
+
+		if (StrEqual(targetStr, "@me", false))
+		{
+			targetOut = client;
+		}
+		else if (isAdmin)
+		{
+			int target = FindTarget(client, targetStr, false, false);
+			if (target <= 0)
+				return false;
+			targetOut = target;
+		}
+		else
+		{
+			targetOut = client;
+		}
+	}
+	else
+	{
+		GetCmdArg(1, valArg, valMaxLen);
+	}
+
+	TrimString(valArg);
+	int len = strlen(valArg);
+	if (len > 1 && (valArg[len - 1] == 'x' || valArg[len - 1] == 'X'))
+	{
+		valArg[len - 1] = '\0';
+	}
+	return true;
+}
+
 public Action Command_ProjSpeed(int client, int args)
 {
 	if (!IsValidHumanOrBot(client) || !CanUseFunModifier(client))
@@ -2838,30 +2879,37 @@ public Action Command_ProjSpeed(int client, int args)
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current projectile speed: \x03%.2fx\x01. Usage: \x03!projspeed <%s|reset>\x01", CORE_TAG, g_fProjSpeed[client], isAdmin ? "value" : "0.1-10.0");
+		PrintToChat(client, "%s Current projectile speed: \x03%.2fx\x01. Usage: \x03!projspeed [target] <%s|reset>\x01", CORE_TAG, g_fProjSpeed[client], isAdmin ? "value" : "0.1-10.0");
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
+	int target;
+	char arg[32];
+	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+		return Plugin_Handled;
+
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fProjSpeed[client] = 1.0;
-		ApplyClientWeaponModifiers(client);
-		PrintToChat(client, "%s Projectile speed reset to \x031.00x\x01.", CORE_TAG);
+		g_fProjSpeed[target] = 1.0;
+		ApplyClientWeaponModifiers(target);
+		PrintToChat(client, "%s Projectile speed for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
 		return Plugin_Handled;
 	}
 
 	float val = StringToFloat(arg);
-	if (val <= 0.0) val = 0.1;
+	if (val <= 0.0)
+	{
+		PrintToChat(client, "%s Invalid value '\x03%s\x01'. Usage: \x03!projspeed [target] <%s|reset>\x01", CORE_TAG, arg, isAdmin ? "value" : "0.1-10.0");
+		return Plugin_Handled;
+	}
 	if (!isAdmin)
 	{
 		if (val < 0.1) val = 0.1;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fProjSpeed[client] = val;
-	ApplyClientWeaponModifiers(client);
-	PrintToChat(client, "%s Projectile speed set to \x03%.2fx\x01.", CORE_TAG, val);
+	g_fProjSpeed[target] = val;
+	ApplyClientWeaponModifiers(target);
+	PrintToChat(client, "%s Projectile speed for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
 	return Plugin_Handled;
 }
 
@@ -2873,28 +2921,35 @@ public Action Command_ProjSize(int client, int args)
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current projectile size: \x03%.2fx\x01. Usage: \x03!projsize <%s|reset>\x01", CORE_TAG, g_fProjSize[client], isAdmin ? "value" : "0.25-10.0");
+		PrintToChat(client, "%s Current projectile size: \x03%.2fx\x01. Usage: \x03!projsize [target] <%s|reset>\x01", CORE_TAG, g_fProjSize[client], isAdmin ? "value" : "0.25-10.0");
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
+	int target;
+	char arg[32];
+	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+		return Plugin_Handled;
+
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fProjSize[client] = 1.0;
-		PrintToChat(client, "%s Projectile size reset to \x031.00x\x01.", CORE_TAG);
+		g_fProjSize[target] = 1.0;
+		PrintToChat(client, "%s Projectile size for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
 		return Plugin_Handled;
 	}
 
 	float val = StringToFloat(arg);
-	if (val <= 0.0) val = 0.1;
+	if (val <= 0.0)
+	{
+		PrintToChat(client, "%s Invalid value '\x03%s\x01'. Usage: \x03!projsize [target] <%s|reset>\x01", CORE_TAG, arg, isAdmin ? "value" : "0.25-10.0");
+		return Plugin_Handled;
+	}
 	if (!isAdmin)
 	{
 		if (val < 0.25) val = 0.25;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fProjSize[client] = val;
-	PrintToChat(client, "%s Projectile size set to \x03%.2fx\x01.", CORE_TAG, val);
+	g_fProjSize[target] = val;
+	PrintToChat(client, "%s Projectile size for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
 	return Plugin_Handled;
 }
 
@@ -2906,30 +2961,37 @@ public Action Command_FireSpeed(int client, int args)
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Current fire speed: \x03%.2fx\x01. Usage: \x03!firespeed <%s|reset>\x01", CORE_TAG, g_fFireSpeed[client], isAdmin ? "value" : "0.1-10.0");
+		PrintToChat(client, "%s Current fire speed: \x03%.2fx\x01. Usage: \x03!firespeed [target] <%s|reset>\x01", CORE_TAG, g_fFireSpeed[client], isAdmin ? "value" : "0.1-10.0");
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
+	int target;
+	char arg[32];
+	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+		return Plugin_Handled;
+
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fFireSpeed[client] = 1.0;
-		ApplyClientWeaponModifiers(client);
-		PrintToChat(client, "%s Fire speed reset to \x031.00x\x01.", CORE_TAG);
+		g_fFireSpeed[target] = 1.0;
+		ApplyClientWeaponModifiers(target);
+		PrintToChat(client, "%s Fire speed for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
 		return Plugin_Handled;
 	}
 
 	float val = StringToFloat(arg);
-	if (val <= 0.0) val = 0.1;
+	if (val <= 0.0)
+	{
+		PrintToChat(client, "%s Invalid value '\x03%s\x01'. Usage: \x03!firespeed [target] <%s|reset>\x01", CORE_TAG, arg, isAdmin ? "value" : "0.1-10.0");
+		return Plugin_Handled;
+	}
 	if (!isAdmin)
 	{
 		if (val < 0.1) val = 0.1;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fFireSpeed[client] = val;
-	ApplyClientWeaponModifiers(client);
-	PrintToChat(client, "%s Fire speed set to \x03%.2fx\x01.", CORE_TAG, val);
+	g_fFireSpeed[target] = val;
+	ApplyClientWeaponModifiers(target);
+	PrintToChat(client, "%s Fire speed for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
 	return Plugin_Handled;
 }
 
