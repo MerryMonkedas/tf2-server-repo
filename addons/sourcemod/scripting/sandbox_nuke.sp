@@ -20,8 +20,8 @@ native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false,
 #define MAX_ACTIVE_NUKES 2
 #define NUKE_ANNOT_BASE 88000
 
-// Stock TF2 physics hull (guaranteed .phy collision model) + stock giant Doomsday atomic bomb visual
-#define NUKE_PHYS_HULL_MODEL "models/props_2fort/oildrum.mdl"
+// Stock TF2 physics hull (Concrete Pipe 1 — large cylinder matching 2.8x atomic bomb) + stock Doomsday atomic bomb visual
+#define NUKE_PHYS_HULL_MODEL "models/props_pipes/concrete_pipe001a.mdl"
 #define DEFAULT_NUKE_MODEL "models/props_td/atom_bomb.mdl"
 
 #define SOUND_ALARM "mvm/mvm_bomb_warning.wav"
