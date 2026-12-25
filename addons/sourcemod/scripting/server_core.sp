@@ -2466,6 +2466,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!teleporter",          "Teleport to or delete your Sandbox Teleporters.",               "!teleporter",               "!teleporter",             "sm_teleporter" },
 	{ "regular", "!dim / !dimensions",   "Parallel Sandbox dimensions & private build rooms.",            "!dim [1-4|private|invite]", "!dim private",            "sm_dim" },
 	{ "regular", "!cam / !cams",         "Place working CCTV Security Cameras & shared Monitors.",        "!cam / !camexit",           "!cam",                    "sm_cam" },
+	{ "regular", "!contraption",         "VPhysics Thrusters, Balloons, Welds, Ropes, Springs & Hinges.", "!thruster / !balloon / !weld", "!contraption",         "sm_contraption" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !armnuke",          "!nuke",                   "sm_nuke" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
