@@ -189,7 +189,7 @@ public void OnPluginStart()
 	g_cvX10VoteMinPlayers   = CreateConVar("sm_core_x10_vote_minplayers", "1", "Minimum human players required to start an x10 vote", FCVAR_NOTIFY, true, 0.0, false);
 	g_cvX10VotePassRatio    = CreateConVar("sm_core_x10_vote_ratio", "0.60", "Fraction of votes needed to pass an x10 vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
 	g_cvX10VoteDuration     = CreateConVar("sm_core_x10_vote_duration", "15", "Seconds an x10 vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
-	g_cvX10CreditInterval   = CreateConVar("sm_core_x10_credit_interval", "600.0", "Minimum seconds between x10 developer credit chat messages (0 = block)", FCVAR_NOTIFY, true, 0.0, false);
+	g_cvX10CreditInterval   = CreateConVar("sm_core_x10_credit_interval", "0.0", "Minimum seconds between x10 developer credit chat messages (0 = block)", FCVAR_NOTIFY, true, 0.0, false);
 
 	g_cvRandomizerVoteEnabled    = CreateConVar("sm_core_randomizer_vote_enable", "1", "Allow players to vote to toggle Randomizer (0 = No, 1 = Yes)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvRandomizerVoteCooldown   = CreateConVar("sm_core_randomizer_vote_cooldown", "90.0", "Cooldown in seconds between Randomizer votes", FCVAR_NOTIFY, true, 0.0, false);
