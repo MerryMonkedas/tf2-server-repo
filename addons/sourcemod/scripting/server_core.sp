@@ -147,6 +147,7 @@ ConVar g_cvVoiceSpam;
 ConVar g_cvMaxVoiceDelay;
 ConVar g_cvAdvertInterval;
 int g_iAdvertIndex = 0;
+int g_iModeTipIndex = 0;
 Cookie g_hCookieDisableTips = null;
 
 bool g_bLowPopFreedomActive = false;
@@ -2711,6 +2712,110 @@ void PrintTipToChatAll(const char[] msg)
 	}
 }
 
+void PrintGamemodeTip()
+{
+	int pick = g_iModeTipIndex % 2;
+	g_iModeTipIndex = (g_iModeTipIndex + 1) % 2;
+
+	if (IsSandboxOrTradeMode())
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FFAA00[Blueprints]\x01 Browse and spawn community Sandbox builds with \x03!bp\x01, or share your own creations with \x03!publish\x01!");
+		else
+			PrintTipToChatAll("\x07FFAA00[Sandbox]\x01 Try \x03!cam\x01 for working CCTV cameras, \x03!dim\x01 for private build rooms, or \x03!forge\x01 to craft custom weapons!");
+		return;
+	}
+
+	if (StrEqual(g_sActiveMode, "surf", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x0700D4FF[Surf]\x01 Track your live surfing velocity with \x03!speed\x01!");
+		else
+			PrintTipToChatAll("\x0700D4FF[Surf]\x01 Strafe into ramps (hold A on right-sloping ramps, D on left-sloping ramps) and avoid holding W in mid-air.");
+	}
+	else if (StrEqual(g_sActiveMode, "x10", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FF5555[x10]\x01 Weapon stats are multiplied by 10x! Want even more chaos? Start a vote with \x03!voterandomizer\x01.");
+		else
+			PrintTipToChatAll("\x07FF5555[x10]\x01 Customize your loadout anytime with \x03/hats\x01 (cosmetics & unusuals) and \x03/weapons\x01 (war paints & killstreaks)!");
+	}
+	else if (StrEqual(g_sActiveMode, "boss", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FF8800[Boss]\x01 Watch the top HUD for the Boss HP bar and work with your team to survive multi-phase bosses!");
+		else
+			PrintTipToChatAll("\x07FF8800[Boss]\x01 Check \x03!help\x01 for available movement & fun commands to help you stay alive!");
+	}
+	else if (StrEqual(g_sActiveMode, "deathrun", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FF5555[Deathrun]\x01 Runners: dodge traps and reach the end to face Death! Death: time your triggers carefully.");
+		else
+			PrintTipToChatAll("\x07FF5555[Deathrun]\x01 Want to switch maps or gamemodes? Type \x03!rtv\x01 anytime to start a vote!");
+	}
+	else if (StrEqual(g_sActiveMode, "prophunt", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x0755FF55[PropHunt]\x01 Props: press \x03Right-Click\x01 to lock your rotation and blend in with the map!");
+		else
+			PrintTipToChatAll("\x0755FF55[PropHunt]\x01 Hunters: listen for prop taunts and check suspiciously placed objects — missing shots costs HP!");
+	}
+	else if (StrEqual(g_sActiveMode, "vsh", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FFAA00[VSH]\x01 Stick together against Saxton Hale — Medics build Uber fast and backstabs deal huge burst damage!");
+		else
+			PrintTipToChatAll("\x07FFAA00[VSH]\x01 Customize your cosmetics and weapons between rounds with \x03/hats\x01 and \x03/weapons\x01!");
+	}
+	else if (StrEqual(g_sActiveMode, "dodgeball", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x0733CCFF[Dodgeball]\x01 Airblast (\x03Right-Click\x01) to deflect homing rockets — flick your aim as you reflect to curve them!");
+		else
+			PrintTipToChatAll("\x0733CCFF[Dodgeball]\x01 Watch the speed HUD — rockets accelerate with every single reflect!");
+	}
+	else if (StrEqual(g_sActiveMode, "jailbreak", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FFAA00[Jailbreak]\x01 Prisoners: follow the Warden's orders carefully — or coordinate a sneaky rebellion!");
+		else
+			PrintTipToChatAll("\x07FFAA00[Jailbreak]\x01 Guards: follow the Warden's lead and avoid freekilling prisoners.");
+	}
+	else if (StrEqual(g_sActiveMode, "microtf2", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FF55FF[WarioWare]\x01 Read the center prompt fast — microgames speed up as the round goes on!");
+		else
+			PrintTipToChatAll("\x07FF55FF[WarioWare]\x01 Rack up microgame wins before the Boss Stage to take the crown!");
+	}
+	else if (StrEqual(g_sActiveMode, "zi", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x0755FF55[Zombie Infection]\x01 Survivors: hold high ground and stick together — every fallen teammate joins the horde!");
+		else
+			PrintTipToChatAll("\x0755FF55[Zombie Infection]\x01 Zombies: use your class's special ability to break through survivor defenses!");
+	}
+	else if (StrEqual(g_sActiveMode, "smashbros", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x07FFAA00[Smash Bros]\x01 Higher Damage %% means bigger knockback — send enemies flying off the stage to take their stocks!");
+		else
+			PrintTipToChatAll("\x07FFAA00[Smash Bros]\x01 Save your double-jump for recovery — taking hits briefly locks you in hitstun!");
+	}
+	else if (StrEqual(g_sActiveMode, "bowling", false))
+	{
+		if (pick == 0)
+			PrintTipToChatAll("\x0733CCFF[Bowling]\x01 Line up your shot down the lane and knock down all the pins for a Strike!");
+		else
+			PrintTipToChatAll("\x0733CCFF[Bowling]\x01 Ready for another gamemode after your game? Type \x03!rtv\x01 anytime!");
+	}
+	else
+	{
+		PrintTipToChatAll("\x07FFAA00[Tip]\x01 Want to try another gamemode or map? Type \x03!rtv\x01 anytime to start a vote!");
+	}
+}
+
 public Action Timer_ServerAdverts(Handle timer)
 {
 	if (g_cvAdvertInterval == null || g_cvAdvertInterval.FloatValue <= 0.0)
@@ -2718,10 +2823,6 @@ public Action Timer_ServerAdverts(Handle timer)
 
 	if (CountHumanPlayers() <= 0)
 		return Plugin_Continue;
-
-	// Skip the Blueprints advert when not in Sandbox or Trade
-	if ((g_iAdvertIndex % 6) == 4 && !IsSandboxOrTradeMode())
-		g_iAdvertIndex = (g_iAdvertIndex + 1) % 6;
 
 	switch (g_iAdvertIndex % 6)
 	{
@@ -2734,7 +2835,7 @@ public Action Timer_ServerAdverts(Handle timer)
 		case 3:
 			PrintTipToChatAll("\x0733CCFF[Commands]\x01 Want to see all available commands and server features? Type \x03!help\x01 in chat!");
 		case 4:
-			PrintTipToChatAll("\x07FFAA00[Blueprints]\x01 Browse and spawn community Sandbox builds with \x03!bp\x01, or share your own creations with \x03!publish\x01!");
+			PrintGamemodeTip();
 		case 5:
 			PrintTipToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle chat tips on or off.");
 	}
