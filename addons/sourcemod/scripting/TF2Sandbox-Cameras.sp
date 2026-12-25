@@ -12,9 +12,10 @@
 #include <dimensions>
 #define REQUIRE_PLUGIN
 
-// Optional TF2Sandbox prop-ownership natives
+// Optional TF2Sandbox prop-ownership & screen overlay natives
 native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false, bool phys = false);
 native int Build_ReturnEntityOwner(int entity);
+native void Overlay_RestorePersonal(int client);
 
 #define PLUGIN_VERSION "1.0.0"
 #define CAM_TAG "\x0700D4FF[Cameras]\x01"
@@ -102,6 +103,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Build_RegisterEntityOwner");
 	MarkNativeAsOptional("Build_ReturnEntityOwner");
+	MarkNativeAsOptional("Overlay_RestorePersonal");
 	return APLRes_Success;
 }
 
@@ -968,8 +970,9 @@ void EnterCameraView(int viewer, int owner, int slot)
 	SetEntProp(viewer, Prop_Send, "m_iFOV", 0);
 	SuppressClientWeapons(viewer, GetGameTime() + 1.0);
 
-	// Subtle cool CCTV screen tint
-	SendClientFade(viewer, 150, 0, 0x0008, 120, 210, 220, 18);
+	// Subtle cool CCTV screen tint + tactical CCTV visor overlay (VScript)
+	SendClientFade(viewer, 150, 0, 0x0008, 120, 210, 220, 14);
+	SetClientCamOverlay(viewer, "effects/combine_binocoverlay");
 	EmitSoundToClient(viewer, SOUND_CAM_SWITCH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75, 100);
 
 	UpdateCameraRecordingLED(owner, slot);
@@ -1002,8 +1005,9 @@ void ExitCameraView(int viewer, bool playSound)
 			SuppressClientWeapons(viewer, GetGameTime() + 0.15);
 		}
 
-		// Clear CCTV tint (FFADE_IN | FFADE_PURGE = 0x0011 clears FFADE_STAYOUT immediately)
+		// Clear CCTV tint (FFADE_IN | FFADE_PURGE = 0x0011 clears FFADE_STAYOUT immediately) & restore visor overlay
 		SendClientFade(viewer, 120, 0, 0x0011, 0, 0, 0, 0);
+		ClearClientCamOverlay(viewer);
 		if (g_hCamHud != null)
 			ClearSyncHud(viewer, g_hCamHud);
 
@@ -1313,6 +1317,28 @@ void DrawCameraHud(int viewer)
 	ShowSyncHudText(viewer, g_hCamHud,
 		"[REC] %N's CAM %d (%d online)  |  ZOOM: %s\nWASD: Pan/Tilt  |  LMB/RMB: Switch  |  R: Zoom  |  SPACE: Exit",
 		owner, slot + 1, total, g_Viewer[viewer].zoomed ? "2x" : "1x");
+}
+
+void SetClientCamOverlay(int client, const char[] material)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	char script[160];
+	FormatEx(script, sizeof(script), "self.SetScriptOverlayMaterial(\"%s\")", material);
+	SetVariantString(script);
+	AcceptEntityInput(client, "RunScriptCode");
+}
+
+void ClearClientCamOverlay(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (GetFeatureStatus(FeatureType_Native, "Overlay_RestorePersonal") == FeatureStatus_Available)
+		Overlay_RestorePersonal(client);
+	else
+		SetClientCamOverlay(client, "");
 }
 
 void SendClientFade(int client, int duration, int hold, int flags, int r, int g, int b, int a)

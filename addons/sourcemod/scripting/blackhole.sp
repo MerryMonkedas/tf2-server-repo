@@ -13,6 +13,8 @@
 #include <vphysics>
 #define REQUIRE_PLUGIN
 
+native void Overlay_RestorePersonal(int client);
+
 #define PLUGIN_VERSION "1.0.0"
 #define BH_TAG "\x07AA44FF[Black Hole]\x01"
 
@@ -51,6 +53,7 @@ ConVar g_cvAdminCooldown = null;
 BlackHoleEntry g_BlackHoles[MAX_BLACKHOLES];
 Handle g_hTickTimer = null;
 float g_fNextUse[MAXPLAYERS + 1];
+bool g_bVoidOverlayActive[MAXPLAYERS + 1];
 
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
@@ -74,6 +77,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("Core_IsLowPopActive");
 	MarkNativeAsOptional("Dim_TagEntityToClient");
 	MarkNativeAsOptional("Dim_IsSameDimension");
+	MarkNativeAsOptional("Overlay_RestorePersonal");
 	return APLRes_Success;
 }
 
@@ -131,6 +135,7 @@ public void OnPluginEnd()
 public void OnClientDisconnect(int client)
 {
 	g_fNextUse[client] = 0.0;
+	g_bVoidOverlayActive[client] = false;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -324,6 +329,7 @@ public Action Timer_BlackHoleTick(Handle timer)
 {
 	float now = GetGameTime();
 	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
+	bool inVoidNow[MAXPLAYERS + 1];
 
 	for (int i = 0; i < MAX_BLACKHOLES; i++)
 	{
@@ -405,6 +411,15 @@ public Action Timer_BlackHoleTick(Handle timer)
 			TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, curVel);
 
 			// Vortex & event horizon void damage (scales from 6 dmg at 260 HU up to 18 dmg at core)
+			if (dist <= 260.0)
+			{
+				inVoidNow[c] = true;
+				if (!g_bVoidOverlayActive[c])
+				{
+					g_bVoidOverlayActive[c] = true;
+					SetVoidOverlay(c, "effects/tp_eyefx/tpeye2");
+				}
+			}
 			if (doVoidDmg && dist <= 260.0)
 			{
 				float frac = (dist <= BH_CORE_RADIUS) ? 1.0 : (1.0 - ((dist - BH_CORE_RADIUS) / (260.0 - BH_CORE_RADIUS)));
@@ -458,7 +473,39 @@ public Action Timer_BlackHoleTick(Handle timer)
 		}
 	}
 
+	// Clear void warp overlay for anyone who escaped or died
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (g_bVoidOverlayActive[c] && (!IsClientInGame(c) || !IsPlayerAlive(c) || !inVoidNow[c]))
+		{
+			g_bVoidOverlayActive[c] = false;
+			ClearVoidOverlay(c);
+		}
+	}
+
 	return Plugin_Continue;
+}
+
+void SetVoidOverlay(int client, const char[] material)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	char script[160];
+	FormatEx(script, sizeof(script), "self.SetScriptOverlayMaterial(\"%s\")", material);
+	SetVariantString(script);
+	AcceptEntityInput(client, "RunScriptCode");
+}
+
+void ClearVoidOverlay(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	if (GetFeatureStatus(FeatureType_Native, "Overlay_RestorePersonal") == FeatureStatus_Available)
+		Overlay_RestorePersonal(client);
+	else
+		SetVoidOverlay(client, "");
 }
 
 bool IsEntityInSameDimAsCore(int ent, int core)
@@ -711,6 +758,15 @@ void ClearAllBlackHoles()
 			DestroyBlackHole(i, false);
 		else
 			ResetSlot(i);
+	}
+
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (g_bVoidOverlayActive[c])
+		{
+			g_bVoidOverlayActive[c] = false;
+			ClearVoidOverlay(c);
+		}
 	}
 }
 
