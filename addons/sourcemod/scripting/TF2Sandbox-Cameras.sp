@@ -966,6 +966,7 @@ void EnterCameraView(int viewer, int owner, int slot)
 	SyncCameraLensTransform(owner, slot);
 	SetClientViewEntity(viewer, lens);
 	SetEntProp(viewer, Prop_Send, "m_iFOV", 0);
+	SuppressClientWeapons(viewer, GetGameTime() + 1.0);
 
 	// Subtle cool CCTV screen tint
 	SendClientFade(viewer, 150, 0, 0x0008, 120, 210, 220, 18);
@@ -998,6 +999,7 @@ void ExitCameraView(int viewer, bool playSound)
 		{
 			MoveType restore = (g_Viewer[viewer].savedMoveType == MOVETYPE_NOCLIP) ? MOVETYPE_NOCLIP : MOVETYPE_WALK;
 			SetEntityMoveType(viewer, restore);
+			SuppressClientWeapons(viewer, GetGameTime() + 0.15);
 		}
 
 		// Clear CCTV tint and HUD
@@ -1229,12 +1231,31 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		SyncCameraLensTransform(owner, slot);
 	}
 
-	// Prevent accidental shooting or movement while watching CCTV
+	// Prevent accidental shooting, Medic Uber pops, or movement while watching CCTV
+	SuppressClientWeapons(client, now + 1.0);
 	vel[0] = 0.0;
 	vel[1] = 0.0;
 	vel[2] = 0.0;
+	weapon = 0;
 	buttons &= ~(IN_ATTACK | IN_ATTACK2 | IN_ATTACK3 | IN_RELOAD | IN_JUMP | IN_DUCK);
-	return Plugin_Changed;
+	return Plugin_Handled;
+}
+
+void SuppressClientWeapons(int client, float untilTime)
+{
+	if (!IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	SetEntPropFloat(client, Prop_Send, "m_flNextAttack", untilTime);
+
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (activeWep > MaxClients && IsValidEntity(activeWep))
+	{
+		if (HasEntProp(activeWep, Prop_Send, "m_flNextPrimaryAttack"))
+			SetEntPropFloat(activeWep, Prop_Send, "m_flNextPrimaryAttack", untilTime);
+		if (HasEntProp(activeWep, Prop_Send, "m_flNextSecondaryAttack"))
+			SetEntPropFloat(activeWep, Prop_Send, "m_flNextSecondaryAttack", untilTime);
+	}
 }
 
 // =========================================================================
