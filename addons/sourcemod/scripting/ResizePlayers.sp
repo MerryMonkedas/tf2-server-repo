@@ -214,6 +214,7 @@ public void OnPluginStart()
 
 	RegAdminCmd("sm_resize",        OnResizeCmd,        TARGET_ADMIN_FLAG, "Toggles a client's size.");
 	RegConsoleCmd("sm_resizeme",      OnResizeMeCmd,      "Toggles a client's size.");
+	RegConsoleCmd("sm_size",          OnResizeMeCmd,      "Toggles a client's size.");
 	RegAdminCmd("sm_resizehead",    OnResizeHeadCmd,    TARGET_ADMIN_FLAG, "Toggles a client's head size.");
 	RegConsoleCmd("sm_resizemyhead",  OnResizeMyHeadCmd,  "Toggles a client's head size.");
 	RegAdminCmd("sm_resizetorso",   OnResizeTorsoCmd,   TARGET_ADMIN_FLAG, "Toggles a client's torso size.");

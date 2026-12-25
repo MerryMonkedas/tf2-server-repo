@@ -216,6 +216,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_multijump", Command_MultiJump, "Configure multi-jump count");
 	RegConsoleCmd("sm_mj", Command_MultiJump, "Configure multi-jump count");
 	RegConsoleCmd("sm_ks", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
+	RegConsoleCmd("sm_killstreak", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
 	RegConsoleCmd("sm_sheen", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
 	RegConsoleCmd("sm_ragdoll", Command_Ragdoll, "Configure Yeet Ragdoll physics");
 	RegConsoleCmd("sm_jumppad", Command_JumpPad, "Spawn a booster jump pad");

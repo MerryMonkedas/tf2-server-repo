@@ -131,8 +131,10 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_incendiary", Command_Incendiary, "Deploy an Incendiary Upgrade Ammo Box");
 	RegConsoleCmd("sm_explosive",  Command_Explosive,  "Deploy an Explosive Upgrade Ammo Box");
 
-	RegConsoleCmd("sm_healprop",   Command_HealProp,   "Deploy a Portable Healing Prop (Healing Gnome aura)");
-	RegConsoleCmd("sm_gnome",      Command_HealProp,   "Deploy a Portable Healing Prop (Healing Gnome aura)");
+	RegConsoleCmd("sm_healprop",   Command_HealProp,   "Equip a wearable Healing Pack on your back");
+	RegConsoleCmd("sm_healpack",   Command_HealProp,   "Equip a wearable Healing Pack on your back");
+	RegConsoleCmd("sm_medpack",    Command_HealProp,   "Equip a wearable Healing Pack on your back");
+	RegConsoleCmd("sm_gnome",      Command_HealProp,   "Equip a wearable Healing Pack on your back");
 
 	RegConsoleCmd("sm_jukebox",    Command_Jukebox,    "Spawn an interactive TF2 Soundtrack Jukebox");
 	RegConsoleCmd("sm_airstrike",  Command_Airstrike,  "Call in a Tactical Airstrike Beacon (VIP/Admin/Low-Pop)");
@@ -811,8 +813,11 @@ void AttachPropToPlayerBack(int client, int prop, float backDist = 18.0, float h
 	if (scale != 1.0 && HasEntProp(prop, Prop_Send, "m_flModelScale"))
 		SetEntPropFloat(prop, Prop_Send, "m_flModelScale", scale);
 
+	ActivateEntity(prop);
 	SetVariantString("!activator");
 	AcceptEntityInput(prop, "SetParent", client, prop);
+	SetVariantString("flag");
+	AcceptEntityInput(prop, "SetParentAttachmentMaintainOffset", client, prop);
 }
 
 public Action Command_HealProp(int client, int args)
@@ -850,6 +855,7 @@ public Action Command_HealProp(int client, int args)
 	DispatchKeyValue(prop, "solid", "0");
 	DispatchSpawn(prop);
 	Dim_TagEntityToClient(prop, client);
+	SetEntityRenderMode(prop, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(prop, 100, 255, 130, 255);
 
 	// Attach visibly right behind the player's back (Intelligence backpack style!)

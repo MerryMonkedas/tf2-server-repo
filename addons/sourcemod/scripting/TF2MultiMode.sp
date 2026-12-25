@@ -93,6 +93,7 @@ public void OnPluginStart()
 	g_ModeHistory = new ArrayList(ByteCountToCells(64));
 
 	RegConsoleCmd("sm_rtv", Command_RTV, "Vote to rock the vote (Gamemode -> Map)");
+	RegConsoleCmd("sm_unrtv", Command_UnRTV, "Retract your Rock The Vote");
 	RegConsoleCmd("sm_nominate", Command_Nominate, "Nominate a gamemode or map for the next vote: sm_nominate [search|clear]");
 	RegConsoleCmd("sm_nom", Command_Nominate, "Nominate a gamemode or map for the next vote: sm_nom [search|clear]");
 	RegConsoleCmd("sm_mode", Command_Modes, "View available gamemodes and current mode (Admins can click to switch)");
@@ -303,6 +304,10 @@ public Action CommandListener_Say(int client, const char[] command, int argc)
 	{
 		Command_RTV(client, 0);
 	}
+	else if (StrEqual(text, "unrtv", false))
+	{
+		Command_UnRTV(client, 0);
+	}
 	else if (StrEqual(text, "nominate", false) || StrEqual(text, "nom", false))
 	{
 		Command_Nominate(client, 0);
@@ -385,6 +390,30 @@ public Action Command_RTV(int client, int args)
 		StartGamemodeVote();
 	}
 
+	return Plugin_Handled;
+}
+
+public Action Command_UnRTV(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (g_bVoteInProgress || g_bVoteCompletedThisMap || g_bRtvChangePending)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Too late to retract your RTV — voting has already started or finished.");
+		return Plugin_Handled;
+	}
+
+	if (!g_bRtvVoted[client])
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 You haven't voted to RTV yet.");
+		return Plugin_Handled;
+	}
+
+	g_bRtvVoted[client] = false;
+	g_iRtvVotes = (g_iRtvVotes > 0) ? (g_iRtvVotes - 1) : 0;
+	int needed = CalculateRtvNeeded(CountHumanPlayers());
+	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 retracted their RTV vote. (%d/%d votes)", client, g_iRtvVotes, needed);
 	return Plugin_Handled;
 }
 

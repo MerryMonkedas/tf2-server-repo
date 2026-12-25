@@ -139,6 +139,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_atmosphere", Command_WeatherMenu, "Change your personal (or dimension) weather & fog atmosphere");
 	RegConsoleCmd("sm_fog", Command_WeatherMenu, "Change your personal (or dimension) weather & fog atmosphere");
 	RegConsoleCmd("sm_flashlight", Command_Flashlight, "Toggle your dynamic flashlight");
+	RegConsoleCmd("sm_light", Command_Flashlight, "Toggle your dynamic flashlight");
+	RegConsoleCmd("sm_fl", Command_Flashlight, "Toggle your dynamic flashlight");
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);

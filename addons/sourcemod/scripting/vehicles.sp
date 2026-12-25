@@ -387,6 +387,8 @@ public void OnPluginStart()
 	vehicle_public_limit = CreateConVar("sm_vehicle_public_limit", "1", "Maximum vehicles a regular player can own at once when sm_vehicle_public is 1.", _, true, 1.0);
 	
 	RegAdminCmd("sm_vehicle", ConCmd_OpenVehicleMenu, 0, "Open vehicle menu");
+	RegAdminCmd("sm_car", ConCmd_OpenVehicleMenu, 0, "Open vehicle menu");
+	RegAdminCmd("sm_buggy", ConCmd_OpenVehicleMenu, 0, "Open vehicle menu");
 	RegAdminCmd("sm_vehicle_create", ConCmd_CreateVehicle, 0, "Create new vehicle");
 	RegAdminCmd("sm_vehicle_removeaim", ConCmd_RemoveAimTargetVehicle, 0, "Remove vehicle at crosshair");
 	RegAdminCmd("sm_vehicle_remove", ConCmd_RemovePlayerVehicles, ADMFLAG_GENERIC, "Remove player vehicles");

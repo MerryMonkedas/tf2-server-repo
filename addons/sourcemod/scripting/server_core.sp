@@ -230,6 +230,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_disco", Command_Rainbow, "Toggle rainbow player glow/color");
 	RegConsoleCmd("sm_regen", Command_Regen, "Toggle passive health regeneration");
 	RegConsoleCmd("sm_civilian", Command_Civilian, "Enter Civilian (A-pose) by stripping weapons");
+	RegConsoleCmd("sm_apose", Command_Civilian, "Enter Civilian (A-pose) by stripping weapons");
+	RegConsoleCmd("sm_tpose", Command_Civilian, "Enter Civilian (A-pose) by stripping weapons");
 	RegConsoleCmd("sm_stripme", Command_StripMe, "Strip all your weapons");
 	RegConsoleCmd("sm_fireme", Command_FireMe, "Ignite yourself briefly");
 	RegConsoleCmd("sm_stunme", Command_StunMe, "Bonk-stun yourself briefly");
@@ -244,7 +246,9 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_speedo", Command_Speedo, "Toggle the speedometer HUD (u/s)");
 	RegConsoleCmd("sm_tpa", Command_TPA, "Request to teleport to another player (Sandbox/Trade): sm_tpa <player>");
 	RegConsoleCmd("sm_tpaccept", Command_TPAccept, "Accept a pending teleport request");
+	RegConsoleCmd("sm_tpyes", Command_TPAccept, "Accept a pending teleport request");
 	RegConsoleCmd("sm_tpdeny", Command_TPDeny, "Deny a pending teleport request");
+	RegConsoleCmd("sm_tpno", Command_TPDeny, "Deny a pending teleport request");
 	RegConsoleCmd("sm_kart", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
 	RegConsoleCmd("sm_bumpercar", Command_Kart, "Toggle Halloween Bumper Car (Sandbox/Low-Pop/Admin)");
 	RegConsoleCmd("sm_discord", Command_OpenDiscord, "Open the community Discord invite in-game");
@@ -2433,7 +2437,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!ghost / !spooky",     "Toggle Halloween Ghost mode.",                                  "!ghost",                    "!ghost",                  "sm_ghost" },
 	{ "regular", "!rainbow / !disco",    "Toggle cycling rainbow player color/glow.",                     "!rainbow",                  "!rainbow",                "sm_rainbow" },
 	{ "regular", "!regen",               "Toggle passive health regeneration.",                           "!regen",                    "!regen",                  "sm_regen" },
-	{ "regular", "!civilian",            "Enter Civilian A-pose by stripping weapons.",                   "!civilian",                 "!civilian",               "sm_civilian" },
+	{ "regular", "!civilian / !apose",   "Enter Civilian A-pose by stripping weapons (!tpose).",          "!civilian",                 "!apose",                  "sm_civilian" },
 	{ "regular", "!stripme",             "Strip all of your currently equipped weapons.",                 "!stripme",                  "!stripme",                "sm_stripme" },
 	{ "regular", "!fireme",              "Ignite yourself briefly for fun.",                              "!fireme",                   "!fireme",                 "sm_fireme" },
 	{ "regular", "!stunme",              "Bonk-stun yourself briefly.",                                   "!stunme",                   "!stunme",                 "sm_stunme" },
@@ -2451,14 +2455,14 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
 	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Trade / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
 	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
-	{ "regular", "!jumppad / !clearpads","Spawn movable booster jump pads (grab with Physics Gun!).",     "!jumppad",                  "!jumppad",                "sm_jumppad" },
+	{ "regular", "!jumppad / !pad",      "Spawn movable booster jump pads (!clearpads to remove).",       "!jumppad",                  "!pad",                    "sm_jumppad" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Trade).",              "!build",                    "!build",                  "sm_build" },
 	{ "regular", "!physgun / !toolgun",  "Equip the Sandbox Physics Gun (!pg) or Tool Gun (!tg).",        "!physgun / !toolgun",       "!physgun",                "sm_physgun" },
 	{ "regular", "!del / !delall",       "Delete the prop you are aiming at, or all your props (!rotate).","!del / !delall",           "!del",                    "" },
 	{ "regular", "!ss / !ssname",        "Save/load your Sandbox builds (!ssname <slot> <name>).",        "!ss",                       "!ss",                     "sm_ss" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
 	{ "regular", "!publish",             "Publish a saved Sandbox slot to Community Blueprints.",         "!publish <slot> [title]",   "!publish 1 Castle Fort",  "" },
-	{ "regular", "!teleporter / !delteleporter", "Teleport to or delete your Sandbox Teleporters.",       "!teleporter",               "!teleporter",             "sm_teleporter" },
+	{ "regular", "!teleporter",          "Teleport to or delete your Sandbox Teleporters.",               "!teleporter",               "!teleporter",             "sm_teleporter" },
 	{ "regular", "!dim / !dimensions",   "Parallel Sandbox dimensions & private build rooms.",            "!dim [1-4|private|invite]", "!dim private",            "sm_dim" },
 	{ "regular", "!cam / !cams",         "Place working CCTV Security Cameras & shared Monitors.",        "!cam / !camexit",           "!cam",                    "sm_cam" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
@@ -2468,16 +2472,16 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Trade).",           "!resupply",                 "!resupply",               "sm_resupply" },
-	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Low-Pop Sandbox/Trade).",          "!vehicle",                  "!vehicle",                "sm_vehicle" },
+	{ "regular", "!car / !vehicle",      "Spawn a driveable HL2 buggy (Low-Pop Sandbox/Trade).",          "!car",                      "!car",                    "sm_car" },
 	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Trade / Admin).",      "!kart",                     "!kart",                   "sm_kart" },
 	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
 	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },
-	{ "regular", "!tpaccept / !tpdeny",  "Accept or deny an incoming teleport request.",                  "!tpaccept",                 "!tpaccept",               "sm_tpaccept" },
-	{ "regular", "!resizeme / !resizeresetme", "Resize yourself or reset size back to 1.0x.",             "!resizeme",                 "!resizeme",               "sm_resizeme" },
+	{ "regular", "!tpaccept / !tpdeny",  "Accept or deny a teleport request (!tpyes / !tpno).",           "!tpyes / !tpno",            "!tpyes",                  "sm_tpaccept" },
+	{ "regular", "!size / !resizeme",    "Resize yourself or reset size back to 1.0x.",                   "!size",                     "!size",                   "sm_size" },
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop Sandbox / Admin).",   "!aiame",                    "!aiame",                  "sm_aiame" },
-	{ "regular", "!killeffect / !dissolve", "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.","!killeffect",               "!killeffect",             "sm_killeffect" },
+	{ "regular", "!killeffect",          "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.",   "!killeffect",               "!killeffect",             "sm_killeffect" },
 	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
-	{ "regular", "!healprop / !gnome",   "Equip a wearable Healing Pack on your back (+6 HP/s for 35s).", "!healprop",                 "!healprop",               "sm_healprop" },
+	{ "regular", "!healpack",            "Equip a wearable Healing Pack on your back (+6 HP/s for 35s).", "!healpack",                 "!healpack",               "sm_healpack" },
 	{ "regular", "!jukebox",             "Spawn an interactive TF2 Soundtrack Jukebox prop.",             "!jukebox",                  "!jukebox",                "sm_jukebox" },
 	{ "regular", "!discord",             "Open our community Discord invite directly in-game.",           "!discord",                  "!discord",                "sm_discord" },
 	{ "regular", "!steam / !group",      "Open our community Steam Group page directly in-game.",         "!steam",                    "!steam",                  "sm_steam" },
