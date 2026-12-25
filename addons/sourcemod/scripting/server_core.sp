@@ -2230,12 +2230,20 @@ public void Frame_EvaluateLowPop()
 	EvaluateLowPopFreedom(true);
 }
 
+bool IsSandboxOrTradeMode()
+{
+	return (StrEqual(g_sActiveMode, "sandbox", false)
+		|| StrEqual(g_sActiveMode, "trade", false)
+		|| StrContains(g_sCurrentMap, "trade_", false) == 0);
+}
+
 void EvaluateLowPopFreedom(bool announce)
 {
 	int threshold = (g_cvLowPopThreshold != null) ? g_cvLowPopThreshold.IntValue : 0;
 	int humans = CountHumanPlayers();
 	bool isSandboxMode = StrEqual(g_sActiveMode, "sandbox", false);
-	bool shouldEnable = (threshold > 0 && humans > 0 && humans < threshold && !IsRestrictedFunMode());
+	bool isSandboxOrTrade = IsSandboxOrTradeMode();
+	bool shouldEnable = (isSandboxOrTrade && threshold > 0 && humans > 0 && humans < threshold);
 
 	ConVar cvSbox = FindConVar("sbox_enable");
 	if (isSandboxMode && cvSbox != null && cvSbox.IntValue != 2)
@@ -2271,7 +2279,7 @@ void EvaluateLowPopFreedom(bool announce)
 					g_bBuddhaMode[i] = false;
 			}
 		}
-		if (announce && humans >= threshold && threshold > 0)
+		if (announce && isSandboxOrTrade && humans >= threshold && threshold > 0)
 			PrintToChatAll("%s Low-pop freedom \x03DISABLED\x01 (%d+ players): restored standard permissions.", CORE_TAG, threshold);
 	}
 
@@ -2688,6 +2696,10 @@ public Action Timer_ServerAdverts(Handle timer)
 
 	if (CountHumanPlayers() <= 0)
 		return Plugin_Continue;
+
+	// Skip the Blueprints advert when not in Sandbox or Trade
+	if ((g_iAdvertIndex % 6) == 4 && !IsSandboxOrTradeMode())
+		g_iAdvertIndex = (g_iAdvertIndex + 1) % 6;
 
 	switch (g_iAdvertIndex % 6)
 	{
