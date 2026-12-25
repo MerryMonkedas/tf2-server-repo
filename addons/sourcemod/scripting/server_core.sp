@@ -233,7 +233,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_scareme", Command_ScareMe, "Ghost-scare yourself briefly");
 	RegConsoleCmd("sm_yeet", Command_Yeet, "Launch yourself forward into the air");
 	RegConsoleCmd("sm_respawnme", Command_RespawnMe, "Respawn yourself immediately");
-	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy>");
+	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class [target] <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy|random>");
 	RegConsoleCmd("sm_projspeed", Command_ProjSpeed, "Set projectile speed multiplier (0.25-3.0, or reset): sm_projspeed [value|reset]");
 	RegConsoleCmd("sm_projsize", Command_ProjSize, "Set projectile size multiplier (0.25-4.0, or reset): sm_projsize [value|reset]");
 	RegConsoleCmd("sm_firespeed", Command_FireSpeed, "Set weapon fire speed multiplier (0.2-3.0, or reset): sm_firespeed [value|reset]");
@@ -3928,40 +3928,126 @@ public Action Command_RespawnMe(int client, int args)
 	return Plugin_Handled;
 }
 
+TFClassType ParseTFClassArg(const char[] arg, char[] prettyName, int maxlen, bool &isRandom)
+{
+	isRandom = false;
+	if (StrContains(arg, "rand", false) == 0)
+	{
+		isRandom = true;
+		strcopy(prettyName, maxlen, "Random");
+		return TFClass_Unknown;
+	}
+	if (StrContains(arg, "scout", false) == 0) { strcopy(prettyName, maxlen, "Scout"); return TFClass_Scout; }
+	if (StrContains(arg, "sol", false) == 0)   { strcopy(prettyName, maxlen, "Soldier"); return TFClass_Soldier; }
+	if (StrContains(arg, "pyro", false) == 0)  { strcopy(prettyName, maxlen, "Pyro"); return TFClass_Pyro; }
+	if (StrContains(arg, "demo", false) == 0)  { strcopy(prettyName, maxlen, "Demoman"); return TFClass_DemoMan; }
+	if (StrContains(arg, "heav", false) == 0)  { strcopy(prettyName, maxlen, "Heavy"); return TFClass_Heavy; }
+	if (StrContains(arg, "eng", false) == 0)   { strcopy(prettyName, maxlen, "Engineer"); return TFClass_Engineer; }
+	if (StrContains(arg, "med", false) == 0)   { strcopy(prettyName, maxlen, "Medic"); return TFClass_Medic; }
+	if (StrContains(arg, "snip", false) == 0)  { strcopy(prettyName, maxlen, "Sniper"); return TFClass_Sniper; }
+	if (StrContains(arg, "spy", false) == 0)   { strcopy(prettyName, maxlen, "Spy"); return TFClass_Spy; }
+	return TFClass_Unknown;
+}
+
 public Action Command_Class(int client, int args)
 {
-	if (!CanRunSelfFunCommand(client, false, true))
-		return Plugin_Handled;
-
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Usage: \x03!class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy>\x01", CORE_TAG);
+		if (client == 0 || CheckCommandAccess(client, "sm_class_target", ADMFLAG_GENERIC))
+			ReplyToCommand(client, "%s Usage: !class [target] <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy|random>", CORE_TAG);
+		else
+			PrintToChat(client, "%s Usage: \x03!class <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy|random>\x01", CORE_TAG);
 		return Plugin_Handled;
 	}
 
-	char arg[32];
+	// Targeted mode: !class <target> <class> (Admins / Console)
+	if (args >= 2)
+	{
+		if (client > 0 && !CheckCommandAccess(client, "sm_class_target", ADMFLAG_GENERIC))
+		{
+			PrintToChat(client, "%s Only admins can change other players' classes.", CORE_TAG);
+			return Plugin_Handled;
+		}
+
+		char targetArg[64], classArg[32], prettyName[16];
+		GetCmdArg(1, targetArg, sizeof(targetArg));
+		GetCmdArg(2, classArg, sizeof(classArg));
+
+		bool isRandom = false;
+		TFClassType cls = ParseTFClassArg(classArg, prettyName, sizeof(prettyName), isRandom);
+		if (cls == TFClass_Unknown && !isRandom)
+		{
+			ReplyToCommand(client, "%s Unknown class '%s'.", CORE_TAG, classArg);
+			return Plugin_Handled;
+		}
+
+		char targetName[MAX_TARGET_LENGTH];
+		int targetList[MAXPLAYERS];
+		bool tnIsMl;
+
+		int targetCount = ProcessTargetString(
+			targetArg,
+			client,
+			targetList,
+			MAXPLAYERS,
+			COMMAND_FILTER_CONNECTED,
+			targetName,
+			sizeof(targetName),
+			tnIsMl
+		);
+
+		if (targetCount <= 0)
+		{
+			ReplyToTargetError(client, targetCount);
+			return Plugin_Handled;
+		}
+
+		int changed = 0;
+		for (int i = 0; i < targetCount; i++)
+		{
+			int target = targetList[i];
+			if (!IsValidHumanOrBot(target) || GetClientTeam(target) < 2)
+				continue;
+
+			TFClassType applyCls = isRandom ? view_as<TFClassType>(GetRandomInt(1, 9)) : cls;
+			TF2_SetPlayerClass(target, applyCls, false, true);
+			if (IsPlayerAlive(target))
+				TF2_RegeneratePlayer(target);
+			changed++;
+		}
+
+		if (changed == 0)
+		{
+			ReplyToCommand(client, "%s No eligible players on RED/BLU matched '%s'.", CORE_TAG, targetArg);
+			return Plugin_Handled;
+		}
+
+		if (tnIsMl)
+			ReplyToCommand(client, "%s Switched %t (%d) to %s.", CORE_TAG, targetName, changed, prettyName);
+		else
+			ReplyToCommand(client, "%s Switched %s (%d) to %s.", CORE_TAG, targetName, changed, prettyName);
+		return Plugin_Handled;
+	}
+
+	// Self mode: !class <class>
+	if (!CanRunSelfFunCommand(client, false, true))
+		return Plugin_Handled;
+
+	char arg[32], prettyName[16];
 	GetCmdArg(1, arg, sizeof(arg));
-	TFClassType cls = TFClass_Unknown;
+	bool isRandom = false;
+	TFClassType cls = ParseTFClassArg(arg, prettyName, sizeof(prettyName), isRandom);
 
-	if (StrContains(arg, "scout", false) == 0) cls = TFClass_Scout;
-	else if (StrContains(arg, "sol", false) == 0) cls = TFClass_Soldier;
-	else if (StrContains(arg, "pyro", false) == 0) cls = TFClass_Pyro;
-	else if (StrContains(arg, "demo", false) == 0) cls = TFClass_DemoMan;
-	else if (StrContains(arg, "heav", false) == 0) cls = TFClass_Heavy;
-	else if (StrContains(arg, "eng", false) == 0) cls = TFClass_Engineer;
-	else if (StrContains(arg, "med", false) == 0) cls = TFClass_Medic;
-	else if (StrContains(arg, "snip", false) == 0) cls = TFClass_Sniper;
-	else if (StrContains(arg, "spy", false) == 0) cls = TFClass_Spy;
-
-	if (cls == TFClass_Unknown)
+	if (cls == TFClass_Unknown && !isRandom)
 	{
 		PrintToChat(client, "%s Unknown class '%s'.", CORE_TAG, arg);
 		return Plugin_Handled;
 	}
 
-	TF2_SetPlayerClass(client, cls, false, true);
+	TFClassType applyCls = isRandom ? view_as<TFClassType>(GetRandomInt(1, 9)) : cls;
+	TF2_SetPlayerClass(client, applyCls, false, true);
 	TF2_RegeneratePlayer(client);
-	PrintToChat(client, "%s Switched class to \x03%s\x01.", CORE_TAG, arg);
+	PrintToChat(client, "%s Switched class to \x03%s\x01.", CORE_TAG, prettyName);
 	return Plugin_Handled;
 }
 
