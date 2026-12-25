@@ -19,13 +19,12 @@ static const char g_sOverlayLabels[][] =
 	"Off (Clear Overlay)",
 	"Tactical / CCTV Visor",
 	"Stealth Night-Ops",
-	"Speed Lines (Great for Surf!)",
+	"Speed Lines",
 	"Underwater Distortion",
 	"Trippy Void Warp",
 	"Psychedelic Portal",
 	"Uber Red Glow",
-	"Uber Blue Glow",
-	"Fire Rim"
+	"Uber Blue Glow"
 };
 
 static const char g_sOverlayMaterials[][] =
@@ -38,8 +37,7 @@ static const char g_sOverlayMaterials[][] =
 	"effects/tp_eyefx/tpeye2",
 	"effects/tp_eyefx/tpeye3",
 	"effects/invuln_overlay_red",
-	"effects/invuln_overlay_blue",
-	"effects/fire_overlay"
+	"effects/invuln_overlay_blue"
 };
 
 int g_iPlayerOverlay[MAXPLAYERS + 1];
