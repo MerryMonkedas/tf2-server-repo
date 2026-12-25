@@ -2468,6 +2468,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!cam / !cams",         "Place working CCTV Security Cameras & shared Monitors.",        "!cam / !camexit",           "!cam",                    "sm_cam" },
 	{ "regular", "!contraption",         "VPhysics Thrusters, Balloons, Welds, Ropes, Springs & Hinges.", "!thruster / !balloon / !weld", "!contraption",         "sm_contraption" },
 	{ "regular", "!chaos",               "Vote or trigger Chaos Mod Roulette (9 wild 30s mutators!).",   "!chaos",                    "!chaos",                  "sm_chaos" },
+	{ "regular", "!portal / !portalgun", "Fire Blue & Orange momentum-preserving portals on surfaces.",   "!portal [clear]",           "!portal",                 "sm_portal" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !armnuke",          "!nuke",                   "sm_nuke" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
