@@ -342,6 +342,8 @@ void ClearConstraintSlot(int owner, int slot)
 		if (entB != INVALID_ENT_REFERENCE && entB > MaxClients && IsValidEntity(entB))
 		{
 			AcceptEntityInput(entB, "ClearParent");
+			SetEntityMoveType(entB, MOVETYPE_VPHYSICS);
+			SetEntProp(entB, Prop_Data, "m_CollisionGroup", 0);
 			AcceptEntityInput(entB, "EnableMotion");
 			AcceptEntityInput(entB, "Wake");
 		}
@@ -625,30 +627,14 @@ public Action Command_Thruster(int client, int args)
 	if (target == -1)
 		return Plugin_Handled;
 
-	// Thrust direction is INTO the surface (opposite the outward normal, like GMod!)
-	float thrustDir[3], thrustAng[3], visAng[3];
-	thrustDir[0] = -normal[0];
-	thrustDir[1] = -normal[1];
-	thrustDir[2] = -normal[2];
-	GetVectorAngles(thrustDir, thrustAng);
-	GetVectorAngles(normal, visAng);
-
-	char targetName[64], forceBuf[24];
-	EnsureEntityTargetname(target, targetName, sizeof(targetName));
-	FloatToString(g_cvThrustForce.FloatValue, forceBuf, sizeof(forceBuf));
-
-	int thruster = CreateEntityByName("phys_thruster");
-	if (thruster == -1)
-		return Plugin_Handled;
-
-	// Flags: 1 (Ignore Pos) | 8 (Local Orientation) | 16 (Apply Force) | 64 (Ignore Mass) = 89
-	DispatchKeyValue(thruster, "attach1", targetName);
-	DispatchKeyValue(thruster, "force", forceBuf);
-	DispatchKeyValue(thruster, "spawnflags", "89");
-	DispatchKeyValueVector(thruster, "origin", hitPos);
-	DispatchKeyValueVector(thruster, "angles", thrustAng);
-	DispatchSpawn(thruster);
-	ActivateEntity(thruster);
+	// Thrust direction matches the player's exact aim angle so you can angle thrusters any direction!
+	float eyeAng[3], thrustDir[3], exhaustDir[3], visAng[3];
+	GetClientEyeAngles(client, eyeAng);
+	GetAngleVectors(eyeAng, thrustDir, NULL_VECTOR, NULL_VECTOR);
+	exhaustDir[0] = -thrustDir[0];
+	exhaustDir[1] = -thrustDir[1];
+	exhaustDir[2] = -thrustDir[2];
+	GetVectorAngles(exhaustDir, visAng);
 
 	int vis = CreateEntityByName("prop_dynamic_override");
 	if (vis != -1)
@@ -671,7 +657,7 @@ public Action Command_Thruster(int client, int args)
 	g_Thrusters[client][slot].active = true;
 	g_Thrusters[client][slot].targetRef = EntIndexToEntRef(target);
 	g_Thrusters[client][slot].visualRef = (vis != -1) ? EntIndexToEntRef(vis) : INVALID_ENT_REFERENCE;
-	g_Thrusters[client][slot].thrusterRef = EntIndexToEntRef(thruster);
+	g_Thrusters[client][slot].thrusterRef = INVALID_ENT_REFERENCE;
 	g_Thrusters[client][slot].flameRef = INVALID_ENT_REFERENCE;
 	g_Thrusters[client][slot].dim = GetClientDimSafe(client);
 
@@ -1004,8 +990,10 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	int con = -1;
 	if (kind == Constraint_Weld)
 	{
-		// Parent Prop B rigidly to Prop A so Physics Gun, Thrusters & Balloons move the entire contraption as one!
+		// Disable motion & prop-vs-prop collision on Prop B BEFORE parenting so Havok never launches them!
 		AcceptEntityInput(ent, "DisableMotion");
+		SetEntityMoveType(ent, MOVETYPE_NONE);
+		SetEntProp(ent, Prop_Data, "m_CollisionGroup", 2); // COLLISION_GROUP_DEBRIS (no self-collision with Prop A)
 		SetVariantString(nameA);
 		AcceptEntityInput(ent, "SetParent");
 		con = 0; // no extra entity needed
@@ -1134,6 +1122,26 @@ public Action Command_Hinge(int client, int args)
 // Visual Beams & Entity Validity Cleanup Tick
 // =========================================================================
 
+float EstimatePropWeightFactor(int ent)
+{
+	float mins[3], maxs[3];
+	GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+	GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+
+	float dx = FloatAbs(maxs[0] - mins[0]);
+	float dy = FloatAbs(maxs[1] - mins[1]);
+	float dz = FloatAbs(maxs[2] - mins[2]);
+	float scale = HasEntProp(ent, Prop_Send, "m_flModelScale") ? GetEntPropFloat(ent, Prop_Send, "m_flModelScale") : 1.0;
+	if (scale <= 0.1) scale = 1.0;
+
+	float vol = (dx * dy * dz) * (scale * scale * scale);
+	// Tiny lantern (~15k) -> ~1.0; Medium crate (~80k) -> ~0.48; Heavy car/bus (~350k+) -> ~0.18
+	float factor = 32000.0 / (vol + 18000.0);
+	if (factor > 1.0) factor = 1.0;
+	if (factor < 0.16) factor = 0.16;
+	return factor;
+}
+
 public Action Timer_ContraptionTick(Handle timer)
 {
 	if (!AreContraptionsAllowed())
@@ -1210,12 +1218,14 @@ public Action Timer_ContraptionTick(Handle timer)
 			if (curVel[2] > 320.0) curVel[2] = 320.0;
 			TeleportEntity(bal, NULL_VECTOR, NULL_VECTOR, curVel);
 
-			// Lift the tethered prop smoothly upward
+			// Lift the tethered prop smoothly upward scaled by prop weight/size!
+			// Gravity pulls ~40 u/s per 50ms tick, so tiny props float with 1 balloon while heavy props need 3-5 balloons
 			AcceptEntityInput(target, "EnableMotion");
 			AcceptEntityInput(target, "Wake");
 			GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-			curVel[2] += 60.0;
-			if (curVel[2] > 260.0) curVel[2] = 260.0;
+			float weightScale = EstimatePropWeightFactor(target);
+			curVel[2] += 54.0 * weightScale;
+			if (curVel[2] > 240.0) curVel[2] = 240.0;
 			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
 
 			if (drawBeams && g_iBeamSprite != -1)
