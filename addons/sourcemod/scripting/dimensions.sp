@@ -47,9 +47,6 @@ float g_fPendingInviteExpires[MAXPLAYERS + 1];
 // DHooks
 DynamicDetour g_hPassFilterDetour = null;
 DynamicDetour g_hVPhysCollideDetour = null;
-bool g_bCollisionDetourActive = false;
-bool g_bVPhysDetourActive = false;
-#pragma unused g_bCollisionDetourActive, g_bVPhysDetourActive
 
 // HUD
 Handle g_hHudSync = null;
@@ -307,7 +304,6 @@ void SetupCollisionDetour()
 	{
 		if (g_hPassFilterDetour.Enable(Hook_Pre, Detour_PassServerEntityFilter))
 		{
-			g_bCollisionDetourActive = true;
 			LogMessage("[Dimensions] Enabled DHooks PassServerEntityFilter collision isolation!");
 		}
 		else
@@ -322,7 +318,6 @@ void SetupCollisionDetour()
 	{
 		if (g_hVPhysCollideDetour.Enable(Hook_Pre, Detour_VPhysShouldCollide))
 		{
-			g_bVPhysDetourActive = true;
 			LogMessage("[Dimensions] Enabled DHooks CCollisionEvent::ShouldCollide VPhysics isolation!");
 		}
 		else
