@@ -205,7 +205,7 @@ public void OnPluginStart_Protocols()
 
 	g_hBlackListArray = CreateArray(ByteCountToCells(128));
 	ReadBlackList();
-	CreateTimer(15.0, HandleTips, 0, TIMER_REPEAT);
+	CreateTimer(90.0, HandleTips, 0, TIMER_REPEAT);
 
 	AutoExecConfig();
 	LoadTranslations("tf2sandbox.phrases");
@@ -535,7 +535,9 @@ public Action HandleTips(Handle timer)
 {
 	if (g_iCvarTips && g_iCvarEnabled == 2 && IsSandboxModeActive())
 	{
-		int idx = GetRandomInt(0, sizeof(tips) - 1);
+		static int s_tipIdx = 0;
+		int idx = s_tipIdx % sizeof(tips);
+		s_tipIdx = (s_tipIdx + 1) % sizeof(tips);
 		for (int i = 1; i <= MaxClients; i++)
 		{
 			if (IsClientInGame(i) && !IsFakeClient(i) && !g_bDisableTips[i])

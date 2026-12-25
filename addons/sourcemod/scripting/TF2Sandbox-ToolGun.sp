@@ -110,7 +110,7 @@ public void OnPluginStart()
 	g_hToolGunHud = CreateHudSynchronizer();
 
 	RegAdminCmd("sm_tg", Command_EquipToolGun, 0, "Equip a Tool Gun");
-	//RegAdminCmd("sm_toolgun", Command_EquipToolGun, 0, "Equip a Tool Gun");
+	RegAdminCmd("sm_toolgun", Command_EquipToolGun, 0, "Equip a Tool Gun");
 	
 	RegAdminCmd("sm_seq", Command_SetSequence, 0, "Usage: !seq <sequence>");
 	

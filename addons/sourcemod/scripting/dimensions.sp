@@ -49,6 +49,7 @@ DynamicDetour g_hPassFilterDetour = null;
 DynamicDetour g_hVPhysCollideDetour = null;
 bool g_bCollisionDetourActive = false;
 bool g_bVPhysDetourActive = false;
+#pragma unused g_bCollisionDetourActive, g_bVPhysDetourActive
 
 // HUD
 Handle g_hHudSync = null;
@@ -749,10 +750,7 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 	{
 		char label[64];
 		GetDimensionLabel(newDim, label, sizeof(label));
-		PrintToChat(client, "%s Warped to \x07AA66FF%s\x01! (Collision: %s | VPhysics: %s)",
-			DIM_TAG, label,
-			g_bCollisionDetourActive ? "\x0755FF55On\x01" : "\x07FFCC00Off\x01",
-			g_bVPhysDetourActive ? "\x0755FF55On\x01" : "\x07FFCC00Off\x01");
+		PrintToChat(client, "%s Warped to \x07AA66FF%s\x01!", DIM_TAG, label);
 	}
 }
 

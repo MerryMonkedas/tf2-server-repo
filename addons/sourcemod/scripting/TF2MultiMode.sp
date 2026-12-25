@@ -261,12 +261,40 @@ public void OnClientDisconnect(int client)
 	g_iNomMenuMode[client] = -1;
 }
 
+public void OnClientPostAdminCheck(int client)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	CreateTimer(4.5, Timer_AnnounceModeToClient, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_AnnounceModeToClient(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Stop;
+
+	int modeIdx = FindActiveModeIndex();
+	if (modeIdx != -1)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+		if (mode.description[0] != '\0')
+			PrintToChat(client, "\x04[MultiMode]\x01 Active Mode: \x03%s\x01 — %s", mode.name, mode.description);
+		else
+			PrintToChat(client, "\x04[MultiMode]\x01 Active Mode: \x03%s\x01", mode.name);
+	}
+	PrintToChat(client, "\x04[MultiMode]\x01 Type \x03!help\x01 for commands, \x03!nominate\x01 to pick a map, or \x03!rtv\x01 to switch modes!");
+	return Plugin_Stop;
+}
+
 public Action CommandListener_Say(int client, const char[] command, int argc)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Continue;
 
-	char text[64];
+	char text[96];
 	GetCmdArgString(text, sizeof(text));
 	StripQuotes(text);
 	TrimString(text);
@@ -278,6 +306,24 @@ public Action CommandListener_Say(int client, const char[] command, int argc)
 	else if (StrEqual(text, "nominate", false) || StrEqual(text, "nom", false))
 	{
 		Command_Nominate(client, 0);
+	}
+	else if (StrContains(text, "nominate ", false) == 0)
+	{
+		char q[64];
+		strcopy(q, sizeof(q), text[9]);
+		TrimString(q);
+		HandleNominateQuery(client, q);
+	}
+	else if (StrContains(text, "nom ", false) == 0)
+	{
+		char q[64];
+		strcopy(q, sizeof(q), text[4]);
+		TrimString(q);
+		HandleNominateQuery(client, q);
+	}
+	else if (StrEqual(text, "modes", false))
+	{
+		Command_Modes(client, 0);
 	}
 	else if (StrEqual(text, "nextmode", false))
 	{
@@ -299,13 +345,17 @@ public Action Command_RTV(int client, int args)
 
 	if (g_bVoteCompletedThisMap || g_bRtvChangePending)
 	{
-		PrintToChat(client, "\x04[MultiMode]\x01 Next mode is already chosen: \x03%s\x01 (%s).", g_sPendingMode, g_sPendingMap);
+		char nextModeName[64], nextMapDisp[PLATFORM_MAX_PATH];
+		GetModeDisplayName(g_sPendingMode, nextModeName, sizeof(nextModeName));
+		GetModeMapDisplayName(g_sPendingMode, g_sPendingMap, nextMapDisp, sizeof(nextMapDisp));
+		PrintToChat(client, "\x04[MultiMode]\x01 Next mode is already chosen: \x03%s\x01 (%s).", nextModeName, nextMapDisp);
 		return Plugin_Handled;
 	}
 
-	if (GetGameTime() < g_cvRtvInitialDelay.FloatValue)
+	float remaining = g_cvRtvInitialDelay.FloatValue - GetGameTime();
+	if (remaining > 0.0)
 	{
-		PrintToChat(client, "\x04[MultiMode]\x01 Rock The Vote is not available yet.");
+		PrintToChat(client, "\x04[MultiMode]\x01 Rock The Vote will be available in \x03%d\x01 second(s).", RoundToCeil(remaining));
 		return Plugin_Handled;
 	}
 
@@ -326,7 +376,7 @@ public Action Command_RTV(int client, int args)
 	g_bRtvVoted[client] = true;
 	g_iRtvVotes++;
 	int needed = CalculateRtvNeeded(humans);
-	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 wants to Rock The Vote! (%d/%d votes)", client, g_iRtvVotes, needed);
+	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 wants to Rock The Vote! (%d/%d votes — type \x03!rtv\x01 to vote!)", client, g_iRtvVotes, needed);
 
 	if (g_iRtvVotes >= needed)
 	{
@@ -354,7 +404,7 @@ public Action Command_Modes(int client, int args)
 	}
 	else
 	{
-		menu.SetTitle("Server Gamemodes\nActive: %s\n ", curName);
+		menu.SetTitle("Server Gamemodes (Click to Nominate)\nActive: %s | Use !rtv to vote!\n ", curName);
 	}
 
 	for (int i = 0; i < g_Modes.Length; i++)
@@ -366,7 +416,7 @@ public Action Command_Modes(int client, int args)
 
 		char line[160];
 		Format(line, sizeof(line), "%s (%d maps)%s", mode.name, mode.mapNames.Length, StrEqual(mode.id, g_sActiveMode, false) ? " [ACTIVE]" : "");
-		int style = (isAdmin && mode.mapNames.Length > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED;
+		int style = (mode.mapNames.Length > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED;
 		menu.AddItem(mode.id, line, style);
 	}
 
@@ -378,9 +428,6 @@ public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int p
 {
 	if (action == MenuAction_Select)
 	{
-		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
-			return 0;
-
 		char modeId[64];
 		menu.GetItem(param2, modeId, sizeof(modeId));
 		int modeIdx = FindModeIndex(modeId);
@@ -392,6 +439,14 @@ public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int p
 		if (mode.mapNames.Length == 0)
 		{
 			PrintToChat(param1, "\x04[MultiMode]\x01 Mode \x03%s\x01 has no valid maps installed.", mode.name);
+			return 0;
+		}
+
+		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
+		{
+			if (mode.description[0] != '\0')
+				PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01: %s", mode.name, mode.description);
+			ShowNominateMapMenu(param1, modeIdx);
 			return 0;
 		}
 
@@ -468,11 +523,13 @@ public Action Command_NextMode(int client, int args)
 	{
 		char nextName[64];
 		GetModeDisplayName(g_sPendingMode, nextName, sizeof(nextName));
-		ReplyToCommand(client, "[MultiMode] Current: %s | Next: %s on %s", curName, nextName, g_sPendingMap);
+		char nextMapDisp[PLATFORM_MAX_PATH];
+		GetModeMapDisplayName(g_sPendingMode, g_sPendingMap, nextMapDisp, sizeof(nextMapDisp));
+		ReplyToCommand(client, "[MultiMode] Current: %s | Next: %s — %s", curName, nextName, nextMapDisp);
 	}
 	else
 	{
-		ReplyToCommand(client, "[MultiMode] Current: %s | Next mode not voted yet (use !rtv).", curName);
+		ReplyToCommand(client, "[MultiMode] Current: %s | Next mode not voted yet (use !nominate or !rtv).", curName);
 	}
 	return Plugin_Handled;
 }
@@ -1770,7 +1827,34 @@ void ExtendCurrentMap()
 		cvTimeLimit.SetInt((current > 0 ? current : 0) + addMins);
 	}
 
+	ConVar cvMaxRounds = FindConVar("mp_maxrounds");
+	if (cvMaxRounds != null && cvMaxRounds.IntValue > 0)
+	{
+		cvMaxRounds.SetInt(cvMaxRounds.IntValue + 2);
+	}
+
 	PrintToChatAll("\x04[MultiMode]\x01 Extending current map by \x03%d minutes\x01!", addMins);
+}
+
+void GetModeMapDisplayName(const char[] modeId, const char[] mapName, char[] out, int maxlen)
+{
+	strcopy(out, maxlen, mapName);
+	int modeIdx = FindModeIndex(modeId);
+	if (modeIdx == -1)
+		return;
+
+	GamemodeInfo mode;
+	g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+	for (int i = 0; i < mode.mapNames.Length; i++)
+	{
+		char m[PLATFORM_MAX_PATH];
+		mode.mapNames.GetString(i, m, sizeof(m));
+		if (StrEqual(m, mapName, false))
+		{
+			mode.mapDisplays.GetString(i, out, maxlen);
+			return;
+		}
+	}
 }
 
 // =========================================================================
@@ -1820,39 +1904,7 @@ public Action Command_Nominate(int client, int args)
 		GetCmdArgString(query, sizeof(query));
 		StripQuotes(query);
 		TrimString(query);
-
-		if (StrEqual(query, "clear", false) || StrEqual(query, "off", false) || StrEqual(query, "cancel", false))
-		{
-			if (g_sNomMode[client][0] == '\0')
-			{
-				PrintToChat(client, "\x04[MultiMode]\x01 You do not have an active nomination.");
-			}
-			else
-			{
-				g_sNomMode[client][0] = '\0';
-				g_sNomMap[client][0] = '\0';
-				PrintToChat(client, "\x04[MultiMode]\x01 Cleared your nomination.");
-			}
-			return Plugin_Handled;
-		}
-
-		// Direct gamemode match opens that mode's map menu immediately
-		for (int i = 0; i < g_Modes.Length; i++)
-		{
-			GamemodeInfo mode;
-			g_Modes.GetArray(i, mode, sizeof(mode));
-			if (!mode.enabled || mode.mapNames.Length == 0)
-				continue;
-
-			if (StrEqual(mode.id, query, false) || StrEqual(mode.name, query, false))
-			{
-				ShowNominateMapMenu(client, i);
-				return Plugin_Handled;
-			}
-		}
-
-		// Otherwise search maps across all enabled gamemodes
-		ShowNominateSearchMenu(client, query);
+		HandleNominateQuery(client, query);
 		return Plugin_Handled;
 	}
 
@@ -1860,15 +1912,70 @@ public Action Command_Nominate(int client, int args)
 	return Plugin_Handled;
 }
 
+void HandleNominateQuery(int client, const char[] query)
+{
+	if (g_bVoteInProgress || g_bVoteCompletedThisMap || g_bBossEventPending)
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Voting is already in progress or completed for this map.");
+		return;
+	}
+
+	if (query[0] == '\0')
+	{
+		ShowNominateModeMenu(client);
+		return;
+	}
+
+	if (StrEqual(query, "clear", false) || StrEqual(query, "off", false) || StrEqual(query, "cancel", false))
+	{
+		if (g_sNomMode[client][0] == '\0')
+		{
+			PrintToChat(client, "\x04[MultiMode]\x01 You do not have an active nomination.");
+		}
+		else
+		{
+			g_sNomMode[client][0] = '\0';
+			g_sNomMap[client][0] = '\0';
+			PrintToChat(client, "\x04[MultiMode]\x01 Cleared your nomination.");
+		}
+		return;
+	}
+
+	// Direct gamemode match opens that mode's map menu immediately
+	for (int i = 0; i < g_Modes.Length; i++)
+	{
+		GamemodeInfo mode;
+		g_Modes.GetArray(i, mode, sizeof(mode));
+		if (!mode.enabled || mode.mapNames.Length == 0)
+			continue;
+
+		if (StrEqual(mode.id, query, false) || StrEqual(mode.name, query, false))
+		{
+			ShowNominateMapMenu(client, i);
+			return;
+		}
+	}
+
+	// Otherwise search maps across all enabled gamemodes
+	ShowNominateSearchMenu(client, query);
+}
+
 void ShowNominateModeMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_NomMode);
 	if (g_sNomMode[client][0] != '\0')
 	{
+		char nomModeName[64], nomMapDisp[PLATFORM_MAX_PATH];
+		GetModeDisplayName(g_sNomMode[client], nomModeName, sizeof(nomModeName));
 		if (g_sNomMap[client][0] != '\0')
-			menu.SetTitle("Nominate Gamemode -> Map\nYour Nom: %s (%s)\n ", g_sNomMap[client], g_sNomMode[client]);
+		{
+			GetModeMapDisplayName(g_sNomMode[client], g_sNomMap[client], nomMapDisp, sizeof(nomMapDisp));
+			menu.SetTitle("Nominate Gamemode -> Map\nYour Nom: %s\n ", nomMapDisp);
+		}
 		else
-			menu.SetTitle("Nominate Gamemode -> Map\nYour Nom: %s (Any Map)\n ", g_sNomMode[client]);
+		{
+			menu.SetTitle("Nominate Gamemode -> Map\nYour Nom: %s (Any Map)\n ", nomModeName);
+		}
 		menu.AddItem("__clear__", "Clear My Nomination");
 	}
 	else
@@ -2127,5 +2234,8 @@ void ApplyClientNomination(int client, int modeIdx, const char[] mapName)
 		}
 	}
 
-	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 nominated \x03%s\x01 (\x03%s\x01)!", client, dispName, mode.name);
+	if (StrContains(dispName, "(") != -1)
+		PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 nominated \x03%s\x01!", client, dispName);
+	else
+		PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 nominated \x03%s\x01 (\x03%s\x01)!", client, dispName, mode.name);
 }

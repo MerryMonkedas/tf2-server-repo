@@ -1313,7 +1313,7 @@ void DrawCameraHud(int viewer)
 	int slot = g_Viewer[viewer].camSlot;
 	int total = CountActiveCamerasInDim(owner, g_Viewer[viewer].viewDim);
 
-	SetHudTextParams(-1.0, 0.07, 0.35, 110, 245, 255, 255, 0, 0.0, 0.0, 0.0);
+	SetHudTextParams(-1.0, 0.13, 0.35, 110, 245, 255, 255, 0, 0.0, 0.0, 0.0);
 	ShowSyncHudText(viewer, g_hCamHud,
 		"[REC] %N's CAM %d (%d online)  |  ZOOM: %s\nWASD: Pan/Tilt  |  LMB/RMB: Switch  |  R: Zoom  |  SPACE: Exit",
 		owner, slot + 1, total, g_Viewer[viewer].zoomed ? "2x" : "1x");

@@ -2421,10 +2421,13 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!ragdoll",             "Choose Yeet, Space Program, or Moon Gravity ragdoll physics.",  "!ragdoll",                  "!ragdoll",                "sm_ragdoll" },
 	{ "regular", "!vo / !sfx / !mutesfx","Open the Stock TF2 Soundboard (or !mutesfx to mute it).",       "!vo",                       "!vo",                     "sm_vo" },
 	{ "regular", "!afk [reason]",        "Toggle a floating 3D AFK sign above your head.",                "!afk [reason]",             "!afk getting snacks",     "sm_afk" },
-	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
+	{ "regular", "!taunt",               "Play any TF2 taunt from the taunt menu (!taunts lists in console).", "!taunt",               "!taunt",                  "sm_taunt" },
+	{ "regular", "!visor / !overlay",    "Equip a cosmetic screen visor or overlay (!visor off to clear).", "!visor",                 "!visor",                  "sm_visor" },
+	{ "regular", "!weather / !fog",      "Change your personal weather/fog atmosphere (!flashlight too).", "!weather",              "!weather",                "sm_weather" },
+	{ "regular", "!keys / !showkeys",    "Toggle live WASD & mouse-strafe keypress HUD (auto on Surf).",  "!keys",                     "!keys",                   "sm_keys" },
 	{ "regular", "!tp",                  "Switch camera to Thirdperson view.",                            "!tp",                       "!tp",                     "sm_tp" },
 	{ "regular", "!fp",                  "Switch camera back to Firstperson view.",                       "!fp",                       "!fp",                     "sm_fp" },
-	{ "regular", "!rtd",                 "Roll The Dice for a random perk or curse (when enabled).",      "!rtd",                      "!rtd",                    "sm_rtd" },
+	{ "regular", "!rtd / !perks",        "Roll The Dice for a random perk/curse (!perks lists all).",     "!rtd / !perks",             "!rtd",                    "sm_rtd" },
 	{ "regular", "!friendly",            "Toggle Friendly Mode (cannot deal or take damage).",            "!friendly",                 "!friendly",               "sm_friendly" },
 	{ "regular", "!robot / !robotize",   "Toggle MvM Robot model and robot voice lines.",                 "!robot",                    "!robot",                  "sm_robot" },
 	{ "regular", "!ghost / !spooky",     "Toggle Halloween Ghost mode.",                                  "!ghost",                    "!ghost",                  "sm_ghost" },
@@ -2437,26 +2440,29 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!scareme",             "Ghost-scare yourself briefly.",                                 "!scareme",                  "!scareme",                "sm_scareme" },
 	{ "regular", "!yeet",                "Launch yourself forward into the air.",                         "!yeet",                     "!yeet",                   "sm_yeet" },
 	{ "regular", "!respawnme",           "Respawn yourself immediately.",                                 "!respawnme",                "!respawnme",              "sm_respawnme" },
-	{ "regular", "!class",               "Switch TF2 class in-place without respawning.",                 "!class <classname>",        "!class pyro",             "" },
-	{ "regular", "!rtv",                 "Rock The Vote to trigger a gamemode/map vote.",                 "!rtv",                      "!rtv",                    "sm_rtv" },
-	{ "regular", "!mode",                "View current gamemode or start a mode vote.",                   "!mode",                     "!mode",                   "sm_mode" },
+	{ "regular", "!class",               "Switch TF2 class in-place without respawning (or random).",     "!class <classname|random>", "!class pyro",             "" },
+	{ "regular", "!rtv",                 "Rock The Vote to trigger a Gamemode -> Map vote.",              "!rtv",                      "!rtv",                    "sm_rtv" },
+	{ "regular", "!nominate / !nom",     "Nominate a gamemode or map for the next vote.",                 "!nominate [search|clear]",  "!nominate hightower",     "sm_nominate" },
+	{ "regular", "!mode / !modes",       "View all server gamemodes and the currently active mode.",      "!modes",                    "!modes",                  "sm_modes" },
 	{ "regular", "!nextmode",            "Check what gamemode/map is coming up next.",                    "!nextmode",                 "!nextmode",               "sm_nextmode" },
 	{ "regular", "!votegrapple",         "Start a vote to toggle grappling hooks on or off.",             "!votegrapple",              "!votegrapple",            "sm_votegrapple" },
 	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
 	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Trade / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
-	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (Sandbox / Trade / VIP).",      "!multijump",                "!multijump",              "sm_multijump" },
+	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
 	{ "regular", "!jumppad / !clearpads","Spawn movable booster jump pads (grab with Physics Gun!).",     "!jumppad",                  "!jumppad",                "sm_jumppad" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Trade).",              "!build",                    "!build",                  "sm_build" },
-	{ "regular", "!physgun / !toolgun",  "Equip the Sandbox Physics Gun or Tool Gun.",                    "!physgun / !toolgun",       "!physgun",                "sm_physgun" },
-	{ "regular", "!ss / !ssload",        "Open the Sandbox SaveSystem to save/load your builds.",         "!ss",                       "!ss",                     "sm_ss" },
+	{ "regular", "!physgun / !toolgun",  "Equip the Sandbox Physics Gun (!pg) or Tool Gun (!tg).",        "!physgun / !toolgun",       "!physgun",                "sm_physgun" },
+	{ "regular", "!del / !delall",       "Delete the prop you are aiming at, or all your props (!rotate).","!del / !delall",           "!del",                    "" },
+	{ "regular", "!ss / !ssname",        "Save/load your Sandbox builds (!ssname <slot> <name>).",        "!ss",                       "!ss",                     "sm_ss" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
 	{ "regular", "!publish",             "Publish a saved Sandbox slot to Community Blueprints.",         "!publish <slot> [title]",   "!publish 1 Castle Fort",  "" },
 	{ "regular", "!teleporter / !delteleporter", "Teleport to or delete your Sandbox Teleporters.",       "!teleporter",               "!teleporter",             "sm_teleporter" },
-	{ "regular", "!dim / !dimensions",   "Switch to a parallel Sandbox dimension or private build room.", "!dim [1-4|private]",        "!dim 2",                  "sm_dim" },
+	{ "regular", "!dim / !dimensions",   "Parallel Sandbox dimensions & private build rooms.",            "!dim [1-4|private|invite]", "!dim private",            "sm_dim" },
+	{ "regular", "!cam / !cams",         "Place working CCTV Security Cameras & shared Monitors.",        "!cam / !camexit",           "!cam",                    "sm_cam" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
-	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !clearnukes",       "!nuke",                   "sm_nuke" },
+	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !armnuke",          "!nuke",                   "sm_nuke" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
@@ -2471,7 +2477,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop Sandbox / Admin).",   "!aiame",                    "!aiame",                  "sm_aiame" },
 	{ "regular", "!killeffect / !dissolve", "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.","!killeffect",               "!killeffect",             "sm_killeffect" },
 	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
-	{ "regular", "!healprop / !gnome",   "Deploy a portable Healing Beacon (+6 HP/s aura for 30s).",      "!healprop",                 "!healprop",               "sm_healprop" },
+	{ "regular", "!healprop / !gnome",   "Equip a wearable Healing Pack on your back (+6 HP/s for 35s).", "!healprop",                 "!healprop",               "sm_healprop" },
 	{ "regular", "!jukebox",             "Spawn an interactive TF2 Soundtrack Jukebox prop.",             "!jukebox",                  "!jukebox",                "sm_jukebox" },
 	{ "regular", "!discord",             "Open our community Discord invite directly in-game.",           "!discord",                  "!discord",                "sm_discord" },
 	{ "regular", "!steam / !group",      "Open our community Steam Group page directly in-game.",         "!steam",                    "!steam",                  "sm_steam" },
@@ -3356,6 +3362,13 @@ public Action Timer_ShowFirstTimeWelcome(Handle timer, int userid)
 	if (g_bWelcomed[client])
 		return Plugin_Stop;
 
+	// Don't hijack an open vote or menu; retry once in 10s
+	if (GetClientMenu(client) != MenuSource_None)
+	{
+		CreateTimer(10.0, Timer_ShowFirstTimeWelcome, userid, TIMER_FLAG_NO_MAPCHANGE);
+		return Plugin_Stop;
+	}
+
 	MarkClientWelcomed(client);
 	DisplayWelcomeMenu(client);
 	return Plugin_Stop;
@@ -3374,15 +3387,23 @@ void MarkClientWelcomed(int client)
 void DisplayWelcomeMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Welcome);
-	menu.SetTitle("Welcome to [AU] Monkedas Multi-Mode & Sandbox!\nQuick-start guide (type !help anytime):");
+	menu.SetTitle("Welcome to [AU] Monkedas Multi-Mode & Sandbox!\nCurrent Mode: %s | Type !help or !welcome anytime:\n ", g_sActiveMode);
 
-	menu.AddItem("help",    "Open Full Commands & Rules Menu (!help)");
-	menu.AddItem("hats",    "Equip Any Hat & Unusuals (!hats)");
-	menu.AddItem("build",   "Open Sandbox Builder & Props (!build)");
-	menu.AddItem("forge",   "Forge Custom Weapons & Projectiles (!forge)");
-	menu.AddItem("rtv",     "Switch Gamemode or Map (!rtv)");
-	menu.AddItem("discord", "Join Our Community Discord (!discord)");
-	menu.AddItem("close",   "Got it — Close (won't show again)");
+	menu.AddItem("help",     "Full Commands & Rules Menu (!help)");
+	menu.AddItem("hats",     "Equip Any Hat & Unusuals (!hats)");
+	menu.AddItem("weapons",  "War Paints, Unusuals & Killstreaks (!weapons)");
+	if (IsSandboxOrTradeMode())
+	{
+		menu.AddItem("build", "Sandbox Builder & Props (!build / TAB)");
+		menu.AddItem("forge", "Custom Weapon Forge (!forge)");
+	}
+	else
+	{
+		menu.AddItem("nominate", "Nominate a Gamemode or Map (!nominate)");
+	}
+	menu.AddItem("rtv",      "Vote Next Gamemode / Map (!rtv)");
+	menu.AddItem("discord",  "Join Community Discord (!discord)");
+	menu.AddItem("close",    "Got it — Close (won't show again)");
 
 	menu.ExitButton = true;
 	menu.Display(client, 45);
@@ -3407,17 +3428,20 @@ public int MenuHandler_Welcome(Menu menu, MenuAction action, int client, int ite
 		DisplayHelpMainMenu(client);
 	else if (StrEqual(info, "hats"))
 		FakeClientCommand(client, "sm_hats");
+	else if (StrEqual(info, "weapons"))
+		FakeClientCommand(client, "sm_weapons");
 	else if (StrEqual(info, "build"))
 		FakeClientCommand(client, "sm_build");
 	else if (StrEqual(info, "forge"))
 		FakeClientCommand(client, "sm_forge");
+	else if (StrEqual(info, "nominate"))
+		FakeClientCommand(client, "sm_nominate");
 	else if (StrEqual(info, "rtv"))
 		FakeClientCommand(client, "sm_rtv");
 	else if (StrEqual(info, "discord"))
 		FakeClientCommand(client, "sm_discord");
-	else
-		PrintToChat(client, "%s Type \x03!help\x01 anytime for all commands, or \x03!welcome\x01 to reopen this guide.", CORE_TAG);
 
+	PrintToChat(client, "%s Type \x03!help\x01 anytime for all commands, or \x03!welcome\x01 to reopen this guide.", CORE_TAG);
 	return 0;
 }
 
@@ -3466,7 +3490,8 @@ public Action Timer_SpeedoTick(Handle timer)
 		float horiz = SquareRoot(vel[0] * vel[0] + vel[1] * vel[1]);
 		float total = GetVectorLength(vel);
 
-		SetHudTextParams(-1.0, 0.88, 0.25, 100, 235, 255, 255, 0, 0.0, 0.0, 0.0);
+		float speedoY = (StrEqual(g_sActiveMode, "smashbros", false) || StrEqual(g_sActiveMode, "dodgeball", false)) ? 0.78 : 0.88;
+		SetHudTextParams(-1.0, speedoY, 0.25, 100, 235, 255, 255, 0, 0.0, 0.0, 0.0);
 		ShowSyncHudText(i, g_hSpeedoHud, "Speed: %d u/s (3D: %d)", RoundToNearest(horiz), RoundToNearest(total));
 	}
 	return Plugin_Continue;

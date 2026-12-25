@@ -1,1 +1,38 @@
-Welcome to the TF2 Multi-Mode Server!
+============================================================
+       [AU] MONKEDAS MULTI-MODE & SANDBOX SERVER
+============================================================
+
+Welcome! This server runs multiple TF2 gamemodes (Sandbox,
+x10, Surf, Deathrun, PropHunt, VSH, Dodgeball, Jailbreak,
+WarioWare, Zombie Infection, Smash Bros, Bowling, & Bosses).
+
+--- QUICK-START COMMANDS (Type in Chat) ---
+  !help          - Full interactive commands & rules menu
+  !welcome       - Reopen the quick-start menu anytime
+  !rtv           - Rock The Vote (Gamemode -> Map vote)
+  !nominate      - Nominate a gamemode or map (!nom <search>)
+  !modes         - View all gamemodes on the server
+
+--- FREE COSMETICS & FUN (All Modes) ---
+  !hats          - Equip any cosmetic & Unusual effects
+  !weapons       - Custom War Paints, Unusuals & Killstreaks
+  !taunt         - Play any TF2 taunt
+  !style         - Custom chat colors, trails & footprints
+  !visor         - Cosmetic screen overlays
+  !weather       - Personal fog/atmosphere & !flashlight
+
+--- SANDBOX & BUILDER ESSENTIALS ---
+  !build / TAB   - Spawn props (!tabmenu to disable TAB)
+  !physgun / !tg - Physics Gun & Tool Gun (!del / !rotate)
+  !dim           - Parallel dimensions & private build rooms
+  !bp / !ss      - Community Blueprints & SaveSystem
+  !forge         - Custom Weapon Forge
+  !cam           - Working CCTV Security Cameras & Monitors
+  !nuke / !bh    - Physical Atomic Nuke & Black Hole Launcher
+
+--- COMMUNITY & SUPPORT ---
+  !discord       - Join our Discord (bug reports & requests!)
+  !steam         - Join our Steam Group
+  !calladmin     - Alert admins on Discord
+  !tips          - Toggle rotating chat tips on/off
+============================================================
