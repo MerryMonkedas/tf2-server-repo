@@ -191,7 +191,7 @@ void CleanupClientPhysGun(int client)
 	g_bWasHoldingPhysGun[client] = false;
 
 	int iGrabbed = EntRefToEntIndex(g_iGrabEntityRef[client]);
-	if (iGrabbed != INVALID_ENT_REFERENCE && IsValidEntity(iGrabbed))
+	if (iGrabbed != INVALID_ENT_REFERENCE && iGrabbed > 0 && IsValidEntity(iGrabbed))
 	{
 		AcceptEntityInput(iGrabbed, "ClearParent");
 		if (g_bRestorePhysMotion[client] && Phys_IsPhysicsObject(iGrabbed))
@@ -286,7 +286,18 @@ public void OnMapStart()
 
 	for (int client = 1; client <= MaxClients; client++)
 	{
-		if(IsClientInGame(client))
+		g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+		g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
+		g_iGrabGlowRef[client] = INVALID_ENT_REFERENCE;
+		g_iGrabOutlineRef[client] = INVALID_ENT_REFERENCE;
+		g_iGrabPointRef[client] = INVALID_ENT_REFERENCE;
+		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+		g_iBeamFPRef[client] = INVALID_ENT_REFERENCE;
+		g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
+		for (int s = 0; s < BEAM_SEGMENTS; s++) g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
+		for (int n = 0; n < BEAM_NODES; n++) g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
+
+		if (IsClientInGame(client))
 		{
 			OnClientPutInServer(client);
 		}

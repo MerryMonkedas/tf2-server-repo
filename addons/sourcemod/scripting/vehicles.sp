@@ -1366,7 +1366,7 @@ int CountPlayerVehicles(int client)
 
 public void OnClientDisconnect(int client)
 {
-	if (client <= 0 || client > MaxClients || IsVehicleAdmin(client))
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsVehicleAdmin(client))
 		return;
 
 	int vehicle = -1;
