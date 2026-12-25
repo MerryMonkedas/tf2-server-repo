@@ -238,6 +238,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_scareme", Command_ScareMe, "Ghost-scare yourself briefly");
 	RegConsoleCmd("sm_yeet", Command_Yeet, "Launch yourself forward into the air");
 	RegConsoleCmd("sm_respawnme", Command_RespawnMe, "Respawn yourself immediately");
+	RegConsoleCmd("sm_respawn", Command_RespawnMe, "Respawn yourself immediately (works on Surf too)");
 	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class [target] <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy|random>");
 	RegConsoleCmd("sm_projspeed", Command_ProjSpeed, "Set projectile speed multiplier (0.25-3.0, or reset): sm_projspeed [value|reset]");
 	RegConsoleCmd("sm_projsize", Command_ProjSize, "Set projectile size multiplier (0.25-4.0, or reset): sm_projsize [value|reset]");
@@ -2443,7 +2444,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!stunme",              "Bonk-stun yourself briefly.",                                   "!stunme",                   "!stunme",                 "sm_stunme" },
 	{ "regular", "!scareme",             "Ghost-scare yourself briefly.",                                 "!scareme",                  "!scareme",                "sm_scareme" },
 	{ "regular", "!yeet",                "Launch yourself forward into the air.",                         "!yeet",                     "!yeet",                   "sm_yeet" },
-	{ "regular", "!respawnme",           "Respawn yourself immediately.",                                 "!respawnme",                "!respawnme",              "sm_respawnme" },
+	{ "regular", "!respawn / !respawnme","Respawn back at spawn immediately (works on Surf too).",         "!respawn",                  "!respawn",                "sm_respawn" },
 	{ "regular", "!class",               "Switch TF2 class in-place without respawning (or random).",     "!class <classname|random>", "!class pyro",             "" },
 	{ "regular", "!rtv",                 "Rock The Vote to trigger a Gamemode -> Map vote.",              "!rtv",                      "!rtv",                    "sm_rtv" },
 	{ "regular", "!nominate / !nom",     "Nominate a gamemode or map for the next vote.",                 "!nominate [search|clear]",  "!nominate hightower",     "sm_nominate" },
@@ -2763,7 +2764,7 @@ void PrintGamemodeTip()
 	if (StrEqual(g_sActiveMode, "surf", false))
 	{
 		if (pick == 0)
-			PrintTipToChatAll("\x0700D4FF[Surf]\x01 Track your live surfing velocity with \x03!speed\x01!");
+			PrintTipToChatAll("\x0700D4FF[Surf]\x01 Track your speed with \x03!speed\x01, or type \x03!respawn\x01 anytime to jump back to spawn!");
 		else
 			PrintTipToChatAll("\x0700D4FF[Surf]\x01 Strafe into ramps (hold A on right-sloping ramps, D on left-sloping ramps) and avoid holding W in mid-air.");
 	}
@@ -4101,8 +4102,15 @@ public Action Command_Yeet(int client, int args)
 
 public Action Command_RespawnMe(int client, int args)
 {
-	if (!CanRunSelfFunCommand(client, false, false))
+	bool isSurf = (StrEqual(g_sActiveMode, "surf", false) || StrContains(g_sCurrentMap, "surf_", false) == 0);
+	if (!CanRunSelfFunCommand(client, isSurf, false))
 		return Plugin_Handled;
+
+	if (GetClientTeam(client) < 2)
+	{
+		PrintToChat(client, "%s Join RED or BLU first to respawn.", CORE_TAG);
+		return Plugin_Handled;
+	}
 
 	float now = GetGameTime();
 	if (now - g_fLastRespawnMe[client] < 2.0)
