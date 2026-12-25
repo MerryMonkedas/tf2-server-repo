@@ -22,6 +22,10 @@
 #define PORTAL_MODEL_PATH     "models/portals/portal.mdl"
 #define PORTALGUN_VM_PATH     "models/weapons/v_portalgun.mdl"
 
+#define EF_BONEMERGE          (1 << 0)
+#define EF_NODRAW             (1 << 5)
+#define EF_BONEMERGE_FASTCULL (1 << 7)
+
 #define SND_SHOOT_BLUE   "portalmod_gun/weapons/portalgun/portalgun_shoot_blue1.mp3"
 #define SND_SHOOT_ORANGE "portalmod_gun/weapons/portalgun/portalgun_shoot_red1.mp3"
 #define SND_OPEN_1       "portalmod_gun/weapons/portalgun/portal_open1.mp3"
@@ -104,17 +108,20 @@ ConVar g_cvMaxRange;
 // Asset availability flags
 bool g_bHasPortalModel = false;
 bool g_bHasPortalSounds = false;
+int g_iPortalGunVM = -1;
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 
 // State
 PortalSlot g_Portals[MAXPLAYERS + 1][2];
 bool g_bPortalMode[MAXPLAYERS + 1];
+int g_iClientVMRef[MAXPLAYERS + 1];
 int g_iPrevButtons[MAXPLAYERS + 1];
 float g_fNextShot[MAXPLAYERS + 1];
 float g_fEntTeleCD[2049];
 float g_fNextRingFX = 0.0;
 
+Handle g_hSdkEquipWearable = null;
 Handle g_hPortalHud = null;
 Handle g_hTickTimer = null;
 
@@ -182,6 +189,7 @@ public void OnMapStart()
 	// Register custom portalmod downloads & precache if uploaded to server
 	g_bHasPortalModel = FileExists(PORTAL_MODEL_PATH, true);
 	g_bHasPortalSounds = FileExists("sound/" ... SND_SHOOT_BLUE, true);
+	g_iPortalGunVM = -1;
 
 	for (int i = 0; i < sizeof(g_sPortalDownloads); i++)
 	{
@@ -192,7 +200,7 @@ public void OnMapStart()
 	if (g_bHasPortalModel)
 		PrecacheModel(PORTAL_MODEL_PATH, true);
 	if (FileExists(PORTALGUN_VM_PATH, true))
-		PrecacheModel(PORTALGUN_VM_PATH, true);
+		g_iPortalGunVM = PrecacheModel(PORTALGUN_VM_PATH, true);
 
 	if (g_bHasPortalSounds)
 	{
@@ -222,6 +230,7 @@ public void OnMapEnd()
 public void OnClientDisconnect(int client)
 {
 	ClearClientPortals(client, false);
+	RemovePortalVM(client);
 	g_bPortalMode[client] = false;
 	g_iPrevButtons[client] = 0;
 	g_fNextShot[client] = 0.0;
@@ -301,6 +310,7 @@ void ResetAllState()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_bPortalMode[i] = false;
+		g_iClientVMRef[i] = INVALID_ENT_REFERENCE;
 		g_iPrevButtons[i] = 0;
 		g_fNextShot[i] = 0.0;
 		for (int p = 0; p < 2; p++)
@@ -410,15 +420,78 @@ void SetPortalMode(int client, bool enable)
 	if (enable)
 	{
 		SuppressWeapons(client, GetGameTime() + 0.5);
+		EquipPortalVM(client);
 		PrintToChat(client, "%s Equipped \x0700CCFFPortal Gun\x01! \x03LMB\x01 = Blue Portal | \x03RMB\x01 = Orange Portal | \x03R\x01 = Clear | \x03!portal\x01 = Holster", PORTAL_TAG);
 	}
 	else
 	{
+		RemovePortalVM(client);
 		if (IsPlayerAlive(client))
 			SuppressWeapons(client, GetGameTime() + 0.15);
 		if (g_hPortalHud != null)
 			ClearSyncHud(client, g_hPortalHud);
 		PrintToChat(client, "%s Holstered Portal Gun (your active portals remain open!).", PORTAL_TAG);
+	}
+}
+
+void EquipPortalVM(int client)
+{
+	if (g_iPortalGunVM <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	// Hide stock weapon viewmodel
+	int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+	if (stockVM > MaxClients && IsValidEntity(stockVM))
+		SetEntProp(stockVM, Prop_Send, "m_fEffects", GetEntProp(stockVM, Prop_Send, "m_fEffects") | EF_NODRAW);
+
+	int existing = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (existing != INVALID_ENT_REFERENCE && IsValidEntity(existing))
+		return;
+
+	if (g_hSdkEquipWearable == null)
+	{
+		Handle hGameConf = LoadGameConfigFile("tf2items.randomizer");
+		if (hGameConf != null)
+		{
+			StartPrepSDKCall(SDKCall_Player);
+			PrepSDKCall_SetFromConf(hGameConf, SDKConf_Virtual, "CTFPlayer::EquipWearable");
+			PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+			g_hSdkEquipWearable = EndPrepSDKCall();
+			delete hGameConf;
+		}
+	}
+
+	if (g_hSdkEquipWearable == null)
+		return;
+
+	int vm = CreateEntityByName("tf_wearable_vm");
+	if (vm == -1)
+		return;
+
+	SetEntProp(vm, Prop_Send, "m_nModelIndex", g_iPortalGunVM);
+	SetEntProp(vm, Prop_Send, "m_fEffects", EF_BONEMERGE | EF_BONEMERGE_FASTCULL);
+	SetEntProp(vm, Prop_Send, "m_iTeamNum", GetClientTeam(client));
+	SetEntProp(vm, Prop_Send, "m_usSolidFlags", 4);
+	SetEntProp(vm, Prop_Send, "m_CollisionGroup", 11);
+	DispatchSpawn(vm);
+	ActivateEntity(vm);
+	SDKCall(g_hSdkEquipWearable, client, vm);
+
+	g_iClientVMRef[client] = EntIndexToEntRef(vm);
+}
+
+void RemovePortalVM(int client)
+{
+	int vm = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (vm != INVALID_ENT_REFERENCE && vm > MaxClients && IsValidEntity(vm))
+		AcceptEntityInput(vm, "Kill");
+	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+
+	if (IsClientInGame(client))
+	{
+		int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+		if (stockVM > MaxClients && IsValidEntity(stockVM))
+			SetEntProp(stockVM, Prop_Send, "m_fEffects", GetEntProp(stockVM, Prop_Send, "m_fEffects") & ~EF_NODRAW);
 	}
 }
 
@@ -441,6 +514,18 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 	float now = GetGameTime();
 	SuppressWeapons(client, now + 0.4);
+
+	// Keep stock weapon viewmodel hidden while Portal Gun custom viewmodel is active
+	if (g_iPortalGunVM > 0)
+	{
+		int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+		if (stockVM > MaxClients && IsValidEntity(stockVM))
+		{
+			int fx = GetEntProp(stockVM, Prop_Send, "m_fEffects");
+			if (!(fx & EF_NODRAW))
+				SetEntProp(stockVM, Prop_Send, "m_fEffects", fx | EF_NODRAW);
+		}
+	}
 
 	if (now >= g_fNextShot[client])
 	{
