@@ -48,6 +48,7 @@ enum struct NukeEntry
 	bool armed;
 	int countdown;
 	int armingClientUserId;
+	bool chainPending;
 }
 
 // ConVars
@@ -293,6 +294,7 @@ void ClearNukeSlot(int idx)
 	g_Nukes[idx].armed = false;
 	g_Nukes[idx].countdown = 0;
 	g_Nukes[idx].armingClientUserId = 0;
+	g_Nukes[idx].chainPending = false;
 }
 
 void ClearAllNukes()
@@ -462,6 +464,7 @@ public Action Command_SpawnNuke(int client, int args)
 	g_Nukes[slot].armed = false;
 	g_Nukes[slot].countdown = 0;
 	g_Nukes[slot].armingClientUserId = 0;
+	g_Nukes[slot].chainPending = false;
 
 	if (!isAdmin)
 		g_fNextNukeTime[client] = now + g_cvCooldown.FloatValue;
@@ -715,6 +718,41 @@ void DetonateNuke(int slot, int detonator)
 	// Remove bomb immediately
 	ClearNukeSlot(slot);
 
+	// Chain-detonate any other active nuke in the same dimension
+	for (int i = 0; i < MAX_ACTIVE_NUKES; i++)
+	{
+		if (!g_Nukes[i].active || g_Nukes[i].chainPending || g_Nukes[i].dim != dim)
+			continue;
+
+		int otherPhys = EntRefToEntIndex(g_Nukes[i].physRef);
+		if (otherPhys == INVALID_ENT_REFERENCE || !IsValidEntity(otherPhys))
+		{
+			ClearNukeSlot(i);
+			continue;
+		}
+
+		float otherPos[3];
+		GetEntPropVector(otherPhys, Prop_Send, "m_vecOrigin", otherPos);
+		float dist = GetVectorDistance(pos, otherPos);
+		float delay = ClampFloat(0.25 + (dist / 4000.0) * 0.50, 0.25, 0.75);
+
+		g_Nukes[i].chainPending = true;
+
+		int otherVis = EntRefToEntIndex(g_Nukes[i].visualRef);
+		if (otherVis != INVALID_ENT_REFERENCE && IsValidEntity(otherVis))
+		{
+			SetEntityRenderMode(otherVis, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(otherVis, 255, 70, 40, 255);
+		}
+		ShowNukeAnnotation(i, "CHAIN REACTION!");
+
+		DataPack dp;
+		CreateDataTimer(delay, Timer_ChainDetonateNuke, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
+		dp.WriteCell(i);
+		dp.WriteCell(g_Nukes[i].physRef);
+		dp.WriteCell(detUid);
+	}
+
 	// Arm 25s persistent nuclear fallout state (survives player respawns!)
 	g_iFalloutDim = dim;
 	g_fFalloutOrigin = pos;
@@ -766,6 +804,24 @@ void DetonateNuke(int slot, int detonator)
 	ScheduleNukeStage(0.95, pos, dim, detUid, 2);
 	ScheduleNukeStage(1.55, pos, dim, detUid, 3);
 	ScheduleNukeStage(2.20, pos, dim, detUid, 4);
+}
+
+public Action Timer_ChainDetonateNuke(Handle timer, DataPack dp)
+{
+	dp.Reset();
+	int slot = dp.ReadCell();
+	int expectedRef = dp.ReadCell();
+	int detUid = dp.ReadCell();
+
+	if (slot < 0 || slot >= MAX_ACTIVE_NUKES || !g_Nukes[slot].active || g_Nukes[slot].physRef != expectedRef)
+		return Plugin_Stop;
+
+	int detonator = (detUid > 0) ? GetClientOfUserId(detUid) : 0;
+	if (detonator <= 0 || detonator > MaxClients || !IsClientInGame(detonator))
+		detonator = GetClientOfUserId(g_Nukes[slot].ownerUserId);
+
+	DetonateNuke(slot, detonator);
+	return Plugin_Stop;
 }
 
 void SpawnFireballSprite(const float pos[3], float scale, int r, int g, int b, float life)
