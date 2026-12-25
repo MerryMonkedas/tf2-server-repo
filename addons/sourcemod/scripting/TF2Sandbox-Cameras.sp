@@ -1002,8 +1002,8 @@ void ExitCameraView(int viewer, bool playSound)
 			SuppressClientWeapons(viewer, GetGameTime() + 0.15);
 		}
 
-		// Clear CCTV tint and HUD
-		SendClientFade(viewer, 120, 0, 0x0001, 0, 0, 0, 0);
+		// Clear CCTV tint (FFADE_IN | FFADE_PURGE = 0x0011 clears FFADE_STAYOUT immediately)
+		SendClientFade(viewer, 120, 0, 0x0011, 0, 0, 0, 0);
 		if (g_hCamHud != null)
 			ClearSyncHud(viewer, g_hCamHud);
 
