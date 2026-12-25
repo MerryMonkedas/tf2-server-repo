@@ -21,10 +21,16 @@
 
 #define PORTAL_MODEL_PATH     "models/portals/portal.mdl"
 #define PORTALGUN_VM_PATH     "models/weapons/v_portalgun.mdl"
+#define PORTALGUN_WM_PATH     "models/weapons/c_models/c_revolver/c_revolver.mdl"
 
+#define WEAPON_SLOT           1
 #define EF_BONEMERGE          (1 << 0)
 #define EF_NODRAW             (1 << 5)
 #define EF_BONEMERGE_FASTCULL (1 << 7)
+
+static const int g_iPortalGunWeaponIndex = 1071;
+static const int g_iPortalGunQuality     = 1;
+static const int g_iPortalGunLevel       = 98 - 128; // unique from ToolGun (99-128)
 
 #define SND_SHOOT_BLUE   "portalmod_gun/weapons/portalgun/portalgun_shoot_blue1.mp3"
 #define SND_SHOOT_ORANGE "portalmod_gun/weapons/portalgun/portalgun_shoot_red1.mp3"
@@ -109,12 +115,12 @@ ConVar g_cvMaxRange;
 bool g_bHasPortalModel = false;
 bool g_bHasPortalSounds = false;
 int g_iPortalGunVM = -1;
+int g_iPortalGunWM = -1;
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 
 // State
 PortalSlot g_Portals[MAXPLAYERS + 1][2];
-bool g_bPortalMode[MAXPLAYERS + 1];
 int g_iClientVMRef[MAXPLAYERS + 1];
 int g_iPrevButtons[MAXPLAYERS + 1];
 float g_fNextShot[MAXPLAYERS + 1];
@@ -170,7 +176,7 @@ public void OnPluginEnd()
 {
 	ClearAllPortals();
 	for (int i = 1; i <= MaxClients; i++)
-		SetPortalMode(i, false);
+		RemovePortalVM(i);
 	delete g_hTickTimer;
 	delete g_hPortalHud;
 }
@@ -179,6 +185,7 @@ public void OnMapStart()
 {
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	g_iPortalGunWM = PrecacheModel(PORTALGUN_WM_PATH, true);
 
 	PrecacheSound(FALLBACK_SHOOT, true);
 	PrecacheSound(FALLBACK_OPEN, true);
@@ -231,7 +238,6 @@ public void OnClientDisconnect(int client)
 {
 	ClearClientPortals(client, false);
 	RemovePortalVM(client);
-	g_bPortalMode[client] = false;
 	g_iPrevButtons[client] = 0;
 	g_fNextShot[client] = 0.0;
 }
@@ -242,7 +248,7 @@ public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const
 	{
 		ClearAllPortals();
 		for (int i = 1; i <= MaxClients; i++)
-			SetPortalMode(i, false);
+			RemovePortalVM(i);
 	}
 }
 
@@ -254,8 +260,8 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
 	int client = GetClientOfUserId(event.GetInt("userid"));
-	if (client > 0 && client <= MaxClients && g_bPortalMode[client])
-		SetPortalMode(client, false);
+	if (client > 0 && client <= MaxClients)
+		RemovePortalVM(client);
 }
 
 // =========================================================================
@@ -309,7 +315,6 @@ void ResetAllState()
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_bPortalMode[i] = false;
 		g_iClientVMRef[i] = INVALID_ENT_REFERENCE;
 		g_iPrevButtons[i] = 0;
 		g_fNextShot[i] = 0.0;
@@ -369,8 +374,33 @@ void SuppressWeapons(int client, float untilTime)
 	}
 }
 
+bool IsPortalGun(int entity)
+{
+	if (entity <= MaxClients || !IsValidEntity(entity))
+		return false;
+
+	if (!HasEntProp(entity, Prop_Send, "m_iItemDefinitionIndex")
+		|| !HasEntProp(entity, Prop_Send, "m_iEntityQuality")
+		|| !HasEntProp(entity, Prop_Send, "m_iEntityLevel"))
+		return false;
+
+	return (GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex") == g_iPortalGunWeaponIndex
+		&& GetEntProp(entity, Prop_Send, "m_iEntityQuality") == g_iPortalGunQuality
+		&& GetEntProp(entity, Prop_Send, "m_iEntityLevel") == g_iPortalGunLevel);
+}
+
+bool IsHoldingPortalGun(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return false;
+
+	int slotWep = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	return (slotWep > MaxClients && slotWep == activeWep && IsPortalGun(activeWep));
+}
+
 // =========================================================================
-// Command & Portal Gun Mode (!portal / !portalgun)
+// Command & Slot 2 Portal Gun Weapon (!portal / !portalgun)
 // =========================================================================
 
 public Action Command_PortalGun(int client, int args)
@@ -391,8 +421,7 @@ public Action Command_PortalGun(int client, int args)
 		if (StrEqual(arg, "clear", false) || StrEqual(arg, "close", false) || StrEqual(arg, "off", false))
 		{
 			ClearClientPortals(client, true);
-			SetPortalMode(client, false);
-			PrintToChat(client, "%s Closed your portals and holstered Portal Gun.", PORTAL_TAG);
+			PrintToChat(client, "%s Closed your active portals.", PORTAL_TAG);
 			return Plugin_Handled;
 		}
 	}
@@ -403,35 +432,44 @@ public Action Command_PortalGun(int client, int args)
 		return Plugin_Handled;
 	}
 
-	SetPortalMode(client, !g_bPortalMode[client]);
+	EquipPortalGunWeapon(client);
 	return Plugin_Handled;
 }
 
-void SetPortalMode(int client, bool enable)
+void EquipPortalGunWeapon(int client)
 {
-	if (g_bPortalMode[client] == enable)
+	int weapon = CreateEntityByName("tf_weapon_builder");
+	if (weapon == -1)
 		return;
 
-	g_bPortalMode[client] = enable;
-
-	if (!IsClientInGame(client) || IsFakeClient(client))
-		return;
-
-	if (enable)
+	SetEntityModel(weapon, PORTALGUN_WM_PATH);
+	SetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex", g_iPortalGunWeaponIndex);
+	SetEntProp(weapon, Prop_Send, "m_bInitialized", 1);
+	SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityQuality", true), g_iPortalGunQuality);
+	SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityLevel", true), g_iPortalGunLevel);
+	SetEntProp(weapon, Prop_Send, "m_iEntityQuality", g_iPortalGunQuality);
+	SetEntProp(weapon, Prop_Send, "m_iEntityLevel", g_iPortalGunLevel);
+	SetEntProp(weapon, Prop_Send, "m_iObjectType", 3);
+	SetEntProp(weapon, Prop_Data, "m_iSubType", 3);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 0);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 1);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 2);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 1, _, 3);
+	SetEntProp(weapon, Prop_Send, "m_nSkin", 1);
+	if (g_iPortalGunWM > 0)
 	{
-		SuppressWeapons(client, GetGameTime() + 0.5);
-		EquipPortalVM(client);
-		PrintToChat(client, "%s Equipped \x0700CCFFPortal Gun\x01! \x03LMB\x01 = Blue Portal | \x03RMB\x01 = Orange Portal | \x03R\x01 = Clear | \x03!portal\x01 = Holster", PORTAL_TAG);
+		SetEntProp(weapon, Prop_Send, "m_iWorldModelIndex", g_iPortalGunWM);
+		SetEntProp(weapon, Prop_Send, "m_nModelIndexOverrides", g_iPortalGunWM, _, 0);
 	}
-	else
-	{
-		RemovePortalVM(client);
-		if (IsPlayerAlive(client))
-			SuppressWeapons(client, GetGameTime() + 0.15);
-		if (g_hPortalHud != null)
-			ClearSyncHud(client, g_hPortalHud);
-		PrintToChat(client, "%s Holstered Portal Gun (your active portals remain open!).", PORTAL_TAG);
-	}
+	SetEntProp(weapon, Prop_Send, "m_nSequence", 2);
+
+	TF2_RemoveWeaponSlot(client, WEAPON_SLOT);
+	DispatchSpawn(weapon);
+	EquipPlayerWeapon(client, weapon);
+	SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
+
+	EquipPortalVM(client);
+	PrintToChat(client, "%s Equipped \x0700CCFFPortal Gun\x01 in Slot 2! \x03LMB\x01 = Blue | \x03RMB\x01 = Orange | \x03R\x01 = Clear Portals", PORTAL_TAG);
 }
 
 void EquipPortalVM(int client)
@@ -503,21 +541,25 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	int prev = g_iPrevButtons[client];
 	g_iPrevButtons[client] = buttons;
 
-	if (!g_bPortalMode[client])
-		return Plugin_Continue;
+	bool holding = (ArePortalsAllowed() && IsHoldingPortalGun(client));
 
-	if (!IsPlayerAlive(client) || !ArePortalsAllowed())
+	if (!holding)
 	{
-		SetPortalMode(client, false);
+		if (EntRefToEntIndex(g_iClientVMRef[client]) != INVALID_ENT_REFERENCE)
+		{
+			RemovePortalVM(client);
+			if (g_hPortalHud != null)
+				ClearSyncHud(client, g_hPortalHud);
+		}
 		return Plugin_Continue;
 	}
 
-	float now = GetGameTime();
-	SuppressWeapons(client, now + 0.4);
-
-	// Keep stock weapon viewmodel hidden while Portal Gun custom viewmodel is active
+	// Ensure custom Portal Gun viewmodel is active & stock VM stays hidden
 	if (g_iPortalGunVM > 0)
 	{
+		if (EntRefToEntIndex(g_iClientVMRef[client]) == INVALID_ENT_REFERENCE)
+			EquipPortalVM(client);
+
 		int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
 		if (stockVM > MaxClients && IsValidEntity(stockVM))
 		{
@@ -526,6 +568,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				SetEntProp(stockVM, Prop_Send, "m_fEffects", fx | EF_NODRAW);
 		}
 	}
+
+	float now = GetGameTime();
+	SuppressWeapons(client, now + 0.4);
 
 	if (now >= g_fNextShot[client])
 	{
@@ -678,19 +723,16 @@ public Action Timer_PortalTick(Handle timer)
 	if (drawRings)
 		g_fNextRingFX = now + 0.35;
 
-	// Update Portal Gun HUD for players holding it
-	if (g_hPortalHud != null)
+	// Update Portal Gun HUD for players holding it in Slot 2
+	if (g_hPortalHud != null && drawRings)
 	{
 		for (int i = 1; i <= MaxClients; i++)
 		{
-			if (!g_bPortalMode[i] || !IsClientInGame(i) || IsFakeClient(i))
+			if (!IsClientInGame(i) || IsFakeClient(i) || !IsHoldingPortalGun(i))
 				continue;
 
-			if (drawRings)
-			{
-				SetHudTextParams(-1.0, 0.80, 0.45, 95, 225, 255, 255, 0, 0.0, 0.0, 0.0);
-				ShowSyncHudText(i, g_hPortalHud, "[PORTAL GUN]  LMB: Blue  |  RMB: Orange  |  R: Clear  |  !portal: Holster");
-			}
+			SetHudTextParams(-1.0, 0.80, 0.45, 95, 225, 255, 255, 0, 0.0, 0.0, 0.0);
+			ShowSyncHudText(i, g_hPortalHud, "[PORTAL GUN]  LMB: Blue  |  RMB: Orange  |  R: Clear Portals");
 		}
 	}
 
@@ -929,6 +971,10 @@ void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool
 
 void DrawPortalRingFX(const float pos[3], int which, int dim)
 {
+	// Skip horizontal beam ring when custom portal.mdl is active (avoids flat ring cutting through wall portals)
+	if (g_bHasPortalModel)
+		return;
+
 	if (g_iBeamSprite == -1 || g_iHaloSprite == -1)
 		return;
 
