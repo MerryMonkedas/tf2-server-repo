@@ -1038,14 +1038,38 @@ void EnforceGrappleConVar()
 		g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	}
 
+	int desired = (g_bGrappleEnabled && !g_bGrappleHardBlocked) ? 1 : 0;
+
 	if (g_cvGrappleHookEnable != null)
 	{
-		int desired = (g_bGrappleEnabled && !g_bGrappleHardBlocked) ? 1 : 0;
 		if (g_cvGrappleHookEnable.IntValue != desired)
 		{
 			g_cvGrappleHookEnable.IntValue = desired;
 		}
 	}
+
+	if (desired == 1)
+	{
+		ApplyGrappleTuning();
+	}
+}
+
+void ApplyGrappleTuning()
+{
+	static ConVar cvDist = null;
+	static ConVar cvAccel = null;
+	static ConVar cvMove = null;
+	static ConVar cvProj = null;
+
+	if (cvDist == null)  cvDist  = FindConVar("tf_grapplinghook_max_distance");
+	if (cvAccel == null) cvAccel = FindConVar("tf_grapplinghook_acceleration");
+	if (cvMove == null)  cvMove  = FindConVar("tf_grapplinghook_move_speed");
+	if (cvProj == null)  cvProj  = FindConVar("tf_grapplinghook_projectile_speed");
+
+	if (cvDist != null && cvDist.FloatValue != 32768.0)   cvDist.SetFloat(32768.0);
+	if (cvAccel != null && cvAccel.FloatValue != 25000.0) cvAccel.SetFloat(25000.0);
+	if (cvMove != null && cvMove.FloatValue != 1150.0)    cvMove.SetFloat(1150.0);
+	if (cvProj != null && cvProj.FloatValue != 2400.0)    cvProj.SetFloat(2400.0);
 }
 
 void SetX10State(bool enabled, bool announce = false)
