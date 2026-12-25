@@ -671,7 +671,7 @@ public Action Timer_PortalTick(Handle timer)
 				if (GetVectorDistance(entPos, g_Portals[owner][entry].pos) <= 62.0)
 				{
 					int exitIdx = (entry == PORTAL_BLUE) ? PORTAL_ORANGE : PORTAL_BLUE;
-					TeleportProjectileThroughPortal(proj, owner, entry, exitIdx, now);
+					TeleportProjectileThroughPortal(proj, owner, exitIdx, now);
 					break;
 				}
 			}
@@ -695,7 +695,7 @@ public Action Timer_PortalTick(Handle timer)
 				if (GetVectorDistance(entPos, g_Portals[owner][entry].pos) <= 62.0)
 				{
 					int exitIdx = (entry == PORTAL_BLUE) ? PORTAL_ORANGE : PORTAL_BLUE;
-					TeleportPropThroughPortal(prop, owner, entry, exitIdx, now, hasVPhys);
+					TeleportPropThroughPortal(prop, owner, exitIdx, now, hasVPhys);
 					break;
 				}
 			}
@@ -777,7 +777,7 @@ void TeleportPlayerThroughPortal(int client, int owner, int entryIdx, int exitId
 	}
 }
 
-void TeleportProjectileThroughPortal(int proj, int owner, int entryIdx, int exitIdx, float now)
+void TeleportProjectileThroughPortal(int proj, int owner, int exitIdx, float now)
 {
 	g_fEntTeleCD[proj] = now + 0.25;
 
@@ -805,7 +805,7 @@ void TeleportProjectileThroughPortal(int proj, int owner, int entryIdx, int exit
 	EmitAmbientToDim(dim, g_bHasPortalSounds ? SND_EXIT_1 : FALLBACK_TELE, outPos, 0.70);
 }
 
-void TeleportPropThroughPortal(int prop, int owner, int entryIdx, int exitIdx, float now, bool hasVPhys)
+void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool hasVPhys)
 {
 	g_fEntTeleCD[prop] = now + 0.35;
 
