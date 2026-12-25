@@ -149,7 +149,7 @@ public void OnPluginStart()
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 
 	ResetAllState();
-	g_hTickTimer = CreateTimer(0.12, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(0.05, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnPluginEnd()
@@ -172,7 +172,7 @@ public void OnMapStart()
 
 	ResetAllState();
 	delete g_hTickTimer;
-	g_hTickTimer = CreateTimer(0.12, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(0.05, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
@@ -1139,29 +1139,57 @@ public Action Timer_ContraptionTick(Handle timer)
 	if (!AreContraptionsAllowed())
 		return Plugin_Continue;
 
-	float posA[3], posB[3];
+	static int s_beamTick = 0;
+	s_beamTick++;
+	bool drawBeams = (s_beamTick % 3 == 0);
+
+	float posA[3], posB[3], ang[3], fwd[3], curVel[3];
 
 	for (int owner = 1; owner <= MaxClients; owner++)
 	{
 		if (!IsClientInGame(owner))
 			continue;
 
-		// 1. Validate & wake firing thrusters
+		// 1. Rocket Thrusters — apply direct Havok velocity impulse via TeleportEntity
 		for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++)
 		{
 			if (!g_Thrusters[owner][t].active)
 				continue;
+
 			int target = EntRefToEntIndex(g_Thrusters[owner][t].targetRef);
 			if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
 			{
 				ClearThrusterSlot(owner, t);
 				continue;
 			}
-			if (g_bThrustersFiring[owner])
-				AcceptEntityInput(target, "Wake");
+
+			if (!g_bThrustersFiring[owner])
+				continue;
+
+			AcceptEntityInput(target, "EnableMotion");
+			AcceptEntityInput(target, "Wake");
+
+			int vis = EntRefToEntIndex(g_Thrusters[owner][t].visualRef);
+			if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+			{
+				GetEntPropVector(vis, Prop_Data, "m_angAbsRotation", ang);
+				GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
+
+				GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
+				float step = g_cvThrustForce.FloatValue * 0.05; // ~110 u/s per 50ms tick
+				curVel[0] += -fwd[0] * step;
+				curVel[1] += -fwd[1] * step;
+				curVel[2] += -fwd[2] * step;
+
+				float spd = GetVectorLength(curVel);
+				if (spd > 1800.0)
+					ScaleVector(curVel, 1800.0 / spd);
+
+				TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+			}
 		}
 
-		// 2. Balloon string visuals + validity
+		// 2. Helium Balloons — apply direct upward buoyancy via TeleportEntity + rope visual
 		for (int b = 0; b < MAX_BALLOONS_PER_PLAYER; b++)
 		{
 			if (!g_Balloons[owner][b].active)
@@ -1175,12 +1203,27 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			if (g_iBeamSprite != -1)
+			// Lift the balloon smoothly upward
+			AcceptEntityInput(bal, "Wake");
+			GetEntPropVector(bal, Prop_Data, "m_vecAbsVelocity", curVel);
+			curVel[2] += 95.0;
+			if (curVel[2] > 320.0) curVel[2] = 320.0;
+			TeleportEntity(bal, NULL_VECTOR, NULL_VECTOR, curVel);
+
+			// Lift the tethered prop smoothly upward
+			AcceptEntityInput(target, "EnableMotion");
+			AcceptEntityInput(target, "Wake");
+			GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
+			curVel[2] += 60.0;
+			if (curVel[2] > 260.0) curVel[2] = 260.0;
+			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+
+			if (drawBeams && g_iBeamSprite != -1)
 			{
 				GetEntPropVector(target, Prop_Send, "m_vecOrigin", posA);
 				GetEntPropVector(bal, Prop_Send, "m_vecOrigin", posB);
 				int col[4] = { 235, 235, 245, 200 };
-				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.18, 1.5, 1.5, 1, 0.0, col, 0);
+				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.20, 1.5, 1.5, 1, 0.0, col, 0);
 				TE_SendToDim(g_Balloons[owner][b].dim);
 			}
 		}
@@ -1208,7 +1251,7 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			if (g_iBeamSprite != -1 && (g_Constraints[owner][c].kind == Constraint_Rope || g_Constraints[owner][c].kind == Constraint_Spring))
+			if (drawBeams && g_iBeamSprite != -1 && (g_Constraints[owner][c].kind == Constraint_Rope || g_Constraints[owner][c].kind == Constraint_Spring))
 			{
 				GetEntPropVector(entA, Prop_Send, "m_vecOrigin", posA);
 				GetEntPropVector(entB, Prop_Send, "m_vecOrigin", posB);
@@ -1222,7 +1265,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					col[0] = 215; col[1] = 175; col[2] = 105; col[3] = 220;
 				}
 				float amp = (g_Constraints[owner][c].kind == Constraint_Spring) ? 2.5 : 0.0;
-				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.18, 2.2, 2.2, 1, amp, col, 0);
+				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.20, 2.2, 2.2, 1, amp, col, 0);
 				TE_SendToDim(g_Constraints[owner][c].dim);
 			}
 		}
