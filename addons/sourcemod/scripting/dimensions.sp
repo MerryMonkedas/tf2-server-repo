@@ -806,7 +806,7 @@ public Action Command_Dim(int client, int args)
 
 	if (!AreDimensionsAllowed())
 	{
-		PrintToChat(client, "%s Parallel Dimensions are only available in Sandbox, Trade, Idle, or Low-Pop Freedom.", DIM_TAG);
+		PrintToChat(client, "%s Parallel Dimensions are only available in Sandbox and Trade.", DIM_TAG);
 		return Plugin_Handled;
 	}
 

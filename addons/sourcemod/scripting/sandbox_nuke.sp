@@ -335,7 +335,7 @@ public Action Command_SpawnNuke(int client, int args)
 
 	if (!AreNukesAllowed())
 	{
-		PrintToChat(client, "%s Physical Nukes are only available in Sandbox, Trade, Idle, or Low-Pop Freedom.", NUKE_TAG);
+		PrintToChat(client, "%s Physical Nukes are only available in Sandbox and Trade.", NUKE_TAG);
 		return Plugin_Handled;
 	}
 

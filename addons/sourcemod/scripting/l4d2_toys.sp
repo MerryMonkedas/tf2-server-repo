@@ -1009,7 +1009,7 @@ public Action Command_Airstrike(int client, int args)
 
 	if (!IsVipOrAdmin(client) && !IsLowPop())
 	{
-		PrintToChat(client, "%s !airstrike is restricted to VIP/Admin (or Low-Pop < 3 players).", TOYS_TAG);
+		PrintToChat(client, "%s !airstrike is restricted to VIP/Admin (or low-pop Sandbox/Trade).", TOYS_TAG);
 		return Plugin_Handled;
 	}
 

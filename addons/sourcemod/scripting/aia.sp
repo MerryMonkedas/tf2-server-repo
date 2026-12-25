@@ -427,7 +427,7 @@ public Action:Command_SetAIASelf(client, args)
 
 	if (!allowed)
 	{
-		ReplyToCommand(client, "[SM] Self infinite ammo is only available to admins or during low-pop (< 3 players).");
+		ReplyToCommand(client, "[SM] Self infinite ammo is only available to admins or in low-pop Sandbox/Trade.");
 		return Plugin_Handled;
 	}
 

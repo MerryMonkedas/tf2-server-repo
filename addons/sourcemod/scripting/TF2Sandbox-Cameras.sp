@@ -490,7 +490,7 @@ public Action Command_CameraMenu(int client, int args)
 
 	if (!AreCamerasAllowed())
 	{
-		PrintToChat(client, "%s Security Cameras are only available in Sandbox / Low-Pop.", CAM_TAG);
+		PrintToChat(client, "%s Security Cameras are only available in Sandbox and Trade.", CAM_TAG);
 		return Plugin_Handled;
 	}
 

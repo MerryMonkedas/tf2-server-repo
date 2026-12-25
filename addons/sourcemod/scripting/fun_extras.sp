@@ -534,7 +534,7 @@ public Action Command_Homing(int client, int args)
 
 	if (!IsSandboxOrLowPop() && !IsVipOrAdmin(client))
 	{
-		PrintToChat(client, "%s Homing Projectiles are available in Sandbox, Low-Pop Freedom, or for VIP/Admins.", FUN_TAG);
+		PrintToChat(client, "%s Homing Projectiles are available in Sandbox, Trade, or for VIP/Admins.", FUN_TAG);
 		return Plugin_Handled;
 	}
 
@@ -1212,7 +1212,7 @@ public Action Command_JumpPad(int client, int args)
 
 	if (!IsSandboxOrLowPop() && !IsVipOrAdmin(client))
 	{
-		PrintToChat(client, "%s Jump Pads are available in Sandbox, Low-Pop Freedom, or for VIP/Admins.", FUN_TAG);
+		PrintToChat(client, "%s Jump Pads are available in Sandbox, Trade, or for VIP/Admins.", FUN_TAG);
 		return Plugin_Handled;
 	}
 

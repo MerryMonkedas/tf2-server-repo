@@ -1872,7 +1872,7 @@ public Action Command_God(int client, int args)
 
 	if (client > 0 && !CheckCommandAccess(client, "sm_god", ADMFLAG_ROOT))
 	{
-		ReplyToCommand(client, "%s God mode is only available to admins or during low-pop (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
+		ReplyToCommand(client, "%s God mode is only available to admins or in low-pop Sandbox/Trade (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
 		return Plugin_Handled;
 	}
 
@@ -1894,7 +1894,7 @@ public Action Command_Buddha(int client, int args)
 
 	if (client > 0 && !CheckCommandAccess(client, "sm_buddha", ADMFLAG_ROOT))
 	{
-		ReplyToCommand(client, "%s Buddha mode is only available to admins or during low-pop (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
+		ReplyToCommand(client, "%s Buddha mode is only available to admins or in low-pop Sandbox/Trade (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
 		return Plugin_Handled;
 	}
 
@@ -2445,10 +2445,10 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
-	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Low-Pop / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
-	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (Sandbox / Low-Pop / VIP).",      "!multijump",                "!multijump",              "sm_multijump" },
+	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Trade / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
+	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (Sandbox / Trade / VIP).",      "!multijump",                "!multijump",              "sm_multijump" },
 	{ "regular", "!jumppad / !clearpads","Spawn movable booster jump pads (grab with Physics Gun!).",     "!jumppad",                  "!jumppad",                "sm_jumppad" },
-	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Low-Pop <3).",         "!build",                    "!build",                  "sm_build" },
+	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Trade).",              "!build",                    "!build",                  "sm_build" },
 	{ "regular", "!physgun / !toolgun",  "Equip the Sandbox Physics Gun or Tool Gun.",                    "!physgun / !toolgun",       "!physgun",                "sm_physgun" },
 	{ "regular", "!ss / !ssload",        "Open the Sandbox SaveSystem to save/load your builds.",         "!ss",                       "!ss",                     "sm_ss" },
 	{ "regular", "!bp / !blueprints",    "Browse, load, and rate Community Sandbox Blueprints.",          "!bp",                       "!bp",                     "sm_bp" },
@@ -2460,15 +2460,15 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
-	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
-	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Low-Pop <3).",      "!resupply",                 "!resupply",               "sm_resupply" },
-	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
-	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Low-Pop / Admin).",    "!kart",                     "!kart",                   "sm_kart" },
+	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
+	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Trade).",           "!resupply",                 "!resupply",               "sm_resupply" },
+	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Low-Pop Sandbox/Trade).",          "!vehicle",                  "!vehicle",                "sm_vehicle" },
+	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Trade / Admin).",      "!kart",                     "!kart",                   "sm_kart" },
 	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
 	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },
 	{ "regular", "!tpaccept / !tpdeny",  "Accept or deny an incoming teleport request.",                  "!tpaccept",                 "!tpaccept",               "sm_tpaccept" },
 	{ "regular", "!resizeme / !resizeresetme", "Resize yourself or reset size back to 1.0x.",             "!resizeme",                 "!resizeme",               "sm_resizeme" },
-	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop <3 / Admin).",        "!aiame",                    "!aiame",                  "sm_aiame" },
+	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop Sandbox / Admin).",   "!aiame",                    "!aiame",                  "sm_aiame" },
 	{ "regular", "!killeffect / !dissolve", "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.","!killeffect",               "!killeffect",             "sm_killeffect" },
 	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
 	{ "regular", "!healprop / !gnome",   "Deploy a portable Healing Beacon (+6 HP/s aura for 30s).",      "!healprop",                 "!healprop",               "sm_healprop" },
@@ -2480,7 +2480,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	// VIP Commands
 	{ "vip",     "!tag",                 "Set or clear your personal chat tag.",                          "!tag <text|clear>",         "!tag [Builder]",          "" },
 	{ "vip",     "!tagcolor / !tagmenu", "Customize your personal chat tag color and style.",             "!tagmenu",                  "!tagmenu",                "sm_tagmenu" },
-	{ "vip",     "!airstrike",           "Call in a Tactical Airstrike carpet bomb (VIP/Admin/Low-Pop).", "!airstrike",                "!airstrike",              "sm_airstrike" },
+	{ "vip",     "!airstrike",           "Call in a Tactical Airstrike (VIP / Admin / Low-Pop Sandbox).", "!airstrike",                "!airstrike",              "sm_airstrike" },
 	{ "vip",     "!projspeed",           "Scale your projectile speed (VIP: 0.1-10.0, Admin: unlimited).", "!projspeed [target] <val|reset>", "!projspeed 5.0",   "" },
 	{ "vip",     "!projsize",            "Scale your projectile size (VIP: 0.25-10.0, Admin: unlimited).", "!projsize [target] <val|reset>",  "!projsize 3.0",    "" },
 	{ "vip",     "!firespeed",           "Scale your fire rate (VIP: 0.1-10.0, Admin: unlimited).",        "!firespeed [target] <val|reset>", "!firespeed 5.0",   "" },
@@ -3484,7 +3484,7 @@ public Action Command_TPA(int client, int args)
 	bool allowedMode = (StrEqual(g_sActiveMode, "sandbox", false) || StrContains(g_sCurrentMap, "trade_", false) == 0 || g_bLowPopFreedomActive);
 	if (!allowedMode)
 	{
-		PrintToChat(client, "%s !tpa is only available in Sandbox, Trade maps, or Low-Pop (<3 players).", CORE_TAG);
+		PrintToChat(client, "%s !tpa is only available in Sandbox and Trade maps.", CORE_TAG);
 		return Plugin_Handled;
 	}
 
@@ -3591,7 +3591,7 @@ public Action Command_Kart(int client, int args)
 	bool allowed = (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC) || g_bLowPopFreedomActive || StrEqual(g_sActiveMode, "sandbox", false));
 	if (!allowed)
 	{
-		PrintToChat(client, "%s Bumper Cars are public in Sandbox & Low-Pop (<3 players), or for Admins.", CORE_TAG);
+		PrintToChat(client, "%s Bumper Cars are public in Sandbox & Trade, or for Admins.", CORE_TAG);
 		return Plugin_Handled;
 	}
 
