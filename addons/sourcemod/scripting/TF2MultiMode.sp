@@ -449,7 +449,8 @@ public Action Command_Modes(int client, int args)
 		menu.AddItem(mode.id, line, style);
 	}
 
-	menu.Display(client, 20);
+	menu.ExitButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
 
@@ -490,7 +491,8 @@ public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int p
 			Format(info, sizeof(info), "%s|%s", mode.id, mapName);
 			mapMenu.AddItem(info, dispName);
 		}
-		mapMenu.Display(param1, 20);
+		mapMenu.ExitButton = true;
+		mapMenu.Display(param1, MENU_TIME_FOREVER);
 	}
 	else if (action == MenuAction_End)
 	{
@@ -2031,7 +2033,7 @@ void ShowNominateModeMenu(int client)
 	}
 
 	menu.ExitButton = true;
-	menu.Display(client, 30);
+	menu.Display(client, MENU_TIME_FOREVER);
 }
 
 public int MenuHandler_NomMode(Menu menu, MenuAction action, int client, int param2)
@@ -2098,7 +2100,7 @@ void ShowNominateMapMenu(int client, int modeIdx)
 	}
 
 	menu.ExitBackButton = true;
-	menu.Display(client, 30);
+	menu.Display(client, MENU_TIME_FOREVER);
 }
 
 public int MenuHandler_NomMap(Menu menu, MenuAction action, int client, int param2)
@@ -2197,7 +2199,7 @@ void ShowNominateSearchMenu(int client, const char[] query)
 	}
 
 	menu.ExitBackButton = true;
-	menu.Display(client, 30);
+	menu.Display(client, MENU_TIME_FOREVER);
 }
 
 public int MenuHandler_NomSearch(Menu menu, MenuAction action, int client, int param2)
