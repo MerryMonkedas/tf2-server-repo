@@ -10,6 +10,7 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
+#include <vphysics>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.0.0"
@@ -419,7 +420,7 @@ public Action Timer_BlackHoleTick(Handle timer)
 		{
 			if (!IsValidEntity(proj))
 				continue;
-			if (hasDim && !Dim_IsSameDimension(proj, core))
+			if (!IsEntityInSameDimAsCore(proj, core))
 				continue;
 
 			float prPos[3], prVel[3];
@@ -449,15 +450,142 @@ public Action Timer_BlackHoleTick(Handle timer)
 			TeleportEntity(proj, NULL_VECTOR, prAng, prVel);
 		}
 
-		// 3. Pull unfrozen physics props inward using negative-magnitude env_physexplosion
+		// 3. Pull unfrozen physics props & vehicles inward using VPhysics (with env_physexplosion fallback)
 		if (now >= g_BlackHoles[i].nextPhysPullAt)
 		{
-			g_BlackHoles[i].nextPhysPullAt = now + 0.30;
-			TriggerPhysImpulse(bhPos, -180.0, BH_PULL_RADIUS);
+			g_BlackHoles[i].nextPhysPullAt = now + 0.15;
+			PullPhysicsPropsInward(bhPos, core, BH_PULL_RADIUS);
 		}
 	}
 
 	return Plugin_Continue;
+}
+
+bool IsEntityInSameDimAsCore(int ent, int core)
+{
+	if (!LibraryExists("dimensions") || core == INVALID_ENT_REFERENCE || !IsValidEntity(core))
+		return true;
+
+	int coreDim = Dim_GetEntityDimension(core);
+	if (coreDim <= 0)
+		return true;
+
+	int entDim = Dim_GetEntityDimension(ent);
+	if (entDim <= 0)
+		return true;
+
+	return (entDim == coreDim);
+}
+
+void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
+{
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
+	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
+
+	if (!hasVPhys || !hasSetVel)
+	{
+		TriggerPhysImpulse(bhPos, -300.0, radius);
+		return;
+	}
+
+	char cls[48];
+	float entPos[3], delta[3], pullVel[3], spin[3];
+
+	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	{
+		if (ent == core || !IsValidEntity(ent))
+			continue;
+
+		GetEntityClassname(ent, cls, sizeof(cls));
+		if (StrContains(cls, "prop_physics", false) != 0 && StrContains(cls, "prop_vehicle", false) != 0)
+			continue;
+
+		if (!IsEntityInSameDimAsCore(ent, core))
+			continue;
+
+		if (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent))
+			continue;
+
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", entPos);
+		float dist = GetVectorDistance(entPos, bhPos);
+		if (dist > radius || dist < 1.0)
+			continue;
+
+		AcceptEntityInput(ent, "Wake");
+		Phys_Wake(ent);
+
+		SubtractVectors(bhPos, entPos, delta);
+		NormalizeVector(delta, delta);
+
+		// Inward pull + subtle orbital swirl + upward lift so grounded props lift cleanly
+		float strength = 320.0 + (1.0 - (dist / radius)) * 480.0;
+		pullVel[0] = delta[0] * strength - delta[1] * 140.0;
+		pullVel[1] = delta[1] * strength + delta[0] * 140.0;
+		pullVel[2] = delta[2] * strength + 115.0;
+
+		spin[0] = GetRandomFloat(-180.0, 180.0);
+		spin[1] = GetRandomFloat(-180.0, 180.0);
+		spin[2] = GetRandomFloat(-180.0, 180.0);
+
+		Phys_SetVelocity(ent, pullVel, spin, true);
+		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, pullVel);
+	}
+}
+
+void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
+{
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
+	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
+
+	TriggerPhysImpulse(bhPos, 650.0, radius);
+
+	if (!hasVPhys || !hasSetVel)
+		return;
+
+	char cls[48];
+	float entPos[3], push[3], spin[3];
+
+	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	{
+		if (ent == core || !IsValidEntity(ent))
+			continue;
+
+		GetEntityClassname(ent, cls, sizeof(cls));
+		if (StrContains(cls, "prop_physics", false) != 0 && StrContains(cls, "prop_vehicle", false) != 0)
+			continue;
+
+		if (!IsEntityInSameDimAsCore(ent, core))
+			continue;
+
+		if (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent))
+			continue;
+
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", entPos);
+		float dist = GetVectorDistance(entPos, bhPos);
+		if (dist > radius)
+			continue;
+
+		AcceptEntityInput(ent, "Wake");
+		Phys_Wake(ent);
+
+		MakeVectorFromPoints(bhPos, entPos, push);
+		if (GetVectorLength(push) < 1.0)
+		{
+			push[0] = 1.0; push[1] = 0.0; push[2] = 0.4;
+		}
+		NormalizeVector(push, push);
+
+		float strength = 550.0 + (1.0 - (dist / radius)) * 950.0;
+		ScaleVector(push, strength);
+		push[2] += 450.0;
+
+		spin[0] = GetRandomFloat(-360.0, 360.0);
+		spin[1] = GetRandomFloat(-360.0, 360.0);
+		spin[2] = GetRandomFloat(-360.0, 360.0);
+
+		Phys_SetVelocity(ent, push, spin, true);
+		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+	}
 }
 
 void TriggerPhysImpulse(const float pos[3], float magnitude, float radius)
@@ -489,8 +617,8 @@ void DestroyBlackHole(int slot, bool supernova)
 
 	if (supernova)
 	{
-		// Outward shockwave flinging sucked-in props & players
-		TriggerPhysImpulse(pos, 650.0, BH_PULL_RADIUS);
+		// Outward shockwave flinging sucked-in physics props & vehicles
+		FlingPhysicsPropsOutward(pos, core, BH_PULL_RADIUS);
 
 		if (core != INVALID_ENT_REFERENCE && IsValidEntity(core))
 		{
