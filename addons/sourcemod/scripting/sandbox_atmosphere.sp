@@ -38,7 +38,7 @@ static const char g_sPresetNames[PRESET_COUNT][] =
 
 static const char g_sFogTargetNames[PRESET_COUNT][] =
 {
-	"",
+	"atmo_fog_clear",
 	"atmo_fog_silenthill",
 	"atmo_fog_bloodmoon",
 	"atmo_fog_blackout",
@@ -240,7 +240,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	g_smDimTempPreset.Clear();
 	g_smDimTempUntil.Clear();
 
-	for (int p = 1; p < PRESET_COUNT; p++)
+	for (int p = 0; p < PRESET_COUNT; p++)
 		g_iFogEntRef[p] = INVALID_ENT_REFERENCE;
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -325,7 +325,7 @@ public int Native_SetDimTemp(Handle plugin, int numParams)
 
 void EnsureFogController(int preset)
 {
-	if (preset <= 0 || preset >= PRESET_COUNT)
+	if (preset < 0 || preset >= PRESET_COUNT)
 		return;
 
 	int existing = EntRefToEntIndex(g_iFogEntRef[preset]);
@@ -336,31 +336,42 @@ void EnsureFogController(int preset)
 	if (fog == -1)
 		return;
 
-	char startBuf[16], endBuf[16];
-	IntToString(g_iFogStart[preset], startBuf, sizeof(startBuf));
-	IntToString(g_iFogEnd[preset], endBuf, sizeof(endBuf));
-
 	DispatchKeyValue(fog, "targetname", g_sFogTargetNames[preset]);
 	DispatchKeyValue(fog, "spawnflags", "0"); // NOT master — only applies to players assigned via SetFogController!
-	DispatchKeyValue(fog, "fogenable", "1");
-	DispatchKeyValue(fog, "fogblend", "1");
-	DispatchKeyValue(fog, "fogcolor", g_sFogColor1[preset]);
-	DispatchKeyValue(fog, "fogcolor2", g_sFogColor2[preset]);
-	DispatchKeyValue(fog, "fogstart", startBuf);
-	DispatchKeyValue(fog, "fogend", endBuf);
-	DispatchKeyValue(fog, "fogmaxdensity", g_sFogDensity[preset]);
 	DispatchKeyValue(fog, "farz", "-1");
 	DispatchKeyValue(fog, "use_angles", "0");
-	DispatchSpawn(fog);
-	ActivateEntity(fog);
-	AcceptEntityInput(fog, "TurnOn");
+
+	if (preset == PRESET_CLEAR)
+	{
+		DispatchKeyValue(fog, "fogenable", "0");
+		DispatchSpawn(fog);
+		ActivateEntity(fog);
+		AcceptEntityInput(fog, "TurnOff");
+	}
+	else
+	{
+		char startBuf[16], endBuf[16];
+		IntToString(g_iFogStart[preset], startBuf, sizeof(startBuf));
+		IntToString(g_iFogEnd[preset], endBuf, sizeof(endBuf));
+
+		DispatchKeyValue(fog, "fogenable", "1");
+		DispatchKeyValue(fog, "fogblend", "1");
+		DispatchKeyValue(fog, "fogcolor", g_sFogColor1[preset]);
+		DispatchKeyValue(fog, "fogcolor2", g_sFogColor2[preset]);
+		DispatchKeyValue(fog, "fogstart", startBuf);
+		DispatchKeyValue(fog, "fogend", endBuf);
+		DispatchKeyValue(fog, "fogmaxdensity", g_sFogDensity[preset]);
+		DispatchSpawn(fog);
+		ActivateEntity(fog);
+		AcceptEntityInput(fog, "TurnOn");
+	}
 
 	g_iFogEntRef[preset] = EntIndexToEntRef(fog);
 }
 
 void KillAllFogControllers()
 {
-	for (int p = 1; p < PRESET_COUNT; p++)
+	for (int p = 0; p < PRESET_COUNT; p++)
 	{
 		int ent = EntRefToEntIndex(g_iFogEntRef[p]);
 		if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
@@ -377,10 +388,9 @@ void ApplyClientFog(int client, int preset)
 	if (preset < 0 || preset >= PRESET_COUNT)
 		preset = PRESET_CLEAR;
 
-	if (preset > 0)
-		EnsureFogController(preset);
+	EnsureFogController(preset);
 
-	// Use native CBasePlayer SetFogController entity input (empty string restores map default)
+	// Switch client to the named fog controller (atmo_fog_clear has fogenable=0 to cleanly clear fog)
 	SetVariantString(g_sFogTargetNames[preset]);
 	AcceptEntityInput(client, "SetFogController");
 }
