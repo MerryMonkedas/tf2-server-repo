@@ -392,7 +392,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 	return Plugin_Stop;
 }
 
-#define MAX_TOOLS 9
+#define MAX_TOOLS 15
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
@@ -787,44 +787,53 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 					}
 				}
 			}
-			//Set Animation
+			//VPhysics Thruster
 			case (10):
 			{
-				if (IsValidEntity(entity))
-				{
-					if (buttons & IN_ATTACK)
-					{	
-						SetEntPropFloat(entity, Prop_Send, "m_flPlaybackRate", 1.0);
-					}
-					else if (buttons & IN_ATTACK2)
-					{
-						SetEntPropFloat(entity, Prop_Send, "m_flPlaybackRate", 0.0);
-					}
-				}
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_thruster");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_thrust");
 			}
-			//Set Pose
+			//VPhysics Balloon
 			case (11):
 			{
-				if (IsValidEntity(entity))
-				{
-					float pose = GetEntPropFloat(entity, Prop_Send, "m_flCycle");
-					
-					if (buttons & IN_ATTACK)
-					{
-						pose += 10.0;
-						
-						SetEntProp(entity, Prop_Send, "m_bClientSideAnimation", 1);
-						SetEntPropFloat(entity, Prop_Send, "m_flCycle", pose);
-					}
-					else if (buttons & IN_ATTACK2)
-					{
-						pose -= 10.0;
-						
-						SetEntPropFloat(entity, Prop_Send, "m_flCycle", pose);
-					}
-					
-					PrintCenterText(client, "Pose: %.1f", pose);
-				}
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_balloon");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_contraption");
+			}
+			//VPhysics Weld
+			case (12):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_weld");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_contraption");
+			}
+			//VPhysics Rope
+			case (13):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_rope");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_contraption");
+			}
+			//VPhysics Spring
+			case (14):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_spring");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_contraption");
+			}
+			//VPhysics Hinge
+			case (15):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_hinge");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_contraption");
 			}
 		}
 	}
@@ -1257,7 +1266,12 @@ char[] GetToolDisplay(int tool, int client)
 		case (7):toolname = "    Set Render Fx   ";
 		case (8):toolname = "     Set Effect     ";
 		case (9):toolname = "    Set Sequence    ";
-		case (10):toolname = "    Set Animation   ";
+		case (10):toolname = "   Rocket Thruster  ";
+		case (11):toolname = "   Helium Balloon   ";
+		case (12):toolname = "        Weld        ";
+		case (13):toolname = "        Rope        ";
+		case (14):toolname = "       Spring       ";
+		case (15):toolname = "       Hinge        ";
 	}
 	
 	Format(toolname, sizeof(toolname), "%s%s%s", SPACE, toolname, SPACE);
@@ -1296,7 +1310,12 @@ char[] GetToolMouse1(int tool)
 		case (7): mouse1 = "Next Render Fx";
 		case (8): mouse1 = "Apply Effect";
 		case (9): mouse1 = "Next Sequence";
-		case (10): mouse1 = "Enable Animation";
+		case (10): mouse1 = "Attach Thruster";
+		case (11): mouse1 = "Attach Balloon";
+		case (12): mouse1 = "Select / Weld";
+		case (13): mouse1 = "Select / Rope";
+		case (14): mouse1 = "Select / Spring";
+		case (15): mouse1 = "Pin Hinge";
 	}
 	
 	return mouse1;
@@ -1317,7 +1336,12 @@ char[] GetToolMouse2(int tool)
 		case (7): mouse2 = "Previous Render Fx";
 		case (8): mouse2 = "Remove Effect\n[MOUSE3] Change Effect";
 		case (9): mouse2 = "Previous Sequence";
-		case (10): mouse2 = "Disable Animation";
+		case (10): mouse2 = "Toggle Thrusters";
+		case (11): mouse2 = "Contraption Menu";
+		case (12): mouse2 = "Contraption Menu";
+		case (13): mouse2 = "Contraption Menu";
+		case (14): mouse2 = "Contraption Menu";
+		case (15): mouse2 = "Contraption Menu";
 	}
 	
 	return mouse2;
