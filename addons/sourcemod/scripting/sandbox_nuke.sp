@@ -13,11 +13,12 @@
 #include <vphysics>
 #define REQUIRE_PLUGIN
 
-// Optional TF2Sandbox prop-ownership natives
+// Optional TF2Sandbox prop-ownership & Atmosphere natives
 native bool Build_RegisterEntityOwner(int entity, int client, bool doll = false, bool phys = false);
 native int Build_ReturnEntityOwner(int entity);
 native void Build_AddToPropCount(int client, bool phys = false);
 native void Build_RemoveFromPropCount(int client, bool phys = false);
+native void Atmosphere_SetDimTemp(int dim, int preset, float duration);
 
 #define PLUGIN_VERSION "1.2.0"
 #define NUKE_TAG "\x07FF5500[Nuke]\x01"
@@ -96,6 +97,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("Build_ReturnEntityOwner");
 	MarkNativeAsOptional("Build_AddToPropCount");
 	MarkNativeAsOptional("Build_RemoveFromPropCount");
+	MarkNativeAsOptional("Atmosphere_SetDimTemp");
 	return APLRes_Success;
 }
 
@@ -757,6 +759,8 @@ void DetonateNuke(int slot, int detonator)
 	g_iFalloutDim = dim;
 	g_fFalloutOrigin = pos;
 	g_fFalloutUntil = GetGameTime() + 26.0;
+	if (GetFeatureStatus(FeatureType_Native, "Atmosphere_SetDimTemp") == FeatureStatus_Available)
+		Atmosphere_SetDimTemp(dim, 7, 26.0); // Preset 7 = Nuclear Fallout fog
 
 	// 1. Blinding White Nuclear Flash (0.45s dramatic lead-in BEFORE shockwave kills you!)
 	SendDimFade(dim, 2200, 900, 0x0001, 255, 250, 230, 255);
