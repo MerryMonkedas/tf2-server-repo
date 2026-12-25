@@ -23,7 +23,7 @@
 #define MODEL_BALLOON  "models/props_gameplay/ball001.mdl"
 
 #define SOUND_ATTACH   "buttons/lever7.wav"
-#define SOUND_THRUST   "weapons/flame_thrower_loop.wav"
+#define SOUND_THRUST   "weapons/flame_thrower_start.wav"
 #define SOUND_POP      "physics/rubber/rubber_tire_impact_hard1.wav"
 #define SOUND_TOGGLE   "buttons/button14.wav"
 
@@ -132,8 +132,8 @@ public void OnPluginStart()
 	g_cvMaxThrusters   = CreateConVar("sm_sbcon_max_thrusters", "6", "Maximum thrusters per player", FCVAR_NONE, true, 1.0, true, float(MAX_THRUSTERS_PER_PLAYER));
 	g_cvMaxBalloons    = CreateConVar("sm_sbcon_max_balloons", "6", "Maximum helium balloons per player", FCVAR_NONE, true, 1.0, true, float(MAX_BALLOONS_PER_PLAYER));
 	g_cvMaxConstraints = CreateConVar("sm_sbcon_max_constraints", "8", "Maximum welds/ropes/springs/hinges per player", FCVAR_NONE, true, 1.0, true, float(MAX_CONSTRAINTS_PER_PLAYER));
-	g_cvThrustForce    = CreateConVar("sm_sbcon_thrust_force", "1400.0", "Native phys_thruster force magnitude", FCVAR_NONE, true, 200.0, true, 8000.0);
-	g_cvBalloonLift    = CreateConVar("sm_sbcon_balloon_lift", "1050.0", "Upward lift force per helium balloon", FCVAR_NONE, true, 200.0, true, 4000.0);
+	g_cvThrustForce    = CreateConVar("sm_sbcon_thrust_force", "2200.0", "Native phys_thruster force magnitude", FCVAR_NONE, true, 200.0, true, 10000.0);
+	g_cvBalloonLift    = CreateConVar("sm_sbcon_balloon_lift", "1400.0", "Upward lift force per helium balloon", FCVAR_NONE, true, 200.0, true, 5000.0);
 
 	RegConsoleCmd("sm_contraption", Command_ContraptionMenu, "Open Sandbox Contraptions menu (Thrusters, Balloons, Welds, Ropes, Hinges)");
 	RegConsoleCmd("sm_contraptions", Command_ContraptionMenu, "Open Sandbox Contraptions menu");
@@ -302,10 +302,6 @@ void ClearThrusterSlot(int owner, int slot)
 	if (!g_Thrusters[owner][slot].active)
 		return;
 
-	int vis = EntRefToEntIndex(g_Thrusters[owner][slot].visualRef);
-	if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
-		StopSound(vis, SNDCHAN_AUTO, SOUND_THRUST);
-
 	SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
 	SafeKillEntRef(g_Thrusters[owner][slot].thrusterRef);
 	SafeKillEntRef(g_Thrusters[owner][slot].visualRef);
@@ -339,6 +335,17 @@ void ClearConstraintSlot(int owner, int slot)
 {
 	if (!g_Constraints[owner][slot].active)
 		return;
+
+	if (g_Constraints[owner][slot].kind == Constraint_Weld)
+	{
+		int entB = EntRefToEntIndex(g_Constraints[owner][slot].entBRef);
+		if (entB != INVALID_ENT_REFERENCE && entB > MaxClients && IsValidEntity(entB))
+		{
+			AcceptEntityInput(entB, "ClearParent");
+			AcceptEntityInput(entB, "EnableMotion");
+			AcceptEntityInput(entB, "Wake");
+		}
+	}
 
 	SafeKillEntRef(g_Constraints[owner][slot].constraintRef);
 
@@ -634,10 +641,10 @@ public Action Command_Thruster(int client, int args)
 	if (thruster == -1)
 		return Plugin_Handled;
 
-	// Flags: 1 (Ignore Pos) | 8 (Local Orientation) | 16 (Ignore Mass) | 32 (Apply Force) = 57
+	// Flags: 1 (Ignore Pos) | 8 (Local Orientation) | 16 (Apply Force) | 64 (Ignore Mass) = 89
 	DispatchKeyValue(thruster, "attach1", targetName);
 	DispatchKeyValue(thruster, "force", forceBuf);
-	DispatchKeyValue(thruster, "spawnflags", "57");
+	DispatchKeyValue(thruster, "spawnflags", "89");
 	DispatchKeyValueVector(thruster, "origin", hitPos);
 	DispatchKeyValueVector(thruster, "angles", thrustAng);
 	DispatchSpawn(thruster);
@@ -709,7 +716,10 @@ void SetThrusterActive(int owner, int slot, bool firing)
 	if (firing)
 	{
 		if (target != INVALID_ENT_REFERENCE && IsValidEntity(target))
+		{
+			AcceptEntityInput(target, "EnableMotion");
 			AcceptEntityInput(target, "Wake");
+		}
 		if (thruster != INVALID_ENT_REFERENCE && IsValidEntity(thruster))
 			AcceptEntityInput(thruster, "Activate");
 
@@ -738,15 +748,13 @@ void SetThrusterActive(int owner, int slot, bool firing)
 				g_Thrusters[owner][slot].flameRef = EntIndexToEntRef(p);
 			}
 
-			EmitSoundToDim(g_Thrusters[owner][slot].dim, SOUND_THRUST, vis, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.45, 115);
+			EmitSoundToDim(g_Thrusters[owner][slot].dim, SOUND_THRUST, vis, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.75, 110);
 		}
 	}
 	else
 	{
 		if (thruster != INVALID_ENT_REFERENCE && IsValidEntity(thruster))
 			AcceptEntityInput(thruster, "Deactivate");
-		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
-			StopSound(vis, SNDCHAN_AUTO, SOUND_THRUST);
 		SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
 		g_Thrusters[owner][slot].flameRef = INVALID_ENT_REFERENCE;
 	}
@@ -826,18 +834,18 @@ public Action Command_Balloon(int client, int args)
 	DispatchSpawn(link);
 	ActivateEntity(link);
 
-	// World-up phys_thrusters: flags = 1 (Ignore Pos) | 2 (Start On) | 16 (Ignore Mass) | 32 (Apply Force) = 51
+	// World-up phys_thrusters: flags = 1 (Ignore Pos) | 2 (Start On) | 16 (Apply Force) | 64 (Ignore Mass) = 83
 	float upAng[3] = { -90.0, 0.0, 0.0 };
 	char balForce[24], tgtForce[24];
 	FloatToString(g_cvBalloonLift.FloatValue, balForce, sizeof(balForce));
-	FloatToString(g_cvBalloonLift.FloatValue * 0.45, tgtForce, sizeof(tgtForce));
+	FloatToString(g_cvBalloonLift.FloatValue * 0.55, tgtForce, sizeof(tgtForce));
 
 	int balThrust = CreateEntityByName("phys_thruster");
 	if (balThrust != -1)
 	{
 		DispatchKeyValue(balThrust, "attach1", balName);
 		DispatchKeyValue(balThrust, "force", balForce);
-		DispatchKeyValue(balThrust, "spawnflags", "51");
+		DispatchKeyValue(balThrust, "spawnflags", "83");
 		DispatchKeyValueVector(balThrust, "origin", balPos);
 		DispatchKeyValueVector(balThrust, "angles", upAng);
 		DispatchSpawn(balThrust);
@@ -850,7 +858,7 @@ public Action Command_Balloon(int client, int args)
 	{
 		DispatchKeyValue(tgtThrust, "attach1", tgtName);
 		DispatchKeyValue(tgtThrust, "force", tgtForce);
-		DispatchKeyValue(tgtThrust, "spawnflags", "51");
+		DispatchKeyValue(tgtThrust, "spawnflags", "83");
 		DispatchKeyValueVector(tgtThrust, "origin", hitPos);
 		DispatchKeyValueVector(tgtThrust, "angles", upAng);
 		DispatchSpawn(tgtThrust);
@@ -858,6 +866,7 @@ public Action Command_Balloon(int client, int args)
 		AcceptEntityInput(tgtThrust, "Activate");
 	}
 
+	AcceptEntityInput(target, "EnableMotion");
 	AcceptEntityInput(target, "Wake");
 	AcceptEntityInput(bal, "Wake");
 	SDKHook(bal, SDKHook_OnTakeDamage, Hook_BalloonTakeDamage);
@@ -995,21 +1004,18 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	int con = -1;
 	if (kind == Constraint_Weld)
 	{
-		con = CreateEntityByName("phys_constraint");
-		if (con != -1)
-		{
-			DispatchKeyValue(con, "attach1", nameA);
-			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValue(con, "forcelimit", "0");
-			DispatchKeyValue(con, "torquelimit", "0");
-			DispatchKeyValue(con, "spawnflags", "1"); // No collision between welded pair
-			DispatchKeyValueVector(con, "origin", posA);
-			DispatchSpawn(con);
-			ActivateEntity(con);
-		}
+		// Parent Prop B rigidly to Prop A so Physics Gun, Thrusters & Balloons move the entire contraption as one!
+		AcceptEntityInput(ent, "DisableMotion");
+		SetVariantString(nameA);
+		AcceptEntityInput(ent, "SetParent");
+		con = 0; // no extra entity needed
 	}
 	else if (kind == Constraint_Rope)
 	{
+		AcceptEntityInput(entA, "EnableMotion");
+		AcceptEntityInput(entA, "Wake");
+		AcceptEntityInput(ent, "EnableMotion");
+		AcceptEntityInput(ent, "Wake");
 		con = CreateEntityByName("phys_lengthconstraint");
 		if (con != -1)
 		{
@@ -1025,6 +1031,10 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	}
 	else if (kind == Constraint_Spring)
 	{
+		AcceptEntityInput(entA, "EnableMotion");
+		AcceptEntityInput(entA, "Wake");
+		AcceptEntityInput(ent, "EnableMotion");
+		AcceptEntityInput(ent, "Wake");
 		con = CreateEntityByName("phys_spring");
 		if (con != -1)
 		{
@@ -1032,9 +1042,9 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 			DispatchKeyValue(con, "attach2", nameB);
 			DispatchKeyValueVector(con, "origin", posA);
 			DispatchKeyValue(con, "springaxis", posBStr);
-			DispatchKeyValue(con, "constant", "45");
-			DispatchKeyValue(con, "damping", "2.0");
-			DispatchKeyValue(con, "relativedamping", "0.1");
+			DispatchKeyValue(con, "constant", "30");
+			DispatchKeyValue(con, "damping", "3.0");
+			DispatchKeyValue(con, "relativedamping", "0.2");
 			DispatchKeyValue(con, "length", lenStr);
 			DispatchSpawn(con);
 			ActivateEntity(con);
@@ -1051,7 +1061,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_Constraints[client][slot].kind = kind;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(entA);
 	g_Constraints[client][slot].entBRef = EntIndexToEntRef(ent);
-	g_Constraints[client][slot].constraintRef = EntIndexToEntRef(con);
+	g_Constraints[client][slot].constraintRef = (con > 0) ? EntIndexToEntRef(con) : INVALID_ENT_REFERENCE;
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
@@ -1136,14 +1146,19 @@ public Action Timer_ContraptionTick(Handle timer)
 		if (!IsClientInGame(owner))
 			continue;
 
-		// 1. Validate thrusters
+		// 1. Validate & wake firing thrusters
 		for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++)
 		{
 			if (!g_Thrusters[owner][t].active)
 				continue;
 			int target = EntRefToEntIndex(g_Thrusters[owner][t].targetRef);
 			if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
+			{
 				ClearThrusterSlot(owner, t);
+				continue;
+			}
+			if (g_bThrustersFiring[owner])
+				AcceptEntityInput(target, "Wake");
 		}
 
 		// 2. Balloon string visuals + validity
