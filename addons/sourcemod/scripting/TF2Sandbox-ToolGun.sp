@@ -114,6 +114,13 @@ public void OnPluginStart()
 	
 	RegAdminCmd("sm_seq", Command_SetSequence, 0, "Usage: !seq <sequence>");
 	
+	for (int i = 0; i <= MaxClients; i++)
+	{
+		g_iClientVMRef[i] = INVALID_ENT_REFERENCE;
+		g_iAimPointRef[i] = INVALID_ENT_REFERENCE;
+		g_iCopyEntityRef[i] = INVALID_ENT_REFERENCE;
+	}
+
 	HookEvent("player_spawn", Event_PlayerSpawn);
 }
 
@@ -126,6 +133,9 @@ public void OnMapStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_flNextToolHud[i] = 0.0;
+		g_iClientVMRef[i] = INVALID_ENT_REFERENCE;
+		g_iAimPointRef[i] = INVALID_ENT_REFERENCE;
+		g_iCopyEntityRef[i] = INVALID_ENT_REFERENCE;
 	}
 
 	g_iModelIndex = PrecacheModel(MODEL_TOOLLASER);
@@ -187,12 +197,12 @@ public void OnClientPutInServer(int client)
 void CleanupClientToolGun(int client)
 {
 	int vm = EntRefToEntIndex(g_iClientVMRef[client]);
-	if (vm != INVALID_ENT_REFERENCE && IsValidEntity(vm))
+	if (vm != INVALID_ENT_REFERENCE && vm > MaxClients && IsValidEntity(vm))
 		AcceptEntityInput(vm, "Kill");
 	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 
 	int aim = EntRefToEntIndex(g_iAimPointRef[client]);
-	if (aim != INVALID_ENT_REFERENCE && IsValidEntity(aim))
+	if (aim != INVALID_ENT_REFERENCE && aim > MaxClients && IsValidEntity(aim))
 		AcceptEntityInput(aim, "Kill");
 	g_iAimPointRef[client] = INVALID_ENT_REFERENCE;
 
@@ -368,9 +378,11 @@ public Action WeaponSwitchHookPost(int client, int entity)
 		}
 	}
 	//Remove client tool gun viewmodel
-	else if (!IsHoldingToolGun(client) && EntRefToEntIndex(g_iClientVMRef[client]) != INVALID_ENT_REFERENCE)
+	else if (!IsHoldingToolGun(client) && g_iClientVMRef[client] != 0 && g_iClientVMRef[client] != INVALID_ENT_REFERENCE)
 	{
-		AcceptEntityInput(EntRefToEntIndex(g_iClientVMRef[client]), "Kill");
+		int oldVm = EntRefToEntIndex(g_iClientVMRef[client]);
+		if (oldVm != INVALID_ENT_REFERENCE && oldVm > MaxClients && IsValidEntity(oldVm))
+			AcceptEntityInput(oldVm, "Kill");
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		if (IsValidEntity(iViewModel))
 		{
@@ -410,9 +422,11 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		g_iClientVMRef[client] = EntIndexToEntRef(CreateVM(client, g_iToolGunVM));
 	}
 	//Remove client toolgun viewmodel
-	else if (!IsHoldingToolGun(client) && EntRefToEntIndex(g_iClientVMRef[client]) != INVALID_ENT_REFERENCE)
+	else if (!IsHoldingToolGun(client) && g_iClientVMRef[client] != 0 && g_iClientVMRef[client] != INVALID_ENT_REFERENCE)
 	{
-		AcceptEntityInput(EntRefToEntIndex(g_iClientVMRef[client]), "Kill");
+		int oldVm = EntRefToEntIndex(g_iClientVMRef[client]);
+		if (oldVm != INVALID_ENT_REFERENCE && oldVm > MaxClients && IsValidEntity(oldVm))
+			AcceptEntityInput(oldVm, "Kill");
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		if (IsValidEntity(iViewModel))
 		{
