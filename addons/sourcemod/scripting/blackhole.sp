@@ -403,14 +403,13 @@ public Action Timer_BlackHoleTick(Handle timer)
 
 			TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, curVel);
 
-			// Inner event horizon void damage
-			if (doVoidDmg && dist <= BH_CORE_RADIUS)
+			// Vortex & event horizon void damage (scales from 6 dmg at 260 HU up to 18 dmg at core)
+			if (doVoidDmg && dist <= 260.0)
 			{
-				int attacker = (owner > 0 && IsClientInGame(owner)) ? owner : 0;
-				if (c != attacker)
-				{
-					SDKHooks_TakeDamage(c, core, attacker, 12.0, DMG_ENERGYBEAM | DMG_PREVENT_PHYSICS_FORCE);
-				}
+				float frac = (dist <= BH_CORE_RADIUS) ? 1.0 : (1.0 - ((dist - BH_CORE_RADIUS) / (260.0 - BH_CORE_RADIUS)));
+				float voidDmg = 6.0 + frac * 12.0;
+				int dmgAttacker = (owner > 0 && IsClientInGame(owner) && c != owner && GetClientTeam(c) != GetClientTeam(owner)) ? owner : 0;
+				SDKHooks_TakeDamage(c, core, dmgAttacker, voidDmg, DMG_ENERGYBEAM | DMG_PREVENT_PHYSICS_FORCE);
 			}
 		}
 
@@ -524,8 +523,9 @@ void DestroyBlackHole(int slot, bool supernova)
 			CreateTimer(2.0, Timer_KillEntRef, EntIndexToEntRef(shake), TIMER_FLAG_NO_MAPCHANGE);
 		}
 
-		// Launch nearby players outward
+		// Launch & damage nearby players outward on supernova collapse
 		bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
+		int inflictor = (core != INVALID_ENT_REFERENCE && IsValidEntity(core)) ? core : 0;
 		float pPos[3], push[3];
 		for (int c = 1; c <= MaxClients; c++)
 		{
@@ -535,8 +535,9 @@ void DestroyBlackHole(int slot, bool supernova)
 				continue;
 
 			GetClientAbsOrigin(c, pPos);
+			pPos[2] += 36.0;
 			float dist = GetVectorDistance(pPos, pos);
-			if (dist > 450.0)
+			if (dist > 520.0)
 				continue;
 
 			SubtractVectors(pPos, pos, push);
@@ -544,6 +545,11 @@ void DestroyBlackHole(int slot, bool supernova)
 			ScaleVector(push, 750.0);
 			push[2] = 420.0;
 			TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, push);
+
+			// Supernova blast damage: 140 at center tapering down to 35 at 520 HU
+			float blastDmg = 35.0 + (1.0 - (dist / 520.0)) * 105.0;
+			int dmgAttacker = (owner > 0 && IsClientInGame(owner) && c != owner && GetClientTeam(c) != GetClientTeam(owner)) ? owner : 0;
+			SDKHooks_TakeDamage(c, inflictor, dmgAttacker, blastDmg, DMG_BLAST | DMG_ENERGYBEAM);
 		}
 	}
 
