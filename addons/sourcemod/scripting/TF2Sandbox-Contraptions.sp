@@ -10,10 +10,9 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
-#include <vphysics>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define CON_TAG "\x07FFAA00[Contraptions]\x01"
 
 #define MAX_THRUSTERS_PER_PLAYER   6
@@ -44,10 +43,9 @@ enum struct ThrusterEntry
 	bool active;
 	int targetRef;       // attached physics prop/vehicle
 	int visualRef;       // parented propane canister prop_dynamic_override
+	int thrusterRef;     // native Source phys_thruster entity
 	int flameRef;        // parented info_particle_system (when firing)
 	int dim;
-	float localDir[3];   // initial thrust direction (fallback if visual invalid)
-	float force;
 }
 
 enum struct BalloonEntry
@@ -55,9 +53,10 @@ enum struct BalloonEntry
 	bool active;
 	int targetRef;       // lifted physics prop/vehicle
 	int balloonRef;      // floating prop_physics_override ball
-	Handle constraint;   // Phys_CreateLengthConstraint
+	int constraintRef;   // native phys_lengthconstraint
+	int balThrustRef;    // native upward phys_thruster on balloon
+	int tgtThrustRef;    // native upward phys_thruster on target prop
 	int dim;
-	float lift;
 }
 
 enum struct ConstraintEntry
@@ -66,7 +65,7 @@ enum struct ConstraintEntry
 	ConstraintKind kind;
 	int entARef;
 	int entBRef;         // INVALID_ENT_REFERENCE for world hinge
-	Handle constraint;
+	int constraintRef;   // native phys_constraint / phys_lengthconstraint / phys_spring / phys_hinge
 	int dim;
 }
 
@@ -87,6 +86,7 @@ bool g_bThrustersFiring[MAXPLAYERS + 1];
 ConstraintKind g_PendingKind[MAXPLAYERS + 1];
 int g_iPendingEntRef[MAXPLAYERS + 1];
 float g_fPendingHitPos[MAXPLAYERS + 1][3];
+int g_iPropNameSerial = 0;
 
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
@@ -108,9 +108,9 @@ static const int g_iBalloonColors[][] =
 
 public Plugin myinfo =
 {
-	name = "[TF2] Sandbox - VPhysics Contraptions",
+	name = "[TF2] Sandbox - Contraptions",
 	author = "Monkedas Server",
-	description = "GMod-style Rocket Thrusters, shootable Helium Balloons, Welds, Ropes, Springs & Hinges via VPhysics",
+	description = "GMod-style Rocket Thrusters, shootable Helium Balloons, Welds, Ropes, Springs & Hinges using native Source physics entities",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -128,12 +128,12 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 public void OnPluginStart()
 {
-	g_cvEnabled        = CreateConVar("sm_sbcon_enabled", "1", "Enable Sandbox VPhysics Contraptions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvEnabled        = CreateConVar("sm_sbcon_enabled", "1", "Enable Sandbox Contraptions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvMaxThrusters   = CreateConVar("sm_sbcon_max_thrusters", "6", "Maximum thrusters per player", FCVAR_NONE, true, 1.0, true, float(MAX_THRUSTERS_PER_PLAYER));
 	g_cvMaxBalloons    = CreateConVar("sm_sbcon_max_balloons", "6", "Maximum helium balloons per player", FCVAR_NONE, true, 1.0, true, float(MAX_BALLOONS_PER_PLAYER));
 	g_cvMaxConstraints = CreateConVar("sm_sbcon_max_constraints", "8", "Maximum welds/ropes/springs/hinges per player", FCVAR_NONE, true, 1.0, true, float(MAX_CONSTRAINTS_PER_PLAYER));
-	g_cvThrustForce    = CreateConVar("sm_sbcon_thrust_force", "240.0", "Velocity impulse added per thruster tick", FCVAR_NONE, true, 50.0, true, 800.0);
-	g_cvBalloonLift    = CreateConVar("sm_sbcon_balloon_lift", "135.0", "Upward velocity added per balloon tick", FCVAR_NONE, true, 30.0, true, 400.0);
+	g_cvThrustForce    = CreateConVar("sm_sbcon_thrust_force", "1400.0", "Native phys_thruster force magnitude", FCVAR_NONE, true, 200.0, true, 8000.0);
+	g_cvBalloonLift    = CreateConVar("sm_sbcon_balloon_lift", "1050.0", "Upward lift force per helium balloon", FCVAR_NONE, true, 200.0, true, 4000.0);
 
 	RegConsoleCmd("sm_contraption", Command_ContraptionMenu, "Open Sandbox Contraptions menu (Thrusters, Balloons, Welds, Ropes, Hinges)");
 	RegConsoleCmd("sm_contraptions", Command_ContraptionMenu, "Open Sandbox Contraptions menu");
@@ -149,7 +149,7 @@ public void OnPluginStart()
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 
 	ResetAllState();
-	g_hTickTimer = CreateTimer(0.10, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(0.12, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnPluginEnd()
@@ -172,7 +172,7 @@ public void OnMapStart()
 
 	ResetAllState();
 	delete g_hTickTimer;
-	g_hTickTimer = CreateTimer(0.10, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(0.12, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
@@ -201,7 +201,7 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 }
 
 // =========================================================================
-// Mode, VPhysics & Dimension Helpers
+// Mode, Entity & Dimension Helpers
 // =========================================================================
 
 bool AreContraptionsAllowed()
@@ -220,12 +220,6 @@ bool AreContraptionsAllowed()
 		|| StrEqual(mode, "idle", false));
 }
 
-bool HasVPhysics()
-{
-	return (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available
-		&& GetFeatureStatus(FeatureType_Native, "Phys_AddVelocity") == FeatureStatus_Available);
-}
-
 int GetClientDimSafe(int client)
 {
 	if (!LibraryExists("dimensions") || client <= 0 || client > MaxClients)
@@ -242,6 +236,17 @@ bool IsEntInClientDim(int client, int ent)
 	if (eDim <= 0)
 		return true;
 	return (eDim == Dim_GetClientDimension(client));
+}
+
+void EnsureEntityTargetname(int ent, char[] outName, int maxlen)
+{
+	GetEntPropString(ent, Prop_Data, "m_iName", outName, maxlen);
+	if (outName[0] == '\0')
+	{
+		g_iPropNameSerial++;
+		FormatEx(outName, maxlen, "sbcon_ent_%d_%d", ent, g_iPropNameSerial);
+		DispatchKeyValue(ent, "targetname", outName);
+	}
 }
 
 void SafeKillEntRef(int entRef)
@@ -266,6 +271,7 @@ void ResetAllState()
 			g_Thrusters[i][t].active = false;
 			g_Thrusters[i][t].targetRef = INVALID_ENT_REFERENCE;
 			g_Thrusters[i][t].visualRef = INVALID_ENT_REFERENCE;
+			g_Thrusters[i][t].thrusterRef = INVALID_ENT_REFERENCE;
 			g_Thrusters[i][t].flameRef = INVALID_ENT_REFERENCE;
 			g_Thrusters[i][t].dim = 1;
 		}
@@ -274,7 +280,9 @@ void ResetAllState()
 			g_Balloons[i][b].active = false;
 			g_Balloons[i][b].targetRef = INVALID_ENT_REFERENCE;
 			g_Balloons[i][b].balloonRef = INVALID_ENT_REFERENCE;
-			g_Balloons[i][b].constraint = null;
+			g_Balloons[i][b].constraintRef = INVALID_ENT_REFERENCE;
+			g_Balloons[i][b].balThrustRef = INVALID_ENT_REFERENCE;
+			g_Balloons[i][b].tgtThrustRef = INVALID_ENT_REFERENCE;
 			g_Balloons[i][b].dim = 1;
 		}
 		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
@@ -283,7 +291,7 @@ void ResetAllState()
 			g_Constraints[i][c].kind = Constraint_None;
 			g_Constraints[i][c].entARef = INVALID_ENT_REFERENCE;
 			g_Constraints[i][c].entBRef = INVALID_ENT_REFERENCE;
-			g_Constraints[i][c].constraint = null;
+			g_Constraints[i][c].constraintRef = INVALID_ENT_REFERENCE;
 			g_Constraints[i][c].dim = 1;
 		}
 	}
@@ -299,11 +307,13 @@ void ClearThrusterSlot(int owner, int slot)
 		StopSound(vis, SNDCHAN_AUTO, SOUND_THRUST);
 
 	SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
+	SafeKillEntRef(g_Thrusters[owner][slot].thrusterRef);
 	SafeKillEntRef(g_Thrusters[owner][slot].visualRef);
 
 	g_Thrusters[owner][slot].active = false;
 	g_Thrusters[owner][slot].targetRef = INVALID_ENT_REFERENCE;
 	g_Thrusters[owner][slot].visualRef = INVALID_ENT_REFERENCE;
+	g_Thrusters[owner][slot].thrusterRef = INVALID_ENT_REFERENCE;
 	g_Thrusters[owner][slot].flameRef = INVALID_ENT_REFERENCE;
 }
 
@@ -312,12 +322,17 @@ void ClearBalloonSlot(int owner, int slot)
 	if (!g_Balloons[owner][slot].active)
 		return;
 
-	delete g_Balloons[owner][slot].constraint;
+	SafeKillEntRef(g_Balloons[owner][slot].constraintRef);
+	SafeKillEntRef(g_Balloons[owner][slot].balThrustRef);
+	SafeKillEntRef(g_Balloons[owner][slot].tgtThrustRef);
 	SafeKillEntRef(g_Balloons[owner][slot].balloonRef);
 
 	g_Balloons[owner][slot].active = false;
 	g_Balloons[owner][slot].targetRef = INVALID_ENT_REFERENCE;
 	g_Balloons[owner][slot].balloonRef = INVALID_ENT_REFERENCE;
+	g_Balloons[owner][slot].constraintRef = INVALID_ENT_REFERENCE;
+	g_Balloons[owner][slot].balThrustRef = INVALID_ENT_REFERENCE;
+	g_Balloons[owner][slot].tgtThrustRef = INVALID_ENT_REFERENCE;
 }
 
 void ClearConstraintSlot(int owner, int slot)
@@ -325,12 +340,13 @@ void ClearConstraintSlot(int owner, int slot)
 	if (!g_Constraints[owner][slot].active)
 		return;
 
-	delete g_Constraints[owner][slot].constraint;
+	SafeKillEntRef(g_Constraints[owner][slot].constraintRef);
 
 	g_Constraints[owner][slot].active = false;
 	g_Constraints[owner][slot].kind = Constraint_None;
 	g_Constraints[owner][slot].entARef = INVALID_ENT_REFERENCE;
 	g_Constraints[owner][slot].entBRef = INVALID_ENT_REFERENCE;
+	g_Constraints[owner][slot].constraintRef = INVALID_ENT_REFERENCE;
 }
 
 void ClearClientContraptions(int owner)
@@ -456,12 +472,6 @@ int TraceAimPhysicsProp(int client, float hitPos[3], float normal[3])
 		return -1;
 	}
 
-	if (!Phys_IsPhysicsObject(ent))
-	{
-		PrintToChat(client, "%s That prop does not have active VPhysics!", CON_TAG);
-		return -1;
-	}
-
 	return ent;
 }
 
@@ -473,12 +483,6 @@ bool ValidateCommandPrecheck(int client)
 	if (!AreContraptionsAllowed())
 	{
 		PrintToChat(client, "%s Contraptions are only available in Sandbox and Trade.", CON_TAG);
-		return false;
-	}
-
-	if (!HasVPhysics())
-	{
-		PrintToChat(client, "%s VPhysics extension is not loaded on this server.", CON_TAG);
 		return false;
 	}
 
@@ -505,7 +509,7 @@ void ShowContraptionMenu(int client)
 	int cc = CountConstraints(client);
 
 	Menu menu = new Menu(Handler_ContraptionMenu);
-	menu.SetTitle("Sandbox VPhysics Contraptions\n(Aim at a physics prop before clicking)\n ");
+	menu.SetTitle("Sandbox Contraptions\n(Aim at a physics prop or use Tool Gun!)\n ");
 
 	char buf[96];
 	FormatEx(buf, sizeof(buf), "Attach Rocket Thruster (%d/%d) [!thruster]", tc, g_cvMaxThrusters.IntValue);
@@ -574,7 +578,7 @@ public int Handler_ContraptionMenu(Menu menu, MenuAction action, int client, int
 }
 
 // =========================================================================
-// 1. Rocket Thrusters (!thruster / !thrust)
+// 1. Native Source Rocket Thrusters (phys_thruster)
 // =========================================================================
 
 public Action Command_Thruster(int client, int args)
@@ -615,43 +619,60 @@ public Action Command_Thruster(int client, int args)
 		return Plugin_Handled;
 
 	// Thrust direction is INTO the surface (opposite the outward normal, like GMod!)
-	float thrustDir[3], visAng[3];
+	float thrustDir[3], thrustAng[3], visAng[3];
 	thrustDir[0] = -normal[0];
 	thrustDir[1] = -normal[1];
 	thrustDir[2] = -normal[2];
+	GetVectorAngles(thrustDir, thrustAng);
 	GetVectorAngles(normal, visAng);
 
-	int vis = CreateEntityByName("prop_dynamic_override");
-	if (vis == -1)
+	char targetName[64], forceBuf[24];
+	EnsureEntityTargetname(target, targetName, sizeof(targetName));
+	FloatToString(g_cvThrustForce.FloatValue, forceBuf, sizeof(forceBuf));
+
+	int thruster = CreateEntityByName("phys_thruster");
+	if (thruster == -1)
 		return Plugin_Handled;
 
-	DispatchKeyValue(vis, "model", MODEL_THRUSTER);
-	DispatchKeyValue(vis, "solid", "0");
-	DispatchKeyValueVector(vis, "origin", hitPos);
-	DispatchKeyValueVector(vis, "angles", visAng);
-	DispatchSpawn(vis);
-	ActivateEntity(vis);
-	SetEntPropFloat(vis, Prop_Send, "m_flModelScale", 0.75);
-	SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
-	SetEntityRenderColor(vis, 255, 130, 40, 255);
+	// Flags: 1 (Ignore Pos) | 8 (Local Orientation) | 16 (Ignore Mass) | 32 (Apply Force) = 57
+	DispatchKeyValue(thruster, "attach1", targetName);
+	DispatchKeyValue(thruster, "force", forceBuf);
+	DispatchKeyValue(thruster, "spawnflags", "57");
+	DispatchKeyValueVector(thruster, "origin", hitPos);
+	DispatchKeyValueVector(thruster, "angles", thrustAng);
+	DispatchSpawn(thruster);
+	ActivateEntity(thruster);
 
-	SetVariantString("!activator");
-	AcceptEntityInput(vis, "SetParent", target, vis);
-	Dim_TagEntityToClient(vis, client);
+	int vis = CreateEntityByName("prop_dynamic_override");
+	if (vis != -1)
+	{
+		DispatchKeyValue(vis, "model", MODEL_THRUSTER);
+		DispatchKeyValue(vis, "solid", "0");
+		DispatchKeyValueVector(vis, "origin", hitPos);
+		DispatchKeyValueVector(vis, "angles", visAng);
+		DispatchSpawn(vis);
+		ActivateEntity(vis);
+		SetEntPropFloat(vis, Prop_Send, "m_flModelScale", 0.75);
+		SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(vis, 255, 130, 40, 255);
+
+		SetVariantString("!activator");
+		AcceptEntityInput(vis, "SetParent", target, vis);
+		Dim_TagEntityToClient(vis, client);
+	}
 
 	g_Thrusters[client][slot].active = true;
 	g_Thrusters[client][slot].targetRef = EntIndexToEntRef(target);
-	g_Thrusters[client][slot].visualRef = EntIndexToEntRef(vis);
+	g_Thrusters[client][slot].visualRef = (vis != -1) ? EntIndexToEntRef(vis) : INVALID_ENT_REFERENCE;
+	g_Thrusters[client][slot].thrusterRef = EntIndexToEntRef(thruster);
 	g_Thrusters[client][slot].flameRef = INVALID_ENT_REFERENCE;
 	g_Thrusters[client][slot].dim = GetClientDimSafe(client);
-	g_Thrusters[client][slot].localDir = thrustDir;
-	g_Thrusters[client][slot].force = g_cvThrustForce.FloatValue;
 
 	if (g_bThrustersFiring[client])
-		StartThrusterFlame(client, slot);
+		SetThrusterActive(client, slot, true);
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 105);
-	PrintToChat(client, "%s Attached \x07FFAA00Rocket Thruster #%d\x01! Type \x03!thrust\x01 to fire/stop.", CON_TAG, slot + 1);
+	PrintToChat(client, "%s Attached \x07FFAA00Rocket Thruster #%d\x01! Type \x03!thrust\x01 (or Tool Gun RMB) to fire/stop.", CON_TAG, slot + 1);
 	return Plugin_Handled;
 }
 
@@ -670,13 +691,8 @@ public Action Command_ToggleThrusters(int client, int args)
 
 	for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++)
 	{
-		if (!g_Thrusters[client][t].active)
-			continue;
-
-		if (g_bThrustersFiring[client])
-			StartThrusterFlame(client, t);
-		else
-			StopThrusterFlame(client, t);
+		if (g_Thrusters[client][t].active)
+			SetThrusterActive(client, t, g_bThrustersFiring[client]);
 	}
 
 	EmitSoundToClient(client, SOUND_TOGGLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, g_bThrustersFiring[client] ? 120 : 85);
@@ -684,50 +700,60 @@ public Action Command_ToggleThrusters(int client, int args)
 	return Plugin_Handled;
 }
 
-void StartThrusterFlame(int owner, int slot)
+void SetThrusterActive(int owner, int slot, bool firing)
 {
+	int target = EntRefToEntIndex(g_Thrusters[owner][slot].targetRef);
+	int thruster = EntRefToEntIndex(g_Thrusters[owner][slot].thrusterRef);
 	int vis = EntRefToEntIndex(g_Thrusters[owner][slot].visualRef);
-	if (vis == INVALID_ENT_REFERENCE || !IsValidEntity(vis))
-		return;
 
-	SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
-
-	float pos[3], ang[3];
-	GetEntPropVector(vis, Prop_Send, "m_vecOrigin", pos);
-	GetEntPropVector(vis, Prop_Send, "m_angRotation", ang);
-
-	int p = CreateEntityByName("info_particle_system");
-	if (p != -1)
+	if (firing)
 	{
-		DispatchKeyValue(p, "effect_name", "rockettrail");
-		DispatchKeyValue(p, "start_active", "1");
-		DispatchKeyValueVector(p, "origin", pos);
-		DispatchKeyValueVector(p, "angles", ang);
-		DispatchSpawn(p);
-		ActivateEntity(p);
-		SetVariantString("!activator");
-		AcceptEntityInput(p, "SetParent", vis, p);
-		AcceptEntityInput(p, "Start");
-		if (LibraryExists("dimensions"))
-			Dim_SetEntityDimension(p, g_Thrusters[owner][slot].dim);
-		g_Thrusters[owner][slot].flameRef = EntIndexToEntRef(p);
+		if (target != INVALID_ENT_REFERENCE && IsValidEntity(target))
+			AcceptEntityInput(target, "Wake");
+		if (thruster != INVALID_ENT_REFERENCE && IsValidEntity(thruster))
+			AcceptEntityInput(thruster, "Activate");
+
+		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+		{
+			SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
+
+			float pos[3], ang[3];
+			GetEntPropVector(vis, Prop_Send, "m_vecOrigin", pos);
+			GetEntPropVector(vis, Prop_Send, "m_angRotation", ang);
+
+			int p = CreateEntityByName("info_particle_system");
+			if (p != -1)
+			{
+				DispatchKeyValue(p, "effect_name", "rockettrail");
+				DispatchKeyValue(p, "start_active", "1");
+				DispatchKeyValueVector(p, "origin", pos);
+				DispatchKeyValueVector(p, "angles", ang);
+				DispatchSpawn(p);
+				ActivateEntity(p);
+				SetVariantString("!activator");
+				AcceptEntityInput(p, "SetParent", vis, p);
+				AcceptEntityInput(p, "Start");
+				if (LibraryExists("dimensions"))
+					Dim_SetEntityDimension(p, g_Thrusters[owner][slot].dim);
+				g_Thrusters[owner][slot].flameRef = EntIndexToEntRef(p);
+			}
+
+			EmitSoundToDim(g_Thrusters[owner][slot].dim, SOUND_THRUST, vis, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.45, 115);
+		}
 	}
-
-	EmitSoundToDim(g_Thrusters[owner][slot].dim, SOUND_THRUST, vis, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.45, 115);
-}
-
-void StopThrusterFlame(int owner, int slot)
-{
-	int vis = EntRefToEntIndex(g_Thrusters[owner][slot].visualRef);
-	if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
-		StopSound(vis, SNDCHAN_AUTO, SOUND_THRUST);
-
-	SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
-	g_Thrusters[owner][slot].flameRef = INVALID_ENT_REFERENCE;
+	else
+	{
+		if (thruster != INVALID_ENT_REFERENCE && IsValidEntity(thruster))
+			AcceptEntityInput(thruster, "Deactivate");
+		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+			StopSound(vis, SNDCHAN_AUTO, SOUND_THRUST);
+		SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
+		g_Thrusters[owner][slot].flameRef = INVALID_ENT_REFERENCE;
+	}
 }
 
 // =========================================================================
-// 2. Shootable Helium Balloons (!balloon)
+// 2. Shootable Helium Balloons (phys_lengthconstraint + upward phys_thruster)
 // =========================================================================
 
 public Action Command_Balloon(int client, int args)
@@ -769,7 +795,7 @@ public Action Command_Balloon(int client, int args)
 		return Plugin_Handled;
 
 	DispatchKeyValue(bal, "model", MODEL_BALLOON);
-	DispatchKeyValue(bal, "massScale", "0.15");
+	DispatchKeyValue(bal, "massScale", "0.2");
 	DispatchKeyValueVector(bal, "origin", balPos);
 	DispatchSpawn(bal);
 	ActivateEntity(bal);
@@ -780,28 +806,69 @@ public Action Command_Balloon(int client, int args)
 	SetEntityRenderColor(bal, g_iBalloonColors[colIdx][0], g_iBalloonColors[colIdx][1], g_iBalloonColors[colIdx][2], 255);
 	Dim_TagEntityToClient(bal, client);
 
-	if (Phys_IsPhysicsObject(bal))
-	{
-		Phys_EnableGravity(bal, false);
-		Phys_Wake(bal);
-	}
+	char tgtName[64], balName[64], balPosStr[64];
+	EnsureEntityTargetname(target, tgtName, sizeof(tgtName));
+	EnsureEntityTargetname(bal, balName, sizeof(balName));
+	FormatEx(balPosStr, sizeof(balPosStr), "%.1f %.1f %.1f", balPos[0], balPos[1], balPos[2]);
 
-	Handle link = Phys_CreateLengthConstraint(target, bal, null, hitPos, balPos, 72.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, true);
-	if (link == null)
+	int link = CreateEntityByName("phys_lengthconstraint");
+	if (link == -1)
 	{
 		AcceptEntityInput(bal, "Kill");
-		PrintToChat(client, "%s Could not attach balloon constraint to that prop.", CON_TAG);
 		return Plugin_Handled;
 	}
+	DispatchKeyValue(link, "attach1", tgtName);
+	DispatchKeyValue(link, "attach2", balName);
+	DispatchKeyValueVector(link, "origin", hitPos);
+	DispatchKeyValue(link, "attachpoint", balPosStr);
+	DispatchKeyValue(link, "minlength", "0");
+	DispatchKeyValue(link, "addlength", "8");
+	DispatchSpawn(link);
+	ActivateEntity(link);
 
+	// World-up phys_thrusters: flags = 1 (Ignore Pos) | 2 (Start On) | 16 (Ignore Mass) | 32 (Apply Force) = 51
+	float upAng[3] = { -90.0, 0.0, 0.0 };
+	char balForce[24], tgtForce[24];
+	FloatToString(g_cvBalloonLift.FloatValue, balForce, sizeof(balForce));
+	FloatToString(g_cvBalloonLift.FloatValue * 0.45, tgtForce, sizeof(tgtForce));
+
+	int balThrust = CreateEntityByName("phys_thruster");
+	if (balThrust != -1)
+	{
+		DispatchKeyValue(balThrust, "attach1", balName);
+		DispatchKeyValue(balThrust, "force", balForce);
+		DispatchKeyValue(balThrust, "spawnflags", "51");
+		DispatchKeyValueVector(balThrust, "origin", balPos);
+		DispatchKeyValueVector(balThrust, "angles", upAng);
+		DispatchSpawn(balThrust);
+		ActivateEntity(balThrust);
+		AcceptEntityInput(balThrust, "Activate");
+	}
+
+	int tgtThrust = CreateEntityByName("phys_thruster");
+	if (tgtThrust != -1)
+	{
+		DispatchKeyValue(tgtThrust, "attach1", tgtName);
+		DispatchKeyValue(tgtThrust, "force", tgtForce);
+		DispatchKeyValue(tgtThrust, "spawnflags", "51");
+		DispatchKeyValueVector(tgtThrust, "origin", hitPos);
+		DispatchKeyValueVector(tgtThrust, "angles", upAng);
+		DispatchSpawn(tgtThrust);
+		ActivateEntity(tgtThrust);
+		AcceptEntityInput(tgtThrust, "Activate");
+	}
+
+	AcceptEntityInput(target, "Wake");
+	AcceptEntityInput(bal, "Wake");
 	SDKHook(bal, SDKHook_OnTakeDamage, Hook_BalloonTakeDamage);
 
 	g_Balloons[client][slot].active = true;
 	g_Balloons[client][slot].targetRef = EntIndexToEntRef(target);
 	g_Balloons[client][slot].balloonRef = EntIndexToEntRef(bal);
-	g_Balloons[client][slot].constraint = link;
+	g_Balloons[client][slot].constraintRef = EntIndexToEntRef(link);
+	g_Balloons[client][slot].balThrustRef = (balThrust != -1) ? EntIndexToEntRef(balThrust) : INVALID_ENT_REFERENCE;
+	g_Balloons[client][slot].tgtThrustRef = (tgtThrust != -1) ? EntIndexToEntRef(tgtThrust) : INVALID_ENT_REFERENCE;
 	g_Balloons[client][slot].dim = GetClientDimSafe(client);
-	g_Balloons[client][slot].lift = g_cvBalloonLift.FloatValue;
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 130);
 	PrintToChat(client, "%s Tied \x0755FFAAHelium Balloon #%d\x01! Shoot it anytime to pop it.", CON_TAG, slot + 1);
@@ -844,7 +911,7 @@ public Action Hook_BalloonTakeDamage(int victim, int &attacker, int &inflictor, 
 }
 
 // =========================================================================
-// 3. Constraint Tools (!weld / !rope / !spring / !hinge)
+// 3. Native Source Constraint Tools (!weld / !rope / !spring / !hinge)
 // =========================================================================
 
 public Action Command_Weld(int client, int args)   { return HandleTwoPointConstraint(client, Constraint_Weld,   "Weld"); }
@@ -875,7 +942,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 		g_iPendingEntRef[client] = EntIndexToEntRef(ent);
 		g_fPendingHitPos[client] = hitPos;
 		EmitSoundToClient(client, SOUND_TOGGLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75, 110);
-		PrintToChat(client, "%s [\x03%s\x01] Selected Prop 1 — now aim at Prop 2 and run the command again!", CON_TAG, label);
+		PrintToChat(client, "%s [\x03%s\x01] Selected Prop 1 — now aim at Prop 2 and shoot/run again!", CON_TAG, label);
 		return Plugin_Handled;
 	}
 
@@ -884,7 +951,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_PendingKind[client] = Constraint_None;
 	g_iPendingEntRef[client] = INVALID_ENT_REFERENCE;
 
-	if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || !Phys_IsPhysicsObject(entA))
+	if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA))
 	{
 		PrintToChat(client, "%s Prop 1 is no longer valid — please select again.", CON_TAG);
 		return Plugin_Handled;
@@ -914,20 +981,67 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	if (slot == -1)
 		return Plugin_Handled;
 
+	char nameA[64], nameB[64], posBStr[64], lenStr[24];
+	EnsureEntityTargetname(entA, nameA, sizeof(nameA));
+	EnsureEntityTargetname(ent, nameB, sizeof(nameB));
+
 	float posA[3];
 	posA = g_fPendingHitPos[client];
 	float dist = GetVectorDistance(posA, hitPos);
 	if (dist < 10.0) dist = 10.0;
+	FormatEx(posBStr, sizeof(posBStr), "%.1f %.1f %.1f", hitPos[0], hitPos[1], hitPos[2]);
+	FloatToString(dist * 0.85, lenStr, sizeof(lenStr));
 
-	Handle hCon = null;
+	int con = -1;
 	if (kind == Constraint_Weld)
-		hCon = Phys_CreateFixedConstraint(entA, ent, null, 1.0, 0.0, 0.0, 1.0, 1.0, true);
+	{
+		con = CreateEntityByName("phys_constraint");
+		if (con != -1)
+		{
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValue(con, "forcelimit", "0");
+			DispatchKeyValue(con, "torquelimit", "0");
+			DispatchKeyValue(con, "spawnflags", "1"); // No collision between welded pair
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
 	else if (kind == Constraint_Rope)
-		hCon = Phys_CreateLengthConstraint(entA, ent, null, posA, hitPos, dist, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, true);
+	{
+		con = CreateEntityByName("phys_lengthconstraint");
+		if (con != -1)
+		{
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValue(con, "attachpoint", posBStr);
+			DispatchKeyValue(con, "minlength", "0");
+			DispatchKeyValue(con, "addlength", "0");
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
 	else if (kind == Constraint_Spring)
-		hCon = Phys_CreateSpring(entA, ent, posA, hitPos, false, dist * 0.85, 14.0, 2.0, 1.0, false);
+	{
+		con = CreateEntityByName("phys_spring");
+		if (con != -1)
+		{
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValue(con, "springaxis", posBStr);
+			DispatchKeyValue(con, "constant", "45");
+			DispatchKeyValue(con, "damping", "2.0");
+			DispatchKeyValue(con, "relativedamping", "0.1");
+			DispatchKeyValue(con, "length", lenStr);
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
 
-	if (hCon == null)
+	if (con == -1)
 	{
 		PrintToChat(client, "%s Failed to create %s constraint.", CON_TAG, label);
 		return Plugin_Handled;
@@ -937,7 +1051,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_Constraints[client][slot].kind = kind;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(entA);
 	g_Constraints[client][slot].entBRef = EntIndexToEntRef(ent);
-	g_Constraints[client][slot].constraint = hCon;
+	g_Constraints[client][slot].constraintRef = EntIndexToEntRef(con);
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
@@ -974,18 +1088,31 @@ public Action Command_Hinge(int client, int args)
 	if (ent == -1)
 		return Plugin_Handled;
 
-	Handle hCon = Phys_CreateHingeConstraint(ent, 0, null, hitPos, normal, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, true);
-	if (hCon == null)
+	char nameA[64], axisStr[64];
+	EnsureEntityTargetname(ent, nameA, sizeof(nameA));
+	FormatEx(axisStr, sizeof(axisStr), "%.1f %.1f %.1f",
+		hitPos[0] + normal[0] * 32.0,
+		hitPos[1] + normal[1] * 32.0,
+		hitPos[2] + normal[2] * 32.0);
+
+	int con = CreateEntityByName("phys_hinge");
+	if (con == -1)
 	{
 		PrintToChat(client, "%s Failed to create Hinge constraint.", CON_TAG);
 		return Plugin_Handled;
 	}
 
+	DispatchKeyValue(con, "attach1", nameA);
+	DispatchKeyValueVector(con, "origin", hitPos);
+	DispatchKeyValue(con, "hingeaxis", axisStr);
+	DispatchSpawn(con);
+	ActivateEntity(con);
+
 	g_Constraints[client][slot].active = true;
 	g_Constraints[client][slot].kind = Constraint_Hinge;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(ent);
 	g_Constraints[client][slot].entBRef = INVALID_ENT_REFERENCE;
-	g_Constraints[client][slot].constraint = hCon;
+	g_Constraints[client][slot].constraintRef = EntIndexToEntRef(con);
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 95);
@@ -994,62 +1121,32 @@ public Action Command_Hinge(int client, int args)
 }
 
 // =========================================================================
-// Physics Tick: Thruster Forces, Balloon Buoyancy & Rope/Spring Visuals
+// Visual Beams & Entity Validity Cleanup Tick
 // =========================================================================
 
 public Action Timer_ContraptionTick(Handle timer)
 {
-	if (!AreContraptionsAllowed() || !HasVPhysics())
+	if (!AreContraptionsAllowed())
 		return Plugin_Continue;
 
-	float posA[3], posB[3], ang[3], fwd[3], addVel[3];
-	float zeroAng[3] = { 0.0, 0.0, 0.0 };
+	float posA[3], posB[3];
 
 	for (int owner = 1; owner <= MaxClients; owner++)
 	{
 		if (!IsClientInGame(owner))
 			continue;
 
-		// 1. Rocket Thrusters
+		// 1. Validate thrusters
 		for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++)
 		{
 			if (!g_Thrusters[owner][t].active)
 				continue;
-
 			int target = EntRefToEntIndex(g_Thrusters[owner][t].targetRef);
-			if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target) || !Phys_IsPhysicsObject(target))
-			{
+			if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
 				ClearThrusterSlot(owner, t);
-				continue;
-			}
-
-			if (!g_bThrustersFiring[owner] || !Phys_IsMotionEnabled(target))
-				continue;
-
-			AcceptEntityInput(target, "Wake");
-			Phys_Wake(target);
-
-			int vis = EntRefToEntIndex(g_Thrusters[owner][t].visualRef);
-			if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
-			{
-				GetEntPropVector(vis, Prop_Data, "m_angAbsRotation", ang);
-				GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
-				// Visual points outward along normal -> thrust is opposite
-				addVel[0] = -fwd[0] * g_Thrusters[owner][t].force;
-				addVel[1] = -fwd[1] * g_Thrusters[owner][t].force;
-				addVel[2] = -fwd[2] * g_Thrusters[owner][t].force;
-			}
-			else
-			{
-				addVel[0] = g_Thrusters[owner][t].localDir[0] * g_Thrusters[owner][t].force;
-				addVel[1] = g_Thrusters[owner][t].localDir[1] * g_Thrusters[owner][t].force;
-				addVel[2] = g_Thrusters[owner][t].localDir[2] * g_Thrusters[owner][t].force;
-			}
-
-			Phys_AddVelocity(target, addVel, zeroAng);
 		}
 
-		// 2. Helium Balloons
+		// 2. Balloon string visuals + validity
 		for (int b = 0; b < MAX_BALLOONS_PER_PLAYER; b++)
 		{
 			if (!g_Balloons[owner][b].active)
@@ -1063,36 +1160,17 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			if (Phys_IsPhysicsObject(bal))
-			{
-				Phys_Wake(bal);
-				addVel[0] = 0.0;
-				addVel[1] = 0.0;
-				addVel[2] = g_Balloons[owner][b].lift;
-				Phys_AddVelocity(bal, addVel, zeroAng);
-			}
-
-			if (Phys_IsPhysicsObject(target) && Phys_IsMotionEnabled(target))
-			{
-				AcceptEntityInput(target, "Wake");
-				Phys_Wake(target);
-				addVel[0] = 0.0;
-				addVel[1] = 0.0;
-				addVel[2] = g_Balloons[owner][b].lift * 0.65;
-				Phys_AddVelocity(target, addVel, zeroAng);
-			}
-
 			if (g_iBeamSprite != -1)
 			{
 				GetEntPropVector(target, Prop_Send, "m_vecOrigin", posA);
 				GetEntPropVector(bal, Prop_Send, "m_vecOrigin", posB);
 				int col[4] = { 235, 235, 245, 200 };
-				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.16, 1.5, 1.5, 1, 0.0, col, 0);
+				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.18, 1.5, 1.5, 1, 0.0, col, 0);
 				TE_SendToDim(g_Balloons[owner][b].dim);
 			}
 		}
 
-		// 3. Rope & Spring Visual Beams + Validity Cleanup
+		// 3. Rope & Spring visual beams + validity
 		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
 		{
 			if (!g_Constraints[owner][c].active)
@@ -1129,7 +1207,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					col[0] = 215; col[1] = 175; col[2] = 105; col[3] = 220;
 				}
 				float amp = (g_Constraints[owner][c].kind == Constraint_Spring) ? 2.5 : 0.0;
-				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.16, 2.2, 2.2, 1, amp, col, 0);
+				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.18, 2.2, 2.2, 1, amp, col, 0);
 				TE_SendToDim(g_Constraints[owner][c].dim);
 			}
 		}
