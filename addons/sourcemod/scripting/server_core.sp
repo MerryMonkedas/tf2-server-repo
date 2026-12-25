@@ -147,6 +147,7 @@ ConVar g_cvVoiceSpam;
 ConVar g_cvMaxVoiceDelay;
 ConVar g_cvAdvertInterval;
 int g_iAdvertIndex = 0;
+Cookie g_hCookieDisableTips = null;
 
 bool g_bLowPopFreedomActive = false;
 int g_iNextSpeakTimeOffset = -1;
@@ -198,6 +199,7 @@ public void OnPluginStart()
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 	g_cvAdvertInterval      = CreateConVar("sm_core_advert_interval", "120.0", "Seconds between rotating colored server adverts (0 = Off)", FCVAR_NONE, true, 0.0, false);
+	g_hCookieDisableTips    = RegClientCookie("tf2sb_disable_tips", "Disable chat tips", CookieAccess_Public);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
@@ -2432,7 +2434,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !clearnukes",       "!nuke",                   "sm_nuke" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
-	{ "regular", "!tips",                "Toggle Sandbox chat tip messages on or off.",                   "!tips",                     "!tips",                   "sm_tips" },
+	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Low-Pop <3).",                  "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Low-Pop <3).",      "!resupply",                 "!resupply",               "sm_resupply" },
 	{ "regular", "!vehicle",             "Spawn a driveable HL2 buggy (Sandbox / Low-Pop <3).",           "!vehicle",                  "!vehicle",                "sm_vehicle" },
@@ -2689,6 +2691,26 @@ public Action Command_OpenSteamGroup(int client, int args)
 	return Plugin_Handled;
 }
 
+bool HasTipsDisabled(int client)
+{
+	if (g_hCookieDisableTips == null || !IsClientInGame(client) || IsFakeClient(client) || !AreClientCookiesCached(client))
+		return false;
+
+	char val[8];
+	g_hCookieDisableTips.Get(client, val, sizeof(val));
+	return StrEqual(val, "1");
+}
+
+void PrintTipToChatAll(const char[] msg)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || HasTipsDisabled(i))
+			continue;
+		PrintToChat(i, "%s", msg);
+	}
+}
+
 public Action Timer_ServerAdverts(Handle timer)
 {
 	if (g_cvAdvertInterval == null || g_cvAdvertInterval.FloatValue <= 0.0)
@@ -2708,13 +2730,13 @@ public Action Timer_ServerAdverts(Handle timer)
 		case 1:
 			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group! Type \x03!steam\x01 to open it (\x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
 		case 2:
-			PrintToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01 (\x03!discord\x01).");
+			PrintTipToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01 (\x03!discord\x01).");
 		case 3:
-			PrintToChatAll("\x0733CCFF[Commands]\x01 Want to see all available commands and server features? Type \x03!help\x01 in chat!");
+			PrintTipToChatAll("\x0733CCFF[Commands]\x01 Want to see all available commands and server features? Type \x03!help\x01 in chat!");
 		case 4:
-			PrintToChatAll("\x07FFAA00[Blueprints]\x01 Browse and spawn community Sandbox builds with \x03!bp\x01, or share your own creations with \x03!publish\x01!");
+			PrintTipToChatAll("\x07FFAA00[Blueprints]\x01 Browse and spawn community Sandbox builds with \x03!bp\x01, or share your own creations with \x03!publish\x01!");
 		case 5:
-			PrintToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle Sandbox chat tips on or off.");
+			PrintTipToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle chat tips on or off.");
 	}
 	g_iAdvertIndex = (g_iAdvertIndex + 1) % 6;
 	return Plugin_Continue;
