@@ -509,7 +509,7 @@ public Action DisplayHud(Handle timer)
 			if (CheckCommandAccess(i, "sm_tf2sb_donor", ADMFLAG_RESERVATION))
 			{
 				if (g_iPropCurrent[i] > 0 || g_iPhysCurrent[i] > 0) {
-					SetHudTextParams(0.0, 0.85, 0.25, 0, 255, 255, 255, 0, 0.0, 0.0, 0.0);
+					SetHudTextParams(0.0, 0.70, 0.25, 0, 255, 255, 255, 0, 0.0, 0.0, 0.0);
 					if (g_hPropCountHud != INVALID_HANDLE)
 						ShowSyncHudText(i, g_hPropCountHud, "\n%T%i/%i\n%T%i/%i\n%T%i/%i", "hudmsg2", i, g_iPropCurrent[i], g_iCvarClDonatorLimit, "hudmsg3", i, g_iPhysCurrent[i], g_iCvarClPhysLimit, "hudmsg4", i, g_iPhysCurrent[i] + g_iPropCurrent[i], g_iCvarClPhysLimit + g_iCvarClDonatorLimit);
 				}
@@ -519,7 +519,7 @@ public Action DisplayHud(Handle timer)
 			else
 			{
 				if (g_iPropCurrent[i] > 0 || g_iPhysCurrent[i] > 0) {
-					SetHudTextParams(0.0, 0.85, 0.25, 0, 255, 255, 255, 0, 0.0, 0.0, 0.0);
+					SetHudTextParams(0.0, 0.70, 0.25, 0, 255, 255, 255, 0, 0.0, 0.0, 0.0);
 					if (g_hPropCountHud != INVALID_HANDLE)
 						ShowSyncHudText(i, g_hPropCountHud, "\n%T%i/%i\n%T%i/%i\n%T%i/%i", "hudmsg2", i, g_iPropCurrent[i], g_iCvarClPropLimit, "hudmsg3", i, g_iPhysCurrent[i], g_iCvarClPhysLimit, "hudmsg4", i, g_iPhysCurrent[i] + g_iPropCurrent[i], g_iCvarClPhysLimit + g_iCvarClPropLimit);
 				}
