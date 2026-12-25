@@ -196,7 +196,7 @@ public void OnPluginStart()
 	g_cvRandomizerVoteMinPlayers = CreateConVar("sm_core_randomizer_vote_minplayers", "1", "Minimum human players required to start a Randomizer vote", FCVAR_NOTIFY, true, 0.0, false);
 	g_cvRandomizerVotePassRatio  = CreateConVar("sm_core_randomizer_vote_ratio", "0.60", "Fraction of votes needed to pass a Randomizer vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
 	g_cvRandomizerVoteDuration   = CreateConVar("sm_core_randomizer_vote_duration", "15", "Seconds a Randomizer vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
-	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "3", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
+	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "6", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 	g_cvAdvertInterval      = CreateConVar("sm_core_advert_interval", "120.0", "Seconds between rotating colored server adverts (0 = Off)", FCVAR_NONE, true, 0.0, false);
