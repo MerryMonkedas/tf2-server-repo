@@ -112,7 +112,10 @@ public void Frame_BuildAnyWepCatalogChunk()
 	for (int i = g_iAnyWepSchemaCursor; i < end; i++)
 	{
 		int defIndex = g_aAnyWepPendingSchema.Get(i);
-		if (defIndex <= 0 || defIndex == 1152) // Skip invalid & Grappling Hook
+		// Skip invalid, Grappling Hook, and all War Paint / Decorated weapon variants (15000+ or Decorated quality 15)
+		if (defIndex <= 0 || defIndex == 1152 || defIndex >= 15000)
+			continue;
+		if (TF2Econ_GetItemQuality(defIndex) == 15)
 			continue;
 
 		if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
@@ -145,14 +148,45 @@ public void Frame_BuildAnyWepCatalogChunk()
 		if (!TF2Econ_GetItemName(defIndex, itemName, sizeof(itemName)) || itemName[0] == '\0')
 			continue;
 
-		// Skip internal strange/stock duplicates and botkiller reskin spam
+		// Skip internal strange/stock duplicates, promo duplicates, and botkiller reskin spam
 		if (StrContains(itemName, "Upgradeable", false) != -1
 			|| StrContains(itemName, "Botkiller", false) != -1
 			|| StrContains(itemName, "TF_WEAPON_", false) != -1
-			|| StrContains(itemName, "Deflector", false) != -1)
+			|| StrContains(itemName, "Deflector", false) != -1
+			|| StrContains(itemName, "Promo ", false) == 0
+			|| StrContains(itemName, "Beta ", false) == 0)
 		{
 			continue;
 		}
+
+		// Clean trailing year suffixes (e.g., "Festive Force-A-Nature 2013" -> "Festive Force-A-Nature")
+		static const char yearSuffixes[][] = { " 2011", " 2012", " 2013", " 2014", " 2015" };
+		for (int y = 0; y < sizeof(yearSuffixes); y++)
+		{
+			int sLen = strlen(itemName);
+			int yLen = strlen(yearSuffixes[y]);
+			if (sLen > yLen && StrEqual(itemName[sLen - yLen], yearSuffixes[y], false))
+			{
+				itemName[sLen - yLen] = '\0';
+				break;
+			}
+		}
+
+		// Deduplicate identical cleaned names for the same class set
+		bool duplicate = false;
+		int curLen = g_aAnyWepCatalog.Length;
+		for (int d = 0; d < curLen; d++)
+		{
+			AnyWepInfo existing;
+			g_aAnyWepCatalog.GetArray(d, existing);
+			if (existing.classMask == classMask && StrEqual(existing.name, itemName, false))
+			{
+				duplicate = true;
+				break;
+			}
+		}
+		if (duplicate)
+			continue;
 
 		AnyWepInfo info;
 		info.defIndex = defIndex;
@@ -429,9 +463,12 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 	else
 	{
 		EquipPlayerWeapon(client, ent);
+		// Use native client weapon switch (triggers Deploy() cleanly so tf_use_min_viewmodels & viewmodel_fov are preserved!)
 		int active = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-		if (active == -1 || !IsValidEntity(active))
-			SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", ent);
+		if (active == -1 || !IsValidEntity(active) || active == existing)
+		{
+			FakeClientCommand(client, "use %s", clsName);
+		}
 	}
 
 	return ent;
