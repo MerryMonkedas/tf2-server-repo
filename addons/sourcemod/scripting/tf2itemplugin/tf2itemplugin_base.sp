@@ -129,17 +129,30 @@ void TF2ItemPlugin_RegenerateLoadout(int client, Handle& regenCall, int& clipOff
 		if (wep != INVALID_ENT_REFERENCE)
 		{
 			if (clip[i] >= 0)
-				SetEntData(wep, clipOffset, clip[i]);
+			{
+				// Never overwrite a newly generated weapon with a larger clip from a different weapon (e.g. 4 -> Force-A-Nature's 2)
+				int newClip = GetEntData(wep, clipOffset);
+				if (newClip <= 0 || clip[i] <= newClip)
+					SetEntData(wep, clipOffset, clip[i]);
+			}
 			int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType", 1);
 			if (ammoType >= 0 && ammo[i] >= 0)
-				SetEntData(wep, ammoType * 4 + ammoOffset, ammo[i]);
+			{
+				int newAmmo = GetEntData(wep, ammoType * 4 + ammoOffset);
+				if (newAmmo <= 0 || ammo[i] <= newAmmo)
+					SetEntData(wep, ammoType * 4 + ammoOffset, ammo[i]);
+			}
 		}
 	}
 
-	// Set active weapon as the changed one
+	// Switch cleanly via client 'use' so Deploy() runs and preserves viewmodel_fov / tf_use_min_viewmodels
 	int activeWep = GetPlayerWeaponSlot(client, slot);
-	if (activeWep != INVALID_ENT_REFERENCE)
-		SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", activeWep);
+	if (activeWep != INVALID_ENT_REFERENCE && IsValidEntity(activeWep))
+	{
+		char activeCls[64];
+		GetEntityClassname(activeWep, activeCls, sizeof(activeCls));
+		FakeClientCommand(client, "use %s", activeCls);
+	}
 }
 
 public Action TF2ItemPlugin_RestoreUber(Handle timer, DataPack data)

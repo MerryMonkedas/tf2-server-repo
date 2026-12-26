@@ -1279,14 +1279,14 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 				if (applyCustom)
 				{
 					int giveDef = (strangeDef != -1 && strangeDef != overrideDef) ? strangeDef : overrideDef;
-					// FORCE_GENERATION without PRESERVE_ATTRIBUTES generates a clean CEconItemView with overrideDef's real schema stats!
-					return TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(client, class, anySlot, overrideCls, giveDef, hItem, false, OVERRIDE_ALL | FORCE_GENERATION);
+					// FORCE_GENERATION creates a fresh item for giveDef; PRESERVE_ATTRIBUTES keeps all of giveDef's real schema stats!
+					return TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(client, class, anySlot, overrideCls, giveDef, hItem, false, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 				}
 
 				delete g_hPendingWeaponItem;
 				int giveFlags = (overrideDef == 1071)
-					? (OVERRIDE_ALL | FORCE_GENERATION)
-					: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | FORCE_GENERATION);
+					? (OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION)
+					: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 				hItem = TF2Items_CreateItem(giveFlags);
 				g_hPendingWeaponItem = hItem;
 				TF2Items_SetClassname(hItem, overrideCls);

@@ -449,8 +449,8 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		giveDef = strangeDef;
 
 	int flags = applyCustom
-		? (OVERRIDE_ALL | FORCE_GENERATION)
-		: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | FORCE_GENERATION);
+		? (OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION)
+		: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 
 	Handle hItem = TF2Items_CreateItem(flags);
 	if (hItem == null)
@@ -476,7 +476,7 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 	{
 		// Golden Frying Pan: explicitly apply gold material + turn-to-gold statue attributes
 		TF2Items_SetQuality(hItem, TF2Quality_Strange);
-		TF2Items_SetFlags(hItem, OVERRIDE_ALL | FORCE_GENERATION);
+		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 		TF2Items_SetNumAttributes(hItem, 4);
 		TF2Items_SetAttribute(hItem, 0, 150, 1.0);   // Turn to gold on kill
 		TF2Items_SetAttribute(hItem, 1, 542, 1.0);   // Gold material style
