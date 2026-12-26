@@ -12,8 +12,18 @@
 #include <dimensions>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "2.0.0"
 #define CANNON_TAG "\x07FF8800[Prop Cannon]\x01"
+
+#define WEAPON_SLOT           1
+#define CANNON_WEAPON_INDEX   735
+#define CANNON_WEAPON_QUALITY 10
+#define CANNON_WEAPON_LEVEL   88
+#define EF_BONEMERGE          (1 << 0)
+#define EF_NODRAW             (1 << 5)
+#define EF_BONEMERGE_FASTCULL (1 << 7)
+
+#define MODEL_BLACKBOX        "models/weapons/c_models/c_blackbox/c_blackbox.mdl"
 
 #define MAX_ACTIVE_PROPS      24
 #define MAX_PROPS_PER_PLAYER  6
@@ -61,6 +71,7 @@ static const char g_sAmmoModels[Ammo_Count][] =
 #define SOUND_EXPLODE      "ambient/explosions/explode_4.wav"
 #define SOUND_ZAP          "ambient/energy/zap1.wav"
 #define SOUND_SMASH        "physics/metal/metal_barrel_impact_hard6.wav"
+#define SOUND_CYCLE        "buttons/button14.wav"
 
 enum struct FiredPropEntry
 {
@@ -81,15 +92,18 @@ ConVar g_cvPropLifetime;
 
 // Per-client state
 PropAmmoType g_ClientAmmo[MAXPLAYERS + 1];
-bool g_bFireOnLeftClick[MAXPLAYERS + 1];
+int g_iClientVMRef[MAXPLAYERS + 1];
 float g_fNextFireTime[MAXPLAYERS + 1];
 int g_iLastButtons[MAXPLAYERS + 1];
 
 // Active fired props
 FiredPropEntry g_FiredProps[MAX_ACTIVE_PROPS];
-Handle g_hCleanupTimer = null;
+Handle g_hTickTimer = null;
+Handle g_hHudSync = null;
+Handle g_hSdkEquipWearable = null;
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
+int g_iBlackBoxModel = -1;
 
 // =========================================================================
 // Plugin Info & Lifecycle
@@ -99,7 +113,7 @@ public Plugin myinfo =
 {
 	name = "TF2 Sandbox Prop Cannon",
 	author = "Monkedas Server",
-	description = "Fire high-velocity explosive, bouncy, and crushing stock-TF2 physics props (!propcannon / !pc)",
+	description = "Dedicated Slot 2 Black Box Prop Cannon (!propcannon / !pc) firing 6 stock-TF2 physics props",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -120,12 +134,14 @@ public void OnPluginStart()
 	g_cvCooldown     = CreateConVar("sm_propcannon_cooldown", "0.85", "Fire cooldown in seconds for regular players", FCVAR_NONE, true, 0.2, true, 10.0);
 	g_cvPropLifetime = CreateConVar("sm_propcannon_lifetime", "5.5", "Seconds before fired cannon props auto-despawn", FCVAR_NONE, true, 2.0, true, 15.0);
 
-	RegConsoleCmd("sm_propcannon", Command_PropCannon, "Open Prop Cannon menu or pick ammo: !propcannon [barrel|pipe|propane|ball|tv|medkit|random|off]");
-	RegConsoleCmd("sm_pc",         Command_PropCannon, "Open Prop Cannon menu or pick ammo: !pc [barrel|pipe|propane|ball|tv|medkit|random|off]");
-	RegConsoleCmd("sm_fireprop",   Command_FireProp,   "Fire one prop immediately from your Prop Cannon");
+	RegConsoleCmd("sm_propcannon", Command_PropCannon, "Equip the Slot 2 Black Box Prop Cannon: !propcannon [barrel|pipe|propane|ball|tv|medkit|random]");
+	RegConsoleCmd("sm_pc",         Command_PropCannon, "Equip the Slot 2 Black Box Prop Cannon: !pc [barrel|pipe|propane|ball|tv|medkit|random]");
 
+	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+
+	g_hHudSync = CreateHudSynchronizer();
 
 	for (int i = 1; i <= MAXPLAYERS; i++)
 		ResetClient(i);
@@ -135,17 +151,22 @@ public void OnPluginStart()
 		g_FiredProps[i].entRef = INVALID_ENT_REFERENCE;
 	}
 
-	g_hCleanupTimer = CreateTimer(0.35, Timer_CleanupProps, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hTickTimer = CreateTimer(0.15, Timer_CannonTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnPluginEnd()
 {
 	ClearAllFiredProps();
-	delete g_hCleanupTimer;
+	for (int i = 1; i <= MaxClients; i++)
+		RemoveCannonVM(i);
+	delete g_hTickTimer;
+	delete g_hHudSync;
 }
 
 public void OnMapStart()
 {
+	g_iBlackBoxModel = PrecacheModel(MODEL_BLACKBOX, true);
+
 	for (int a = 1; a < view_as<int>(Ammo_Random); a++)
 	{
 		if (g_sAmmoModels[a][0] != '\0')
@@ -161,17 +182,18 @@ public void OnMapStart()
 	PrecacheSound(SOUND_EXPLODE, true);
 	PrecacheSound(SOUND_ZAP, true);
 	PrecacheSound(SOUND_SMASH, true);
+	PrecacheSound(SOUND_CYCLE, true);
 
 	ClearAllFiredProps();
 
-	delete g_hCleanupTimer;
-	g_hCleanupTimer = CreateTimer(0.35, Timer_CleanupProps, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	delete g_hTickTimer;
+	g_hTickTimer = CreateTimer(0.15, Timer_CannonTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
 {
 	ClearAllFiredProps();
-	g_hCleanupTimer = null;
+	g_hTickTimer = null;
 }
 
 public void OnClientPutInServer(int client)
@@ -182,6 +204,7 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
 	ClearClientFiredProps(client);
+	RemoveCannonVM(client);
 	ResetClient(client);
 }
 
@@ -191,7 +214,7 @@ public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const
 	{
 		ClearAllFiredProps();
 		for (int i = 1; i <= MaxClients; i++)
-			g_ClientAmmo[i] = Ammo_Off;
+			RemoveCannonVM(i);
 	}
 }
 
@@ -200,16 +223,23 @@ public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 	ClearAllFiredProps();
 }
 
+public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && client <= MaxClients)
+		RemoveCannonVM(client);
+}
+
 // =========================================================================
-// Helpers & Mode Gating
+// Helpers, Weapon Identity & Viewmodel
 // =========================================================================
 
 void ResetClient(int client)
 {
 	if (client <= 0 || client > MAXPLAYERS)
 		return;
-	g_ClientAmmo[client] = Ammo_Off;
-	g_bFireOnLeftClick[client] = true;
+	g_ClientAmmo[client] = Ammo_Barrel;
+	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 	g_fNextFireTime[client] = 0.0;
 	g_iLastButtons[client] = 0;
 }
@@ -250,18 +280,157 @@ bool IsClientInDim(int client, int dim)
 	return (Dim_GetClientDimension(client) == dim);
 }
 
-bool IsHoldingSandboxTool(int client)
+bool IsPropCannonWeapon(int entity)
 {
-	int wep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
-	if (wep <= MaxClients || !IsValidEntity(wep))
+	if (entity <= MaxClients || !IsValidEntity(entity))
 		return false;
 
-	char cls[64];
-	GetEntityClassname(wep, cls, sizeof(cls));
-	return (StrEqual(cls, "tf_weapon_builder", false)
-		|| StrEqual(cls, "tf_weapon_medigun", false)
-		|| StrContains(cls, "tf_weapon_pda", false) == 0
-		|| StrEqual(cls, "tf_weapon_sapper", false));
+	if (!HasEntProp(entity, Prop_Send, "m_iItemDefinitionIndex")
+		|| !HasEntProp(entity, Prop_Send, "m_iEntityQuality")
+		|| !HasEntProp(entity, Prop_Send, "m_iEntityLevel"))
+		return false;
+
+	return (GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex") == CANNON_WEAPON_INDEX
+		&& GetEntProp(entity, Prop_Send, "m_iEntityQuality") == CANNON_WEAPON_QUALITY
+		&& GetEntProp(entity, Prop_Send, "m_iEntityLevel") == CANNON_WEAPON_LEVEL);
+}
+
+bool IsHoldingPropCannon(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return false;
+
+	int slotWep = GetPlayerWeaponSlot(client, WEAPON_SLOT);
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	return (slotWep > MaxClients && slotWep == activeWep && IsPropCannonWeapon(activeWep));
+}
+
+void SuppressWeapons(int client, float untilTime)
+{
+	if (!IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	SetEntPropFloat(client, Prop_Send, "m_flNextAttack", untilTime);
+	int wep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (wep > MaxClients && IsValidEntity(wep))
+	{
+		if (HasEntProp(wep, Prop_Send, "m_flNextPrimaryAttack"))
+			SetEntPropFloat(wep, Prop_Send, "m_flNextPrimaryAttack", untilTime);
+		if (HasEntProp(wep, Prop_Send, "m_flNextSecondaryAttack"))
+			SetEntPropFloat(wep, Prop_Send, "m_flNextSecondaryAttack", untilTime);
+	}
+}
+
+void EquipPropCannonWeapon(int client)
+{
+	int weapon = CreateEntityByName("tf_weapon_builder");
+	if (weapon == -1)
+		return;
+
+	SetEntityModel(weapon, MODEL_BLACKBOX);
+	SetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex", CANNON_WEAPON_INDEX);
+	SetEntProp(weapon, Prop_Send, "m_bInitialized", 1);
+	SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityQuality", true), CANNON_WEAPON_QUALITY);
+	SetEntData(weapon, GetEntSendPropOffs(weapon, "m_iEntityLevel", true), CANNON_WEAPON_LEVEL);
+	SetEntProp(weapon, Prop_Send, "m_iEntityQuality", CANNON_WEAPON_QUALITY);
+	SetEntProp(weapon, Prop_Send, "m_iEntityLevel", CANNON_WEAPON_LEVEL);
+	SetEntProp(weapon, Prop_Send, "m_iObjectType", 3);
+	SetEntProp(weapon, Prop_Data, "m_iSubType", 3);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 0);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 1);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 0, _, 2);
+	SetEntProp(weapon, Prop_Send, "m_aBuildableObjectTypes", 1, _, 3);
+	if (g_iBlackBoxModel > 0)
+	{
+		SetEntProp(weapon, Prop_Send, "m_iWorldModelIndex", g_iBlackBoxModel);
+		SetEntProp(weapon, Prop_Send, "m_nModelIndexOverrides", g_iBlackBoxModel, _, 0);
+	}
+	SetEntProp(weapon, Prop_Send, "m_nSequence", 2);
+
+	TF2_RemoveWeaponSlot(client, WEAPON_SLOT);
+	DispatchSpawn(weapon);
+	EquipPlayerWeapon(client, weapon);
+	SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", weapon);
+
+	if (g_ClientAmmo[client] == Ammo_Off)
+		g_ClientAmmo[client] = Ammo_Barrel;
+
+	EquipCannonVM(client);
+	PrintToChat(client, "%s Equipped \x07FF8800Prop Cannon\x01 in Slot 2! \x03LMB\x01 = Fire | \x03RMB\x01 = Next Ammo | \x03R\x01 = Ammo Menu", CANNON_TAG);
+}
+
+void EquipCannonVM(int client)
+{
+	if (g_iBlackBoxModel <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+
+	int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+	if (stockVM > MaxClients && IsValidEntity(stockVM))
+		SetEntProp(stockVM, Prop_Send, "m_fEffects", GetEntProp(stockVM, Prop_Send, "m_fEffects") | EF_NODRAW);
+
+	int existing = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (existing != INVALID_ENT_REFERENCE && IsValidEntity(existing))
+		return;
+
+	if (g_hSdkEquipWearable == null)
+	{
+		static const char gamedataFiles[][] = { "tf2items.randomizer", "randomizer", "microtf2" };
+		static const char offsetNames[][]   = { "CTFPlayer::EquipWearable", "CBasePlayer::EquipWearable", "CBasePlayer::EquipWearable" };
+		for (int i = 0; i < sizeof(gamedataFiles); i++)
+		{
+			GameData gd = new GameData(gamedataFiles[i]);
+			if (gd == null)
+				continue;
+			StartPrepSDKCall(SDKCall_Player);
+			if (PrepSDKCall_SetFromConf(gd, SDKConf_Virtual, offsetNames[i]))
+			{
+				PrepSDKCall_AddParameter(SDKType_CBaseEntity, SDKPass_Pointer);
+				g_hSdkEquipWearable = EndPrepSDKCall();
+				delete gd;
+				if (g_hSdkEquipWearable != null)
+					break;
+			}
+			else
+			{
+				delete gd;
+			}
+		}
+	}
+
+	if (g_hSdkEquipWearable == null)
+		return;
+
+	int vm = CreateEntityByName("tf_wearable_vm");
+	if (vm == -1)
+		return;
+
+	SetEntProp(vm, Prop_Send, "m_nModelIndex", g_iBlackBoxModel);
+	SetEntProp(vm, Prop_Send, "m_fEffects", EF_BONEMERGE | EF_BONEMERGE_FASTCULL);
+	SetEntProp(vm, Prop_Send, "m_iTeamNum", GetClientTeam(client));
+	SetEntProp(vm, Prop_Send, "m_usSolidFlags", 4);
+	SetEntProp(vm, Prop_Send, "m_CollisionGroup", 11);
+	DispatchSpawn(vm);
+	ActivateEntity(vm);
+	SDKCall(g_hSdkEquipWearable, client, vm);
+	g_iClientVMRef[client] = EntIndexToEntRef(vm);
+}
+
+void RemoveCannonVM(int client)
+{
+	if (client <= 0 || client > MaxClients)
+		return;
+
+	int vm = EntRefToEntIndex(g_iClientVMRef[client]);
+	if (vm != INVALID_ENT_REFERENCE && vm > MaxClients && IsValidEntity(vm))
+		AcceptEntityInput(vm, "Kill");
+	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
+
+	if (IsClientInGame(client) && IsPlayerAlive(client))
+	{
+		int stockVM = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
+		if (stockVM > MaxClients && IsValidEntity(stockVM))
+			SetEntProp(stockVM, Prop_Send, "m_fEffects", GetEntProp(stockVM, Prop_Send, "m_fEffects") & ~EF_NODRAW);
+	}
 }
 
 void ClearFiredPropSlot(int idx)
@@ -360,17 +529,23 @@ int FindFreePropSlotForClient(int client)
 }
 
 // =========================================================================
-// Commands & Menu (!propcannon / !pc / !fireprop)
+// Commands & Ammo Menu (!propcannon / !pc)
 // =========================================================================
 
 public Action Command_PropCannon(int client, int args)
 {
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
 		return Plugin_Handled;
 
 	if (!AreCannonAllowed())
 	{
 		PrintToChat(client, "%s Prop Cannon is only available in Sandbox and Trade.", CANNON_TAG);
+		return Plugin_Handled;
+	}
+
+	if (!IsPlayerAlive(client))
+	{
+		PrintToChat(client, "%s You must be alive to equip the Prop Cannon.", CANNON_TAG);
 		return Plugin_Handled;
 	}
 
@@ -379,13 +554,7 @@ public Action Command_PropCannon(int client, int args)
 		char arg[32];
 		GetCmdArg(1, arg, sizeof(arg));
 
-		if (StrEqual(arg, "off", false) || StrEqual(arg, "stop", false) || StrEqual(arg, "0", false))
-		{
-			g_ClientAmmo[client] = Ammo_Off;
-			PrintToChat(client, "%s Prop Cannon \x07FF5555OFF\x01.", CANNON_TAG);
-			return Plugin_Handled;
-		}
-		else if (StrContains(arg, "barrel", false) != -1)   g_ClientAmmo[client] = Ammo_Barrel;
+		if (StrContains(arg, "barrel", false) != -1)        g_ClientAmmo[client] = Ammo_Barrel;
 		else if (StrContains(arg, "pipe", false) != -1)     g_ClientAmmo[client] = Ammo_ConcretePipe;
 		else if (StrContains(arg, "propane", false) != -1 || StrContains(arg, "rocket", false) != -1)
 			g_ClientAmmo[client] = Ammo_PropaneMissile;
@@ -394,42 +563,16 @@ public Action Command_PropCannon(int client, int args)
 		else if (StrContains(arg, "med", false) != -1 || StrContains(arg, "bomb", false) != -1)
 			g_ClientAmmo[client] = Ammo_MedkitBomb;
 		else if (StrContains(arg, "rand", false) != -1)     g_ClientAmmo[client] = Ammo_Random;
-		else
-		{
-			ShowPropCannonMenu(client);
-			return Plugin_Handled;
-		}
-
-		PrintToChat(client, "%s Ammo loaded: \x07FFCC00%s\x01! Left-Click (or Middle-Click / !fireprop) to fire!", CANNON_TAG, g_sAmmoNames[g_ClientAmmo[client]]);
-		return Plugin_Handled;
 	}
 
-	ShowPropCannonMenu(client);
-	return Plugin_Handled;
-}
-
-public Action Command_FireProp(int client, int args)
-{
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
-		return Plugin_Handled;
-
-	if (!AreCannonAllowed())
-	{
-		PrintToChat(client, "%s Prop Cannon is only available in Sandbox and Trade.", CANNON_TAG);
-		return Plugin_Handled;
-	}
-
-	PropAmmoType ammo = (g_ClientAmmo[client] == Ammo_Off) ? Ammo_Barrel : g_ClientAmmo[client];
-	TryFirePropCannon(client, ammo);
+	EquipPropCannonWeapon(client);
 	return Plugin_Handled;
 }
 
 void ShowPropCannonMenu(int client)
 {
 	Menu menu = new Menu(Handler_PropCannonMenu);
-	menu.SetTitle("Sandbox Prop Cannon (!pc)\nCurrent Ammo: %s\n(Middle-Click or Left-Click to fire!)\n ", g_sAmmoNames[g_ClientAmmo[client]]);
-
-	menu.AddItem("toggle_lmb", g_bFireOnLeftClick[client] ? "[X] Fire on Left-Click (Auto-pauses on PhysGun/ToolGun)" : "[ ] Fire on Left-Click (Middle-Click / !fireprop only)");
+	menu.SetTitle("Prop Cannon Ammo\nCurrent: %s\n ", g_sAmmoNames[g_ClientAmmo[client]]);
 
 	char idxStr[8], label[80];
 	for (int a = 1; a < view_as<int>(Ammo_Count); a++)
@@ -442,9 +585,8 @@ void ShowPropCannonMenu(int client)
 		menu.AddItem(idxStr, label);
 	}
 
-	menu.AddItem("off", "Turn Off Prop Cannon");
 	menu.ExitButton = true;
-	menu.Display(client, MENU_TIME_FOREVER);
+	menu.Display(client, 20);
 }
 
 public int Handler_PropCannonMenu(Menu menu, MenuAction action, int client, int param2)
@@ -460,36 +602,19 @@ public int Handler_PropCannonMenu(Menu menu, MenuAction action, int client, int 
 	char info[16];
 	menu.GetItem(param2, info, sizeof(info));
 
-	if (StrEqual(info, "toggle_lmb"))
-	{
-		g_bFireOnLeftClick[client] = !g_bFireOnLeftClick[client];
-		ShowPropCannonMenu(client);
-		return 0;
-	}
-
-	if (StrEqual(info, "off"))
-	{
-		g_ClientAmmo[client] = Ammo_Off;
-		PrintToChat(client, "%s Prop Cannon \x07FF5555OFF\x01.", CANNON_TAG);
-		return 0;
-	}
-
 	int picked = StringToInt(info);
 	if (picked >= 1 && picked < view_as<int>(Ammo_Count))
 	{
 		g_ClientAmmo[client] = view_as<PropAmmoType>(picked);
-		PrintToChat(client, "%s Loaded \x07FFCC00%s\x01! %s",
-			CANNON_TAG,
-			g_sAmmoNames[picked],
-			g_bFireOnLeftClick[client] ? "Left-Click or Middle-Click to fire!" : "Middle-Click or type !fireprop to fire!");
-		ShowPropCannonMenu(client);
+		EmitSoundToClient(client, SOUND_CYCLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.7, 115);
+		PrintToChat(client, "%s Loaded \x07FFCC00%s\x01!", CANNON_TAG, g_sAmmoNames[picked]);
 	}
 
 	return 0;
 }
 
 // =========================================================================
-// Input Listener (Left-Click / Middle-Click)
+// Input Listener (Only active while holding the Slot 2 Black Box Prop Cannon)
 // =========================================================================
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
@@ -500,18 +625,34 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	int prev = g_iLastButtons[client];
 	g_iLastButtons[client] = buttons;
 
-	if (g_ClientAmmo[client] == Ammo_Off || !AreCannonAllowed())
+	if (!AreCannonAllowed() || !IsHoldingPropCannon(client))
 		return Plugin_Continue;
 
-	bool pressedMid = ((buttons & IN_ATTACK3) && !(prev & IN_ATTACK3));
-	bool pressedLmb = (g_bFireOnLeftClick[client] && (buttons & IN_ATTACK) && !(prev & IN_ATTACK) && !IsHoldingSandboxTool(client));
+	SuppressWeapons(client, GetGameTime() + 0.25);
 
-	if (pressedMid || pressedLmb)
+	bool pressedLmb = ((buttons & IN_ATTACK) && !(prev & IN_ATTACK));
+	bool pressedRmb = ((buttons & IN_ATTACK2) && !(prev & IN_ATTACK2));
+	bool pressedRel = ((buttons & IN_RELOAD) && !(prev & IN_RELOAD));
+
+	if (pressedLmb)
 	{
 		TryFirePropCannon(client, g_ClientAmmo[client]);
 	}
+	else if (pressedRmb)
+	{
+		int next = view_as<int>(g_ClientAmmo[client]) + 1;
+		if (next >= view_as<int>(Ammo_Count))
+			next = 1;
+		g_ClientAmmo[client] = view_as<PropAmmoType>(next);
+		EmitSoundToClient(client, SOUND_CYCLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.7, 115);
+	}
+	else if (pressedRel)
+	{
+		ShowPropCannonMenu(client);
+	}
 
-	return Plugin_Continue;
+	buttons &= ~(IN_ATTACK | IN_ATTACK2);
+	return Plugin_Changed;
 }
 
 // =========================================================================
@@ -527,6 +668,8 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 	float cd = IsVipOrAdmin(client) ? (g_cvCooldown.FloatValue * 0.55) : g_cvCooldown.FloatValue;
 	g_fNextFireTime[client] = now + cd;
 
+	if (ammo == Ammo_Off)
+		ammo = Ammo_Barrel;
 	if (ammo == Ammo_Random)
 		ammo = view_as<PropAmmoType>(GetRandomInt(view_as<int>(Ammo_Barrel), view_as<int>(Ammo_MedkitBomb)));
 
@@ -636,7 +779,6 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 
 	SDKHook(prop, SDKHook_StartTouch, Hook_CannonPropTouch);
 
-	// Firing sound
 	if (ammo == Ammo_PropaneMissile)
 		EmitSoundToDim(dim, SOUND_FIRE_ROCKET, client, 0.8, GetRandomInt(95, 115));
 	else if (ammo == Ammo_MegaBall)
@@ -661,7 +803,6 @@ public Action Hook_CannonPropTouch(int prop, int other)
 		return Plugin_Continue;
 
 	int owner = GetClientOfUserId(g_FiredProps[slot].ownerUserId);
-	// Ignore immediate self-touch right after firing
 	if (other == owner && (GetGameTime() - g_FiredProps[slot].spawnedAt) < 0.25)
 		return Plugin_Continue;
 
@@ -748,7 +889,6 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		AcceptEntityInput(exp, "Kill");
 	}
 
-	// Physics impulse to knock over nearby contraptions & props
 	int physExp = CreateEntityByName("env_physexplosion");
 	if (physExp != -1)
 	{
@@ -786,7 +926,6 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		push[2] = 420.0;
 		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 
-		// Respect team-safety (damage enemies or self only) and godmode
 		if ((i == owner || ownerTeam == 0 || GetClientTeam(i) != ownerTeam) && GetEntProp(i, Prop_Data, "m_takedamage") != 0)
 		{
 			float dmg = maxDmg * (1.0 - (dist / (radius * 1.25)));
@@ -798,9 +937,15 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 	}
 }
 
-public Action Timer_CleanupProps(Handle timer)
+// =========================================================================
+// Shared Tick: Viewmodel Sync, Live HUD, and Prop Auto-Cleanup
+// =========================================================================
+
+public Action Timer_CannonTick(Handle timer)
 {
 	float now = GetGameTime();
+
+	// 1. Cleanup expired props
 	for (int i = 0; i < MAX_ACTIVE_PROPS; i++)
 	{
 		if (!g_FiredProps[i].active)
@@ -812,6 +957,30 @@ public Action Timer_CleanupProps(Handle timer)
 			ClearFiredPropSlot(i);
 		}
 	}
+
+	// 2. Sync Black Box viewmodel & HUD while holding Prop Cannon
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsClientInGame(c) || IsFakeClient(c))
+			continue;
+
+		if (AreCannonAllowed() && IsHoldingPropCannon(c))
+		{
+			EquipCannonVM(c);
+			if (g_hHudSync != null)
+			{
+				SetHudTextParams(0.65, 0.45, 0.25, 255, 170, 40, 255, 0, 0.0, 0.0, 0.0);
+				ShowSyncHudText(c, g_hHudSync,
+					"--------------------------------\n     Prop Cannon\n     Ammo: %s\n--------------------------------\n[MOUSE1] Fire Prop\n[MOUSE2] Next Ammo\n[RELOAD] Ammo Menu",
+					g_sAmmoNames[g_ClientAmmo[c]]);
+			}
+		}
+		else if (g_iClientVMRef[c] != INVALID_ENT_REFERENCE)
+		{
+			RemoveCannonVM(c);
+		}
+	}
+
 	return Plugin_Continue;
 }
 
