@@ -54,7 +54,8 @@ enum struct BalloonEntry
 {
 	bool active;
 	int targetRef;       // lifted physics prop/vehicle
-	int balloonRef;      // floating prop_physics_override ball
+	int balloonRef;      // floating shootable prop_dynamic_override ball
+	float localAnchor[3];// exact attachment point in target prop's local space
 	float ropeLen;
 	int dim;
 }
@@ -829,9 +830,19 @@ public Action Command_Balloon(int client, int args)
 
 	SDKHook(bal, SDKHook_OnTakeDamage, Hook_BalloonTakeDamage);
 
+	// Store the exact hit point in the target prop's local coordinate frame so the balloon sticks where clicked!
+	float propOrigin[3], propAng[3], pFwd[3], pRight[3], pUp[3], hitDiff[3];
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", propOrigin);
+	GetEntPropVector(target, Prop_Data, "m_angAbsRotation", propAng);
+	GetAngleVectors(propAng, pFwd, pRight, pUp);
+	SubtractVectors(hitPos, propOrigin, hitDiff);
+
 	g_Balloons[client][slot].active = true;
 	g_Balloons[client][slot].targetRef = EntIndexToEntRef(target);
 	g_Balloons[client][slot].balloonRef = EntIndexToEntRef(bal);
+	g_Balloons[client][slot].localAnchor[0] = GetVectorDotProduct(hitDiff, pFwd);
+	g_Balloons[client][slot].localAnchor[1] = GetVectorDotProduct(hitDiff, pRight);
+	g_Balloons[client][slot].localAnchor[2] = GetVectorDotProduct(hitDiff, pUp);
 	g_Balloons[client][slot].ropeLen = BALLOON_ROPE_LEN;
 	g_Balloons[client][slot].dim = GetClientDimSafe(client);
 
@@ -1197,21 +1208,30 @@ public Action Timer_ContraptionTick(Handle timer)
 				}
 			}
 
-			// Keep balloon floating smoothly ABOVE the prop (with gentle sway and ceiling stop so it never sinks below!)
+			// Transform the balloon's local anchor back to world space so it stays attached to the exact clicked spot!
+			GetEntPropVector(target, Prop_Data, "m_angAbsRotation", angA);
+			GetAngleVectors(angA, fFwd, fRight, fUp);
+			float la[3], anchorWorld[3];
+			la = g_Balloons[owner][b].localAnchor;
+			anchorWorld[0] = posA[0] + la[0] * fFwd[0] + la[1] * fRight[0] + la[2] * fUp[0];
+			anchorWorld[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
+			anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
+
+			// Keep balloon floating smoothly ABOVE its exact anchor spot (with gentle sway and ceiling stop)
 			float ropeLen = g_Balloons[owner][b].ropeLen;
 			float phase = nowTime * 2.2 + float(b) * 1.3;
 			float desiredBal[3];
-			desiredBal[0] = posA[0] + Sine(phase) * 10.0;
-			desiredBal[1] = posA[1] + Cosine(phase * 0.85) * 10.0;
-			desiredBal[2] = posA[2] + ropeLen;
+			desiredBal[0] = anchorWorld[0] + Sine(phase) * 6.0;
+			desiredBal[1] = anchorWorld[1] + Cosine(phase * 0.85) * 6.0;
+			desiredBal[2] = anchorWorld[2] + ropeLen;
 
-			Handle ceilTr = TR_TraceRayFilterEx(posA, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
+			Handle ceilTr = TR_TraceRayFilterEx(anchorWorld, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
 			if (TR_DidHit(ceilTr))
 			{
 				TR_GetEndPosition(desiredBal, ceilTr);
 				desiredBal[2] -= 18.0;
-				if (desiredBal[2] < posA[2] + 16.0)
-					desiredBal[2] = posA[2] + 16.0;
+				if (desiredBal[2] < anchorWorld[2] + 16.0)
+					desiredBal[2] = anchorWorld[2] + 16.0;
 			}
 			delete ceilTr;
 
@@ -1221,7 +1241,7 @@ public Action Timer_ContraptionTick(Handle timer)
 			if (drawBeams && g_iBeamSprite != -1)
 			{
 				int col[4] = { 235, 235, 245, 200 };
-				TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.20, 1.5, 1.5, 1, 0.0, col, 0);
+				TE_SetupBeamPoints(anchorWorld, posB, g_iBeamSprite, 0, 0, 0, 0.20, 1.5, 1.5, 1, 0.0, col, 0);
 				TE_SendToDim(g_Balloons[owner][b].dim);
 			}
 		}
@@ -1369,6 +1389,7 @@ public void OnGameFrame()
 	if (!AreContraptionsAllowed())
 		return;
 
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
 	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3];
 	float velA[3], velB[3], targetPosB[3], targetAngB[3], err[3];
 
@@ -1412,47 +1433,50 @@ public void OnGameFrame()
 			bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
 			bool bHeld = (HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1);
 
-			// If Prop B is the one being grabbed by a Physics Gun, drive Prop A toward Prop B instead!
+			// If Prop B is grabbed by Physics Gun, drive Prop A smoothly toward Prop B
 			if (bHeld && !aHeld)
 			{
-				if (errLen > 1.5)
+				if (errLen > 2.0)
 				{
 					AcceptEntityInput(entA, "EnableMotion");
 					AcceptEntityInput(entA, "Wake");
-					velA[0] = ClampFloat(-err[0] * 14.0, -1400.0, 1400.0);
-					velA[1] = ClampFloat(-err[1] * 14.0, -1400.0, 1400.0);
-					velA[2] = ClampFloat(-err[2] * 14.0, -1400.0, 1400.0);
+					velA[0] = ClampFloat(-err[0] * 10.0, -700.0, 700.0);
+					velA[1] = ClampFloat(-err[1] * 10.0, -700.0, 700.0);
+					velA[2] = ClampFloat(-err[2] * 10.0, -700.0, 700.0);
 					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, velA);
 				}
 				continue;
 			}
 
-			GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", velA);
-			GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
-
-			// Pure Havok velocity correction (no position teleporting through floors/walls!)
-			if (errLen > 0.75 || GetVectorLength(velA) > 5.0 || aHeld)
+			// If Prop A is frozen in place (not held), freeze Prop B in place too so frozen welds stay rock-solid
+			bool aFrozen = (!aHeld && hasVPhys && Phys_IsPhysicsObject(entA) && !Phys_IsMotionEnabled(entA));
+			if (aFrozen)
 			{
-				AcceptEntityInput(entB, "EnableMotion");
-				AcceptEntityInput(entB, "Wake");
-
-				float gain = aHeld ? 16.0 : 12.0;
-				velB[0] = ClampFloat(velA[0] + err[0] * gain, -1500.0, 1500.0);
-				velB[1] = ClampFloat(velA[1] + err[1] * gain, -1500.0, 1500.0);
-				velB[2] = ClampFloat(velA[2] + err[2] * gain, -1500.0, 1500.0);
-
-				// Keep entB solid & colliding with floor/players — velocity drives it cleanly into place!
-				TeleportEntity(entB, NULL_VECTOR, targetAngB, velB);
-
-				// Apply gentle equal-and-opposite reaction to entA when free-falling so entB supports entA on floors
-				if (!aHeld && errLen > 2.5)
-				{
-					velA[0] = ClampFloat(velA[0] - err[0] * 3.5, -1200.0, 1200.0);
-					velA[1] = ClampFloat(velA[1] - err[1] * 3.5, -1200.0, 1200.0);
-					velA[2] = ClampFloat(velA[2] - err[2] * 3.5, -1200.0, 1200.0);
-					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, velA);
-				}
+				if (hasVPhys && Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB))
+					AcceptEntityInput(entB, "DisableMotion");
+				continue;
 			}
+
+			GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", velA);
+			float spdA = GetVectorLength(velA);
+
+			// Let resting welds sleep naturally (prevents upward bootstrap levitation!)
+			if (!aHeld && spdA < 8.0 && errLen < 3.0)
+				continue;
+
+			// Pure capped Havok velocity on Prop B only (never pump reaction force into Prop A — zero self-levitation!)
+			AcceptEntityInput(entB, "EnableMotion");
+			AcceptEntityInput(entB, "Wake");
+
+			float gain = aHeld ? 10.0 : 7.0;
+			velB[0] = ClampFloat(velA[0] * 0.90 + err[0] * gain, -700.0, 700.0);
+			velB[1] = ClampFloat(velA[1] * 0.90 + err[1] * gain, -700.0, 700.0);
+			velB[2] = ClampFloat(velA[2] * 0.90 + err[2] * gain, -700.0, 700.0);
+
+			if (errLen < 24.0)
+				TeleportEntity(entB, NULL_VECTOR, targetAngB, velB);
+			else
+				TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
 		}
 	}
 }
