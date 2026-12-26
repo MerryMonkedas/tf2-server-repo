@@ -1283,9 +1283,69 @@ public void OnAllPluginsLoaded()
 		AddMenuItem(g_hEquipMenu, "propcannon", "Prop Cannon");
 	}
 
+	if(GetCommandFlags("sm_nuke") != INVALID_FCVAR_FLAGS || GetCommandFlags("sm_blackhole") != INVALID_FCVAR_FLAGS || GetCommandFlags("sm_jumppad") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "specials_hdr", "--SANDBOX SPECIALS--", ITEMDRAW_DISABLED);
+	}
+
+	if(GetCommandFlags("sm_nuke") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "nuke", "Spawn Physical Nuke (!nuke)");
+	}
+
+	if(GetCommandFlags("sm_blackhole") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "blackhole", "Fire Black Hole (!blackhole)");
+	}
+
+	if(GetCommandFlags("sm_jumppad") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "jumppad", "Spawn Jump Pad (!jumppad)");
+	}
+
 	if(GetCommandFlags("sm_ss") != INVALID_FCVAR_FLAGS)
 	{
 		AddMenuItem(g_hMainMenu, "savesys", "Save System");
+	}
+
+	if(GetCommandFlags("sm_bp") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "blueprints", "Community Blueprints (!bp)");
+	}
+
+	if(GetCommandFlags("sm_contraption") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "contraptions", "Contraptions (Thrusters/Hover/Turrets)");
+	}
+
+	if(GetCommandFlags("sm_dim") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "dimensions", "Dimensions (Private Worlds)");
+	}
+
+	if(GetCommandFlags("sm_cam") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "cameras", "Security Cameras (CCTV)");
+	}
+
+	if(GetCommandFlags("sm_car") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "vehicles", "Spawn Vehicles (!car)");
+	}
+
+	if(GetCommandFlags("sm_forge") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "forge", "Weapon Forge (!forge)");
+	}
+
+	if(GetCommandFlags("sm_chaos") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "chaos", "Chaos Mod Roulette (!chaos)");
+	}
+
+	if(GetCommandFlags("sm_weather") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hMainMenu, "weather", "Weather & Flashlight (!weather)");
 	}
 
 	if(GetCommandFlags("sm_tf2sbperms") != INVALID_FCVAR_FLAGS)
@@ -3135,6 +3195,46 @@ public int MainMenu(Handle menu, MenuAction action, int param1, int param2)
 			FakeClientCommand(param1, "sm_ss");
 		}
 
+		if (StrEqual(item, "blueprints"))
+		{
+			FakeClientCommand(param1, "sm_bp");
+		}
+
+		if (StrEqual(item, "contraptions"))
+		{
+			FakeClientCommand(param1, "sm_contraption");
+		}
+
+		if (StrEqual(item, "dimensions"))
+		{
+			FakeClientCommand(param1, "sm_dim");
+		}
+
+		if (StrEqual(item, "cameras"))
+		{
+			FakeClientCommand(param1, "sm_cam");
+		}
+
+		if (StrEqual(item, "vehicles"))
+		{
+			FakeClientCommand(param1, "sm_car");
+		}
+
+		if (StrEqual(item, "forge"))
+		{
+			FakeClientCommand(param1, "sm_forge");
+		}
+
+		if (StrEqual(item, "chaos"))
+		{
+			FakeClientCommand(param1, "sm_chaos");
+		}
+
+		if (StrEqual(item, "weather"))
+		{
+			FakeClientCommand(param1, "sm_weather");
+		}
+
 		if (StrEqual(item, "credits"))
 		{
 			FakeClientCommand(param1, "sm_tf2sb");
@@ -3541,6 +3641,18 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 		else if (StrEqual(item, "propcannon"))
 		{
 			FakeClientCommand(param1, "sm_propcannon");
+		}
+		else if (StrEqual(item, "nuke"))
+		{
+			FakeClientCommand(param1, "sm_nuke");
+		}
+		else if (StrEqual(item, "blackhole"))
+		{
+			FakeClientCommand(param1, "sm_blackhole");
+		}
+		else if (StrEqual(item, "jumppad"))
+		{
+			FakeClientCommand(param1, "sm_jumppad");
 		}
 		else
 		{
