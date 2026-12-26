@@ -10,6 +10,7 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
+#include <vphysics>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "2.0.0"
@@ -808,24 +809,24 @@ public Action Command_Balloon(int client, int args)
 	balPos[1] = hitPos[1] + GetRandomFloat(-12.0, 12.0);
 	balPos[2] = hitPos[2] + BALLOON_ROPE_LEN;
 
-	int bal = CreateEntityByName("prop_physics_override");
+	int bal = CreateEntityByName("prop_dynamic_override");
 	if (bal == -1)
 		return Plugin_Handled;
 
 	DispatchKeyValue(bal, "model", MODEL_BALLOON);
-	DispatchKeyValue(bal, "massScale", "0.2");
+	DispatchKeyValue(bal, "solid", "6");
 	DispatchKeyValueVector(bal, "origin", balPos);
 	DispatchSpawn(bal);
 	ActivateEntity(bal);
 	SetEntProp(bal, Prop_Data, "m_takedamage", 2);
-	SetEntProp(bal, Prop_Data, "m_CollisionGroup", 2); // don't collide wildly with tethered prop
+	SetEntProp(bal, Prop_Data, "m_iHealth", 1);
+	SetEntProp(bal, Prop_Data, "m_CollisionGroup", 1); // Debris: ignores props/players, STILL hit by bullets & projectiles!
 
 	int colIdx = GetRandomInt(0, sizeof(g_iBalloonColors) - 1);
 	SetEntityRenderMode(bal, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(bal, g_iBalloonColors[colIdx][0], g_iBalloonColors[colIdx][1], g_iBalloonColors[colIdx][2], 255);
 	Dim_TagEntityToClient(bal, client);
 
-	AcceptEntityInput(bal, "Wake");
 	SDKHook(bal, SDKHook_OnTakeDamage, Hook_BalloonTakeDamage);
 
 	g_Balloons[client][slot].active = true;
@@ -834,14 +835,7 @@ public Action Command_Balloon(int client, int args)
 	g_Balloons[client][slot].ropeLen = BALLOON_ROPE_LEN;
 	g_Balloons[client][slot].dim = GetClientDimSafe(client);
 
-	int needed = GetBalloonsNeededForProp(target);
-	int attachedNow = CountBalloonsOnTarget(target);
-
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 130);
-	if (attachedNow < needed)
-		PrintToChat(client, "%s Tied \x0755FFAAHelium Balloon\x01 (%d/%d needed to lift this heavy prop!).", CON_TAG, attachedNow, needed);
-	else
-		PrintToChat(client, "%s Tied \x0755FFAAHelium Balloon\x01 (%d/%d — liftoff! Shoot balloons to pop them).", CON_TAG, attachedNow, needed);
 	return Plugin_Handled;
 }
 
@@ -1155,7 +1149,10 @@ public Action Timer_ContraptionTick(Handle timer)
 			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
 		}
 
-		// 2. WEIGHT-SCALED & TETHERED HELIUM BALLOONS
+		// 2. WEIGHT-SCALED & TETHERED HELIUM BALLOONS (always float ABOVE prop, never lift frozen/static props)
+		bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
+		float nowTime = GetGameTime();
+
 		for (int b = 0; b < MAX_BALLOONS_PER_PLAYER; b++)
 		{
 			if (!g_Balloons[owner][b].active)
@@ -1169,10 +1166,12 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			GetEntPropVector(target, Prop_Send, "m_vecOrigin", posA);
-			GetEntPropVector(bal, Prop_Send, "m_vecOrigin", posB);
+			GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
 
-			// Apply summed weight-scaled lift to the target prop ONCE per tick
+			bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
+			bool tgtFrozen = (GetEntityMoveType(target) != MOVETYPE_VPHYSICS) || (hasVPhys && (!Phys_IsPhysicsObject(target) || !Phys_IsMotionEnabled(target)));
+
+			// Apply weight-scaled lift to unfrozen, unheld physics props ONCE per tick
 			bool alreadyLifted = false;
 			for (int k = 0; k < liftedCount; k++)
 			{
@@ -1181,58 +1180,43 @@ public Action Timer_ContraptionTick(Handle timer)
 			if (!alreadyLifted && liftedCount < sizeof(liftedTargets))
 			{
 				liftedTargets[liftedCount++] = target;
-				int attached = CountBalloonsOnTarget(target);
-				int needed = GetBalloonsNeededForProp(target);
+				if (!tgtHeld && !tgtFrozen)
+				{
+					int attached = CountBalloonsOnTarget(target);
+					int needed = GetBalloonsNeededForProp(target);
 
-				if (attached >= needed)
-				{
-					// Enough balloons to overcome gravity (~40 u/s per 50ms tick)!
-					AcceptEntityInput(target, "EnableMotion");
-					AcceptEntityInput(target, "Wake");
-					GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-					float liftStep = 48.0 + float(attached - needed) * 20.0;
-					curVel[2] = ClampFloat(curVel[2] + liftStep, -500.0, 210.0);
-					TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
-				}
-				else
-				{
-					// Too heavy! Gentle upward tug so you see it lighten, but stays grounded until more balloons added
-					GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-					curVel[2] += float(attached) * 10.0;
-					TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+					if (attached >= needed)
+					{
+						AcceptEntityInput(target, "Wake");
+						GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
+						// Smooth capped buoyancy (never infinite speed-up!)
+						float targetRise = ClampFloat(85.0 + float(attached - needed) * 35.0, 85.0, 175.0);
+						curVel[2] = ClampFloat(curVel[2] + 45.0, -350.0, targetRise);
+						TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+					}
 				}
 			}
 
-			// Keep balloon floating above the prop AND tightly tethered within ropeLen (never drifts off at skybox!)
+			// Keep balloon floating smoothly ABOVE the prop (with gentle sway and ceiling stop so it never sinks below!)
 			float ropeLen = g_Balloons[owner][b].ropeLen;
-			float dist = GetVectorDistance(posA, posB);
+			float phase = nowTime * 2.2 + float(b) * 1.3;
+			float desiredBal[3];
+			desiredBal[0] = posA[0] + Sine(phase) * 10.0;
+			desiredBal[1] = posA[1] + Cosine(phase * 0.85) * 10.0;
+			desiredBal[2] = posA[2] + ropeLen;
 
-			AcceptEntityInput(bal, "Wake");
-			GetEntPropVector(bal, Prop_Data, "m_vecAbsVelocity", velB);
-
-			if (dist > ropeLen)
+			Handle ceilTr = TR_TraceRayFilterEx(posA, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
+			if (TR_DidHit(ceilTr))
 			{
-				SubtractVectors(posB, posA, delta);
-				NormalizeVector(delta, delta);
-				// Clamp balloon position onto the ropeLen sphere so it NEVER separates from the prop!
-				float clampedPos[3];
-				clampedPos[0] = posA[0] + delta[0] * ropeLen;
-				clampedPos[1] = posA[1] + delta[1] * ropeLen;
-				clampedPos[2] = posA[2] + delta[2] * ropeLen;
+				TR_GetEndPosition(desiredBal, ceilTr);
+				desiredBal[2] -= 18.0;
+				if (desiredBal[2] < posA[2] + 16.0)
+					desiredBal[2] = posA[2] + 16.0;
+			}
+			delete ceilTr;
 
-				// Match target velocity + gentle upward buoyancy
-				GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-				velB[0] = curVel[0] * 0.85;
-				velB[1] = curVel[1] * 0.85;
-				velB[2] = ClampFloat(curVel[2] + 35.0, -250.0, 180.0);
-				TeleportEntity(bal, clampedPos, NULL_VECTOR, velB);
-				posB = clampedPos;
-			}
-			else
-			{
-				velB[2] = ClampFloat(velB[2] + 65.0, -200.0, 220.0);
-				TeleportEntity(bal, NULL_VECTOR, NULL_VECTOR, velB);
-			}
+			TeleportEntity(bal, desiredBal, NULL_VECTOR, NULL_VECTOR);
+			posB = desiredBal;
 
 			if (drawBeams && g_iBeamSprite != -1)
 			{
@@ -1278,28 +1262,40 @@ public Action Timer_ContraptionTick(Handle timer)
 				float dist = GetVectorDistance(posA, posB);
 				float maxLen = g_Constraints[owner][c].restLen;
 
-				if (dist > maxLen + 4.0)
+				bool aMovable = !(HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1)
+					&& (!hasVPhys || (Phys_IsPhysicsObject(entA) && Phys_IsMotionEnabled(entA)));
+				bool bMovable = !(HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1)
+					&& (!hasVPhys || (Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB)));
+
+				if (dist > maxLen + 4.0 && (aMovable || bMovable))
 				{
 					SubtractVectors(posB, posA, delta);
 					NormalizeVector(delta, delta);
 					float stretch = dist - maxLen;
-					float pull = ClampFloat(stretch * 9.0, 50.0, 950.0);
+					float pull = ClampFloat(stretch * 5.0, 30.0, 480.0);
 
-					AcceptEntityInput(entA, "Wake");
-					AcceptEntityInput(entB, "Wake");
 					GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", curVel);
 					GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
 
-					curVel[0] += delta[0] * pull * 0.5;
-					curVel[1] += delta[1] * pull * 0.5;
-					curVel[2] += delta[2] * pull * 0.5;
+					float shareA = (aMovable && bMovable) ? 0.5 : (aMovable ? 1.0 : 0.0);
+					float shareB = (aMovable && bMovable) ? 0.5 : (bMovable ? 1.0 : 0.0);
 
-					velB[0] -= delta[0] * pull * 0.5;
-					velB[1] -= delta[1] * pull * 0.5;
-					velB[2] -= delta[2] * pull * 0.5;
-
-					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
-					TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
+					if (aMovable)
+					{
+						AcceptEntityInput(entA, "Wake");
+						curVel[0] = ClampFloat(curVel[0] * 0.78 + delta[0] * pull * shareA, -650.0, 650.0);
+						curVel[1] = ClampFloat(curVel[1] * 0.78 + delta[1] * pull * shareA, -650.0, 650.0);
+						curVel[2] = ClampFloat(curVel[2] * 0.78 + delta[2] * pull * shareA, -650.0, 650.0);
+						TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
+					}
+					if (bMovable)
+					{
+						AcceptEntityInput(entB, "Wake");
+						velB[0] = ClampFloat(velB[0] * 0.78 - delta[0] * pull * shareB, -650.0, 650.0);
+						velB[1] = ClampFloat(velB[1] * 0.78 - delta[1] * pull * shareB, -650.0, 650.0);
+						velB[2] = ClampFloat(velB[2] * 0.78 - delta[2] * pull * shareB, -650.0, 650.0);
+						TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
+					}
 				}
 
 				if (drawBeams && g_iBeamSprite != -1)
@@ -1315,28 +1311,40 @@ public Action Timer_ContraptionTick(Handle timer)
 				float restLen = g_Constraints[owner][c].restLen;
 				float diff = dist - restLen;
 
-				if (FloatAbs(diff) > 6.0 && dist > 1.0)
+				bool aMovable = !(HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1)
+					&& (!hasVPhys || (Phys_IsPhysicsObject(entA) && Phys_IsMotionEnabled(entA)));
+				bool bMovable = !(HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1)
+					&& (!hasVPhys || (Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB)));
+
+				if (FloatAbs(diff) > 8.0 && dist > 1.0 && (aMovable || bMovable))
 				{
 					SubtractVectors(posB, posA, delta);
 					NormalizeVector(delta, delta);
-					// Hooke's law: pulls together when stretched (> restLen), pushes apart when compressed (< restLen)
-					float springVel = ClampFloat(diff * 5.5, -750.0, 750.0);
+					// Critically damped spring so props bounce smoothly and settle at restLen (no infinite sky-dance!)
+					float springVel = ClampFloat(diff * 3.2, -450.0, 450.0);
 
-					AcceptEntityInput(entA, "Wake");
-					AcceptEntityInput(entB, "Wake");
 					GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", curVel);
 					GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
 
-					curVel[0] = curVel[0] * 0.94 + delta[0] * springVel * 0.5;
-					curVel[1] = curVel[1] * 0.94 + delta[1] * springVel * 0.5;
-					curVel[2] = curVel[2] * 0.94 + delta[2] * springVel * 0.5;
+					float shareA = (aMovable && bMovable) ? 0.5 : (aMovable ? 1.0 : 0.0);
+					float shareB = (aMovable && bMovable) ? 0.5 : (bMovable ? 1.0 : 0.0);
 
-					velB[0] = velB[0] * 0.94 - delta[0] * springVel * 0.5;
-					velB[1] = velB[1] * 0.94 - delta[1] * springVel * 0.5;
-					velB[2] = velB[2] * 0.94 - delta[2] * springVel * 0.5;
-
-					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
-					TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
+					if (aMovable)
+					{
+						AcceptEntityInput(entA, "Wake");
+						curVel[0] = ClampFloat(curVel[0] * 0.76 + delta[0] * springVel * shareA, -600.0, 600.0);
+						curVel[1] = ClampFloat(curVel[1] * 0.76 + delta[1] * springVel * shareA, -600.0, 600.0);
+						curVel[2] = ClampFloat(curVel[2] * 0.76 + delta[2] * springVel * shareA, -600.0, 600.0);
+						TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
+					}
+					if (bMovable)
+					{
+						AcceptEntityInput(entB, "Wake");
+						velB[0] = ClampFloat(velB[0] * 0.76 - delta[0] * springVel * shareB, -600.0, 600.0);
+						velB[1] = ClampFloat(velB[1] * 0.76 - delta[1] * springVel * shareB, -600.0, 600.0);
+						velB[2] = ClampFloat(velB[2] * 0.76 - delta[2] * springVel * shareB, -600.0, 600.0);
+						TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
+					}
 				}
 
 				if (drawBeams && g_iBeamSprite != -1)
