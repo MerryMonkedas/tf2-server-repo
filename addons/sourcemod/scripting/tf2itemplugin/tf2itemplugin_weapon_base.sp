@@ -1250,7 +1250,9 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 	// Identify the weapon slot via the item definition index.
 	int slot = -1, class = TF2_GetPlayerClassInt(client);
 
-	// Check Any-Weapon Equipper override FIRST so resupply cabinets & respawns natively give the unowned weapon!
+	// Check Any-Weapon Equipper override FIRST:
+	// Block the Steam loadout weapon cleanly (Plugin_Handled) and spawn the unowned weapon fresh on RequestFrame
+	// so it NEVER inherits clip/stats from the player's Steam weapon (e.g. Baby Face's Blaster 4-shot clip)!
 	if (class >= 1 && class <= MAX_CLASSES)
 	{
 		int lSlot = TF2Econ_GetItemLoadoutSlot(iItemDefinitionIndex, view_as<TFClassType>(class));
@@ -1258,54 +1260,17 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 		if (anySlot >= 0 && anySlot < MAX_ANYWEP_SLOTS && g_iAnyWepDef[client][class][anySlot] > 0)
 		{
 			int overrideDef = g_iAnyWepDef[client][class][anySlot];
-			char overrideCls[64];
-			if (TF2Econ_GetItemClassName(overrideDef, overrideCls, sizeof(overrideCls)))
+			int strangeDef = TF2ItemPlugin_GetStrangeVariant(overrideDef);
+			// Only intercept if the Steam weapon isn't already the exact weapon we want
+			if (iItemDefinitionIndex != overrideDef && (strangeDef == -1 || iItemDefinitionIndex != strangeDef))
 			{
-				TF2Econ_TranslateWeaponEntForClass(overrideCls, sizeof(overrideCls), view_as<TFClassType>(class));
-
-				// Wearable weapon (Gunboats / Shield / Razorback): block the stock gun and let post_inventory equip the wearable
-				if (StrContains(overrideCls, "tf_wearable", false) == 0)
-					return Plugin_Handled;
-
-				// Check if player also has active customizations (War Paint / Unusual / Killstreak / Spells / Australium)
-				int strangeDef = TF2ItemPlugin_GetStrangeVariant(overrideDef);
-				bool applyCustom = (
-					g_inventories[client][class][anySlot].isActiveOverride &&
-					(g_inventories[client][class][anySlot].weaponDefIndex == overrideDef
-						|| g_inventories[client][class][anySlot].stockWeaponDefIndex == overrideDef
-						|| (strangeDef != -1 && g_inventories[client][class][anySlot].weaponDefIndex == strangeDef))
-				);
-
-				if (applyCustom)
-				{
-					int giveDef = (strangeDef != -1 && strangeDef != overrideDef) ? strangeDef : overrideDef;
-					// FORCE_GENERATION creates a fresh item for giveDef; PRESERVE_ATTRIBUTES keeps all of giveDef's real schema stats!
-					return TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(client, class, anySlot, overrideCls, giveDef, hItem, false, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
-				}
-
-				delete g_hPendingWeaponItem;
-				int giveFlags = (overrideDef == 1071)
-					? (OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION)
-					: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
-				hItem = TF2Items_CreateItem(giveFlags);
-				g_hPendingWeaponItem = hItem;
-				TF2Items_SetClassname(hItem, overrideCls);
-				TF2Items_SetItemIndex(hItem, overrideDef);
-				TF2Items_SetLevel(hItem, 5);
-				if (overrideDef == 1071)
-				{
-					TF2Items_SetQuality(hItem, TF2Quality_Strange);
-					TF2Items_SetNumAttributes(hItem, 4);
-					TF2Items_SetAttribute(hItem, 0, 150, 1.0);
-					TF2Items_SetAttribute(hItem, 1, 542, 1.0);
-					TF2Items_SetAttribute(hItem, 2, 2027, 1.0);
-					TF2Items_SetAttribute(hItem, 3, 2022, 1.0);
-				}
-				else
-				{
-					TF2Items_SetQuality(hItem, TF2Quality_Unique);
-				}
-				return Plugin_Changed;
+				DataPack dp = new DataPack();
+				dp.WriteCell(GetClientUserId(client));
+				dp.WriteCell(class);
+				dp.WriteCell(anySlot);
+				dp.WriteCell(overrideDef);
+				RequestFrame(Frame_GiveAnyWepFromHook, dp);
+				return Plugin_Handled;
 			}
 		}
 	}

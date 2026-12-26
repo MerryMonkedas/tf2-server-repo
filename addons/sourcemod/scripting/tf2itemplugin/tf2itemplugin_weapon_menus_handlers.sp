@@ -67,11 +67,16 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 			if (StrEqual(weaponEntityStr, "reset"))
 			{
-				// Reset all inventory configurations for the player.
+				// Reset all inventory configurations & Any-Weapon cookies for the player.
 				TF2ItemPlugin_InitializeInventory(client);
+				AnyWep_ClearAllClientCookies(client);
+				if (g_bWeaponPrefsLoaded[client])
+					TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+				if (IsPlayerAlive(client))
+					SDKCall(hRegen, client, false);
 
 				// Print a message to their chat to inform them of the reset.
-				CPrintToChat(client, "%s Your weapon preferences have been reset to default values.", PLUGIN_CHATTAG);
+				CPrintToChat(client, "%s Your weapon preferences and swapped weapons have been reset to default.", PLUGIN_CHATTAG);
 
 				return 0;
 			}
@@ -171,8 +176,12 @@ public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client,
 			// Handle the selected option.
 			if (StrEqual(option, "confirm"))
 			{
-				// Delete the player's preferences from the SQLite database.
+				// Delete the player's preferences from SQLite and clear Any-Weapon cookies.
 				TF2ItemPlugin_SQL_DeletePlayerPreferences(client);
+				TF2ItemPlugin_InitializeInventory(client);
+				AnyWep_ClearAllClientCookies(client);
+				if (IsPlayerAlive(client))
+					SDKCall(hRegen, client, false);
 
 				// Print a message to their chat to inform them of the deletion.
 				CPrintToChat(client, "%s Deleting your preferences...", PLUGIN_CHATTAG);

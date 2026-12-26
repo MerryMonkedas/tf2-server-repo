@@ -48,7 +48,7 @@ void AnyWep_OnPluginStart()
 		char cookieName[32], cookieDesc[64];
 		FormatEx(cookieName, sizeof(cookieName), "tf2_anywep_c%d", c);
 		FormatEx(cookieDesc, sizeof(cookieDesc), "Saved Any-Weapon slots for TF2 class %d", c);
-		g_hAnyWepCookies[c] = RegClientCookie(cookieName, cookieDesc, CookieAccess_Protected);
+		g_hAnyWepCookies[c] = RegClientCookie(cookieName, cookieDesc, CookieAccess_Public);
 	}
 
 	for (int i = 1; i <= MAXPLAYERS; i++)
@@ -275,9 +275,41 @@ void AnyWep_LoadClientCookies(int client)
 	}
 }
 
+void AnyWep_ClearAllClientCookies(int client)
+{
+	if (client <= 0 || client > MaxClients)
+		return;
+
+	for (int c = 1; c <= MAX_CLASSES; c++)
+	{
+		for (int s = 0; s < MAX_ANYWEP_SLOTS; s++)
+			g_iAnyWepDef[client][c][s] = -1;
+		AnyWep_SaveClassCookie(client, c);
+	}
+}
+
+public void Frame_GiveAnyWepFromHook(DataPack dp)
+{
+	dp.Reset();
+	int client   = GetClientOfUserId(dp.ReadCell());
+	int cls      = dp.ReadCell();
+	int slot     = dp.ReadCell();
+	int defIndex = dp.ReadCell();
+	delete dp;
+
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+	if (TF2_GetPlayerClassInt(client) != cls)
+		return;
+	if (g_iAnyWepDef[client][cls][slot] != defIndex)
+		return;
+
+	AnyWep_GiveSlotWeapon(client, cls, slot, defIndex);
+}
+
 void AnyWep_SaveClassCookie(int client, int cls)
 {
-	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+	if (client <= 0 || client > MaxClients || IsFakeClient(client) || !AreClientCookiesCached(client))
 		return;
 	if (cls < 1 || cls > MAX_CLASSES || g_hAnyWepCookies[cls] == null)
 		return;
