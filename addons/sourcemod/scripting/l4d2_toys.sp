@@ -86,6 +86,7 @@ JukeboxEntry g_Jukeboxes[MAXPLAYERS + 1];
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 Handle g_hWorldTickTimer = null;
+bool g_bHasActiveBackProp = false;
 
 static const char g_sJukeboxNames[MAX_JUKEBOX_TRACKS][] = {
 	"Kazotsky Kick",
@@ -796,7 +797,7 @@ public void OnTakeDamagePost_UpgradeAmmo(int victim, int attacker, int inflictor
 // 3. Portable Healing Prop / "Healing Gnome" (!healprop / !gnome)
 // =========================================================================
 
-void AttachPropToPlayerBack(int client, int prop, float backDist = 18.0, float heightOffset = 42.0, float scale = 1.0)
+void PositionPropBehindPlayerBack(int client, int prop, float backDist = 20.0, float heightOffset = 40.0, float scale = 1.0, bool setScale = false)
 {
 	float origin[3], ang[3], fwd[3], backPos[3];
 	GetClientAbsOrigin(client, origin);
@@ -810,14 +811,66 @@ void AttachPropToPlayerBack(int client, int prop, float backDist = 18.0, float h
 	backPos[2] = origin[2] + heightOffset;
 
 	TeleportEntity(prop, backPos, ang, NULL_VECTOR);
-	if (scale != 1.0 && HasEntProp(prop, Prop_Send, "m_flModelScale"))
+	if (setScale && scale != 1.0 && HasEntProp(prop, Prop_Send, "m_flModelScale"))
 		SetEntPropFloat(prop, Prop_Send, "m_flModelScale", scale);
+}
 
-	ActivateEntity(prop);
-	SetVariantString("!activator");
-	AcceptEntityInput(prop, "SetParent", client, prop);
-	SetVariantString("flag");
-	AcceptEntityInput(prop, "SetParentAttachmentMaintainOffset", client, prop);
+public void OnGameFrame()
+{
+	if (!g_bHasActiveBackProp)
+		return;
+
+	bool anyActive = false;
+
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		bool hasHeal = (g_HealProps[client].entRef != 0 && g_HealProps[client].entRef != INVALID_ENT_REFERENCE);
+		bool hasJuke = (g_Jukeboxes[client].entRef != 0 && g_Jukeboxes[client].entRef != INVALID_ENT_REFERENCE);
+
+		if (!hasHeal && !hasJuke)
+			continue;
+
+		if (!IsClientInGame(client) || !IsPlayerAlive(client))
+		{
+			if (hasHeal)
+				DestroyClientHealProp(client);
+			if (hasJuke)
+				DestroyClientJukebox(client);
+			continue;
+		}
+
+		if (hasHeal)
+		{
+			int ent = EntRefToEntIndex(g_HealProps[client].entRef);
+			if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+			{
+				g_HealProps[client].entRef = INVALID_ENT_REFERENCE;
+			}
+			else
+			{
+				PositionPropBehindPlayerBack(client, ent, 22.0, 40.0);
+				anyActive = true;
+			}
+		}
+
+		if (hasJuke)
+		{
+			int ent = EntRefToEntIndex(g_Jukeboxes[client].entRef);
+			if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+			{
+				g_Jukeboxes[client].entRef = INVALID_ENT_REFERENCE;
+			}
+			else
+			{
+				// Offset slightly higher if player is carrying both Heal Pack and Jukebox
+				float hOff = hasHeal ? 58.0 : 44.0;
+				PositionPropBehindPlayerBack(client, ent, 24.0, hOff);
+				anyActive = true;
+			}
+		}
+	}
+
+	g_bHasActiveBackProp = anyActive;
 }
 
 public Action Command_HealProp(int client, int args)
@@ -853,13 +906,17 @@ public Action Command_HealProp(int client, int args)
 
 	DispatchKeyValue(prop, "model", "models/items/medkit_large.mdl");
 	DispatchKeyValue(prop, "solid", "0");
+	DispatchKeyValue(prop, "DisableBoneFollowers", "1");
 	DispatchSpawn(prop);
+	ActivateEntity(prop);
+	SetEntProp(prop, Prop_Send, "m_nSolidType", 0);
 	Dim_TagEntityToClient(prop, client);
 	SetEntityRenderMode(prop, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(prop, 100, 255, 130, 255);
 
-	// Attach visibly right behind the player's back (Intelligence backpack style!)
-	AttachPropToPlayerBack(client, prop, 20.0, 40.0, 1.15);
+	// Track unparented behind the player's back (always visible in thirdperson, taunts, and to other players)
+	PositionPropBehindPlayerBack(client, prop, 22.0, 40.0, 1.15, true);
+	g_bHasActiveBackProp = true;
 
 	float pos[3];
 	GetClientAbsOrigin(client, pos);
@@ -954,12 +1011,17 @@ void SpawnOrPlayJukebox(int client, int trackIdx)
 
 	DispatchKeyValue(prop, "model", "models/props_spytech/tv001.mdl");
 	DispatchKeyValue(prop, "solid", "0");
+	DispatchKeyValue(prop, "DisableBoneFollowers", "1");
 	DispatchSpawn(prop);
+	ActivateEntity(prop);
+	SetEntProp(prop, Prop_Send, "m_nSolidType", 0);
 	Dim_TagEntityToClient(prop, client);
+	SetEntityRenderMode(prop, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(prop, 90, 220, 255, 255);
 
-	// Attach visibly to the player's back like a portable boombox!
-	AttachPropToPlayerBack(client, prop, 22.0, 44.0, 0.7);
+	// Track unparented behind the player's back (always visible in thirdperson, taunts, and to other players)
+	PositionPropBehindPlayerBack(client, prop, 24.0, 44.0, 0.7, true);
+	g_bHasActiveBackProp = true;
 
 	float pos[3];
 	GetClientAbsOrigin(client, pos);

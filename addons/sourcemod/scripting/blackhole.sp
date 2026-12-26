@@ -465,10 +465,10 @@ public Action Timer_BlackHoleTick(Handle timer)
 			TeleportEntity(proj, NULL_VECTOR, prAng, prVel);
 		}
 
-		// 3. Pull unfrozen physics props & vehicles inward using VPhysics (with env_physexplosion fallback)
+		// 3. Pull unfrozen physics props & vehicles inward using Havok TeleportEntity + VPhysics wake
 		if (now >= g_BlackHoles[i].nextPhysPullAt)
 		{
-			g_BlackHoles[i].nextPhysPullAt = now + 0.15;
+			g_BlackHoles[i].nextPhysPullAt = now + 0.10;
 			PullPhysicsPropsInward(bhPos, core, BH_PULL_RADIUS);
 		}
 	}
@@ -529,12 +529,6 @@ void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
 	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
 	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
 
-	if (!hasVPhys || !hasSetVel)
-	{
-		TriggerPhysImpulse(bhPos, -300.0, radius);
-		return;
-	}
-
 	char cls[48];
 	float entPos[3], delta[3], pullVel[3], spin[3];
 
@@ -550,7 +544,8 @@ void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
 		if (!IsEntityInSameDimAsCore(ent, core))
 			continue;
 
-		if (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent))
+		// Skip frozen / static-motion props (e.g. frozen with Physics Gun)
+		if (hasVPhys && (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent)))
 			continue;
 
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", entPos);
@@ -559,22 +554,27 @@ void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
 			continue;
 
 		AcceptEntityInput(ent, "Wake");
-		Phys_Wake(ent);
+		if (hasVPhys)
+			Phys_Wake(ent);
 
 		SubtractVectors(bhPos, entPos, delta);
 		NormalizeVector(delta, delta);
 
-		// Inward pull + subtle orbital swirl + upward lift so grounded props lift cleanly
-		float strength = 320.0 + (1.0 - (dist / radius)) * 480.0;
-		pullVel[0] = delta[0] * strength - delta[1] * 140.0;
-		pullVel[1] = delta[1] * strength + delta[0] * 140.0;
-		pullVel[2] = delta[2] * strength + 115.0;
+		// Inward pull + orbital swirl + upward lift so grounded props lift cleanly into the vortex
+		float strength = 360.0 + (1.0 - (dist / radius)) * 520.0;
+		pullVel[0] = delta[0] * strength - delta[1] * 160.0;
+		pullVel[1] = delta[1] * strength + delta[0] * 160.0;
+		pullVel[2] = delta[2] * strength + 145.0;
 
-		spin[0] = GetRandomFloat(-180.0, 180.0);
-		spin[1] = GetRandomFloat(-180.0, 180.0);
-		spin[2] = GetRandomFloat(-180.0, 180.0);
+		if (hasSetVel)
+		{
+			spin[0] = GetRandomFloat(-180.0, 180.0);
+			spin[1] = GetRandomFloat(-180.0, 180.0);
+			spin[2] = GetRandomFloat(-180.0, 180.0);
+			Phys_SetVelocity(ent, pullVel, spin, true);
+		}
 
-		Phys_SetVelocity(ent, pullVel, spin, true);
+		// TeleportEntity directly sets Havok IPhysicsObject velocity in C++ (works with vphysics_x64)
 		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, pullVel);
 	}
 }
@@ -585,9 +585,6 @@ void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
 
 	TriggerPhysImpulse(bhPos, 650.0, radius);
-
-	if (!hasVPhys || !hasSetVel)
-		return;
 
 	char cls[48];
 	float entPos[3], push[3], spin[3];
@@ -604,7 +601,7 @@ void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 		if (!IsEntityInSameDimAsCore(ent, core))
 			continue;
 
-		if (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent))
+		if (hasVPhys && (!Phys_IsPhysicsObject(ent) || !Phys_IsMotionEnabled(ent) || !Phys_IsGravityEnabled(ent)))
 			continue;
 
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", entPos);
@@ -613,7 +610,8 @@ void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 			continue;
 
 		AcceptEntityInput(ent, "Wake");
-		Phys_Wake(ent);
+		if (hasVPhys)
+			Phys_Wake(ent);
 
 		MakeVectorFromPoints(bhPos, entPos, push);
 		if (GetVectorLength(push) < 1.0)
@@ -622,15 +620,18 @@ void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 		}
 		NormalizeVector(push, push);
 
-		float strength = 550.0 + (1.0 - (dist / radius)) * 950.0;
+		float strength = 600.0 + (1.0 - (dist / radius)) * 1000.0;
 		ScaleVector(push, strength);
-		push[2] += 450.0;
+		push[2] += 480.0;
 
-		spin[0] = GetRandomFloat(-360.0, 360.0);
-		spin[1] = GetRandomFloat(-360.0, 360.0);
-		spin[2] = GetRandomFloat(-360.0, 360.0);
+		if (hasSetVel)
+		{
+			spin[0] = GetRandomFloat(-360.0, 360.0);
+			spin[1] = GetRandomFloat(-360.0, 360.0);
+			spin[2] = GetRandomFloat(-360.0, 360.0);
+			Phys_SetVelocity(ent, push, spin, true);
+		}
 
-		Phys_SetVelocity(ent, push, spin, true);
 		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
 	}
 }
