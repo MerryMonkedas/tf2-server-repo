@@ -1440,7 +1440,7 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 
 	g_hDB = db;
 
-	char query[512];
+	char query[1024];
 	Format(query, sizeof(query),
 		"CREATE TABLE IF NOT EXISTS weapon_forge_recipes ("
 		... "id INTEGER PRIMARY KEY AUTOINCREMENT, "

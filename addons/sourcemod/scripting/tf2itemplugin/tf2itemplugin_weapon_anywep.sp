@@ -35,13 +35,6 @@ void AnyWep_OnPluginStart()
 {
 	g_hAnyWepEquipWearable = AnyWep_LoadEquipWearableSDK();
 
-	int idx;
-	if ((idx = TF2Econ_TranslateLoadoutSlotNameToIndex("primary")) != -1) g_iSlotPrimaryIdx = idx;
-	if ((idx = TF2Econ_TranslateLoadoutSlotNameToIndex("secondary")) != -1) g_iSlotSecondaryIdx = idx;
-	if ((idx = TF2Econ_TranslateLoadoutSlotNameToIndex("melee")) != -1) g_iSlotMeleeIdx = idx;
-	if ((idx = TF2Econ_TranslateLoadoutSlotNameToIndex("building")) != -1) g_iSlotBuildingIdx = idx;
-	if ((idx = TF2Econ_TranslateLoadoutSlotNameToIndex("pda2")) != -1) g_iSlotPDA2Idx = idx;
-
 	RegConsoleCmd("sm_givewep", Command_GiveWep, "Search and equip any TF2 weapon by name: !givewep <name>");
 	RegConsoleCmd("sm_giveweapon", Command_GiveWep, "Search and equip any TF2 weapon by name: !giveweapon <name>");
 	HookEvent("post_inventory_application", Event_AnyWepPostInventory, EventHookMode_Post);
