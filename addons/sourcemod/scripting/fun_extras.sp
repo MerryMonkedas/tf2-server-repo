@@ -123,30 +123,6 @@ static const char g_sSfxPaths[MAX_SFX_ITEMS][] = {
 	"misc/happy_birthday.wav"
 };
 
-// Killstreak tables
-static const char g_sSheenNames[][] = {
-	"Off",
-	"Team Shine",
-	"Deadly Daffodil",
-	"Manndarin",
-	"Mean Green",
-	"Agonizing Emerald",
-	"Villainous Violet",
-	"Hot Rod"
-};
-
-static const int g_iEyeEffectIds[] = { 0, 2002, 2003, 2004, 2005, 2006, 2007, 2008 };
-static const char g_sEyeEffectNames[][] = {
-	"Off",
-	"Fire Horns",
-	"Cerebral Discharge",
-	"Tornado",
-	"Flames",
-	"Singularity",
-	"Incinerator",
-	"Hypno-Beam"
-};
-
 // =========================================================================
 // Globals
 // =========================================================================
@@ -165,9 +141,7 @@ int g_iMultiJumpMax[MAXPLAYERS + 1]; // 0 = off, >0 = extra jumps, -1 = unlimite
 int g_iAirJumpsUsed[MAXPLAYERS + 1];
 int g_iLastButtons[MAXPLAYERS + 1];
 
-int g_iKsSheen[MAXPLAYERS + 1];      // 0..7
-int g_iKsEyeEffect[MAXPLAYERS + 1];  // 0 or 2002..2008
-int g_iKsTier[MAXPLAYERS + 1];       // 0, 5, 10, 20
+int g_iKsTier[MAXPLAYERS + 1];       // 0..999 killstreak count
 
 RagdollMode g_RagdollMode[MAXPLAYERS + 1];
 RagdollMode g_PendingRagdollMode[MAXPLAYERS + 1];
@@ -215,9 +189,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_homing", Command_Homing, "Toggle homing projectiles (Sandbox / Low-Pop / VIP)");
 	RegConsoleCmd("sm_multijump", Command_MultiJump, "Configure multi-jump count");
 	RegConsoleCmd("sm_mj", Command_MultiJump, "Configure multi-jump count");
-	RegConsoleCmd("sm_ks", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
-	RegConsoleCmd("sm_killstreak", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
-	RegConsoleCmd("sm_sheen", Command_Killstreak, "Configure Professional Killstreak effects & sheens");
+	RegConsoleCmd("sm_ks", Command_Killstreak, "Set your killstreak counter: /ks <amount>");
+	RegConsoleCmd("sm_killstreak", Command_Killstreak, "Set your killstreak counter: /ks <amount>");
 	RegConsoleCmd("sm_ragdoll", Command_Ragdoll, "Configure Yeet Ragdoll physics");
 	RegConsoleCmd("sm_jumppad", Command_JumpPad, "Spawn a booster jump pad");
 	RegConsoleCmd("sm_pad", Command_JumpPad, "Spawn a booster jump pad");
@@ -236,7 +209,7 @@ public void OnPluginStart()
 
 	// Events
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
-	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Pre);
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -373,7 +346,7 @@ public void Event_PostInventory(Event event, const char[] name, bool dontBroadca
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
 		return;
 
-	if (g_iKsSheen[client] > 0 || g_iKsEyeEffect[client] > 0 || g_iKsTier[client] > 0)
+	if (g_iKsTier[client] > 0)
 	{
 		RequestFrame(Frame_ApplyKillstreak, GetClientUserId(client));
 	}
@@ -398,8 +371,6 @@ void ResetClientState(int client)
 	g_iMultiJumpMax[client] = 0;
 	g_iAirJumpsUsed[client] = 0;
 	g_iLastButtons[client] = 0;
-	g_iKsSheen[client] = 0;
-	g_iKsEyeEffect[client] = 0;
 	g_iKsTier[client] = 0;
 	g_RagdollMode[client] = Ragdoll_Normal;
 	g_PendingRagdollMode[client] = Ragdoll_Normal;
@@ -432,16 +403,20 @@ void LoadClientCookies(int client)
 		GetClientCookie(client, g_hCookieKS, val, sizeof(val));
 		if (val[0] != '\0')
 		{
-			char parts[3][12];
-			if (ExplodeString(val, ":", parts, 3, sizeof(parts[])) == 3)
+			int tier = 0;
+			if (StrContains(val, ":") != -1)
 			{
-				int sheen = StringToInt(parts[0]);
-				int eye = StringToInt(parts[1]);
-				int tier = StringToInt(parts[2]);
-				if (sheen >= 0 && sheen <= 7) g_iKsSheen[client] = sheen;
-				if (eye == 0 || (eye >= 2002 && eye <= 2008)) g_iKsEyeEffect[client] = eye;
-				if (tier == 0 || tier == 5 || tier == 10 || tier == 20) g_iKsTier[client] = tier;
+				char parts[3][12];
+				if (ExplodeString(val, ":", parts, 3, sizeof(parts[])) == 3)
+					tier = StringToInt(parts[2]);
 			}
+			else
+			{
+				tier = StringToInt(val);
+			}
+			if (tier < 0) tier = 0;
+			if (tier > 999) tier = 999;
+			g_iKsTier[client] = tier;
 		}
 	}
 
@@ -467,8 +442,8 @@ void SaveKsCookie(int client)
 {
 	if (g_hCookieKS == null || !AreClientCookiesCached(client))
 		return;
-	char buf[32];
-	FormatEx(buf, sizeof(buf), "%d:%d:%d", g_iKsSheen[client], g_iKsEyeEffect[client], g_iKsTier[client]);
+	char buf[16];
+	IntToString(g_iKsTier[client], buf, sizeof(buf));
 	SetClientCookie(client, g_hCookieKS, buf);
 }
 
@@ -835,7 +810,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 }
 
 // =========================================================================
-// 3. Professional Killstreak Effects & Sheens (!ks / !sheen)
+// 3. Killstreak Counter (!ks <amount>)
 // =========================================================================
 
 public Action Command_Killstreak(int client, int args)
@@ -843,164 +818,28 @@ public Action Command_Killstreak(int client, int args)
 	if (client <= 0 || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	DisplayKillstreakMainMenu(client);
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x07FFD700/ks <amount>\x01 (0-999, e.g. /ks 10). Current: \x07FFD700%d\x01. (Use \x07FFD700/loadout\x01 for sheens & killstreakers!)", FUN_TAG, g_iKsTier[client]);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	int amount = StringToInt(arg);
+	if (amount < 0) amount = 0;
+	if (amount > 999) amount = 999;
+
+	g_iKsTier[client] = amount;
+	SaveKsCookie(client);
+	ApplyKillstreakToClient(client);
+
+	if (amount == 0)
+		PrintToChat(client, "%s Killstreak counter reset to \x07FFD7000\x01.", FUN_TAG);
+	else
+		PrintToChat(client, "%s Killstreak set to \x07FFD700%d\x01!", FUN_TAG, amount);
+
 	return Plugin_Handled;
-}
-
-void DisplayKillstreakMainMenu(int client)
-{
-	Menu menu = new Menu(Handler_KsMain);
-
-	char eyeName[32];
-	strcopy(eyeName, sizeof(eyeName), "Off");
-	for (int i = 0; i < sizeof(g_iEyeEffectIds); i++)
-	{
-		if (g_iEyeEffectIds[i] == g_iKsEyeEffect[client])
-		{
-			strcopy(eyeName, sizeof(eyeName), g_sEyeEffectNames[i]);
-			break;
-		}
-	}
-
-	menu.SetTitle("Professional Killstreaks\nSheen: %s\nEye Effect: %s\nGlow Tier: %d Kills",
-		g_sSheenNames[g_iKsSheen[client]], eyeName, g_iKsTier[client]);
-
-	menu.AddItem("sheen", "1. Choose Weapon Sheen");
-	menu.AddItem("eye", "2. Choose Pro Eye Effect");
-	menu.AddItem("tier", "3. Choose Glow Tier (0 / 5 / 10 / 20)");
-	menu.AddItem("reset", "Reset All Killstreak Effects");
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_KsMain(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End)
-	{
-		delete menu;
-		return 0;
-	}
-	if (action == MenuAction_Select)
-	{
-		char info[16];
-		menu.GetItem(item, info, sizeof(info));
-
-		if (StrEqual(info, "sheen"))
-			DisplayKsSheenMenu(client);
-		else if (StrEqual(info, "eye"))
-			DisplayKsEyeMenu(client);
-		else if (StrEqual(info, "tier"))
-			DisplayKsTierMenu(client);
-		else if (StrEqual(info, "reset"))
-		{
-			g_iKsSheen[client] = 0;
-			g_iKsEyeEffect[client] = 0;
-			g_iKsTier[client] = 0;
-			SaveKsCookie(client);
-			ApplyKillstreakToClient(client);
-			PrintToChat(client, "%s Killstreak effects reset.", FUN_TAG);
-			DisplayKillstreakMainMenu(client);
-		}
-	}
-	return 0;
-}
-
-void DisplayKsSheenMenu(int client)
-{
-	Menu menu = new Menu(Handler_KsSheen);
-	menu.SetTitle("Select Killstreak Sheen:");
-	menu.ExitBackButton = true;
-	char idx[8], label[48];
-	for (int i = 0; i < sizeof(g_sSheenNames); i++)
-	{
-		IntToString(i, idx, sizeof(idx));
-		FormatEx(label, sizeof(label), "%s%s", (g_iKsSheen[client] == i) ? "[X] " : "", g_sSheenNames[i]);
-		menu.AddItem(idx, label);
-	}
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_KsSheen(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End) { delete menu; return 0; }
-	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack) { DisplayKillstreakMainMenu(client); return 0; }
-	if (action == MenuAction_Select)
-	{
-		char info[8];
-		menu.GetItem(item, info, sizeof(info));
-		g_iKsSheen[client] = StringToInt(info);
-		if (g_iKsSheen[client] > 0 && g_iKsTier[client] == 0)
-			g_iKsTier[client] = 10;
-		SaveKsCookie(client);
-		ApplyKillstreakToClient(client);
-		PrintToChat(client, "%s Killstreak Sheen set to \x07FFD700%s\x01.", FUN_TAG, g_sSheenNames[g_iKsSheen[client]]);
-		DisplayKillstreakMainMenu(client);
-	}
-	return 0;
-}
-
-void DisplayKsEyeMenu(int client)
-{
-	Menu menu = new Menu(Handler_KsEye);
-	menu.SetTitle("Select Pro Killstreak Eye Effect:");
-	menu.ExitBackButton = true;
-	char idx[8], label[48];
-	for (int i = 0; i < sizeof(g_iEyeEffectIds); i++)
-	{
-		IntToString(g_iEyeEffectIds[i], idx, sizeof(idx));
-		FormatEx(label, sizeof(label), "%s%s", (g_iKsEyeEffect[client] == g_iEyeEffectIds[i]) ? "[X] " : "", g_sEyeEffectNames[i]);
-		menu.AddItem(idx, label);
-	}
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_KsEye(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End) { delete menu; return 0; }
-	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack) { DisplayKillstreakMainMenu(client); return 0; }
-	if (action == MenuAction_Select)
-	{
-		char info[8];
-		menu.GetItem(item, info, sizeof(info));
-		g_iKsEyeEffect[client] = StringToInt(info);
-		if (g_iKsEyeEffect[client] > 0 && g_iKsSheen[client] == 0)
-			g_iKsSheen[client] = 1; // Team Shine default so eyes render
-		if (g_iKsEyeEffect[client] > 0 && g_iKsTier[client] < 10)
-			g_iKsTier[client] = 10;
-		SaveKsCookie(client);
-		ApplyKillstreakToClient(client);
-		PrintToChat(client, "%s Pro Killstreak Eye Effect updated.", FUN_TAG);
-		DisplayKillstreakMainMenu(client);
-	}
-	return 0;
-}
-
-void DisplayKsTierMenu(int client)
-{
-	Menu menu = new Menu(Handler_KsTier);
-	menu.SetTitle("Select Killstreak Glow Tier:");
-	menu.ExitBackButton = true;
-	menu.AddItem("0", g_iKsTier[client] == 0 ? "[X] 0 (Natural Kills Only)" : "0 (Natural Kills Only)");
-	menu.AddItem("5", g_iKsTier[client] == 5 ? "[X] 5 Kills (Subtle Glow)" : "5 Kills (Subtle Glow)");
-	menu.AddItem("10", g_iKsTier[client] == 10 ? "[X] 10 Kills (Full Pro Glow)" : "10 Kills (Full Pro Glow)");
-	menu.AddItem("20", g_iKsTier[client] == 20 ? "[X] 20 Kills (Max Intensity)" : "20 Kills (Max Intensity)");
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_KsTier(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End) { delete menu; return 0; }
-	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack) { DisplayKillstreakMainMenu(client); return 0; }
-	if (action == MenuAction_Select)
-	{
-		char info[8];
-		menu.GetItem(item, info, sizeof(info));
-		g_iKsTier[client] = StringToInt(info);
-		SaveKsCookie(client);
-		ApplyKillstreakToClient(client);
-		PrintToChat(client, "%s Killstreak glow tier set to \x07FFD700%d\x01.", FUN_TAG, g_iKsTier[client]);
-		DisplayKillstreakMainMenu(client);
-	}
-	return 0;
 }
 
 void ApplyKillstreakToClient(int client)
@@ -1008,41 +847,7 @@ void ApplyKillstreakToClient(int client)
 	if (!IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
-	int sheen = g_iKsSheen[client];
-	int eye = g_iKsEyeEffect[client];
 	int tier = g_iKsTier[client];
-
-	if (LibraryExists("tf2attributes"))
-	{
-		for (int slot = 0; slot <= 2; slot++)
-		{
-			int wep = GetPlayerWeaponSlot(client, slot);
-			if (wep <= MaxClients || !IsValidEntity(wep))
-				continue;
-
-			if (sheen == 0 && eye == 0)
-			{
-				TF2Attrib_RemoveByDefIndex(wep, 2025);
-				TF2Attrib_RemoveByDefIndex(wep, 2014);
-				TF2Attrib_RemoveByDefIndex(wep, 2013);
-			}
-			else
-			{
-				float ksTierVal = (eye > 0) ? 3.0 : 2.0;
-				TF2Attrib_SetByDefIndex(wep, 2025, ksTierVal);
-				if (sheen > 0)
-					TF2Attrib_SetByDefIndex(wep, 2014, float(sheen));
-				else
-					TF2Attrib_RemoveByDefIndex(wep, 2014);
-
-				if (eye > 0)
-					TF2Attrib_SetByDefIndex(wep, 2013, float(eye));
-				else
-					TF2Attrib_RemoveByDefIndex(wep, 2013);
-			}
-		}
-	}
-
 	for (int s = 0; s < 4; s++)
 	{
 		SetEntProp(client, Prop_Send, "m_nStreaks", tier, _, s);
@@ -1141,6 +946,28 @@ public void Hook_RagdollSpawnPost(int entity)
 
 	RagdollMode mode = g_PendingRagdollMode[victim];
 	g_PendingRagdollMode[victim] = Ragdoll_Normal;
+
+	float dir[3];
+	if (mode == Ragdoll_Normal && IsClientInGame(victim) && g_RagdollMode[victim] != Ragdoll_Normal)
+	{
+		// Fallback when tf_ragdoll spawns before player_death (e.g., killbind / suicide)
+		mode = g_RagdollMode[victim];
+		float ang[3];
+		GetClientEyeAngles(victim, ang);
+		GetAngleVectors(ang, dir, NULL_VECTOR, NULL_VECTOR);
+		dir[2] = 0.0;
+		if (GetVectorLength(dir) < 0.01)
+		{
+			dir[0] = 1.0;
+			dir[1] = 0.0;
+		}
+		NormalizeVector(dir, dir);
+	}
+	else
+	{
+		dir = g_fPendingRagdollDir[victim];
+	}
+
 	if (mode == Ragdoll_Normal)
 		return;
 
@@ -1149,8 +976,6 @@ public void Hook_RagdollSpawnPost(int entity)
 		return;
 
 	float force[3], initVel[3];
-	float dir[3];
-	dir = g_fPendingRagdollDir[victim];
 
 	switch (mode)
 	{
@@ -1598,7 +1423,8 @@ public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
 		{
 			if (!IsClientInGame(i) || IsFakeClient(i) || g_bSfxMuted[i] || !Dim_IsSameDimension(i, client))
 				continue;
-			EmitSoundToClient(i, g_sSfxPaths[sfxIdx], client, SNDCHAN_AUTO, SNDLEVEL_TRAFFIC, SND_NOFLAGS, 0.85);
+			// Non-positional playback so all players in the same dimension hear /vo clearly regardless of distance
+			EmitSoundToClient(i, g_sSfxPaths[sfxIdx], SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.85);
 		}
 
 		DisplaySoundboardList(client, g_sSfxCategory[sfxIdx]);

@@ -53,7 +53,7 @@ static const char g_sFogColor1[PRESET_COUNT][] =
 	"",
 	"175 182 188",
 	"115 18 22",
-	"8 10 16",
+	"0 0 0",
 	"68 152 46",
 	"198 222 245",
 	"115 35 165",
@@ -65,7 +65,7 @@ static const char g_sFogColor2[PRESET_COUNT][] =
 	"",
 	"145 152 160",
 	"45 8 14",
-	"4 5 10",
+	"0 0 0",
 	"38 92 28",
 	"165 195 225",
 	"28 85 158",
@@ -74,17 +74,17 @@ static const char g_sFogColor2[PRESET_COUNT][] =
 
 static const int g_iFogStart[PRESET_COUNT] =
 {
-	0, 90, 120, 55, 140, 100, 180, 110
+	0, 90, 120, 15, 140, 100, 180, 110
 };
 
 static const int g_iFogEnd[PRESET_COUNT] =
 {
-	0, 880, 1450, 580, 1250, 1100, 1750, 1150
+	0, 880, 1450, 230, 1250, 1100, 1750, 1150
 };
 
 static const char g_sFogDensity[PRESET_COUNT][] =
 {
-	"0.0", "0.96", "0.92", "0.98", "0.88", "0.90", "0.85", "0.92"
+	"0.0", "0.96", "0.92", "1.0", "0.88", "0.90", "0.85", "0.92"
 };
 
 // Entities for each fog controller preset (1..PRESET_COUNT-1)
@@ -501,19 +501,25 @@ void EnsureFlashlight(int client)
 	if (light == -1)
 		return;
 
-	DispatchKeyValue(light, "_light", "255 245 220 255");
-	DispatchKeyValue(light, "brightness", "3");
-	DispatchKeyValue(light, "distance", "520");
-	DispatchKeyValue(light, "spotlight_radius", "240");
-	DispatchKeyValue(light, "_inner_cone", "25");
-	DispatchKeyValue(light, "_cone", "55");
-	DispatchKeyValue(light, "pitch", "0");
+	// Omnidirectional high-intensity dynamic light positioned at the aimed surface (cuts cleanly through TF2 darkness)
+	DispatchKeyValue(light, "_light", "255 248 225 255");
+	DispatchKeyValue(light, "brightness", "7");
+	DispatchKeyValue(light, "distance", "750");
+	DispatchKeyValue(light, "spotlight_radius", "380");
+	DispatchKeyValue(light, "_inner_cone", "0");
+	DispatchKeyValue(light, "_cone", "0");
+	DispatchKeyValue(light, "style", "0");
 	DispatchSpawn(light);
 	ActivateEntity(light);
 	AcceptEntityInput(light, "TurnOn");
 
 	Dim_TagEntityToClient(light, client);
 	g_iFlashlightRef[client] = EntIndexToEntRef(light);
+}
+
+public bool TraceFilter_Flashlight(int entity, int contentsMask, int client)
+{
+	return (entity != client && entity > MaxClients);
 }
 
 void KillFlashlight(int client)
@@ -526,7 +532,7 @@ void KillFlashlight(int client)
 
 public Action Timer_UpdateFlashlights(Handle timer)
 {
-	float eyePos[3], eyeAng[3], fwd[3], lightPos[3];
+	float eyePos[3], eyeAng[3], fwd[3], targetPos[3], lightPos[3];
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -552,9 +558,27 @@ public Action Timer_UpdateFlashlights(Handle timer)
 		GetClientEyeAngles(i, eyeAng);
 		GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
 
-		lightPos[0] = eyePos[0] + fwd[0] * 18.0;
-		lightPos[1] = eyePos[1] + fwd[1] * 18.0;
-		lightPos[2] = eyePos[2] + fwd[2] * 18.0 - 4.0;
+		// Trace up to 360 HU ahead so the beam brightly illuminates walls, floors, and props where you aim
+		targetPos[0] = eyePos[0] + fwd[0] * 360.0;
+		targetPos[1] = eyePos[1] + fwd[1] * 360.0;
+		targetPos[2] = eyePos[2] + fwd[2] * 360.0;
+
+		Handle tr = TR_TraceRayFilterEx(eyePos, targetPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_Flashlight, i);
+		if (TR_DidHit(tr))
+		{
+			TR_GetEndPosition(lightPos, tr);
+			// Pull 28 HU back off the hit surface so light doesn't clip inside geometry
+			lightPos[0] -= fwd[0] * 28.0;
+			lightPos[1] -= fwd[1] * 28.0;
+			lightPos[2] -= fwd[2] * 28.0;
+		}
+		else
+		{
+			lightPos[0] = eyePos[0] + fwd[0] * 180.0;
+			lightPos[1] = eyePos[1] + fwd[1] * 180.0;
+			lightPos[2] = eyePos[2] + fwd[2] * 180.0;
+		}
+		delete tr;
 
 		TeleportEntity(light, lightPos, eyeAng, NULL_VECTOR);
 	}

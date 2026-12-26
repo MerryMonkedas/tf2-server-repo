@@ -236,7 +236,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_fireme", Command_FireMe, "Ignite yourself briefly");
 	RegConsoleCmd("sm_stunme", Command_StunMe, "Bonk-stun yourself briefly");
 	RegConsoleCmd("sm_scareme", Command_ScareMe, "Ghost-scare yourself briefly");
-	RegConsoleCmd("sm_yeet", Command_Yeet, "Launch yourself forward into the air");
+	RegAdminCmd("sm_yeet", Command_Yeet, ADMFLAG_GENERIC, "Launch yourself or target(s) flying: sm_yeet [target]");
 	RegConsoleCmd("sm_respawnme", Command_RespawnMe, "Respawn yourself immediately");
 	RegConsoleCmd("sm_respawn", Command_RespawnMe, "Respawn yourself immediately (works on Surf too)");
 	RegConsoleCmd("sm_class", Command_Class, "Switch class in-place: sm_class [target] <scout|soldier|pyro|demo|heavy|engie|medic|sniper|spy|random>");
@@ -255,7 +255,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_discord", Command_OpenDiscord, "Open the community Discord invite in-game");
 	RegConsoleCmd("sm_steam", Command_OpenSteamGroup, "Open the community Steam Group in-game");
 	RegConsoleCmd("sm_group", Command_OpenSteamGroup, "Open the community Steam Group in-game");
-	RegAdminCmd("sm_event", Command_MiniEvent, ADMFLAG_GENERIC, "Start or stop a 60s mini-event: sm_event <lowgrav|hotpotato|classswap|stop>");
+	RegAdminCmd("sm_event", Command_MiniEvent, ADMFLAG_GENERIC, "Open Chaos Mod events (merged with !chaos): sm_event [start|stop|roll]");
 
 	g_hCookieSpeedo = RegClientCookie("sm_core_speedo", "Toggle ServerCore speedometer HUD", CookieAccess_Protected);
 	g_hCookieWelcomed = RegClientCookie("sm_core_welcomed", "Tracks whether a player has seen the first-time welcome pop-up", CookieAccess_Protected);
@@ -2082,8 +2082,11 @@ void ApplyAdminFunToPattern(int admin, const char[] targetArg, const char[] acti
 			float ang[3], fwd[3];
 			GetClientEyeAngles(target, ang);
 			GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
-			ScaleVector(fwd, 950.0);
-			fwd[2] = 550.0;
+			fwd[2] = 0.0;
+			if (GetVectorLength(fwd) < 0.01) { fwd[0] = 1.0; fwd[1] = 0.0; }
+			NormalizeVector(fwd, fwd);
+			ScaleVector(fwd, 2400.0);
+			fwd[2] = 1150.0;
 			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, fwd);
 		}
 		else if (StrEqual(actionName, "civilian"))
@@ -2443,7 +2446,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!fireme",              "Ignite yourself briefly for fun.",                              "!fireme",                   "!fireme",                 "sm_fireme" },
 	{ "regular", "!stunme",              "Bonk-stun yourself briefly.",                                   "!stunme",                   "!stunme",                 "sm_stunme" },
 	{ "regular", "!scareme",             "Ghost-scare yourself briefly.",                                 "!scareme",                  "!scareme",                "sm_scareme" },
-	{ "regular", "!yeet",                "Launch yourself forward into the air.",                         "!yeet",                     "!yeet",                   "sm_yeet" },
+	{ "admin",   "!yeet [target]",       "Launch yourself or target(s) flying across the map.",          "!yeet @all",                "!yeet",                   "sm_yeet" },
 	{ "regular", "!respawn / !respawnme","Respawn back at spawn immediately (works on Surf too).",         "!respawn",                  "!respawn",                "sm_respawn" },
 	{ "regular", "!class",               "Switch TF2 class in-place without respawning (or random).",     "!class <classname|random>", "!class pyro",             "" },
 	{ "regular", "!rtv",                 "Rock The Vote to trigger a Gamemode -> Map vote.",              "!rtv",                      "!rtv",                    "sm_rtv" },
@@ -3647,45 +3650,27 @@ public Action Command_Kart(int client, int args)
 
 public Action Command_MiniEvent(int client, int args)
 {
-	if (args < 1)
+	// Merged into Chaos Mod (!chaos) which now includes Moon Gravity, Class Roulette, Hot Potato, and 12+ other mutators!
+	if (client > 0 && IsClientInGame(client))
 	{
-		ReplyToCommand(client, "[ServerCore] Usage: !event <lowgrav|hotpotato|classswap|stop>");
+		if (args >= 1)
+		{
+			char arg[32];
+			GetCmdArg(1, arg, sizeof(arg));
+			FakeClientCommand(client, "sm_chaos %s", arg);
+		}
+		else
+		{
+			FakeClientCommand(client, "sm_chaos");
+		}
 		return Plugin_Handled;
 	}
 
-	char arg[32];
-	GetCmdArg(1, arg, sizeof(arg));
-
-	if (StrEqual(arg, "stop", false) || StrEqual(arg, "off", false))
-	{
-		StopMiniEvent(true);
-		return Plugin_Handled;
-	}
-
-	if (IsRestrictedFunMode())
-	{
-		ReplyToCommand(client, "[ServerCore] Mini-events are disabled during mode '%s'.", g_sActiveMode);
-		return Plugin_Handled;
-	}
-
-	MiniEventType next = MiniEvent_None;
-	if (StrEqual(arg, "lowgrav", false) || StrEqual(arg, "gravity", false))
-		next = MiniEvent_LowGrav;
-	else if (StrEqual(arg, "hotpotato", false) || StrEqual(arg, "potato", false))
-		next = MiniEvent_HotPotato;
-	else if (StrEqual(arg, "classswap", false) || StrEqual(arg, "roulette", false))
-		next = MiniEvent_ClassSwap;
-	else
-	{
-		ReplyToCommand(client, "[ServerCore] Unknown event '%s'. Use: lowgrav, hotpotato, classswap, stop", arg);
-		return Plugin_Handled;
-	}
-
-	StartMiniEvent(next);
+	ReplyToCommand(client, "[ServerCore] !event has been merged into !chaos (use !chaos in-game).");
 	return Plugin_Handled;
 }
 
-void StartMiniEvent(MiniEventType ev)
+stock void StartMiniEvent(MiniEventType ev)
 {
 	StopMiniEvent(false);
 
@@ -4081,25 +4066,28 @@ public Action Command_ScareMe(int client, int args)
 
 public Action Command_Yeet(int client, int args)
 {
-	if (!CanRunSelfFunCommand(client, false, true))
-		return Plugin_Handled;
-
-	float now = GetGameTime();
-	if (now - g_fLastYeet[client] < 3.0)
+	if (args >= 1)
 	{
-		PrintToChat(client, "%s Yeet cooldown: %.1fs.", CORE_TAG, 3.0 - (now - g_fLastYeet[client]));
+		char t[MAX_TARGET_LENGTH];
+		GetCmdArg(1, t, sizeof(t));
+		ApplyAdminFunToPattern(client, t, "yeet");
 		return Plugin_Handled;
 	}
 
-	g_fLastYeet[client] = now;
+	if (!IsValidHumanOrBot(client) || !IsPlayerAlive(client))
+		return Plugin_Handled;
+
 	float ang[3], fwd[3], vel[3];
 	GetClientEyeAngles(client, ang);
 	GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
-	vel[0] = fwd[0] * 750.0;
-	vel[1] = fwd[1] * 750.0;
-	vel[2] = 450.0;
+	fwd[2] = 0.0;
+	if (GetVectorLength(fwd) < 0.01) { fwd[0] = 1.0; fwd[1] = 0.0; }
+	NormalizeVector(fwd, fwd);
+	vel[0] = fwd[0] * 2400.0;
+	vel[1] = fwd[1] * 2400.0;
+	vel[2] = 1150.0;
 	TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, vel);
-	PrintToChat(client, "%s YEET!", CORE_TAG);
+	PrintToChat(client, "%s \x07FFAA00MEGA YEET!\x01", CORE_TAG);
 	return Plugin_Handled;
 }
 

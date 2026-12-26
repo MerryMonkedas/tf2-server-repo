@@ -97,14 +97,14 @@ public void OnPluginStart()
 
     RegConsoleCmd("sm_taunt", Command_Taunt, "Usage: sm_taunt [tauntid|full/partial taunt name]");
     RegAdminCmd("sm_forcetaunt", Command_ForceTaunt, ADMFLAG_ROOT, "sm_forcetaunt <#userid|target> <tauntid|full/partial taunt name>");
-    RegConsoleCmd("sm_taunts", Command_TauntList, "Lists all available taunts for your class in your console");
+    RegConsoleCmd("sm_taunts", Command_Taunt, "Opens the taunt menu (same as /taunt)");
     RegConsoleCmd("sm_taunt_list", Command_TauntList, "Lists all available taunts for your class in your console");
-    RegAdminCmd("sm_utaunt", Command_TauntUnusual, ADMFLAG_ROOT, "Usage: sm_utaunt [unusualid|full/partial unusual name] (For testing purposes only! Some particles can't be removed.)");
-    RegAdminCmd("sm_utaunts", Command_TauntUnusualList, ADMFLAG_ROOT, "Lists all available taunt unusuals in your console");
-    RegAdminCmd("sm_utaunt_list", Command_TauntUnusualList, ADMFLAG_ROOT, "Lists all available taunt unusuals in your console");
+    RegConsoleCmd("sm_utaunt", Command_TauntUnusual, "Usage: sm_utaunt [unusualid|full/partial unusual name]");
+    RegConsoleCmd("sm_utaunts", Command_TauntUnusual, "Opens the taunt unusual menu (same as /utaunt)");
+    RegConsoleCmd("sm_utaunt_list", Command_TauntUnusualList, "Lists all available taunt unusuals in your console");
 
     CreateConVar("sm_taunt_tastic_version", PLUGIN_VERSION, "Plugin version", FCVAR_NOTIFY | FCVAR_DONTRECORD);
-    cvUnusualTauntsEnabled = CreateConVar("sm_utaunt_enabled", "0", "Whether taunt unusuals should be selectable (For testing purposes only! Some particles can't be removed.)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+    cvUnusualTauntsEnabled = CreateConVar("sm_utaunt_enabled", "1", "Whether taunt unusuals should be selectable", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     cvAllowTauntWhileTaunting = CreateConVar("sm_taunt_allow_while_taunting", "0", "Whether players should be able to taunt while already in a taunt (Prone to invisible taunt props)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
     cvTauntWhileTauntingCooldown = CreateConVar("sm_taunt_while_taunting_cooldown", "2", "How long until another taunt can be performed. (Very low values can lag or crash the server if spammed)", FCVAR_NOTIFY, true, 0.5);
     

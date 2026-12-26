@@ -16,6 +16,8 @@
 #include <server_discord>
 #define REQUIRE_PLUGIN
 
+native bool BeholdMerasmus_IsBoss(int client);
+
 #define PLUGIN_VERSION "1.2.0"
 #define BOSS_TAG "\x07AA44FF[Boss Director]\x01"
 
@@ -72,6 +74,12 @@ public Plugin myinfo =
 	version     = PLUGIN_VERSION,
 	url         = ""
 };
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	MarkNativeAsOptional("BeholdMerasmus_IsBoss");
+	return APLRes_Success;
+}
 
 public void OnPluginStart()
 {
@@ -760,7 +768,9 @@ void RegisterMutantBoss(int ent, BossMutation mut, bool announce)
 
 	char cls[32];
 	GetEntityClassname(ent, cls, sizeof(cls));
-	if (StrEqual(cls, "headless_hatman", false))      strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "HORSEMANN");
+	if (ent >= 1 && ent <= MaxClients && IsClientInGame(ent))
+		FormatEx(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MERASMUS (%N)", ent);
+	else if (StrEqual(cls, "headless_hatman", false)) strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "HORSEMANN");
 	else if (StrEqual(cls, "eyeball_boss", false))    strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MONOCULUS");
 	else if (StrEqual(cls, "merasmus", false))        strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "MERASMUS");
 	else if (StrEqual(cls, "tf_zombie", false))       strcopy(g_Mutants[slot].bossName, sizeof(g_Mutants[].bossName), "SKELETON KING");
@@ -835,8 +845,16 @@ public Action Timer_MutantBossTick(Handle timer)
 			continue;
 
 		int ent = EntRefToEntIndex(g_Mutants[i].entRef);
-		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent))
+		bool isPlayerBoss = (ent >= 1 && ent <= MaxClients);
+		if (ent == INVALID_ENT_REFERENCE || !IsValidEntity(ent)
+			|| (isPlayerBoss && (!IsClientInGame(ent) || !IsPlayerAlive(ent)
+				|| (GetFeatureStatus(FeatureType_Native, "BeholdMerasmus_IsBoss") == FeatureStatus_Available && !BeholdMerasmus_IsBoss(ent)))))
 		{
+			if (isPlayerBoss && IsClientInGame(ent))
+			{
+				SetEntityRenderMode(ent, RENDER_NORMAL);
+				SetEntityRenderColor(ent, 255, 255, 255, 255);
+			}
 			g_Mutants[i].entRef = INVALID_ENT_REFERENCE;
 			g_Mutants[i].mutation = Mutant_None;
 			g_Mutants[i].maxHp = 0;
@@ -902,7 +920,7 @@ public Action Timer_MutantBossTick(Handle timer)
 
 				for (int c = 1; c <= MaxClients; c++)
 				{
-					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+					if (c == ent || !IsClientInGame(c) || !IsPlayerAlive(c))
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
@@ -926,13 +944,13 @@ public Action Timer_MutantBossTick(Handle timer)
 
 				for (int c = 1; c <= MaxClients; c++)
 				{
-					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+					if (c == ent || !IsClientInGame(c) || !IsPlayerAlive(c))
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
 					if (GetVectorDistance(bossPos, pPos) <= 380.0)
 					{
-						TF2_IgnitePlayer(c, c);
+						TF2_IgnitePlayer(c, isPlayerBoss ? ent : c);
 					}
 				}
 			}
@@ -944,7 +962,7 @@ public Action Timer_MutantBossTick(Handle timer)
 				int drainedTotal = 0;
 				for (int c = 1; c <= MaxClients; c++)
 				{
-					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+					if (c == ent || !IsClientInGame(c) || !IsPlayerAlive(c))
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
@@ -972,7 +990,7 @@ public Action Timer_MutantBossTick(Handle timer)
 
 				for (int c = 1; c <= MaxClients; c++)
 				{
-					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+					if (c == ent || !IsClientInGame(c) || !IsPlayerAlive(c))
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
@@ -1000,7 +1018,7 @@ public Action Timer_MutantBossTick(Handle timer)
 
 				for (int c = 1; c <= MaxClients; c++)
 				{
-					if (!IsClientInGame(c) || !IsPlayerAlive(c))
+					if (c == ent || !IsClientInGame(c) || !IsPlayerAlive(c))
 						continue;
 					float pPos[3];
 					GetClientAbsOrigin(c, pPos);
@@ -1083,6 +1101,20 @@ public Action Command_BossMutant(int client, int args)
 			BossMutation chosen = isRandom ? view_as<BossMutation>(GetRandomInt(view_as<int>(Mutant_Gravity), view_as<int>(Mutant_Juggernaut))) : mut;
 			RegisterMutantBoss(ent, chosen, false);
 			updated++;
+		}
+	}
+
+	// Also apply mutations to any alive Player-Merasmus transformed via /bemerasmus!
+	if (GetFeatureStatus(FeatureType_Native, "BeholdMerasmus_IsBoss") == FeatureStatus_Available)
+	{
+		for (int p = 1; p <= MaxClients; p++)
+		{
+			if (IsClientInGame(p) && IsPlayerAlive(p) && BeholdMerasmus_IsBoss(p))
+			{
+				BossMutation chosen = isRandom ? view_as<BossMutation>(GetRandomInt(view_as<int>(Mutant_Gravity), view_as<int>(Mutant_Juggernaut))) : mut;
+				RegisterMutantBoss(p, chosen, false);
+				updated++;
+			}
 		}
 	}
 
