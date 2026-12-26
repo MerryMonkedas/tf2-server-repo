@@ -985,7 +985,12 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 
 	if (kind == Constraint_Weld)
 	{
-		// Compute Prop B's exact offset in Prop A's local frame so Physics Gun NEVER breaks the weld!
+		// Compute Prop B's exact offset in Prop A's local world frame (using AbsOrigin/AbsRotation)
+		GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+		GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", posB);
+		GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angA);
+		GetEntPropVector(ent, Prop_Data, "m_angAbsRotation", angB);
+
 		float worldDiff[3], aFwd[3], aRight[3], aUp[3];
 		SubtractVectors(posB, posA, worldDiff);
 		GetAngleVectors(angA, aFwd, aRight, aUp);
@@ -998,9 +1003,11 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 		g_Constraints[client][slot].angDelta[1] = angB[1] - angA[1];
 		g_Constraints[client][slot].angDelta[2] = angB[2] - angA[2];
 
-		AcceptEntityInput(ent, "DisableMotion");
-		SetEntityMoveType(ent, MOVETYPE_NONE);
-		SetEntProp(ent, Prop_Data, "m_CollisionGroup", 2);
+		// Keep BOTH props real, solid VPhysics objects so players & floors collide with both!
+		AcceptEntityInput(entA, "EnableMotion");
+		AcceptEntityInput(entA, "Wake");
+		AcceptEntityInput(ent, "EnableMotion");
+		AcceptEntityInput(ent, "Wake");
 	}
 	else
 	{
@@ -1258,34 +1265,13 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			GetEntPropVector(entA, Prop_Send, "m_vecOrigin", posA);
-			GetEntPropVector(entB, Prop_Send, "m_vecOrigin", posB);
+			GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+			GetEntPropVector(entB, Prop_Data, "m_vecAbsOrigin", posB);
 
 			if (g_Constraints[owner][c].kind == Constraint_Weld)
 			{
-				// Rigidly lock Prop B onto Prop A's live world transform every tick (Physics-Gun-proof!)
-				GetEntPropVector(entA, Prop_Send, "m_angRotation", angA);
-				GetAngleVectors(angA, fFwd, fRight, fUp);
-
-				float lo[3], targetPosB[3], targetAngB[3];
-				lo = g_Constraints[owner][c].localOffset;
-				targetPosB[0] = posA[0] + lo[0] * fFwd[0] + lo[1] * fRight[0] + lo[2] * fUp[0];
-				targetPosB[1] = posA[1] + lo[0] * fFwd[1] + lo[1] * fRight[1] + lo[2] * fUp[1];
-				targetPosB[2] = posA[2] + lo[0] * fFwd[2] + lo[1] * fRight[2] + lo[2] * fUp[2];
-
-				targetAngB[0] = angA[0] + g_Constraints[owner][c].angDelta[0];
-				targetAngB[1] = angA[1] + g_Constraints[owner][c].angDelta[1];
-				targetAngB[2] = angA[2] + g_Constraints[owner][c].angDelta[2];
-
-				if (GetEntityMoveType(entB) != MOVETYPE_NONE)
-				{
-					AcceptEntityInput(entB, "DisableMotion");
-					SetEntityMoveType(entB, MOVETYPE_NONE);
-					SetEntProp(entB, Prop_Data, "m_CollisionGroup", 2);
-				}
-
-				float zeroVel[3] = { 0.0, 0.0, 0.0 };
-				TeleportEntity(entB, targetPosB, targetAngB, zeroVel);
+				// Welds are solved at full 66.7 Hz tickrate in OnGameFrame() using solid Havok velocities!
+				continue;
 			}
 			else if (g_Constraints[owner][c].kind == Constraint_Rope)
 			{
@@ -1364,6 +1350,103 @@ public Action Timer_ContraptionTick(Handle timer)
 	}
 
 	return Plugin_Continue;
+}
+
+// =========================================================================
+// 66.7 Hz Solid Havok Weld Solver (keeps both props solid, floor-colliding, and PhysGun-safe)
+// =========================================================================
+
+public void OnGameFrame()
+{
+	if (!AreContraptionsAllowed())
+		return;
+
+	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3];
+	float velA[3], velB[3], targetPosB[3], targetAngB[3], err[3];
+
+	for (int owner = 1; owner <= MaxClients; owner++)
+	{
+		if (!IsClientInGame(owner))
+			continue;
+
+		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
+		{
+			if (!g_Constraints[owner][c].active || g_Constraints[owner][c].kind != Constraint_Weld)
+				continue;
+
+			int entA = EntRefToEntIndex(g_Constraints[owner][c].entARef);
+			int entB = EntRefToEntIndex(g_Constraints[owner][c].entBRef);
+			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || entB == INVALID_ENT_REFERENCE || !IsValidEntity(entB))
+			{
+				ClearConstraintSlot(owner, c);
+				continue;
+			}
+
+			// Always use AbsOrigin / AbsRotation so parenting to Physics Gun NEVER returns (0,0,0)!
+			GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+			GetEntPropVector(entB, Prop_Data, "m_vecAbsOrigin", posB);
+			GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angA);
+			GetAngleVectors(angA, fFwd, fRight, fUp);
+
+			float lo[3];
+			lo = g_Constraints[owner][c].localOffset;
+			targetPosB[0] = posA[0] + lo[0] * fFwd[0] + lo[1] * fRight[0] + lo[2] * fUp[0];
+			targetPosB[1] = posA[1] + lo[0] * fFwd[1] + lo[1] * fRight[1] + lo[2] * fUp[1];
+			targetPosB[2] = posA[2] + lo[0] * fFwd[2] + lo[1] * fRight[2] + lo[2] * fUp[2];
+
+			targetAngB[0] = angA[0] + g_Constraints[owner][c].angDelta[0];
+			targetAngB[1] = angA[1] + g_Constraints[owner][c].angDelta[1];
+			targetAngB[2] = angA[2] + g_Constraints[owner][c].angDelta[2];
+
+			SubtractVectors(targetPosB, posB, err);
+			float errLen = GetVectorLength(err);
+
+			bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
+			bool bHeld = (HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1);
+
+			// If Prop B is the one being grabbed by a Physics Gun, drive Prop A toward Prop B instead!
+			if (bHeld && !aHeld)
+			{
+				if (errLen > 1.5)
+				{
+					AcceptEntityInput(entA, "EnableMotion");
+					AcceptEntityInput(entA, "Wake");
+					velA[0] = ClampFloat(-err[0] * 14.0, -1400.0, 1400.0);
+					velA[1] = ClampFloat(-err[1] * 14.0, -1400.0, 1400.0);
+					velA[2] = ClampFloat(-err[2] * 14.0, -1400.0, 1400.0);
+					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, velA);
+				}
+				continue;
+			}
+
+			GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", velA);
+			GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
+
+			// Pure Havok velocity correction (no position teleporting through floors/walls!)
+			if (errLen > 0.75 || GetVectorLength(velA) > 5.0 || aHeld)
+			{
+				AcceptEntityInput(entB, "EnableMotion");
+				AcceptEntityInput(entB, "Wake");
+
+				float gain = aHeld ? 16.0 : 12.0;
+				velB[0] = ClampFloat(velA[0] + err[0] * gain, -1500.0, 1500.0);
+				velB[1] = ClampFloat(velA[1] + err[1] * gain, -1500.0, 1500.0);
+				velB[2] = ClampFloat(velA[2] + err[2] * gain, -1500.0, 1500.0);
+
+				// Keep entB solid & colliding with floor/players — velocity drives it cleanly into place!
+				TeleportEntity(entB, NULL_VECTOR, targetAngB, velB);
+
+				// Apply gentle equal-and-opposite reaction to entA when free-falling so entB supports entA on floors
+				if (!aHeld && errLen > 2.5)
+				{
+					velA[0] = ClampFloat(velA[0] - err[0] * 3.5, -1200.0, 1200.0);
+					velA[1] = ClampFloat(velA[1] - err[1] * 3.5, -1200.0, 1200.0);
+					velA[2] = ClampFloat(velA[2] - err[2] * 3.5, -1200.0, 1200.0);
+					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, velA);
+				}
+			}
+		}
+	}
 }
 
 // =========================================================================
