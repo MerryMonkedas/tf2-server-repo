@@ -29,7 +29,7 @@
 #define SOUND_TOGGLE   "buttons/button14.wav"
 
 #define MAX_AIM_RANGE      480.0
-#define BALLOON_ROPE_LEN   72.0
+#define BALLOON_ROPE_LEN   104.0
 
 enum ConstraintKind
 {
@@ -1217,21 +1217,25 @@ public Action Timer_ContraptionTick(Handle timer)
 			anchorWorld[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
 			anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
 
-			// Keep balloon floating smoothly ABOVE its exact anchor spot (with gentle sway and ceiling stop)
+			// Keep balloon floating smoothly ABOVE its exact anchor spot (start ceiling trace 12 HU above anchor so StartSolid never glues it to the prop!)
 			float ropeLen = g_Balloons[owner][b].ropeLen;
 			float phase = nowTime * 2.2 + float(b) * 1.3;
-			float desiredBal[3];
-			desiredBal[0] = anchorWorld[0] + Sine(phase) * 6.0;
-			desiredBal[1] = anchorWorld[1] + Cosine(phase * 0.85) * 6.0;
+			float traceStart[3], desiredBal[3];
+			traceStart[0] = anchorWorld[0];
+			traceStart[1] = anchorWorld[1];
+			traceStart[2] = anchorWorld[2] + 12.0;
+
+			desiredBal[0] = anchorWorld[0] + Sine(phase) * 7.0;
+			desiredBal[1] = anchorWorld[1] + Cosine(phase * 0.85) * 7.0;
 			desiredBal[2] = anchorWorld[2] + ropeLen;
 
-			Handle ceilTr = TR_TraceRayFilterEx(anchorWorld, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
-			if (TR_DidHit(ceilTr))
+			Handle ceilTr = TR_TraceRayFilterEx(traceStart, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
+			if (TR_DidHit(ceilTr) && TR_GetFraction(ceilTr) > 0.05)
 			{
 				TR_GetEndPosition(desiredBal, ceilTr);
-				desiredBal[2] -= 18.0;
-				if (desiredBal[2] < anchorWorld[2] + 16.0)
-					desiredBal[2] = anchorWorld[2] + 16.0;
+				desiredBal[2] -= 20.0;
+				if (desiredBal[2] < anchorWorld[2] + 32.0)
+					desiredBal[2] = anchorWorld[2] + 32.0;
 			}
 			delete ceilTr;
 

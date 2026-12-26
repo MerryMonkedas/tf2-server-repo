@@ -12,6 +12,8 @@
 
 native void Cosmetics_OpenMainMenu(int client);
 
+#define MAX_ANYWEP_SLOTS 5
+
 bool g_bWeaponsModeBlocked = false;
 bool g_bWeaponPrefsLoaded[MAXPLAYERS + 1];
 

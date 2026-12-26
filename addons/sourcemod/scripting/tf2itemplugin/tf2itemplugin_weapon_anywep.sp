@@ -2,7 +2,9 @@
 // Any-Weapon Equipper + Search-by-Name (integrated into /loadout & /weapons)
 // =========================================================================
 
+#if !defined MAX_ANYWEP_SLOTS
 #define MAX_ANYWEP_SLOTS 5
+#endif
 
 enum struct AnyWepInfo
 {
@@ -83,7 +85,7 @@ void AnyWep_StartAsyncCatalogBuild()
 	RequestFrame(Frame_BuildAnyWepCatalogChunk);
 }
 
-static int AnyWep_MapLoadoutToWeaponSlot(int cls, int loadoutSlot)
+int AnyWep_MapLoadoutToWeaponSlot(int cls, int loadoutSlot)
 {
 	if (cls == view_as<int>(TFClass_Spy))
 	{
@@ -338,16 +340,12 @@ public void Frame_ApplyAnyWepPostInventory(any userid)
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
-	// Debounce rapid resupply-cabinet re-triggers so standing by a cabinet never spam-drops weapons
-	float now = GetGameTime();
-	if (now - g_fLastAnyWepApply[client] < 1.25)
-		return;
-	g_fLastAnyWepApply[client] = now;
-
-	AnyWep_ApplyClientWeapons(client);
+	// Regular weapons are now swapped natively inside TF2Items_OnGiveNamedItem (zero resupply drop loop!).
+	// Here we only equip wearable weapons (Gunboats, Shields, Razorback) or missing slots.
+	AnyWep_ApplyClientWeapons(client, true);
 }
 
-void AnyWep_ApplyClientWeapons(int client)
+void AnyWep_ApplyClientWeapons(int client, bool wearablesOnly = false)
 {
 	if (g_bWeaponsModeBlocked || client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
@@ -356,11 +354,20 @@ void AnyWep_ApplyClientWeapons(int client)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
+	char clsName[64];
 	for (int s = 0; s < MAX_ANYWEP_SLOTS; s++)
 	{
 		int def = g_iAnyWepDef[client][cls][s];
 		if (def <= 0)
 			continue;
+
+		if (wearablesOnly)
+		{
+			if (!TF2Econ_GetItemClassName(def, clsName, sizeof(clsName)))
+				continue;
+			if (StrContains(clsName, "tf_wearable", false) != 0)
+				continue;
+		}
 
 		// Skip if the player ALREADY has this exact custom weapon equipped in this slot
 		int curWep = GetPlayerWeaponSlot(client, s);
