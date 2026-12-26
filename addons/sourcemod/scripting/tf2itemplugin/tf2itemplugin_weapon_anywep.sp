@@ -416,9 +416,7 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 	if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
 		return -1;
 
-	// Keep "saxxy" intact for Golden Frying Pan (1071), Saxxy (423), Pan (264), etc. so special models/gold materials work!
-	if (!StrEqual(clsName, "saxxy", false))
-		TF2Econ_TranslateWeaponEntForClass(clsName, sizeof(clsName), view_as<TFClassType>(cls));
+	TF2Econ_TranslateWeaponEntForClass(clsName, sizeof(clsName), view_as<TFClassType>(cls));
 	bool isWearable = (StrContains(clsName, "tf_wearable", false) == 0);
 
 	if (isWearable && g_hAnyWepEquipWearable == null)
@@ -481,7 +479,7 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 		TF2Items_SetNumAttributes(hItem, 4);
 		TF2Items_SetAttribute(hItem, 0, 150, 1.0);   // Turn to gold on kill
-		TF2Items_SetAttribute(hItem, 1, 542, 0.0);   // Gold material style
+		TF2Items_SetAttribute(hItem, 1, 542, 1.0);   // Gold material style
 		TF2Items_SetAttribute(hItem, 2, 2027, 1.0);  // Is Australium item
 		TF2Items_SetAttribute(hItem, 3, 2022, 1.0);  // Loot rarity
 	}

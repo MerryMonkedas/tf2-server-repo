@@ -1261,8 +1261,7 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 			char overrideCls[64];
 			if (TF2Econ_GetItemClassName(overrideDef, overrideCls, sizeof(overrideCls)))
 			{
-				if (!StrEqual(overrideCls, "saxxy", false))
-					TF2Econ_TranslateWeaponEntForClass(overrideCls, sizeof(overrideCls), view_as<TFClassType>(class));
+				TF2Econ_TranslateWeaponEntForClass(overrideCls, sizeof(overrideCls), view_as<TFClassType>(class));
 
 				// Wearable weapon (Gunboats / Shield / Razorback): block the stock gun and let post_inventory equip the wearable
 				if (StrContains(overrideCls, "tf_wearable", false) == 0)
@@ -1297,7 +1296,7 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 					TF2Items_SetQuality(hItem, TF2Quality_Strange);
 					TF2Items_SetNumAttributes(hItem, 4);
 					TF2Items_SetAttribute(hItem, 0, 150, 1.0);
-					TF2Items_SetAttribute(hItem, 1, 542, 0.0);
+					TF2Items_SetAttribute(hItem, 1, 542, 1.0);
 					TF2Items_SetAttribute(hItem, 2, 2027, 1.0);
 					TF2Items_SetAttribute(hItem, 3, 2022, 1.0);
 				}
