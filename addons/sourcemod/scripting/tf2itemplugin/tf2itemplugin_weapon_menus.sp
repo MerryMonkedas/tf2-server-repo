@@ -69,9 +69,9 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 		main.AddItem(weaponEntityStr, name);
 	}
 
-	// Add information options first.
-	main.AddItem(".", "Remember that your overrides affect your currently equipped weapon.", ITEMDRAW_DISABLED);
-	main.AddItem(".", "Select a weapon of your choice to begin.", ITEMDRAW_DISABLED);
+	// Add Any-Weapon equipper shortcut and information options.
+	main.AddItem("anywep", "Equip Any Weapon (Swap to Unowned Weapons)");
+	main.AddItem(".", "Select an equipped weapon above to customize it.", ITEMDRAW_DISABLED);
 
 	// Add options to reset all configurations.
 	main.AddItem("load", "Load my preferences", g_isConnected ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
@@ -80,7 +80,7 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	main.AddItem("delete", "Delete my saved preferences", g_isConnected ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
 	// Configure the menu's options.
-	main.ExitButton = true;
+	main.ExitBackButton = true;
 
 	// Display the menu.
 	main.Display(client, MENU_TIME_FOREVER);
@@ -183,6 +183,7 @@ void TF2ItemPlugin_Menus_WeaponMenu(int client, int slot, char[] name, int weapo
 
 	// Add the toggleable override option.
 	weaponMenu.AddItem("override", inventory.isActiveOverride ? "[X] Active changes" : "[ ] Active changes");
+	weaponMenu.AddItem("swapwep", "Swap Weapon in This Slot (Any TF2 Weapon)");
 
 	// Add an information item.
 	weaponMenu.AddItem("", "Remember to activate the override to apply changes.", ITEMDRAW_DISABLED);
@@ -555,20 +556,37 @@ void TF2ItemPlugin_Menus_UnusualMenu(int client, int slot, char[] name, int weap
 
 	unusualMenu.AddItem("", inventory.isActiveOverride && inventory.unusualEffectId == -1 ? "No Unusual override yet. Select one." : unusualEffectName, ITEMDRAW_DISABLED);
 
-	// Add the Unusual Effect ID options.
+	// Determine the actual weapon def index to check unusual effect compatibility.
+	int weaponDefIdx = inventory.weaponDefIndex;
+	if (weaponDefIdx <= 0 && IsValidEntity(weapon) && HasEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex"))
+		weaponDefIdx = GetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex");
+
+	// Add the Unusual Effect ID options (filtered by TF2 model/attachment support).
 	for (int i = TF2WeaponUnusual_Hot; i <= TF2WeaponUnusual_EnergyOrb; i++)
 	{
-		// Get the unusual effect name.
-		char effectName[64], effectIdStr[5];
+		bool supported = TF2ItemPlugin_CanItemApplyUnusualEffect(weaponDefIdx, i);
+		char effectName[96], effectIdStr[5];
 		TF2ItemPlugin_GetUnusualEffectName(i, effectName, sizeof(effectName));
-		Format(effectName, sizeof(effectName), inventory.unusualEffectId == i ? "[X] %s" : "[ ] %s", effectName);
 		Format(effectIdStr, sizeof(effectIdStr), "%d", i);
 
-		// Add the effect to the menu.
-		unusualMenu.AddItem(effectIdStr, effectName, ITEMDRAW_DEFAULT);
+		if (supported)
+		{
+			Format(effectName, sizeof(effectName), inventory.unusualEffectId == i ? "[X] %s" : "[ ] %s", effectName);
+			unusualMenu.AddItem(effectIdStr, effectName, ITEMDRAW_DEFAULT);
+		}
+		else if (i == TF2WeaponUnusual_EnergyOrb)
+		{
+			Format(effectName, sizeof(effectName), "%s (Unsupported on this weapon)", effectName);
+			unusualMenu.AddItem(effectIdStr, effectName, ITEMDRAW_DISABLED);
+		}
+		else
+		{
+			Format(effectName, sizeof(effectName), "%s (Requires War Paintable weapon)", effectName);
+			unusualMenu.AddItem(effectIdStr, effectName, ITEMDRAW_DISABLED);
+		}
 	}
 
-	// Add the Community Sparkle effect as another option.
+	// Add the Community Sparkle effect as another option (supported on all weapons).
 	char communitySparkleName[64], communitySparkleEffectIdStr[5];
 	TF2ItemPlugin_GetUnusualEffectName(TF2WeaponUnusual_CommunitySparkle, communitySparkleName, sizeof(communitySparkleName));
 	Format(communitySparkleName, sizeof(communitySparkleName), inventory.unusualEffectId == TF2WeaponUnusual_CommunitySparkle ? "[X] %s" : "[ ] %s", communitySparkleName);

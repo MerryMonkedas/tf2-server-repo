@@ -59,6 +59,12 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			menu.GetItem(param, weaponEntityStr, sizeof(weaponEntityStr), _, weaponName, sizeof(weaponName));
 
 			// If this is a special option, handle that first.
+			if (StrEqual(weaponEntityStr, "anywep"))
+			{
+				AnyWep_DisplaySlotMenu(client);
+				return 0;
+			}
+
 			if (StrEqual(weaponEntityStr, "reset"))
 			{
 				// Reset all inventory configurations for the player.
@@ -102,6 +108,11 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 			// Build and open the weapon menu.
 			TF2ItemPlugin_Menus_WeaponMenu(client, param, weaponName, weaponEntity);
+		}
+		case MenuAction_Cancel:
+		{
+			if (param == MenuCancel_ExitBack)
+				TF2ItemPlugin_Menus_LoadoutHub(client);
 		}
 	}
 
@@ -220,6 +231,12 @@ public int WeaponMenuHandler(Menu menu, MenuAction action, int client, int param
 
 				// Toggle the slot override status.
 				TF2ItemPlugin_ToggleSlotOverride(client, class, slot, strangeVariantIndex == -1 ? itemDefinitionIndex : strangeVariantIndex, quality, level);
+			}
+
+			if (StrEqual(option, "swapwep"))
+			{
+				AnyWep_DisplayPickerMenu(client, slot);
+				return 0;
 			}
 
 			if (StrEqual(option, "australium"))
@@ -721,6 +738,9 @@ public int WarPaintWearMenuHandler(Menu menu, MenuAction action, int client, int
 
 public Action OnClientSayCommand(int client, const char[] command, const char[] query)
 {
+	if (client > 0 && client <= MaxClients && AnyWep_HandleChatSearch(client, query))
+		return Plugin_Handled;
+
 	// Ignore non-searching players.
 	if (!g_isSearchingForWarPaint[client]) return Plugin_Continue;
 

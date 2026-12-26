@@ -1,6 +1,7 @@
 #include <sourcemod>
 #include <sdktools>
 #include <sdkhooks>
+#include <clientprefs>
 #include <tf2>
 #include <tf2_stocks>
 #include <tf2attributes>
@@ -8,6 +9,8 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #define REQUIRE_PLUGIN
+
+native void Cosmetics_OpenMainMenu(int client);
 
 bool g_bWeaponsModeBlocked = false;
 
@@ -17,6 +20,7 @@ bool g_bWeaponsModeBlocked = false;
 #include "tf2itemplugin/tf2itemplugin_weapon_data.sp"
 #include "tf2itemplugin/tf2itemplugin_weapon_menus.sp"
 #include "tf2itemplugin/tf2itemplugin_weapon_requests.sp"
+#include "tf2itemplugin/tf2itemplugin_weapon_anywep.sp"
 
 #pragma semicolon 1
 #pragma newdecls required
@@ -80,6 +84,22 @@ public Action OnEndTouchSpawnRoom(int entity, int other)
     return Plugin_Continue;
 }
 
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+    CreateNative("Loadout_OpenMainMenu", Native_LoadoutOpenMainMenu);
+    MarkNativeAsOptional("Cosmetics_OpenMainMenu");
+    RegPluginLibrary("tf2item_weapons");
+    return APLRes_Success;
+}
+
+public int Native_LoadoutOpenMainMenu(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (IsValidClient(client))
+        TF2ItemPlugin_Menus_LoadoutHub(client);
+    return 0;
+}
+
 public void OnPluginStart()
 {
     g_cvar_weapons_onlySpawn = CreateConVar("tf2items_weapons_spawnonly", "0", "If enabled, weapon changes are only allowed when the player is within a spawn room.", _, true, 0.0, true, 1.0);
@@ -91,12 +111,18 @@ public void OnPluginStart()
     clipOff = FindSendPropInfo("CTFWeaponBase", "m_iClip1");
     ammoOff = FindSendPropInfo("CTFPlayer", "m_iAmmo");
 
+    RegConsoleCmd("sm_loadout", CMD_TF2ItemPlugin_LoadoutHub, "Open the unified Weapons & Cosmetics Loadout menu.");
+    RegConsoleCmd("sm_lo", CMD_TF2ItemPlugin_LoadoutHub, "Open the unified Weapons & Cosmetics Loadout menu.");
+    RegConsoleCmd("sm_items", CMD_TF2ItemPlugin_LoadoutHub, "Open the unified Weapons & Cosmetics Loadout menu.");
+
     RegConsoleCmd("sm_weapons", CMD_TF2ItemPlugin_WeaponManager, "Manage weapons on the server.");
     RegConsoleCmd("sm_weapon", CMD_TF2ItemPlugin_WeaponManager, "Manage weapons on the server.");
     RegConsoleCmd("sm_wep", CMD_TF2ItemPlugin_WeaponManager, "Manage weapons on the server.");
     RegConsoleCmd("sm_weps", CMD_TF2ItemPlugin_WeaponManager, "Manage weapons on the server.");
 
     Database.Connect(TF2ItemPlugin_SQL_ConnectToDatabase, "tf2itemplugins_db");
+
+    AnyWep_OnPluginStart();
 
 #if defined DEBUG
     RegAdminCmd("sm_weapons_debug", CMD_TF2ItemPlugin_DebugInventory, ADMFLAG_ROOT, "Print the player's inventory state.");
@@ -150,6 +176,91 @@ public void OnClientAuthorized(int client, const char[] auth)
     TF2ItemPlugin_InitializeInventory(client);
     TF2ItemPlugin_SQL_SearchPlayerPreferences(client);
     g_bIsOnDatabaseCooldown[client] = false;
+}
+
+public void OnClientDisconnect(int client)
+{
+    AnyWep_ResetClient(client);
+}
+
+public Action CMD_TF2ItemPlugin_LoadoutHub(int client, int args)
+{
+    if (!IsValidClient(client))
+        return Plugin_Handled;
+
+    if (!g_bInSpawnRoom[client] && g_cvar_weapons_onlySpawn.BoolValue)
+    {
+        CPrintToChat(client, "%s You must be in a spawn room to manage your loadout.", PLUGIN_CHATTAG);
+        return Plugin_Handled;
+    }
+
+    TF2ItemPlugin_Menus_LoadoutHub(client);
+    return Plugin_Handled;
+}
+
+void TF2ItemPlugin_Menus_LoadoutHub(int client)
+{
+    if (!IsValidClient(client))
+        return;
+
+    char className[32];
+    TF2ItemPlugin_GetTFClassName(TF2_GetPlayerClass(client), className, sizeof(className));
+
+    Menu menu = new Menu(MenuHandler_LoadoutHub);
+    menu.SetTitle("Loadout Manager / %s", className);
+
+    menu.AddItem("anywep",  "Equip Any Weapon (Use Unowned Weapons)", g_bWeaponsModeBlocked ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
+    menu.AddItem("weapons", "Customize Weapons (War Paints, Unusuals, Australium, KS)", g_bWeaponsModeBlocked ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
+
+    bool hasCosmetics = (GetFeatureStatus(FeatureType_Native, "Cosmetics_OpenMainMenu") == FeatureStatus_Available);
+    menu.AddItem("hats", "Cosmetics & Hats (Equip Any Hat, Unusuals, Paint)", hasCosmetics ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+
+    menu.AddItem("", "Tip: You can also use !givewep <name> or !givehat <name>", ITEMDRAW_DISABLED);
+    menu.ExitButton = true;
+    menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int MenuHandler_LoadoutHub(Menu menu, MenuAction action, int client, int param)
+{
+    if (action == MenuAction_End)
+    {
+        delete menu;
+        return 0;
+    }
+
+    if (action != MenuAction_Select || !IsValidClient(client))
+        return 0;
+
+    char option[16];
+    menu.GetItem(param, option, sizeof(option));
+
+    if (StrEqual(option, "anywep"))
+    {
+        if (g_bWeaponsModeBlocked)
+        {
+            CPrintToChat(client, "%s Weapon customization is disabled in this gamemode.", PLUGIN_CHATTAG);
+            return 0;
+        }
+        AnyWep_DisplaySlotMenu(client);
+    }
+    else if (StrEqual(option, "weapons"))
+    {
+        if (g_bWeaponsModeBlocked)
+        {
+            CPrintToChat(client, "%s Weapon customization is disabled in this gamemode.", PLUGIN_CHATTAG);
+            return 0;
+        }
+        TF2ItemPlugin_Menus_MainMenu(client);
+    }
+    else if (StrEqual(option, "hats"))
+    {
+        if (GetFeatureStatus(FeatureType_Native, "Cosmetics_OpenMainMenu") == FeatureStatus_Available)
+            Cosmetics_OpenMainMenu(client);
+        else
+            FakeClientCommand(client, "sm_hats");
+    }
+
+    return 0;
 }
 
 public Action CMD_TF2ItemPlugin_WeaponManager(int client, int args)

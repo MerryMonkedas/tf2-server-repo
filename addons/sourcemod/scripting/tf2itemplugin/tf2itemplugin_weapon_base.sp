@@ -425,9 +425,72 @@ stock bool
 	// Check on TFEconData for the paint kit tag presence.
 	char prefab[64];
 	TF2Econ_GetItemDefinitionString(iItemDefinitionIndex, "prefab", prefab, sizeof(prefab), "");
+	if (StrContains(prefab, "paintkit_base", false) != -1)
+		return true;
 
-	// Return the result.
-	return (StrContains(prefab, "paintkit_base", false) != -1);
+	// Stock weapons convert to their strange variant when customized — check that too.
+	int strangeDef = TF2ItemPlugin_GetStrangeVariant(iItemDefinitionIndex);
+	if (strangeDef != -1 && strangeDef != iItemDefinitionIndex && TF2Econ_IsValidItemDefinition(strangeDef))
+	{
+		TF2Econ_GetItemDefinitionString(strangeDef, "prefab", prefab, sizeof(prefab), "");
+		if (StrContains(prefab, "paintkit_base", false) != -1)
+			return true;
+	}
+
+	return false;
+}
+
+/**
+ * Determines if a weapon supports War Paint unusual effects (Hot, Isotope, Cool).
+ * Only War Paintable weapons have the required unusual particle attachment points.
+ */
+stock bool TF2ItemPlugin_CanItemWeaponUnusual(int iItemDefinitionIndex)
+{
+	return TF2ItemPlugin_CanItemWarPaint(iItemDefinitionIndex);
+}
+
+/**
+ * Determines if a weapon supports the Energy Orb (704) unusual effect.
+ * Energy Orb only exists on the original 14 Gun Mettle / Tough Break decorated weapons.
+ */
+stock bool TF2ItemPlugin_CanItemEnergyOrb(int iItemDefinitionIndex)
+{
+	switch (iItemDefinitionIndex)
+	{
+		case 13, 200,				// Scattergun
+			 22, 23, 209,			// Pistol
+			 18, 205,				// Rocket Launcher
+			 9, 10, 11, 12, 199,	// Shotgun
+			 21, 208,				// Flame Thrower
+			 19, 206,				// Grenade Launcher
+			 20, 207,				// Stickybomb Launcher
+			 15, 202,				// Minigun
+			 7, 197,				// Wrench
+			 29, 211,				// Medi Gun
+			 14, 201,				// Sniper Rifle
+			 16, 203,				// SMG
+			 24, 210,				// Revolver
+			 4, 194:				// Knife
+			return true;
+	}
+	return false;
+}
+
+/**
+ * Checks whether a specific weapon unusual effect ID renders properly on the given weapon.
+ */
+stock bool TF2ItemPlugin_CanItemApplyUnusualEffect(int iItemDefinitionIndex, int unusualEffect)
+{
+	switch (unusualEffect)
+	{
+		case TF2WeaponUnusual_CommunitySparkle:
+			return true;
+		case TF2WeaponUnusual_Hot, TF2WeaponUnusual_Isotope, TF2WeaponUnusual_Cool:
+			return TF2ItemPlugin_CanItemWeaponUnusual(iItemDefinitionIndex);
+		case TF2WeaponUnusual_EnergyOrb:
+			return TF2ItemPlugin_CanItemEnergyOrb(iItemDefinitionIndex);
+	}
+	return false;
 }
 
 /**
@@ -830,14 +893,16 @@ enum
  * @return The weapon quality for the specified slot.
  */
 stock int
-	TF2ItemPlugin_GetWeaponQuality(int client, int class, int slot)
+	TF2ItemPlugin_GetWeaponQuality(int client, int class, int slot, int iItemDefinitionIndex = -1)
 {
+	int effectId = g_inventories[client][class][slot].unusualEffectId;
+
 	// If there is a `Community Sparkle` unusual effect set, return the Community quality.
-	if (g_inventories[client][class][slot].unusualEffectId == TF2WeaponUnusual_CommunitySparkle)
+	if (effectId == TF2WeaponUnusual_CommunitySparkle)
 		return TF2Quality_Community;
 
-	// Check if there is a set unusual effect for this slot.
-	if (g_inventories[client][class][slot].unusualEffectId != -1)
+	// Check if there is a supported unusual effect for this weapon.
+	if (effectId > TF2WeaponUnusual_None && (iItemDefinitionIndex == -1 || TF2ItemPlugin_CanItemApplyUnusualEffect(iItemDefinitionIndex, effectId)))
 		return TF2Quality_Unusual;
 
 	// If there is a war paint set, return the decorated quality.
@@ -1013,7 +1078,7 @@ stock bool
  * @return True if the item's properties were modified, false otherwise.
  */
 stock bool
-	TF2ItemPlugin_TF2Items_ApplyUnusualEffect(int client, int class, int slot, Handle& hItem)
+	TF2ItemPlugin_TF2Items_ApplyUnusualEffect(int client, int class, int slot, Handle& hItem, int iItemDefinitionIndex)
 {
 	// Check if the client has enabled an unusual effect override first.
 	if (g_inventories[client][class][slot].unusualEffectId == -1)
@@ -1022,8 +1087,11 @@ stock bool
 	// Set the item's unusual effect based on the client's preferences.
 	int unusualEffect = g_inventories[client][class][slot].unusualEffectId;
 
-	// If the unusual effect is set to None or disabled, return false.
+	// If the unusual effect is set to None or unsupported on this weapon, return false.
 	if (unusualEffect <= TF2WeaponUnusual_None)
+		return false;
+
+	if (!TF2ItemPlugin_CanItemApplyUnusualEffect(iItemDefinitionIndex, unusualEffect))
 		return false;
 
 	// Set the item's unusual effect.
@@ -1126,7 +1194,7 @@ stock Action
 	TF2Items_SetLevel(hItem, inventorySlot.level != -1 ? inventorySlot.level : 5);
 
 	// Determine the quality of the item based on set overrides.
-	int quality = TF2ItemPlugin_GetWeaponQuality(client, class, slot);
+	int quality = TF2ItemPlugin_GetWeaponQuality(client, class, slot, iItemDefinitionIndex);
 
 	// If quality is -1, set the original quality.
 	TF2Items_SetQuality(hItem, quality != -1 ? quality : (g_inventories[client][class][slot].warPaintId != -1 ? TF2Quality_Decorated : TF2Quality_Unique));
@@ -1139,7 +1207,7 @@ stock Action
 	TF2ItemPlugin_TF2Items_ApplyFestive(client, class, slot, hItem, iItemDefinitionIndex);
 	TF2ItemPlugin_TF2Items_ApplyKillstreak(client, class, slot, hItem);
 	TF2ItemPlugin_TF2Items_ApplySpell(client, class, slot, hItem);
-	TF2ItemPlugin_TF2Items_ApplyUnusualEffect(client, class, slot, hItem);
+	TF2ItemPlugin_TF2Items_ApplyUnusualEffect(client, class, slot, hItem, iItemDefinitionIndex);
 	TF2ItemPlugin_TF2Items_ApplyWarPaint(client, class, slot, hItem, iItemDefinitionIndex);
 
 	// Set the generation flags.

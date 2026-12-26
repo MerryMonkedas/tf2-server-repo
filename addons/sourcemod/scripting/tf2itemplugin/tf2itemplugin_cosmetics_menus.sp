@@ -96,8 +96,8 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	mainMenu.AddItem("reset", "Reset my current preferences");
 	mainMenu.AddItem("delete", "Delete my saved preferences", g_isConnected ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
-	// Set the exit button.
-	mainMenu.ExitButton = true;
+	// Set the exit back button (returns to /loadout hub if available).
+	mainMenu.ExitBackButton = (GetFeatureStatus(FeatureType_Native, "Loadout_OpenMainMenu") == FeatureStatus_Available);
 
 	// Display the menu to the client.
 	mainMenu.Display(client, MENU_TIME_FOREVER);

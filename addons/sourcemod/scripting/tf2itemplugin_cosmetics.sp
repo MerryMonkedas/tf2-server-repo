@@ -4,6 +4,8 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
+native void Loadout_OpenMainMenu(int client);
+
 bool g_bCosmeticsModeBlocked = false;
 bool g_bCosmeticPrefsLoaded[MAXPLAYERS + 1];
 
@@ -103,6 +105,36 @@ public Action OnEndTouchSpawnRoom(int entity, int other)
         g_bInSpawnRoom[other] = false;
 
     return Plugin_Continue;
+}
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+    CreateNative("Cosmetics_OpenMainMenu", Native_CosmeticsOpenMainMenu);
+    MarkNativeAsOptional("Loadout_OpenMainMenu");
+    RegPluginLibrary("tf2item_cosmetics");
+    return APLRes_Success;
+}
+
+public int Native_CosmeticsOpenMainMenu(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return 0;
+
+    if (g_bCosmeticsModeBlocked)
+    {
+        CPrintToChat(client, "%s Cosmetic customization is disabled in this gamemode.", PLUGIN_CHATTAG);
+        return 0;
+    }
+
+    if (!g_bInSpawnRoom[client] && g_cvar_cosmetics_onlySpawn.BoolValue)
+    {
+        CPrintToChat(client, "%s You must be in a spawn room to manage your cosmetic items.", PLUGIN_CHATTAG);
+        return 0;
+    }
+
+    TF2ItemPlugin_Menus_MainMenu(client);
+    return 0;
 }
 
 public void OnPluginStart()

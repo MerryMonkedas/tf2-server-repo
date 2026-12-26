@@ -180,6 +180,11 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			// Render the cosmetic menu.
 			TF2ItemPlugin_Menus_CosmeticMenu(client, resolvedSlot, cosmetic);
 		}
+		case MenuAction_Cancel:
+		{
+			if (param == MenuCancel_ExitBack && GetFeatureStatus(FeatureType_Native, "Loadout_OpenMainMenu") == FeatureStatus_Available)
+				Loadout_OpenMainMenu(client);
+		}
 	}
 
 	return 0;
