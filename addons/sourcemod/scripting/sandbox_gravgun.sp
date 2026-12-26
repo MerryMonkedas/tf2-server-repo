@@ -101,7 +101,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnPluginStart()
 {
 	g_cvEnabled   = CreateConVar("sm_gravgun_enabled", "1", "Enable HL2 Gravity Gun (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvPuntForce = CreateConVar("sm_gravgun_puntforce", "2350.0", "Punt launch speed in HU/s", FCVAR_NONE, true, 800.0, true, 4000.0);
+	g_cvPuntForce = CreateConVar("sm_gravgun_puntforce", "1450.0", "Punt launch speed in HU/s", FCVAR_NONE, true, 600.0, true, 3000.0);
 
 	RegConsoleCmd("sm_gravgun", Command_GravGun, "Equip the HL2 Gravity Gun in Slot 2");
 	RegConsoleCmd("sm_gg",      Command_GravGun, "Equip the HL2 Gravity Gun in Slot 2");
@@ -919,9 +919,9 @@ public void OnGameFrame()
 			}
 
 			AcceptEntityInput(ent, "Wake");
-			moveVel[0] = ClampFloat(err[0] * 14.0, -1100.0, 1100.0);
-			moveVel[1] = ClampFloat(err[1] * 14.0, -1100.0, 1100.0);
-			moveVel[2] = ClampFloat(err[2] * 14.0, -1100.0, 1100.0);
+			moveVel[0] = ClampFloat(err[0] * 9.0, -650.0, 650.0);
+			moveVel[1] = ClampFloat(err[1] * 9.0, -650.0, 650.0);
+			moveVel[2] = ClampFloat(err[2] * 9.0, -650.0, 650.0);
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, moveVel);
 		}
 	}

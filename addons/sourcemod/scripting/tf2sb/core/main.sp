@@ -1264,10 +1264,24 @@ public void OnAllPluginsLoaded()
 		AddMenuItem(g_hEquipMenu, "physgunv2", "Physics Gun");
 	}
 
-	if(GetCommandFlags("portalgun") != INVALID_FCVAR_FLAGS)
+	if(GetCommandFlags("sm_portal") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "portalgun_new", "Portal Gun");
+	}
+	else if(GetCommandFlags("portalgun") != INVALID_FCVAR_FLAGS)
 	{
 		AddMenuItem(g_hEquipMenu, "portalgun", "Portal Gun");
-	} 
+	}
+
+	if(GetCommandFlags("sm_gravgun") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "gravgun", "HL2 Gravity Gun");
+	}
+
+	if(GetCommandFlags("sm_propcannon") != INVALID_FCVAR_FLAGS)
+	{
+		AddMenuItem(g_hEquipMenu, "propcannon", "Prop Cannon");
+	}
 
 	if(GetCommandFlags("sm_ss") != INVALID_FCVAR_FLAGS)
 	{
@@ -3512,9 +3526,21 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 		{
 			FakeClientCommand(param1, "sm_physgun");
 		}
+		else if (StrEqual(item, "portalgun_new"))
+		{
+			FakeClientCommand(param1, "sm_portal");
+		}
 		else if (StrEqual(item, "portalgun"))
 		{
 			FakeClientCommand(param1, "portalgun");
+		}
+		else if (StrEqual(item, "gravgun"))
+		{
+			FakeClientCommand(param1, "sm_gravgun");
+		}
+		else if (StrEqual(item, "propcannon"))
+		{
+			FakeClientCommand(param1, "sm_propcannon");
 		}
 		else
 		{
