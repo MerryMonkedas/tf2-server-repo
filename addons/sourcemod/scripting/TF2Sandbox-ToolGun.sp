@@ -404,7 +404,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 	return Plugin_Stop;
 }
 
-#define MAX_TOOLS 15
+#define MAX_TOOLS 17
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
@@ -849,6 +849,22 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				else if (buttons & IN_ATTACK2)
 					FakeClientCommand(client, "sm_contraption");
 			}
+			//GMod Hoverball
+			case (16):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_hoverball");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_hoverup");
+			}
+			//Prop-Mounted Rocket Pod Turret
+			case (17):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_turret");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_turrets");
+			}
 		}
 	}
 	else if (g_fToolsCD[client] > 0.0)
@@ -1286,6 +1302,8 @@ char[] GetToolDisplay(int tool, int client)
 		case (13):toolname = "        Rope        ";
 		case (14):toolname = "       Spring       ";
 		case (15):toolname = "       Hinge        ";
+		case (16):toolname = "     Hoverball      ";
+		case (17):toolname = "  Prop Rocket Pod   ";
 	}
 	
 	Format(toolname, sizeof(toolname), "%s%s%s", SPACE, toolname, SPACE);
@@ -1330,6 +1348,8 @@ char[] GetToolMouse1(int tool)
 		case (13): mouse1 = "Select / Rope";
 		case (14): mouse1 = "Select / Spring";
 		case (15): mouse1 = "Pin Hinge";
+		case (16): mouse1 = "Attach Hoverball";
+		case (17): mouse1 = "Mount Rocket Pod";
 	}
 	
 	return mouse1;
@@ -1356,6 +1376,8 @@ char[] GetToolMouse2(int tool)
 		case (13): mouse2 = "Contraption Menu";
 		case (14): mouse2 = "Contraption Menu";
 		case (15): mouse2 = "Contraption Menu";
+		case (16): mouse2 = "Raise Hoverballs (+80)";
+		case (17): mouse2 = "Toggle Rocket Pods";
 	}
 	
 	return mouse2;

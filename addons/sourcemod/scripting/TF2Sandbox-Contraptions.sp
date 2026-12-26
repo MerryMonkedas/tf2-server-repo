@@ -19,14 +19,18 @@
 #define MAX_THRUSTERS_PER_PLAYER   6
 #define MAX_BALLOONS_PER_PLAYER    6
 #define MAX_CONSTRAINTS_PER_PLAYER 8
+#define MAX_HOVERBALLS_PER_PLAYER  6
+#define MAX_TURRETS_PER_PLAYER     4
 
 #define MODEL_THRUSTER "models/props_junk/propanecanister001a.mdl"
 #define MODEL_BALLOON  "models/props_gameplay/ball001.mdl"
+#define MODEL_TURRET   "models/buildables/sentry1.mdl"
 
 #define SOUND_ATTACH   "buttons/lever7.wav"
 #define SOUND_THRUST   "weapons/flame_thrower_start.wav"
 #define SOUND_POP      "physics/rubber/rubber_tire_impact_hard1.wav"
 #define SOUND_TOGGLE   "buttons/button14.wav"
+#define SOUND_TURRET_FIRE "weapons/rpg_shoot.wav"
 
 #define MAX_AIM_RANGE      480.0
 #define BALLOON_ROPE_LEN   104.0
@@ -73,6 +77,26 @@ enum struct ConstraintEntry
 	int dim;
 }
 
+enum struct HoverballEntry
+{
+	bool active;
+	int targetRef;       // hovering physics prop/vehicle
+	int visualRef;       // parented glowing cyan ball visual
+	float targetZ;       // locked world Z altitude
+	int dim;
+}
+
+enum struct TurretEntry
+{
+	bool active;
+	int targetRef;       // host physics prop/vehicle
+	int visualRef;       // parented mini-sentry visual
+	float localPos[3];   // muzzle offset in target prop's local space
+	float localDir[3];   // firing direction in target prop's local space
+	float nextFireAt;
+	int dim;
+}
+
 // ConVars
 ConVar g_cvEnabled;
 ConVar g_cvMaxThrusters;
@@ -84,8 +108,12 @@ ConVar g_cvThrustForce;
 ThrusterEntry g_Thrusters[MAXPLAYERS + 1][MAX_THRUSTERS_PER_PLAYER];
 BalloonEntry g_Balloons[MAXPLAYERS + 1][MAX_BALLOONS_PER_PLAYER];
 ConstraintEntry g_Constraints[MAXPLAYERS + 1][MAX_CONSTRAINTS_PER_PLAYER];
+HoverballEntry g_Hoverballs[MAXPLAYERS + 1][MAX_HOVERBALLS_PER_PLAYER];
+TurretEntry g_Turrets[MAXPLAYERS + 1][MAX_TURRETS_PER_PLAYER];
 
 bool g_bThrustersFiring[MAXPLAYERS + 1];
+bool g_bHoverballsActive[MAXPLAYERS + 1];
+bool g_bTurretsFiring[MAXPLAYERS + 1];
 ConstraintKind g_PendingKind[MAXPLAYERS + 1];
 int g_iPendingEntRef[MAXPLAYERS + 1];
 float g_fPendingHitPos[MAXPLAYERS + 1][3];
@@ -146,6 +174,11 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_rope", Command_Rope, "Connect two physics props with a real taut rope (2-click)");
 	RegConsoleCmd("sm_spring", Command_Spring, "Connect two physics props with a bouncy bungee spring (2-click)");
 	RegConsoleCmd("sm_hinge", Command_Hinge, "Pin a physics prop on a spinning hinge axis");
+	RegConsoleCmd("sm_hoverball", Command_Hoverball, "Attach a GMod Hoverball to lock a prop's altitude");
+	RegConsoleCmd("sm_hoverup", Command_HoverUp, "Raise your Hoverballs by +80 HU");
+	RegConsoleCmd("sm_hoverdown", Command_HoverDown, "Lower your Hoverballs by -80 HU");
+	RegConsoleCmd("sm_turret", Command_Turret, "Attach a Prop-Mounted Rocket Pod turret to a physics prop");
+	RegConsoleCmd("sm_turrets", Command_ToggleTurrets, "Toggle all your Prop-Mounted Rocket Pods ON/OFF");
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -164,6 +197,7 @@ public void OnMapStart()
 {
 	PrecacheModel(MODEL_THRUSTER, true);
 	PrecacheModel(MODEL_BALLOON, true);
+	PrecacheModel(MODEL_TURRET, true);
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
 
@@ -171,6 +205,7 @@ public void OnMapStart()
 	PrecacheSound(SOUND_THRUST, true);
 	PrecacheSound(SOUND_POP, true);
 	PrecacheSound(SOUND_TOGGLE, true);
+	PrecacheSound(SOUND_TURRET_FIRE, true);
 
 	ResetAllState();
 	delete g_hTickTimer;
@@ -296,8 +331,22 @@ void ResetAllState()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_bThrustersFiring[i] = false;
+		g_bHoverballsActive[i] = true;
+		g_bTurretsFiring[i] = false;
 		g_PendingKind[i] = Constraint_None;
 		g_iPendingEntRef[i] = INVALID_ENT_REFERENCE;
+		for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+		{
+			g_Hoverballs[i][h].active = false;
+			g_Hoverballs[i][h].targetRef = INVALID_ENT_REFERENCE;
+			g_Hoverballs[i][h].visualRef = INVALID_ENT_REFERENCE;
+		}
+		for (int tu = 0; tu < MAX_TURRETS_PER_PLAYER; tu++)
+		{
+			g_Turrets[i][tu].active = false;
+			g_Turrets[i][tu].targetRef = INVALID_ENT_REFERENCE;
+			g_Turrets[i][tu].visualRef = INVALID_ENT_REFERENCE;
+		}
 
 		for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++)
 		{
@@ -379,12 +428,36 @@ void ClearConstraintSlot(int owner, int slot)
 	g_Constraints[owner][slot].hingeEntRef = INVALID_ENT_REFERENCE;
 }
 
+void ClearHoverballSlot(int owner, int slot)
+{
+	if (!g_Hoverballs[owner][slot].active)
+		return;
+	SafeKillEntRef(g_Hoverballs[owner][slot].visualRef);
+	g_Hoverballs[owner][slot].active = false;
+	g_Hoverballs[owner][slot].targetRef = INVALID_ENT_REFERENCE;
+	g_Hoverballs[owner][slot].visualRef = INVALID_ENT_REFERENCE;
+}
+
+void ClearTurretSlot(int owner, int slot)
+{
+	if (!g_Turrets[owner][slot].active)
+		return;
+	SafeKillEntRef(g_Turrets[owner][slot].visualRef);
+	g_Turrets[owner][slot].active = false;
+	g_Turrets[owner][slot].targetRef = INVALID_ENT_REFERENCE;
+	g_Turrets[owner][slot].visualRef = INVALID_ENT_REFERENCE;
+}
+
 void ClearClientContraptions(int owner)
 {
 	for (int t = 0; t < MAX_THRUSTERS_PER_PLAYER; t++) ClearThrusterSlot(owner, t);
 	for (int b = 0; b < MAX_BALLOONS_PER_PLAYER; b++) ClearBalloonSlot(owner, b);
 	for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++) ClearConstraintSlot(owner, c);
+	for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++) ClearHoverballSlot(owner, h);
+	for (int tu = 0; tu < MAX_TURRETS_PER_PLAYER; tu++) ClearTurretSlot(owner, tu);
 	g_bThrustersFiring[owner] = false;
+	g_bHoverballsActive[owner] = true;
+	g_bTurretsFiring[owner] = false;
 	g_PendingKind[owner] = Constraint_None;
 	g_iPendingEntRef[owner] = INVALID_ENT_REFERENCE;
 }
@@ -537,6 +610,8 @@ void ShowContraptionMenu(int client)
 	int tc = CountThrusters(client);
 	int bc = CountBalloons(client);
 	int cc = CountConstraints(client);
+	int hc = CountHoverballs(client);
+	int ruc = CountTurrets(client);
 
 	Menu menu = new Menu(Handler_ContraptionMenu);
 	menu.SetTitle("Sandbox Contraptions\n(Aim at a physics prop or use Tool Gun!)\n ");
@@ -547,6 +622,18 @@ void ShowContraptionMenu(int client)
 
 	FormatEx(buf, sizeof(buf), "Toggle Thrusters: %s [!thrust]", g_bThrustersFiring[client] ? "FIRING" : "OFF");
 	menu.AddItem("thrust_toggle", buf, (tc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+
+	FormatEx(buf, sizeof(buf), "Attach Hoverball (%d/%d) [!hoverball]", hc, MAX_HOVERBALLS_PER_PLAYER);
+	menu.AddItem("hoverball", buf);
+
+	menu.AddItem("hover_up", "Raise Hoverballs (+80 HU) [!hoverup]", (hc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("hover_down", "Lower Hoverballs (-80 HU) [!hoverdown]", (hc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+
+	FormatEx(buf, sizeof(buf), "Attach Rocket Pod Turret (%d/%d) [!turret]", ruc, MAX_TURRETS_PER_PLAYER);
+	menu.AddItem("turret", buf);
+
+	FormatEx(buf, sizeof(buf), "Toggle Rocket Pods: %s [!turrets]", g_bTurretsFiring[client] ? "FIRING" : "OFF");
+	menu.AddItem("turret_toggle", buf, (ruc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
 	FormatEx(buf, sizeof(buf), "Attach Helium Balloon (%d/%d) [!balloon]", bc, g_cvMaxBalloons.IntValue);
 	menu.AddItem("balloon", buf);
@@ -563,7 +650,7 @@ void ShowContraptionMenu(int client)
 	FormatEx(buf, sizeof(buf), "Pin Spinning Hinge (%d/%d) [!hinge]", cc, g_cvMaxConstraints.IntValue);
 	menu.AddItem("hinge", buf);
 
-	menu.AddItem("clear", "Remove All My Contraptions", (tc + bc + cc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("clear", "Remove All My Contraptions", (tc + bc + cc + hc + ruc > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -586,6 +673,16 @@ public int Handler_ContraptionMenu(Menu menu, MenuAction action, int client, int
 		Command_Thruster(client, 0);
 	else if (StrEqual(info, "thrust_toggle"))
 		Command_ToggleThrusters(client, 0);
+	else if (StrEqual(info, "hoverball"))
+		Command_Hoverball(client, 0);
+	else if (StrEqual(info, "hover_up"))
+		Command_HoverUp(client, 0);
+	else if (StrEqual(info, "hover_down"))
+		Command_HoverDown(client, 0);
+	else if (StrEqual(info, "turret"))
+		Command_Turret(client, 0);
+	else if (StrEqual(info, "turret_toggle"))
+		Command_ToggleTurrets(client, 0);
 	else if (StrEqual(info, "balloon"))
 		Command_Balloon(client, 0);
 	else if (StrEqual(info, "weld"))
@@ -1208,45 +1305,89 @@ public Action Timer_ContraptionTick(Handle timer)
 				}
 			}
 
-			// Transform the balloon's local anchor back to world space so it stays attached to the exact clicked spot!
-			GetEntPropVector(target, Prop_Data, "m_angAbsRotation", angA);
-			GetAngleVectors(angA, fFwd, fRight, fUp);
-			float la[3], anchorWorld[3];
-			la = g_Balloons[owner][b].localAnchor;
-			anchorWorld[0] = posA[0] + la[0] * fFwd[0] + la[1] * fRight[0] + la[2] * fUp[0];
-			anchorWorld[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
-			anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
-
-			// Keep balloon floating smoothly ABOVE its exact anchor spot (start ceiling trace 12 HU above anchor so StartSolid never glues it to the prop!)
-			float ropeLen = g_Balloons[owner][b].ropeLen;
-			float phase = nowTime * 2.2 + float(b) * 1.3;
-			float traceStart[3], desiredBal[3];
-			traceStart[0] = anchorWorld[0];
-			traceStart[1] = anchorWorld[1];
-			traceStart[2] = anchorWorld[2] + 12.0;
-
-			desiredBal[0] = anchorWorld[0] + Sine(phase) * 7.0;
-			desiredBal[1] = anchorWorld[1] + Cosine(phase * 0.85) * 7.0;
-			desiredBal[2] = anchorWorld[2] + ropeLen;
-
-			Handle ceilTr = TR_TraceRayFilterEx(traceStart, desiredBal, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_IgnorePlayers, 0);
-			if (TR_DidHit(ceilTr) && TR_GetFraction(ceilTr) > 0.05)
-			{
-				TR_GetEndPosition(desiredBal, ceilTr);
-				desiredBal[2] -= 20.0;
-				if (desiredBal[2] < anchorWorld[2] + 32.0)
-					desiredBal[2] = anchorWorld[2] + 32.0;
-			}
-			delete ceilTr;
-
-			TeleportEntity(bal, desiredBal, NULL_VECTOR, NULL_VECTOR);
-			posB = desiredBal;
-
+			// Balloon position is now tracked smoothly at 66.7 Hz in OnGameFrame() (zero flicker!).
 			if (drawBeams && g_iBeamSprite != -1)
 			{
+				GetEntPropVector(target, Prop_Data, "m_angAbsRotation", angA);
+				GetAngleVectors(angA, fFwd, fRight, fUp);
+				float la[3], anchorWorld[3];
+				la = g_Balloons[owner][b].localAnchor;
+				anchorWorld[0] = posA[0] + la[0] * fFwd[0] + la[1] * fRight[0] + la[2] * fUp[0];
+				anchorWorld[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
+				anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
+
+				GetEntPropVector(bal, Prop_Data, "m_vecAbsOrigin", posB);
 				int col[4] = { 235, 235, 245, 200 };
 				TE_SetupBeamPoints(anchorWorld, posB, g_iBeamSprite, 0, 0, 0, 0.20, 1.5, 1.5, 1, 0.0, col, 0);
 				TE_SendToDim(g_Balloons[owner][b].dim);
+			}
+		}
+
+		// 2b. GMOD HOVERBALLS (smoothly lock unfrozen prop at targetZ altitude)
+		if (g_bHoverballsActive[owner])
+		{
+			int hoveredTargets[16];
+			int hoveredCount = 0;
+
+			for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+			{
+				if (!g_Hoverballs[owner][h].active)
+					continue;
+
+				int target = EntRefToEntIndex(g_Hoverballs[owner][h].targetRef);
+				if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
+				{
+					ClearHoverballSlot(owner, h);
+					continue;
+				}
+
+				bool done = false;
+				for (int k = 0; k < hoveredCount; k++)
+				{
+					if (hoveredTargets[k] == target) { done = true; break; }
+				}
+				if (done) continue;
+				if (hoveredCount < sizeof(hoveredTargets))
+					hoveredTargets[hoveredCount++] = target;
+
+				bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
+				bool tgtFrozen = (GetEntityMoveType(target) != MOVETYPE_VPHYSICS) || (hasVPhys && (!Phys_IsPhysicsObject(target) || !Phys_IsMotionEnabled(target)));
+				if (tgtHeld || tgtFrozen)
+					continue;
+
+				GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
+				GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
+
+				float zErr = g_Hoverballs[owner][h].targetZ - posA[2];
+				AcceptEntityInput(target, "Wake");
+				curVel[2] = ClampFloat(zErr * 4.5 + 32.0, -260.0, 260.0);
+				// Gentle horizontal damping so hover-platforms feel stable
+				curVel[0] *= 0.96;
+				curVel[1] *= 0.96;
+				TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+			}
+		}
+
+		// 2c. PROP-MOUNTED ROCKET POD TURRETS (fire real TF2 rockets in the prop's live rotated aim direction!)
+		if (g_bTurretsFiring[owner])
+		{
+			for (int tu = 0; tu < MAX_TURRETS_PER_PLAYER; tu++)
+			{
+				if (!g_Turrets[owner][tu].active)
+					continue;
+
+				int target = EntRefToEntIndex(g_Turrets[owner][tu].targetRef);
+				if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target))
+				{
+					ClearTurretSlot(owner, tu);
+					continue;
+				}
+
+				if (nowTime < g_Turrets[owner][tu].nextFireAt)
+					continue;
+				g_Turrets[owner][tu].nextFireAt = nowTime + 1.15;
+
+				FirePropTurretRocket(owner, target, tu);
 			}
 		}
 
@@ -1394,6 +1535,7 @@ public void OnGameFrame()
 		return;
 
 	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
+	float nowTime = GetGameTime();
 	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3];
 	float velA[3], velB[3], targetPosB[3], targetAngB[3], err[3];
 
@@ -1401,6 +1543,40 @@ public void OnGameFrame()
 	{
 		if (!IsClientInGame(owner))
 			continue;
+
+		// Smooth 66.7 Hz Balloon tracking (zero up/down flicker!)
+		for (int b = 0; b < MAX_BALLOONS_PER_PLAYER; b++)
+		{
+			if (!g_Balloons[owner][b].active)
+				continue;
+
+			int target = EntRefToEntIndex(g_Balloons[owner][b].targetRef);
+			int bal = EntRefToEntIndex(g_Balloons[owner][b].balloonRef);
+			if (target == INVALID_ENT_REFERENCE || !IsValidEntity(target) || bal == INVALID_ENT_REFERENCE || !IsValidEntity(bal))
+				continue;
+
+			GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
+			GetEntPropVector(target, Prop_Data, "m_angAbsRotation", angA);
+			GetAngleVectors(angA, fFwd, fRight, fUp);
+
+			float la[3], anchorWorld[3], desiredBal[3], curBal[3], smoothBal[3];
+			la = g_Balloons[owner][b].localAnchor;
+			anchorWorld[0] = posA[0] + la[0] * fFwd[0] + la[1] * fRight[0] + la[2] * fUp[0];
+			anchorWorld[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
+			anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
+
+			float phase = nowTime * 1.8 + float(b) * 1.3;
+			desiredBal[0] = anchorWorld[0] + Sine(phase) * 5.0;
+			desiredBal[1] = anchorWorld[1] + Cosine(phase * 0.85) * 5.0;
+			desiredBal[2] = anchorWorld[2] + g_Balloons[owner][b].ropeLen;
+
+			GetEntPropVector(bal, Prop_Data, "m_vecAbsOrigin", curBal);
+			smoothBal[0] = curBal[0] + (desiredBal[0] - curBal[0]) * 0.35;
+			smoothBal[1] = curBal[1] + (desiredBal[1] - curBal[1]) * 0.35;
+			smoothBal[2] = curBal[2] + (desiredBal[2] - curBal[2]) * 0.35;
+
+			TeleportEntity(bal, smoothBal, NULL_VECTOR, NULL_VECTOR);
+		}
 
 		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
 		{
@@ -1483,6 +1659,255 @@ public void OnGameFrame()
 				TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
 		}
 	}
+}
+
+// =========================================================================
+// 4. GMod Hoverballs (!hoverball / !hoverup / !hoverdown) & Prop Rocket Pods (!turret / !turrets)
+// =========================================================================
+
+int CountHoverballs(int owner)
+{
+	int count = 0;
+	for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+	{
+		if (!g_Hoverballs[owner][h].active) continue;
+		int tgt = EntRefToEntIndex(g_Hoverballs[owner][h].targetRef);
+		if (tgt == INVALID_ENT_REFERENCE || !IsValidEntity(tgt)) { ClearHoverballSlot(owner, h); continue; }
+		count++;
+	}
+	return count;
+}
+
+int CountTurrets(int owner)
+{
+	int count = 0;
+	for (int tu = 0; tu < MAX_TURRETS_PER_PLAYER; tu++)
+	{
+		if (!g_Turrets[owner][tu].active) continue;
+		int tgt = EntRefToEntIndex(g_Turrets[owner][tu].targetRef);
+		if (tgt == INVALID_ENT_REFERENCE || !IsValidEntity(tgt)) { ClearTurretSlot(owner, tu); continue; }
+		count++;
+	}
+	return count;
+}
+
+public Action Command_Hoverball(int client, int args)
+{
+	if (!ValidateCommandPrecheck(client))
+		return Plugin_Handled;
+
+	if (CountHoverballs(client) >= MAX_HOVERBALLS_PER_PLAYER)
+	{
+		PrintToChat(client, "%s Maximum Hoverballs (%d) reached! Use \x03!contraption\x01 to clear.", CON_TAG, MAX_HOVERBALLS_PER_PLAYER);
+		return Plugin_Handled;
+	}
+
+	int slot = -1;
+	for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+	{
+		if (!g_Hoverballs[client][h].active) { slot = h; break; }
+	}
+	if (slot == -1) return Plugin_Handled;
+
+	float hitPos[3], normal[3];
+	int target = TraceAimPhysicsProp(client, hitPos, normal);
+	if (target == -1)
+		return Plugin_Handled;
+
+	int vis = CreateEntityByName("prop_dynamic_override");
+	if (vis != -1)
+	{
+		DispatchKeyValue(vis, "model", MODEL_BALLOON);
+		DispatchKeyValue(vis, "solid", "0");
+		DispatchKeyValueVector(vis, "origin", hitPos);
+		DispatchSpawn(vis);
+		ActivateEntity(vis);
+		SetEntPropFloat(vis, Prop_Send, "m_flModelScale", 0.45);
+		SetEntityRenderMode(vis, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(vis, 40, 235, 255, 255);
+		SetVariantString("!activator");
+		AcceptEntityInput(vis, "SetParent", target, vis);
+		Dim_TagEntityToClient(vis, client);
+	}
+
+	float propPos[3];
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", propPos);
+
+	g_Hoverballs[client][slot].active = true;
+	g_Hoverballs[client][slot].targetRef = EntIndexToEntRef(target);
+	g_Hoverballs[client][slot].visualRef = (vis != -1) ? EntIndexToEntRef(vis) : INVALID_ENT_REFERENCE;
+	g_Hoverballs[client][slot].targetZ = propPos[2] + 48.0;
+	g_Hoverballs[client][slot].dim = GetClientDimSafe(client);
+	g_bHoverballsActive[client] = true;
+
+	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 135);
+	PrintToChat(client, "%s Attached \x0733EEFFHoverball\x01! Use \x03!hoverup\x01 / \x03!hoverdown\x01 (or \x03!contraption\x01) to adjust altitude.", CON_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_HoverUp(int client, int args)
+{
+	if (!ValidateCommandPrecheck(client)) return Plugin_Handled;
+	int changed = 0;
+	for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+	{
+		if (g_Hoverballs[client][h].active)
+		{
+			g_Hoverballs[client][h].targetZ += 80.0;
+			changed++;
+		}
+	}
+	if (changed > 0)
+	{
+		EmitSoundToClient(client, SOUND_TOGGLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.7, 120);
+		PrintToChat(client, "%s Raised %d Hoverball(s) by \x0755FF55+80 HU\x01.", CON_TAG, changed);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_HoverDown(int client, int args)
+{
+	if (!ValidateCommandPrecheck(client)) return Plugin_Handled;
+	int changed = 0;
+	for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+	{
+		if (g_Hoverballs[client][h].active)
+		{
+			g_Hoverballs[client][h].targetZ -= 80.0;
+			changed++;
+		}
+	}
+	if (changed > 0)
+	{
+		EmitSoundToClient(client, SOUND_TOGGLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.7, 85);
+		PrintToChat(client, "%s Lowered %d Hoverball(s) by \x07FFAA33-80 HU\x01.", CON_TAG, changed);
+	}
+	return Plugin_Handled;
+}
+
+public Action Command_Turret(int client, int args)
+{
+	if (!ValidateCommandPrecheck(client))
+		return Plugin_Handled;
+
+	if (CountTurrets(client) >= MAX_TURRETS_PER_PLAYER)
+	{
+		PrintToChat(client, "%s Maximum Rocket Pods (%d) reached! Use \x03!contraption\x01 to clear.", CON_TAG, MAX_TURRETS_PER_PLAYER);
+		return Plugin_Handled;
+	}
+
+	int slot = -1;
+	for (int tu = 0; tu < MAX_TURRETS_PER_PLAYER; tu++)
+	{
+		if (!g_Turrets[client][tu].active) { slot = tu; break; }
+	}
+	if (slot == -1) return Plugin_Handled;
+
+	float hitPos[3], normal[3];
+	int target = TraceAimPhysicsProp(client, hitPos, normal);
+	if (target == -1)
+		return Plugin_Handled;
+
+	float eyeAng[3], fireDir[3], propOrigin[3], propAng[3], pFwd[3], pRight[3], pUp[3], hitDiff[3];
+	GetClientEyeAngles(client, eyeAng);
+	GetAngleVectors(eyeAng, fireDir, NULL_VECTOR, NULL_VECTOR);
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", propOrigin);
+	GetEntPropVector(target, Prop_Data, "m_angAbsRotation", propAng);
+	GetAngleVectors(propAng, pFwd, pRight, pUp);
+	SubtractVectors(hitPos, propOrigin, hitDiff);
+
+	int vis = CreateEntityByName("prop_dynamic_override");
+	if (vis != -1)
+	{
+		DispatchKeyValue(vis, "model", MODEL_TURRET);
+		DispatchKeyValue(vis, "solid", "0");
+		DispatchKeyValueVector(vis, "origin", hitPos);
+		DispatchKeyValueVector(vis, "angles", eyeAng);
+		DispatchSpawn(vis);
+		ActivateEntity(vis);
+		SetEntPropFloat(vis, Prop_Send, "m_flModelScale", 0.55);
+		SetVariantString("!activator");
+		AcceptEntityInput(vis, "SetParent", target, vis);
+		Dim_TagEntityToClient(vis, client);
+	}
+
+	g_Turrets[client][slot].active = true;
+	g_Turrets[client][slot].targetRef = EntIndexToEntRef(target);
+	g_Turrets[client][slot].visualRef = (vis != -1) ? EntIndexToEntRef(vis) : INVALID_ENT_REFERENCE;
+	g_Turrets[client][slot].localPos[0] = GetVectorDotProduct(hitDiff, pFwd);
+	g_Turrets[client][slot].localPos[1] = GetVectorDotProduct(hitDiff, pRight);
+	g_Turrets[client][slot].localPos[2] = GetVectorDotProduct(hitDiff, pUp);
+	g_Turrets[client][slot].localDir[0] = GetVectorDotProduct(fireDir, pFwd);
+	g_Turrets[client][slot].localDir[1] = GetVectorDotProduct(fireDir, pRight);
+	g_Turrets[client][slot].localDir[2] = GetVectorDotProduct(fireDir, pUp);
+	g_Turrets[client][slot].nextFireAt = GetGameTime() + 0.5;
+	g_Turrets[client][slot].dim = GetClientDimSafe(client);
+
+	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
+	PrintToChat(client, "%s Mounted \x07FF5533Rocket Pod Turret\x01! Aimed along your crosshair — type \x03!turrets\x01 (or RMB in Tool Gun) to fire!", CON_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_ToggleTurrets(int client, int args)
+{
+	if (!ValidateCommandPrecheck(client))
+		return Plugin_Handled;
+
+	if (CountTurrets(client) == 0)
+	{
+		PrintToChat(client, "%s You have no mounted Rocket Pods! Aim at a physics prop and use \x03!turret\x01 first.", CON_TAG);
+		return Plugin_Handled;
+	}
+
+	g_bTurretsFiring[client] = !g_bTurretsFiring[client];
+	EmitSoundToClient(client, SOUND_TOGGLE, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, g_bTurretsFiring[client] ? 120 : 80);
+	PrintToChat(client, "%s Prop Rocket Pods: %s", CON_TAG, g_bTurretsFiring[client] ? "\x0755FF55FIRING!\x01" : "\x07FF5555OFF\x01");
+	return Plugin_Handled;
+}
+
+void FirePropTurretRocket(int owner, int target, int slot)
+{
+	if (!IsClientInGame(owner))
+		return;
+
+	float propPos[3], propAng[3], fFwd[3], fRight[3], fUp[3];
+	GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", propPos);
+	GetEntPropVector(target, Prop_Data, "m_angAbsRotation", propAng);
+	GetAngleVectors(propAng, fFwd, fRight, fUp);
+
+	float lp[3], ld[3], worldPos[3], worldDir[3], fireAng[3], vel[3];
+	lp = g_Turrets[owner][slot].localPos;
+	ld = g_Turrets[owner][slot].localDir;
+
+	worldDir[0] = ld[0] * fFwd[0] + ld[1] * fRight[0] + ld[2] * fUp[0];
+	worldDir[1] = ld[0] * fFwd[1] + ld[1] * fRight[1] + ld[2] * fUp[1];
+	worldDir[2] = ld[0] * fFwd[2] + ld[1] * fRight[2] + ld[2] * fUp[2];
+	NormalizeVector(worldDir, worldDir);
+
+	worldPos[0] = propPos[0] + lp[0] * fFwd[0] + lp[1] * fRight[0] + lp[2] * fUp[0] + worldDir[0] * 32.0;
+	worldPos[1] = propPos[1] + lp[0] * fFwd[1] + lp[1] * fRight[1] + lp[2] * fUp[1] + worldDir[1] * 32.0;
+	worldPos[2] = propPos[2] + lp[0] * fFwd[2] + lp[1] * fRight[2] + lp[2] * fUp[2] + worldDir[2] * 32.0 + 16.0;
+
+	GetVectorAngles(worldDir, fireAng);
+	vel[0] = worldDir[0] * 1350.0;
+	vel[1] = worldDir[1] * 1350.0;
+	vel[2] = worldDir[2] * 1350.0;
+
+	int rocket = CreateEntityByName("tf_projectile_rocket");
+	if (rocket == -1)
+		return;
+
+	int team = GetClientTeam(owner);
+	SetEntProp(rocket, Prop_Send, "m_iTeamNum", team);
+	SetEntPropEnt(rocket, Prop_Send, "m_hOwnerEntity", owner);
+	SetEntPropFloat(rocket, Prop_Data, "m_flDamage", 75.0);
+	DispatchSpawn(rocket);
+	ActivateEntity(rocket);
+	if (LibraryExists("dimensions"))
+		Dim_SetEntityDimension(rocket, g_Turrets[owner][slot].dim);
+
+	TeleportEntity(rocket, worldPos, fireAng, vel);
+	EmitSoundToDim(g_Turrets[owner][slot].dim, SOUND_TURRET_FIRE, target, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.75, GetRandomInt(95, 115));
 }
 
 // =========================================================================

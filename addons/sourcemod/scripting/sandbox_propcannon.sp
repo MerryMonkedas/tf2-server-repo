@@ -34,7 +34,6 @@ enum PropAmmoType
 	Ammo_Barrel,
 	Ammo_ConcretePipe,
 	Ammo_PropaneMissile,
-	Ammo_MegaBall,
 	Ammo_SpytechTV,
 	Ammo_MedkitBomb,
 	Ammo_Random,
@@ -47,7 +46,6 @@ static const char g_sAmmoNames[Ammo_Count][] =
 	"Explosive Barrel",
 	"Concrete Pipe (Wrecking Ball)",
 	"Propane Rocket Canister",
-	"Mega Bouncy Ball",
 	"Flying Spytech TV (Zapper)",
 	"Surprise Medkit Bomb",
 	"Random Chaos (Every Shot!)"
@@ -56,10 +54,9 @@ static const char g_sAmmoNames[Ammo_Count][] =
 static const char g_sAmmoModels[Ammo_Count][] =
 {
 	"",
-	"models/props_badlands/barrel01.mdl",
+	"models/props_2fort/oildrum001.mdl",
 	"models/props_pipes/concrete_pipe001a.mdl",
 	"models/props_junk/propanecanister001a.mdl",
-	"models/props_gameplay/ball001.mdl",
 	"models/props_spytech/tv001.mdl",
 	"models/items/medkit_large.mdl",
 	""
@@ -558,7 +555,6 @@ public Action Command_PropCannon(int client, int args)
 		else if (StrContains(arg, "pipe", false) != -1)     g_ClientAmmo[client] = Ammo_ConcretePipe;
 		else if (StrContains(arg, "propane", false) != -1 || StrContains(arg, "rocket", false) != -1)
 			g_ClientAmmo[client] = Ammo_PropaneMissile;
-		else if (StrContains(arg, "ball", false) != -1)     g_ClientAmmo[client] = Ammo_MegaBall;
 		else if (StrContains(arg, "tv", false) != -1)       g_ClientAmmo[client] = Ammo_SpytechTV;
 		else if (StrContains(arg, "med", false) != -1 || StrContains(arg, "bomb", false) != -1)
 			g_ClientAmmo[client] = Ammo_MedkitBomb;
@@ -702,9 +698,10 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 	{
 		case Ammo_Barrel:
 		{
-			speed = 1650.0;
-			scale = 1.05;
-			DispatchKeyValue(prop, "massScale", "1.4");
+			speed = 1750.0;
+			scale = 1.0;
+			DispatchKeyValue(prop, "overridescript", "mass,65.0");
+			DispatchKeyValue(prop, "massScale", "1.2");
 		}
 		case Ammo_ConcretePipe:
 		{
@@ -717,12 +714,6 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 			speed = 2350.0;
 			scale = 1.25;
 			DispatchKeyValue(prop, "massScale", "0.8");
-		}
-		case Ammo_MegaBall:
-		{
-			speed = 1900.0;
-			scale = 1.7;
-			DispatchKeyValue(prop, "massScale", "0.6");
 		}
 		case Ammo_SpytechTV:
 		{
@@ -749,7 +740,6 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 	{
 		case Ammo_Barrel:         SetEntityRenderColor(prop, 255, 85, 40, 255);
 		case Ammo_PropaneMissile: SetEntityRenderColor(prop, 255, 190, 40, 255);
-		case Ammo_MegaBall:       SetEntityRenderColor(prop, GetRandomInt(70, 255), GetRandomInt(70, 255), GetRandomInt(70, 255), 255);
 		case Ammo_SpytechTV:      SetEntityRenderColor(prop, 90, 210, 255, 255);
 		case Ammo_MedkitBomb:     SetEntityRenderColor(prop, 120, 255, 140, 255);
 	}
@@ -781,8 +771,6 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 
 	if (ammo == Ammo_PropaneMissile)
 		EmitSoundToDim(dim, SOUND_FIRE_ROCKET, client, 0.8, GetRandomInt(95, 115));
-	else if (ammo == Ammo_MegaBall)
-		EmitSoundToDim(dim, SOUND_FIRE_BOING, client, 0.85, GetRandomInt(95, 120));
 	else
 		EmitSoundToDim(dim, SOUND_FIRE_HEAVY, client, 0.75, GetRandomInt(90, 110));
 }
@@ -834,20 +822,6 @@ public Action Hook_CannonPropTouch(int prop, int other)
 					SDKHooks_TakeDamage(other, prop, (owner > 0) ? owner : 0, 55.0, DMG_SHOCK);
 				TF2_StunPlayer(other, 2.0, 0.4, TF_STUNFLAGS_SMALLBONK, (owner > 0) ? owner : 0);
 				ClearFiredPropSlot(slot);
-			}
-		}
-		case Ammo_MegaBall:
-		{
-			if (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && IsClientInDim(other, dim))
-			{
-				float pPos[3], push[3];
-				GetClientAbsOrigin(other, pPos);
-				SubtractVectors(pPos, pos, push);
-				NormalizeVector(push, push);
-				ScaleVector(push, 1050.0);
-				push[2] = 520.0;
-				TeleportEntity(other, NULL_VECTOR, NULL_VECTOR, push);
-				EmitSoundToDim(dim, SOUND_FIRE_BOING, prop, 0.85, GetRandomInt(100, 130));
 			}
 		}
 		case Ammo_ConcretePipe:
