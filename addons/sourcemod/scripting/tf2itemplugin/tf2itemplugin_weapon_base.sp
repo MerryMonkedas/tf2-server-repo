@@ -507,6 +507,17 @@ stock bool TF2ItemPlugin_CanItemApplyUnusualEffect(int iItemDefinitionIndex, int
  *
  * @return void
  */
+stock void TF2ItemPlugin_AutoSaveAndRefresh(int client, int slot, bool shouldRefresh)
+{
+	if (shouldRefresh)
+	{
+		g_fLastAnyWepApply[client] = 0.0;
+		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	}
+	if (g_bWeaponPrefsLoaded[client])
+		TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+}
+
 stock void TF2ItemPlugin_ToggleSlotOverride(int client, int class, int slot, int itemDefIndex, int quality = -1, int level = -1)
 {
 	// Toggle the override status.
@@ -519,9 +530,8 @@ stock void TF2ItemPlugin_ToggleSlotOverride(int client, int class, int slot, int
 	g_inventories[client][class][slot].quality			= quality;
 	g_inventories[client][class][slot].level			= level;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save!
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, true);
 }
 
 /**
@@ -548,9 +558,8 @@ stock void TF2ItemPlugin_ToggleAustralium(int client, int slot)
 	if (g_inventories[client][class][slot].isAustralium && g_inventories[client][class][slot].warPaintId)
 		TF2ItemPlugin_SetWarPaint(client, slot, -1);
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 /**
@@ -573,9 +582,8 @@ stock void TF2ItemPlugin_ToggleFestive(int client, int slot)
 	// Toggle the festive status for the slot.
 	g_inventories[client][class][slot].isFestive = !g_inventories[client][class][slot].isFestive;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 /**
@@ -598,9 +606,8 @@ stock void TF2ItemPlugin_ToggleKillstreakOverride(int client, int slot)
 	// Toggle the killstreak override status for the slot.
 	g_inventories[client][class][slot].killstreak.isActive = !g_inventories[client][class][slot].killstreak.isActive;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 /**
@@ -639,9 +646,8 @@ stock void TF2ItemPlugin_ChangeKillstreakTier(int client, int slot, int tier = -
 		// Otherwise, increase the tier by one.
 		g_inventories[client][class][slot].killstreak.tier++;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive);
 }
 
 /**
@@ -665,9 +671,8 @@ stock void TF2ItemPlugin_SetKillstreakSheen(int client, int slot, int sheen)
 	// Set the killstreak sheen for the slot.
 	g_inventories[client][class][slot].killstreak.sheen = sheen;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive);
 }
 
 /**
@@ -691,9 +696,8 @@ stock void TF2ItemPlugin_SetKillstreakerEffect(int client, int slot, int effect)
 	// Set the killstreak effect for the slot.
 	g_inventories[client][class][slot].killstreak.killstreaker = effect;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].killstreak.isActive);
 }
 
 /**
@@ -716,9 +720,8 @@ stock void TF2ItemPlugin_ToggleSpellOverride(int client, int slot)
 	// Toggle the spell override status for the slot.
 	g_inventories[client][class][slot].halloweenSpell.isActive = !g_inventories[client][class][slot].halloweenSpell.isActive;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 /**
@@ -744,9 +747,8 @@ stock void TF2ItemPlugin_SetHalloweenSpell(int client, int slot, int spell, bool
 	if (unset) g_inventories[client][class][slot].halloweenSpell.spells &= ~(1 << spell);
 	else g_inventories[client][class][slot].halloweenSpell.spells |= 1 << spell;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].halloweenSpell.isActive)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride && g_inventories[client][class][slot].halloweenSpell.isActive);
 }
 
 /**
@@ -772,9 +774,8 @@ stock void TF2ItemPlugin_SetUnusualEffect(int client, int slot, int unusualEffec
 	// Toggle the unusual effect override status for the slot.
 	g_inventories[client][class][slot].unusualEffectId = unusualEffect;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 /**
@@ -804,9 +805,8 @@ stock void TF2ItemPlugin_SetWarPaint(int client, int slot, int warPaintId)
 		// If a war paint is set, reset the australium status.
 		TF2ItemPlugin_ToggleAustralium(client, slot);
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 enum
@@ -862,9 +862,8 @@ stock void
 	// Set the war paint wear override status for the slot.
 	g_inventories[client][class][slot].warPaintWear = wear;
 
-	// Refresh the player's inventory.
-	if (g_inventories[client][class][slot].isActiveOverride)
-		TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff, slot);
+	// Refresh & auto-save.
+	TF2ItemPlugin_AutoSaveAndRefresh(client, slot, g_inventories[client][class][slot].isActiveOverride);
 }
 
 enum

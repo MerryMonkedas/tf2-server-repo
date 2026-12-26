@@ -49,6 +49,16 @@ public void TF2ItemPlugin_SQL_ConnectToDatabase(Database db, const char[] error,
 	// Make sure schemas are created.
 	g_db_weapons.Query(TF2ItemPlugin_SQLCallback_NullQueryResults, sqlite_schema_tf2itemplugin_weapons);
 
+	// Load preferences for any already-connected clients (supports mid-map plugin reloads)
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && !g_bWeaponPrefsLoaded[i])
+		{
+			TF2ItemPlugin_InitializeInventory(i);
+			TF2ItemPlugin_SQL_SearchPlayerPreferences(i);
+		}
+	}
+
 	// Log the result.
 	LogMessage("Connected successfully to database.");
 }
@@ -114,13 +124,11 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 	if (client <= 0 || !IsClientConnected(client))
 		return;
 
+	g_bWeaponPrefsLoaded[client] = true;
+
 	// If no results were found, simply ignore.
 	if (!results.RowCount)
 	{
-		// If the user is in-game, notify them.
-		if (IsClientInGame(client))
-			CPrintToChat(client, "%s You have no saved preferences on this server.", PLUGIN_CHATTAG);
-
 		return;
 	}
 
@@ -205,10 +213,12 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 	{
 		if (IsPlayerAlive(client) && !g_bWeaponsModeBlocked)
 		{
+			g_fLastAnyWepApply[client] = 0.0;
 			TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff);
-			CPrintToChat(client, "%s Loaded %d active weapon override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
+			if (activeCount > 0)
+				CPrintToChat(client, "%s Loaded %d active weapon override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
 		}
-		else
+		else if (activeCount > 0)
 		{
 			CPrintToChat(client, "%s Loaded %d active weapon override(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
 		}
@@ -224,10 +234,10 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
  *
  * @return void
  */
-stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
+stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client, bool silent = false)
 {
-	// If the user is on cooldown, ignore the request.
-	if (g_bIsOnDatabaseCooldown[client])
+	// If the user is on cooldown (for manual saves), ignore the request.
+	if (!silent && g_bIsOnDatabaseCooldown[client])
 	{
 		CPrintToChat(client, "%s You are currently on cooldown. Please wait a moment before trying again.", PLUGIN_CHATTAG);
 		return;
@@ -235,7 +245,8 @@ stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
 
 	if (!g_isConnected)
 	{
-		LogError("Database connection is not established. Ignoring save request.");
+		if (!silent)
+			LogError("Database connection is not established. Ignoring save request.");
 		return;
 	}
 
@@ -268,15 +279,18 @@ stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client)
 
 	g_db_weapons.Execute(txn, TF2ItemPlugin_SQLCallback_TxnSuccess, TF2ItemPlugin_SQLCallback_TxnError);
 
-	// Enable their cooldown status.
-	float cooldown					= g_cvar_weapons_databaseCooldown.FloatValue;
-	g_bIsOnDatabaseCooldown[client] = (cooldown > -1.0);
+	// Enable cooldown only for manual saves (silent auto-saves never block edits)
+	if (!silent)
+	{
+		float cooldown					= g_cvar_weapons_databaseCooldown.FloatValue;
+		g_bIsOnDatabaseCooldown[client] = (cooldown > -1.0);
 
-	if (g_bIsOnDatabaseCooldown[client])
-		CreateTimer(cooldown, TF2ItemPlugin_SQL_HandlePlayerCooldown, GetClientUserId(client));
+		if (g_bIsOnDatabaseCooldown[client])
+			CreateTimer(cooldown, TF2ItemPlugin_SQL_HandlePlayerCooldown, GetClientUserId(client));
 
-	if (IsClientInGame(client))
-		CPrintToChat(client, "%s Your preferences have been saved.", PLUGIN_CHATTAG);
+		if (IsClientInGame(client))
+			CPrintToChat(client, "%s Your preferences have been saved.", PLUGIN_CHATTAG);
+	}
 }
 
 public void TF2ItemPlugin_SQLCallback_TxnSuccess(Database db, any data, int numQueries, DBResultSet[] results, any[] queryData)

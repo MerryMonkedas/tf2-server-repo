@@ -13,6 +13,7 @@
 native void Cosmetics_OpenMainMenu(int client);
 
 bool g_bWeaponsModeBlocked = false;
+bool g_bWeaponPrefsLoaded[MAXPLAYERS + 1];
 
 #include "tf2itemplugin/tf2itemplugin_base.sp"
 #include "tf2itemplugin/tf2itemplugin_weapon_base.sp"
@@ -173,6 +174,7 @@ public void OnClientAuthorized(int client, const char[] auth)
     if (IsFakeClient(client))
         return;
 
+    g_bWeaponPrefsLoaded[client] = false;
     TF2ItemPlugin_InitializeInventory(client);
     TF2ItemPlugin_SQL_SearchPlayerPreferences(client);
     g_bIsOnDatabaseCooldown[client] = false;
@@ -180,6 +182,14 @@ public void OnClientAuthorized(int client, const char[] auth)
 
 public void OnClientDisconnect(int client)
 {
+    if (client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bWeaponPrefsLoaded[client])
+    {
+        TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+    }
+    if (client > 0 && client <= MaxClients)
+    {
+        g_bWeaponPrefsLoaded[client] = false;
+    }
     AnyWep_ResetClient(client);
 }
 
