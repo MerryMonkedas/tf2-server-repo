@@ -27,6 +27,7 @@ int g_iSlotBuildingIdx = 4;
 int g_iSlotPDA2Idx = 6;
 
 int g_iAnyWepDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYWEP_SLOTS];
+float g_fLastAnyWepApply[MAXPLAYERS + 1];
 
 bool g_bSearchingAnyWep[MAXPLAYERS + 1];
 int g_iSearchingAnyWepSlot[MAXPLAYERS + 1];
@@ -38,6 +39,7 @@ void AnyWep_OnPluginStart()
 	RegConsoleCmd("sm_givewep", Command_GiveWep, "Search and equip any TF2 weapon by name: !givewep <name>");
 	RegConsoleCmd("sm_giveweapon", Command_GiveWep, "Search and equip any TF2 weapon by name: !giveweapon <name>");
 	HookEvent("post_inventory_application", Event_AnyWepPostInventory, EventHookMode_Post);
+	HookEvent("player_spawn", Event_AnyWepPlayerSpawn, EventHookMode_Post);
 
 	for (int c = 1; c <= MAX_CLASSES; c++)
 	{
@@ -238,6 +240,7 @@ void AnyWep_ResetClient(int client)
 
 	g_bSearchingAnyWep[client] = false;
 	g_iSearchingAnyWepSlot[client] = 0;
+	g_fLastAnyWepApply[client] = 0.0;
 
 	for (int c = 0; c <= MAX_CLASSES; c++)
 	{
@@ -316,6 +319,13 @@ Handle AnyWep_LoadEquipWearableSDK()
 	return null;
 }
 
+public void Event_AnyWepPlayerSpawn(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client > 0 && client <= MaxClients)
+		g_fLastAnyWepApply[client] = 0.0;
+}
+
 public void Event_AnyWepPostInventory(Event event, const char[] name, bool dontBroadcast)
 {
 	int userid = event.GetInt("userid");
@@ -327,6 +337,12 @@ public void Frame_ApplyAnyWepPostInventory(any userid)
 	int client = GetClientOfUserId(userid);
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
+
+	// Debounce rapid resupply-cabinet re-triggers so standing by a cabinet never spam-drops weapons
+	float now = GetGameTime();
+	if (now - g_fLastAnyWepApply[client] < 1.25)
+		return;
+	g_fLastAnyWepApply[client] = now;
 
 	AnyWep_ApplyClientWeapons(client);
 }
@@ -343,10 +359,20 @@ void AnyWep_ApplyClientWeapons(int client)
 	for (int s = 0; s < MAX_ANYWEP_SLOTS; s++)
 	{
 		int def = g_iAnyWepDef[client][cls][s];
-		if (def > 0)
+		if (def <= 0)
+			continue;
+
+		// Skip if the player ALREADY has this exact custom weapon equipped in this slot
+		int curWep = GetPlayerWeaponSlot(client, s);
+		if (curWep > MaxClients && IsValidEntity(curWep) && HasEntProp(curWep, Prop_Send, "m_iItemDefinitionIndex"))
 		{
-			AnyWep_GiveSlotWeapon(client, cls, s, def);
+			int curDef = GetEntProp(curWep, Prop_Send, "m_iItemDefinitionIndex");
+			int strangeDef = TF2ItemPlugin_GetStrangeVariant(def);
+			if (curDef == def || (strangeDef != -1 && curDef == strangeDef))
+				continue;
 		}
+
+		AnyWep_GiveSlotWeapon(client, cls, s, def);
 	}
 }
 
@@ -383,7 +409,9 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 	if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
 		return -1;
 
-	TF2Econ_TranslateWeaponEntForClass(clsName, sizeof(clsName), view_as<TFClassType>(cls));
+	// Keep "saxxy" intact for Golden Frying Pan (1071), Saxxy (423), Pan (264), etc. so special models/gold materials work!
+	if (!StrEqual(clsName, "saxxy", false))
+		TF2Econ_TranslateWeaponEntForClass(clsName, sizeof(clsName), view_as<TFClassType>(cls));
 	bool isWearable = (StrContains(clsName, "tf_wearable", false) == 0);
 
 	if (isWearable && g_hAnyWepEquipWearable == null)
@@ -392,10 +420,13 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		return -1;
 	}
 
-	// Remove any existing weapon or wearable weapon occupying this slot
+	// Cleanly remove any existing weapon or wearable weapon occupying this slot without dropping a pickup on the floor
 	int existing = GetPlayerWeaponSlot(client, slot);
-	if (existing != -1)
-		TF2_RemoveWeaponSlot(client, slot);
+	if (existing > MaxClients && IsValidEntity(existing))
+	{
+		RemovePlayerItem(client, existing);
+		AcceptEntityInput(existing, "Kill");
+	}
 	AnyWep_RemoveWearableInSlot(client, cls, slot);
 
 	// Check if player has active customizations (War Paint / Unusual / Australium / Killstreak / Spells) for this weapon
@@ -414,7 +445,7 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 
 	int flags = applyCustom
 		? (OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION)
-		: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | FORCE_GENERATION);
+		: (OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 
 	Handle hItem = TF2Items_CreateItem(flags);
 	if (hItem == null)
@@ -435,6 +466,17 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		TF2ItemPlugin_TF2Items_ApplySpell(client, cls, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyUnusualEffect(client, cls, slot, hItem, giveDef);
 		TF2ItemPlugin_TF2Items_ApplyWarPaint(client, cls, slot, hItem, giveDef);
+	}
+	else if (giveDef == 1071)
+	{
+		// Golden Frying Pan: explicitly apply gold material + turn-to-gold statue attributes
+		TF2Items_SetQuality(hItem, TF2Quality_Strange);
+		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
+		TF2Items_SetNumAttributes(hItem, 4);
+		TF2Items_SetAttribute(hItem, 0, 150, 1.0);   // Turn to gold on kill
+		TF2Items_SetAttribute(hItem, 1, 542, 0.0);   // Gold material style
+		TF2Items_SetAttribute(hItem, 2, 2027, 1.0);  // Is Australium item
+		TF2Items_SetAttribute(hItem, 3, 2022, 1.0);  // Loot rarity
 	}
 	else
 	{
