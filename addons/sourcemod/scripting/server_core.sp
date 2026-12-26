@@ -1128,6 +1128,26 @@ void SetRandomizerState(bool enabled, bool announce = false)
 	}
 }
 
+public void TF2_OnWaitingForPlayersStart()
+{
+	if (StrEqual(g_sActiveMode, "sandbox", false)
+		|| StrEqual(g_sActiveMode, "trade", false)
+		|| StrEqual(g_sActiveMode, "idle", false)
+		|| StrContains(g_sCurrentMap, "trade_", false) == 0
+		|| StrContains(g_sCurrentMap, "sb_", false) == 0
+		|| StrContains(g_sCurrentMap, "gm_", false) == 0
+		|| StrContains(g_sCurrentMap, "sandbox_", false) == 0)
+	{
+		ServerCommand("mp_waitingforplayers_cancel 1");
+		RequestFrame(Frame_CancelWaitingForPlayers);
+	}
+}
+
+public void Frame_CancelWaitingForPlayers()
+{
+	ServerCommand("mp_waitingforplayers_cancel 1");
+}
+
 void UpdateServerGameDescription()
 {
 	#if defined _SteamWorks_Included
