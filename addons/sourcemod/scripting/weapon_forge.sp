@@ -63,6 +63,7 @@ enum struct ForgeRecipe
 	float projSpeed;    // 1.0 = default
 	int kbMode;         // KnockbackMode
 	int lifesteal;      // 0, 10, 25, 50 HP/hit
+	int ammoOnHit;      // 0, 10, 25, 50 Ammo & Metal/hit
 	int onHitEffect;    // OnHitEffect
 	bool homing;        // Homing projectiles toggle
 	float spreadMult;   // 1.0 = default, 0.0 = pinpoint/off, >1.0 = wider
@@ -118,6 +119,7 @@ bool g_bPublishAttachWeapon[MAXPLAYERS + 1];
 PendingRecipeChoice g_PendingChoice[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
+float g_fNextAmmoGain[MAXPLAYERS + 1];
 float g_fNextAbility[MAXPLAYERS + 1];
 float g_fNextMeleeProj[MAXPLAYERS + 1];
 int g_iLastButtons[MAXPLAYERS + 1];
@@ -232,6 +234,7 @@ public void OnMapStart()
 	{
 		g_fNextPublish[i] = 0.0;
 		g_fNextLifesteal[i] = 0.0;
+		g_fNextAmmoGain[i] = 0.0;
 		g_fNextAbility[i] = 0.0;
 		g_fNextMeleeProj[i] = 0.0;
 		g_iLastButtons[i] = 0;
@@ -260,6 +263,7 @@ public void OnClientPutInServer(int client)
 	g_PendingChoice[client].valid = false;
 	g_fNextPublish[client] = 0.0;
 	g_fNextLifesteal[client] = 0.0;
+	g_fNextAmmoGain[client] = 0.0;
 	g_fNextAbility[client] = 0.0;
 	g_fNextMeleeProj[client] = 0.0;
 	g_iLastButtons[client] = 0;
@@ -401,6 +405,7 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.projSpeed = 1.0;
 	recipe.kbMode = view_as<int>(KB_None);
 	recipe.lifesteal = 0;
+	recipe.ammoOnHit = 0;
 	recipe.onHitEffect = view_as<int>(OnHit_None);
 	recipe.homing = false;
 	recipe.spreadMult = 1.0;
@@ -1268,6 +1273,59 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 		}
 	}
 
+	// Ammo / Metal (Scrap) On Hit (+10/+25/+50 reserve ammo & Engineer metal + small clip refund)
+	int ammoGain = g_ClientForge[attacker][slot].ammoOnHit;
+	if (ammoGain > 0 && IsPlayerAlive(attacker))
+	{
+		if (now >= g_fNextAmmoGain[attacker])
+		{
+			g_fNextAmmoGain[attacker] = now + 0.05;
+
+			// Engineer Metal / Scrap (m_iAmmo index 3, capped at 200)
+			if (TF2_GetPlayerClass(attacker) == TFClass_Engineer)
+			{
+				int curMetal = GetEntProp(attacker, Prop_Send, "m_iAmmo", _, 3);
+				if (curMetal < 200)
+				{
+					int newMetal = curMetal + ammoGain;
+					if (newMetal > 200)
+						newMetal = 200;
+					SetEntProp(attacker, Prop_Send, "m_iAmmo", newMetal, _, 3);
+				}
+			}
+
+			// Active slot reserve ammo + clip refill
+			int wep = GetPlayerWeaponSlot(attacker, slot);
+			if (wep > MaxClients && IsValidEntity(wep))
+			{
+				if (HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
+				{
+					int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
+					if (ammoType > 0 && ammoType < 32)
+					{
+						int curAmmo = GetEntProp(attacker, Prop_Send, "m_iAmmo", _, ammoType);
+						if (curAmmo < 200)
+						{
+							int newAmmo = curAmmo + ammoGain;
+							if (newAmmo > 200)
+								newAmmo = 200;
+							SetEntProp(attacker, Prop_Send, "m_iAmmo", newAmmo, _, ammoType);
+						}
+					}
+				}
+				if (HasEntProp(wep, Prop_Send, "m_iClip1"))
+				{
+					int curClip = GetEntProp(wep, Prop_Send, "m_iClip1");
+					if (curClip >= 0 && curClip < 50)
+					{
+						int clipAdd = (ammoGain >= 50) ? 4 : ((ammoGain >= 25) ? 2 : 1);
+						SetEntProp(wep, Prop_Send, "m_iClip1", curClip + clipAdd);
+					}
+				}
+			}
+		}
+	}
+
 	// Guard against multi-pellet shotgun hits stacking DoT (especially TF2_MakeBleed!)
 	if (now < g_fNextOnHit[attacker][victim])
 		return;
@@ -1410,11 +1468,11 @@ public Action Command_ForgePublish(int client, int args)
 	char query[1280];
 	Format(query, sizeof(query),
 		"INSERT INTO weapon_forge_recipes "
-		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, created_at) "
-		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f, %d, '%s', '%s', %d);",
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f, %d, '%s', '%s', %d);",
 		escName, escAuthor, escSteam,
 		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
+		r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
 		specDef, escSpecCls, escSpecWepName, GetTime());
 
 	DataPack dp = new DataPack();
@@ -1695,6 +1753,9 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Vampire Lifesteal: +%d HP/hit", r.lifesteal);
 	menu.AddItem("vamp", line);
 
+	Format(line, sizeof(line), "Ammo / Metal On Hit: +%d/hit", r.ammoOnHit);
+	menu.AddItem("ammo_hit", line);
+
 	Format(line, sizeof(line), "On-Hit Effect: %s", eff);
 	menu.AddItem("onhit", line);
 
@@ -1812,6 +1873,21 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 			}
 		}
 		g_ClientForge[client][slot].lifesteal = next;
+	}
+	else if (StrEqual(info, "ammo_hit"))
+	{
+		static const int vals[] = { 0, 10, 25, 50 };
+		int cur = g_ClientForge[client][slot].ammoOnHit;
+		int next = vals[0];
+		for (int i = 0; i < sizeof(vals); i++)
+		{
+			if (vals[i] == cur)
+			{
+				next = vals[(i + 1) % sizeof(vals)];
+				break;
+			}
+		}
+		g_ClientForge[client][slot].ammoOnHit = next;
 	}
 	else if (StrEqual(info, "onhit"))
 	{
@@ -2075,6 +2151,7 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN pellets_mult REAL DEFAULT 1.0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN ability INTEGER DEFAULT 0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN melee_range REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN ammo_on_hit INTEGER DEFAULT 0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_defindex INTEGER DEFAULT -1;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_classname TEXT DEFAULT '';");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_wepname TEXT DEFAULT '';");
@@ -2105,6 +2182,7 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 	g_hDB.Query(SQL_OnGenericResult, autoQuery);
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN ability INTEGER DEFAULT 0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN melee_range REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN ammo_on_hit INTEGER DEFAULT 0;");
 
 	// Restore autosaved forge loadouts for any players already connected on late load
 	for (int i = 1; i <= MaxClients; i++)
@@ -2129,13 +2207,13 @@ void SaveClientForgeSlot(int client, int slot)
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char query[832];
+	char query[864];
 	Format(query, sizeof(query),
 		"INSERT OR REPLACE INTO weapon_forge_autosave "
-		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range) "
-		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f);",
+		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range) "
+		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f);",
 		escSteam, slot, r.active ? 1 : 0, r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange);
+		r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange);
 
 	g_hDB.Query(SQL_OnGenericResult, query);
 }
@@ -2156,9 +2234,9 @@ void LoadClientForgeAutosave(int client)
 		return;
 	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
 
-	char query[384];
+	char query[416];
 	Format(query, sizeof(query),
-		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range "
+		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range "
 		... "FROM weapon_forge_autosave WHERE steamid = '%s';", escSteam);
 
 	g_hDB.Query(SQL_OnLoadAutosave, query, GetClientUserId(client));
@@ -2193,15 +2271,16 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 		r.projSpeed = results.FetchFloat(8);
 		r.kbMode = results.FetchInt(9);
 		r.lifesteal = results.FetchInt(10);
-		r.onHitEffect = results.FetchInt(11);
-		r.homing = (results.FetchInt(12) != 0) && IsVipOrAdmin(client);
-		r.spreadMult = results.FetchFloat(13);
-		r.noFalloff = (results.FetchInt(14) != 0);
-		r.pelletsMult = results.FetchFloat(15);
+		r.ammoOnHit = results.FetchInt(11);
+		r.onHitEffect = results.FetchInt(12);
+		r.homing = (results.FetchInt(13) != 0) && IsVipOrAdmin(client);
+		r.spreadMult = results.FetchFloat(14);
+		r.noFalloff = (results.FetchInt(15) != 0);
+		r.pelletsMult = results.FetchFloat(16);
 		if (r.pelletsMult < 0.5)
 			r.pelletsMult = 1.0;
-		r.ability = results.FetchInt(16);
-		r.meleeRange = results.FetchFloat(17);
+		r.ability = results.FetchInt(17);
+		r.meleeRange = results.FetchFloat(18);
 		if (r.meleeRange < 0.5)
 			r.meleeRange = 1.0;
 
@@ -2372,9 +2451,9 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	int id = StringToInt(idStr);
 
-	char query[416];
+	char query[448];
 	Format(query, sizeof(query),
-		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname "
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname "
 		... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 	DataPack dp = new DataPack();
@@ -2496,21 +2575,22 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.projSpeed = results.FetchFloat(8);
 	r.kbMode = results.FetchInt(9);
 	r.lifesteal = results.FetchInt(10);
-	r.onHitEffect = results.FetchInt(11);
-	bool hadHoming = (results.FetchInt(12) != 0);
+	r.ammoOnHit = results.FetchInt(11);
+	r.onHitEffect = results.FetchInt(12);
+	bool hadHoming = (results.FetchInt(13) != 0);
 	r.homing = hadHoming && IsVipOrAdmin(client);
-	r.spreadMult = results.FetchFloat(13);
-	r.noFalloff = (results.FetchInt(14) != 0);
-	r.pelletsMult = results.FetchFloat(15);
+	r.spreadMult = results.FetchFloat(14);
+	r.noFalloff = (results.FetchInt(15) != 0);
+	r.pelletsMult = results.FetchFloat(16);
 	if (r.pelletsMult < 0.5)
 		r.pelletsMult = 1.0;
-	r.ability = results.FetchInt(16);
-	r.meleeRange = results.FetchFloat(17);
+	r.ability = results.FetchInt(17);
+	r.meleeRange = results.FetchFloat(18);
 	if (r.meleeRange < 0.5)
 		r.meleeRange = 1.0;
-	int specDef = results.FetchInt(18);
-	results.FetchString(19, specCls, sizeof(specCls));
-	results.FetchString(20, specWepName, sizeof(specWepName));
+	int specDef = results.FetchInt(19);
+	results.FetchString(20, specCls, sizeof(specCls));
+	results.FetchString(21, specWepName, sizeof(specWepName));
 
 	g_PendingChoice[client].valid = true;
 	g_PendingChoice[client].recipeId = id;
@@ -2722,12 +2802,12 @@ public int Handler_ManageRecipeAction(Menu menu, MenuAction action, int client, 
 		Format(query, sizeof(query),
 			"UPDATE weapon_forge_recipes SET "
 			... "proj_type = %d, dmg_mult = %.2f, fire_rate = %.2f, clip_mult = %.2f, reload_mult = %.2f, "
-			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, onhit_effect = %d, "
+			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, ammo_on_hit = %d, onhit_effect = %d, "
 			... "homing = %d, spread_mult = %.2f, no_falloff = %d, pellets_mult = %.2f, ability = %d, melee_range = %.2f, "
 			... "spec_defindex = %d, spec_classname = '%s', spec_wepname = '%s' "
 			... "WHERE id = %d AND author_steamid = '%s';",
 			r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult,
-			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.onHitEffect,
+			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect,
 			r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
 			specDef, escSpecCls, escSpecWepName, id, escSteam);
 
