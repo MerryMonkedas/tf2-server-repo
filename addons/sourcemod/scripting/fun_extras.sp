@@ -186,7 +186,7 @@ public void OnPluginStart()
 	g_cvEnabled = CreateConVar("sm_funextras_enabled", "1", "Enable Fun Extras Pack (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
 	// Commands
-	RegConsoleCmd("sm_homing", Command_Homing, "Toggle homing projectiles (Sandbox / Low-Pop / VIP)");
+	RegConsoleCmd("sm_homing", Command_Homing, "Toggle homing projectiles (VIP/Admin; Admins: !homing [target] [0|1|toggle])");
 	RegConsoleCmd("sm_multijump", Command_MultiJump, "Configure multi-jump count");
 	RegConsoleCmd("sm_mj", Command_MultiJump, "Configure multi-jump count");
 	RegConsoleCmd("sm_ks", Command_Killstreak, "Set your killstreak counter: /ks <amount>");
@@ -499,18 +499,79 @@ bool IsVipOrAdmin(int client)
 
 public Action Command_Homing(int client, int args)
 {
-	if (client <= 0 || !IsClientInGame(client))
+	bool isAdmin = (client == 0 || CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true));
+
+	if (client > 0 && !IsClientInGame(client))
 		return Plugin_Handled;
 
 	if (!AreGameplayToysAllowed())
 	{
-		PrintToChat(client, "%s Homing Projectiles are disabled in this gamemode.", FUN_TAG);
+		ReplyToCommand(client, "[Fun] Homing Projectiles are disabled in this gamemode.");
 		return Plugin_Handled;
 	}
 
-	if (!IsSandboxOrLowPop() && !IsVipOrAdmin(client))
+	if (!isAdmin && !IsVipOrAdmin(client))
 	{
-		PrintToChat(client, "%s Homing Projectiles are available in Sandbox, Trade, or for VIP/Admins.", FUN_TAG);
+		PrintToChat(client, "%s Homing Projectiles is restricted to \x03VIP+\x01.", FUN_TAG);
+		return Plugin_Handled;
+	}
+
+	// Admin targeting: !homing <target> [0|1|on|off|toggle]
+	if (isAdmin && args >= 1)
+	{
+		char targetArg[64];
+		GetCmdArg(1, targetArg, sizeof(targetArg));
+
+		int mode = -1; // -1 = toggle, 0 = off, 1 = on
+		if (args >= 2)
+		{
+			char stateArg[16];
+			GetCmdArg(2, stateArg, sizeof(stateArg));
+			if (StrEqual(stateArg, "1") || StrEqual(stateArg, "on", false) || StrEqual(stateArg, "true", false))
+				mode = 1;
+			else if (StrEqual(stateArg, "0") || StrEqual(stateArg, "off", false) || StrEqual(stateArg, "false", false))
+				mode = 0;
+		}
+		else if (client > 0 && (StrEqual(targetArg, "1") || StrEqual(targetArg, "on", false) || StrEqual(targetArg, "0") || StrEqual(targetArg, "off", false)))
+		{
+			g_bHoming[client] = (StrEqual(targetArg, "1") || StrEqual(targetArg, "on", false));
+			PrintToChat(client, "%s Homing Projectiles: %s", FUN_TAG, g_bHoming[client] ? "\x0700FF66ENABLED\x01" : "\x07FF5555DISABLED\x01");
+			return Plugin_Handled;
+		}
+
+		char targetName[MAX_TARGET_LENGTH];
+		int targetList[MAXPLAYERS];
+		bool tnIsMl;
+		int count = ProcessTargetString(targetArg, client, targetList, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, sizeof(targetName), tnIsMl);
+		if (count <= 0)
+		{
+			ReplyToTargetError(client, count);
+			return Plugin_Handled;
+		}
+
+		bool lastState = false;
+		for (int i = 0; i < count; i++)
+		{
+			int target = targetList[i];
+			if (!IsClientInGame(target))
+				continue;
+			bool next = (mode == -1) ? !g_bHoming[target] : (mode == 1);
+			g_bHoming[target] = next;
+			lastState = next;
+			if (target != client)
+				PrintToChat(target, "%s An admin %s your Homing Projectiles.", FUN_TAG, next ? "\x0700FF66ENABLED\x01" : "\x07FF5555DISABLED\x01");
+		}
+
+		if (mode == -1 && count > 1)
+			ReplyToCommand(client, "[Fun] Toggled Homing Projectiles for %s (%d players).", targetName, count);
+		else
+			ReplyToCommand(client, "[Fun] Homing Projectiles %s for %s.", lastState ? "ENABLED" : "DISABLED", targetName);
+		return Plugin_Handled;
+	}
+
+	if (client <= 0)
+	{
+		ReplyToCommand(client, "[Fun] Usage: sm_homing <target> [0|1|toggle]");
 		return Plugin_Handled;
 	}
 

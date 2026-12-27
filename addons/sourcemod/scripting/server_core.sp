@@ -2516,7 +2516,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
-	{ "regular", "!homing",              "Toggle homing projectiles (Sandbox / Trade / VIP).",          "!homing",                   "!homing",                 "sm_homing" },
+	{ "vip",     "!homing",              "Toggle homing projectiles (VIP / Admin; Admins can target).",   "!homing",                   "!homing",                 "sm_homing" },
 	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
 	{ "regular", "!jumppad / !pad",      "Spawn movable booster jump pads (!clearpads to remove).",       "!jumppad",                  "!pad",                    "sm_jumppad" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Trade).",              "!build",                    "!build",                  "sm_build" },
@@ -2962,18 +2962,24 @@ public Action Command_VoicePitch(int client, int args)
 	if (!IsValidHumanOrBot(client))
 		return Plugin_Handled;
 
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
 	if (args == 0)
 	{
 		DisplayVoicePitchMenu(client);
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
+	int targets[MAXPLAYERS];
+	int targetCount = 0;
+	char targetName[MAX_TARGET_LENGTH], arg[32];
+	if (!ResolveModifierTargets(client, args, isAdmin, targets, targetCount, targetName, sizeof(targetName), arg, sizeof(arg)))
+		return Plugin_Handled;
+
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false) || StrEqual(arg, "default", false))
 	{
-		g_iVoicePitch[client] = 100;
-		PrintToChat(client, "%s Voice pitch reset to \x03100\x01 (normal).", CORE_TAG);
+		for (int i = 0; i < targetCount; i++)
+			g_iVoicePitch[targets[i]] = 100;
+		PrintToChat(client, "%s Voice pitch for \x03%s\x01 reset to \x03100\x01 (normal).", CORE_TAG, targetName);
 		return Plugin_Handled;
 	}
 
@@ -2981,8 +2987,9 @@ public Action Command_VoicePitch(int client, int args)
 	if (val < 25) val = 25;
 	if (val > 255) val = 255;
 
-	g_iVoicePitch[client] = val;
-	PrintToChat(client, "%s Voice pitch set to \x03%d\x01 (25-255, 100 = normal).", CORE_TAG, val);
+	for (int i = 0; i < targetCount; i++)
+		g_iVoicePitch[targets[i]] = val;
+	PrintToChat(client, "%s Voice pitch for \x03%s\x01 set to \x03%d\x01 (25-255, 100 = normal).", CORE_TAG, targetName, val);
 	return Plugin_Handled;
 }
 
@@ -3131,36 +3138,32 @@ bool CanUseFunModifier(int client)
 	return false;
 }
 
-bool ResolveModifierCommandArgs(int client, int args, bool isAdmin, int &targetOut, char[] valArg, int valMaxLen)
+bool ResolveModifierTargets(int client, int args, bool isAdmin, int targets[MAXPLAYERS], int &targetCount, char[] targetName, int nameMaxLen, char[] valArg, int valMaxLen)
 {
-	targetOut = client;
+	targetCount = 0;
 	valArg[0] = '\0';
 
-	if (args >= 2)
+	if (args >= 2 && isAdmin)
 	{
 		char targetStr[64];
 		GetCmdArg(1, targetStr, sizeof(targetStr));
 		GetCmdArg(2, valArg, valMaxLen);
 
-		if (StrEqual(targetStr, "@me", false))
+		bool tnIsMl;
+		int count = ProcessTargetString(targetStr, client, targets, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, nameMaxLen, tnIsMl);
+		if (count <= 0)
 		{
-			targetOut = client;
+			ReplyToTargetError(client, count);
+			return false;
 		}
-		else if (isAdmin)
-		{
-			int target = FindTarget(client, targetStr, false, false);
-			if (target <= 0)
-				return false;
-			targetOut = target;
-		}
-		else
-		{
-			targetOut = client;
-		}
+		targetCount = count;
 	}
 	else
 	{
 		GetCmdArg(1, valArg, valMaxLen);
+		targets[0] = client;
+		targetCount = 1;
+		GetClientName(client, targetName, nameMaxLen);
 	}
 
 	TrimString(valArg);
@@ -3184,16 +3187,20 @@ public Action Command_ProjSpeed(int client, int args)
 		return Plugin_Handled;
 	}
 
-	int target;
-	char arg[32];
-	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+	int targets[MAXPLAYERS];
+	int targetCount = 0;
+	char targetName[MAX_TARGET_LENGTH], arg[32];
+	if (!ResolveModifierTargets(client, args, isAdmin, targets, targetCount, targetName, sizeof(targetName), arg, sizeof(arg)))
 		return Plugin_Handled;
 
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fProjSpeed[target] = 1.0;
-		ApplyClientWeaponModifiers(target);
-		PrintToChat(client, "%s Projectile speed for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
+		for (int i = 0; i < targetCount; i++)
+		{
+			g_fProjSpeed[targets[i]] = 1.0;
+			ApplyClientWeaponModifiers(targets[i]);
+		}
+		PrintToChat(client, "%s Projectile speed for \x03%s\x01 reset to \x031.00x\x01.", CORE_TAG, targetName);
 		return Plugin_Handled;
 	}
 
@@ -3208,9 +3215,12 @@ public Action Command_ProjSpeed(int client, int args)
 		if (val < 0.1) val = 0.1;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fProjSpeed[target] = val;
-	ApplyClientWeaponModifiers(target);
-	PrintToChat(client, "%s Projectile speed for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
+	for (int i = 0; i < targetCount; i++)
+	{
+		g_fProjSpeed[targets[i]] = val;
+		ApplyClientWeaponModifiers(targets[i]);
+	}
+	PrintToChat(client, "%s Projectile speed for \x03%s\x01 set to \x03%.2fx\x01.", CORE_TAG, targetName, val);
 	return Plugin_Handled;
 }
 
@@ -3226,15 +3236,17 @@ public Action Command_ProjSize(int client, int args)
 		return Plugin_Handled;
 	}
 
-	int target;
-	char arg[32];
-	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+	int targets[MAXPLAYERS];
+	int targetCount = 0;
+	char targetName[MAX_TARGET_LENGTH], arg[32];
+	if (!ResolveModifierTargets(client, args, isAdmin, targets, targetCount, targetName, sizeof(targetName), arg, sizeof(arg)))
 		return Plugin_Handled;
 
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fProjSize[target] = 1.0;
-		PrintToChat(client, "%s Projectile size for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
+		for (int i = 0; i < targetCount; i++)
+			g_fProjSize[targets[i]] = 1.0;
+		PrintToChat(client, "%s Projectile size for \x03%s\x01 reset to \x031.00x\x01.", CORE_TAG, targetName);
 		return Plugin_Handled;
 	}
 
@@ -3249,8 +3261,9 @@ public Action Command_ProjSize(int client, int args)
 		if (val < 0.25) val = 0.25;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fProjSize[target] = val;
-	PrintToChat(client, "%s Projectile size for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
+	for (int i = 0; i < targetCount; i++)
+		g_fProjSize[targets[i]] = val;
+	PrintToChat(client, "%s Projectile size for \x03%s\x01 set to \x03%.2fx\x01.", CORE_TAG, targetName, val);
 	return Plugin_Handled;
 }
 
@@ -3266,16 +3279,20 @@ public Action Command_FireSpeed(int client, int args)
 		return Plugin_Handled;
 	}
 
-	int target;
-	char arg[32];
-	if (!ResolveModifierCommandArgs(client, args, isAdmin, target, arg, sizeof(arg)))
+	int targets[MAXPLAYERS];
+	int targetCount = 0;
+	char targetName[MAX_TARGET_LENGTH], arg[32];
+	if (!ResolveModifierTargets(client, args, isAdmin, targets, targetCount, targetName, sizeof(targetName), arg, sizeof(arg)))
 		return Plugin_Handled;
 
 	if (StrEqual(arg, "reset", false) || StrEqual(arg, "off", false))
 	{
-		g_fFireSpeed[target] = 1.0;
-		ApplyClientWeaponModifiers(target);
-		PrintToChat(client, "%s Fire speed for \x03%N\x01 reset to \x031.00x\x01.", CORE_TAG, target);
+		for (int i = 0; i < targetCount; i++)
+		{
+			g_fFireSpeed[targets[i]] = 1.0;
+			ApplyClientWeaponModifiers(targets[i]);
+		}
+		PrintToChat(client, "%s Fire speed for \x03%s\x01 reset to \x031.00x\x01.", CORE_TAG, targetName);
 		return Plugin_Handled;
 	}
 
@@ -3290,9 +3307,12 @@ public Action Command_FireSpeed(int client, int args)
 		if (val < 0.1) val = 0.1;
 		if (val > 10.0) val = 10.0;
 	}
-	g_fFireSpeed[target] = val;
-	ApplyClientWeaponModifiers(target);
-	PrintToChat(client, "%s Fire speed for \x03%N\x01 set to \x03%.2fx\x01.", CORE_TAG, target, val);
+	for (int i = 0; i < targetCount; i++)
+	{
+		g_fFireSpeed[targets[i]] = val;
+		ApplyClientWeaponModifiers(targets[i]);
+	}
+	PrintToChat(client, "%s Fire speed for \x03%s\x01 set to \x03%.2fx\x01.", CORE_TAG, targetName, val);
 	return Plugin_Handled;
 }
 
