@@ -20,7 +20,7 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
 const MODEL_FAN     = "models/props_island/island_industrial_fan.mdl";
 const MODEL_POLE    = "models/props_gameplay/security_fence_pole01.mdl";
 const MODEL_HOOK    = "models/props_mining/cranehook001.mdl";
-const MODEL_DRONE   = "models/props_island/island_helicopter.mdl";
+const MODEL_DRONE   = "models/props_teaser/saucer.mdl";
 const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
@@ -602,13 +602,13 @@ SpawnEntityFromTable("prop_dynamic", {
         origin     = startPos,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
         solid      = 2,
-        modelscale = 0.45
+        modelscale = 3.5
     });
     if (ent == null || !ent.IsValid())
         return null;
 
     ent.SetSolid(2); // SOLID_BBOX so bullets, rockets, and flames always register hits
-    ent.SetSize(Vector(-96, -96, -48), Vector(96, 96, 64));
+    ent.SetSize(Vector(-72, -72, -36), Vector(72, 72, 48));
     ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
