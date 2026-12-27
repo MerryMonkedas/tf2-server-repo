@@ -24,6 +24,7 @@ const MODEL_DRONE   = "models/props_teaser/saucer.mdl";
 const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
+const MODEL_SKYDOME = "models/props_skybox/skybox_dome.mdl";
 const SPRITE_BEAM   = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT   = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON    = "buttons/lever7.wav";
@@ -41,6 +42,7 @@ PrecacheModel(MODEL_DRONE);
 PrecacheModel(MODEL_PINATA);
 PrecacheModel(MODEL_CONSOLE);
 PrecacheModel(MODEL_BUTTON);
+PrecacheModel(MODEL_SKYDOME);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -278,6 +280,7 @@ foreach (z in ::MS_ZIPLINES)
     nextStrikeTime = 0.0,
     fogEnt         = null,
     lightEnt       = null,
+    skyDomeEnt     = null,
     rainEnts       = {}, // player entindex -> info_particle_system
     consolePos     = northSpawnAnchor,
     lastUseTime    = 0.0
@@ -318,6 +321,30 @@ SpawnEntityFromTable("prop_dynamic", {
     brightness       = 0,
     spotlight_radius = 0
 });
+
+// Spawn Valve's inverted 3D skybox dome inside BigCity's sky_camera room!
+// Covers the 2D blue sky & sun live mid-map while keeping all 3D skybox buildings in front of it.
+local initSkyCam = Entities.FindByClassname(null, "sky_camera");
+if (initSkyCam != null && initSkyCam.IsValid())
+{
+    local dome = SpawnEntityFromTable("prop_dynamic", {
+        targetname     = "ms_env_skydome",
+        model          = MODEL_SKYDOME,
+        origin         = initSkyCam.GetOrigin() - Vector(0, 0, 220),
+        angles         = QAngle(0, 0, 0),
+        solid          = 0,
+        disableshadows = 1,
+        rendermode     = 1,
+        renderamt      = 255,
+        rendercolor    = "14 16 44",
+        modelscale     = 1.8
+    });
+    if (dome != null && dome.IsValid())
+    {
+        EntFireByHandle(dome, "DisableDraw", "", 0.0, null, null);
+        ::MS_EnvState.skyDomeEnt = dome;
+    }
+}
 
 ::MS_Broadcast <- function(msg)
 {
@@ -460,6 +487,20 @@ SpawnEntityFromTable("prop_dynamic", {
             EntFireByHandle(lgt, "TurnOn", "", 0.0, null, null);
         else
             EntFireByHandle(lgt, "TurnOff", "", 0.0, null, null);
+    }
+
+    local dome = ::MS_EnvState.skyDomeEnt;
+    if (dome != null && dome.IsValid())
+    {
+        if (m.fogOn)
+        {
+            EntFireByHandle(dome, "Color", m.color, 0.0, null, null);
+            EntFireByHandle(dome, "EnableDraw", "", 0.0, null, null);
+        }
+        else
+        {
+            EntFireByHandle(dome, "DisableDraw", "", 0.0, null, null);
+        }
     }
 
     MS_ApplyFogToPlayers(m.fogOn);
