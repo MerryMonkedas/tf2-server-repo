@@ -865,7 +865,7 @@ SpawnEntityFromTable("prop_dynamic", {
         return null;
 
     ent.SetSolid(2); // SOLID_BBOX (gift_festive.mdl has no .phy mesh, so SOLID_BBOX makes bullets/rockets hit!)
-    ent.SetSize(Vector(-56, -56, -56), Vector(56, 56, 56));
+    ent.SetSize(Vector(-24, -24, -4), Vector(24, 24, 52));
     ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
