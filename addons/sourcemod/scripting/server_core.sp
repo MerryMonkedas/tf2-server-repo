@@ -807,15 +807,17 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
+		SyncClientTakeDamage(client);
 		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
 			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
 
-		// Re-apply persistent Friendly Mode visual tint on respawn
+		// Re-apply persistent Friendly Mode visual tint & native DAMAGE_NO protection on respawn
 		if (g_bFriendlyMode[client] && !g_bRainbowMode[client])
 		{
 			SetEntityRenderMode(client, RENDER_TRANSCOLOR);
 			SetEntityRenderColor(client, 150, 255, 150, 255);
 		}
+		SyncClientTakeDamage(client);
 
 		if (!IsFakeClient(client) && AreClientCookiesCached(client) && !g_bWelcomed[client] && !g_bWelcomeScheduled[client])
 		{
@@ -842,6 +844,7 @@ public void Event_PostInventoryApplication(Event event, const char[] name, bool 
 	{
 		EnforceGrappleConVar();
 		EnforceX10ConVar();
+		SyncClientTakeDamage(client);
 		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
 			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
 
@@ -1705,6 +1708,7 @@ void ApplyGodToPattern(int admin, const char[] targetArg, const char[] stateArg)
 		{
 			g_bBuddhaMode[target] = false;
 		}
+		SyncClientTakeDamage(target);
 		lastState = next;
 		changed++;
 	}
@@ -1772,6 +1776,7 @@ void ApplyBuddhaToPattern(int admin, const char[] targetArg, const char[] stateA
 		{
 			g_bGodMode[target] = false;
 		}
+		SyncClientTakeDamage(target);
 		lastState = next;
 		changed++;
 	}
@@ -3158,6 +3163,13 @@ bool IsValidHumanOrBot(int client)
 	return (client > 0 && client <= MaxClients && IsClientInGame(client) && !IsClientSourceTV(client) && !IsClientReplay(client));
 }
 
+void SyncClientTakeDamage(int client)
+{
+	if (!IsValidHumanOrBot(client) || !IsPlayerAlive(client))
+		return;
+	SetEntProp(client, Prop_Data, "m_takedamage", (g_bGodMode[client] || g_bFriendlyMode[client]) ? 0 : 2);
+}
+
 void ResetClientFunStates(int client, bool preservePersistent = false)
 {
 	if (!preservePersistent)
@@ -3194,6 +3206,7 @@ void ResetClientFunStates(int client, bool preservePersistent = false)
 	{
 		g_bFriendlyMode[client] = false;
 	}
+	SyncClientTakeDamage(client);
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
@@ -4115,6 +4128,7 @@ public Action Command_Friendly(int client, int args)
 		SetEntityRenderMode(client, RENDER_NORMAL);
 		SetEntityRenderColor(client, 255, 255, 255, 255);
 	}
+	SyncClientTakeDamage(client);
 
 	PrintToChat(client, "%s Friendly Mode \x03%s\x01 (you cannot deal or take damage).", CORE_TAG, g_bFriendlyMode[client] ? "ENABLED" : "DISABLED");
 	return Plugin_Handled;

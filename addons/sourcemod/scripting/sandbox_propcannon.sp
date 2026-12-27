@@ -831,11 +831,12 @@ public Action Hook_CannonPropTouch(int prop, int other)
 		{
 			if (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && IsClientInDim(other, dim))
 			{
+				if (GetEntProp(other, Prop_Data, "m_takedamage") == 0)
+					return Plugin_Continue;
 				g_FiredProps[slot].detonated = true;
 				EmitSoundToDim(dim, SOUND_ZAP, prop, 0.9, GetRandomInt(95, 120));
 				DrawRingInDim(dim, pos, 160.0, 80, 210, 255);
-				if (GetEntProp(other, Prop_Data, "m_takedamage") != 0)
-					SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 55.0, DMG_SHOCK);
+				SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 55.0, DMG_SHOCK);
 				TF2_StunPlayer(other, 2.0, 0.4, TF_STUNFLAGS_SMALLBONK, (owner > 0) ? owner : 0);
 				ClearFiredPropSlot(slot);
 			}
@@ -844,13 +845,14 @@ public Action Hook_CannonPropTouch(int prop, int other)
 		{
 			if (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && IsClientInDim(other, dim))
 			{
+				if (GetEntProp(other, Prop_Data, "m_takedamage") == 0)
+					return Plugin_Continue;
 				float vel[3];
 				GetEntPropVector(prop, Prop_Data, "m_vecAbsVelocity", vel);
 				if (GetVectorLength(vel) > 280.0)
 				{
 					EmitSoundToDim(dim, SOUND_SMASH, prop, 0.9, GetRandomInt(85, 105));
-					if (GetEntProp(other, Prop_Data, "m_takedamage") != 0)
-						SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 75.0, DMG_CRUSH);
+					SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 75.0, DMG_CRUSH);
 					float push[3];
 					NormalizeVector(vel, push);
 					ScaleVector(push, 850.0);
@@ -914,9 +916,12 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		NormalizeVector(push, push);
 		ScaleVector(push, kbForce);
 		push[2] = 420.0;
+		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0)
+			continue;
+
 		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 
-		if ((i == owner || ownerTeam == 0 || GetClientTeam(i) != ownerTeam) && GetEntProp(i, Prop_Data, "m_takedamage") != 0)
+		if (i == owner || ownerTeam == 0 || GetClientTeam(i) != ownerTeam)
 		{
 			float dmg = maxDmg * (1.0 - (dist / (radius * 1.25)));
 			if (dmg < 20.0) dmg = 20.0;
