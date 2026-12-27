@@ -265,10 +265,10 @@ foreach (z in ::MS_ZIPLINES)
 //    - North Spawn Plaza Console (press E) or !mstest env / strike / auto / envreset
 // =========================================================================
 ::MS_ENV_MOODS <- [
-    { name = "Clear Day",     fogOn = false, color = "200 220 245", start = 1800, end = 9500,  density = 0.25, lightColor = "255 245 220", lightBright = 0 },
-    { name = "Golden Sunset", fogOn = true,  color = "255 145 75",  start = 900,  end = 6200,  density = 0.55, lightColor = "255 150 70",  lightBright = 5 },
-    { name = "Thunder Storm", fogOn = true,  color = "45 55 72",    start = 450,  end = 3600,  density = 0.78, lightColor = "140 175 255", lightBright = 3 },
-    { name = "Neon Midnight", fogOn = true,  color = "18 20 52",    start = 350,  end = 3000,  density = 0.85, lightColor = "0 230 255",   lightBright = 6 }
+    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
+    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 600,  end = 4200, density = 0.88, skyStart = 0.0,     skyEnd = 2200.0,  lightColor = "255 140 60",  lightBright = 5, rain = false },
+    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 260,  end = 2600, density = 0.96, skyStart = 0.0,     skyEnd = 900.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
+    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 220,  end = 2200, density = 0.98, skyStart = 0.0,     skyEnd = 700.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
 ];
 
 ::MS_EnvState <- {
@@ -278,6 +278,7 @@ foreach (z in ::MS_ZIPLINES)
     nextStrikeTime = 0.0,
     fogEnt         = null,
     lightEnt       = null,
+    rainEnts       = {}, // player entindex -> info_particle_system
     consolePos     = northSpawnAnchor,
     lastUseTime    = 0.0
 };
@@ -323,16 +324,82 @@ SpawnEntityFromTable("prop_dynamic", {
     ClientPrint(null, 3, "\x0755DDFF[BigCity VScript]\x01 " + msg);
 }
 
+::MS_ClearRain <- function()
+{
+    foreach (pid, ent in ::MS_EnvState.rainEnts)
+    {
+        if (ent != null && ent.IsValid())
+            ent.Destroy();
+    }
+    ::MS_EnvState.rainEnts.clear();
+}
+
+::MS_UpdateRain <- function()
+{
+    local m = ::MS_ENV_MOODS[::MS_EnvState.moodIdx];
+    if (!m.rain)
+    {
+        if (::MS_EnvState.rainEnts.len() > 0)
+            MS_ClearRain();
+        return;
+    }
+
+    for (local p = null; p = Entities.FindByClassname(p, "player"); )
+    {
+        if (!p.IsValid() || !p.IsAlive())
+            continue;
+        local pid = p.entindex();
+        local rainPos = p.GetOrigin() + Vector(0, 0, 260);
+
+        if (!(pid in ::MS_EnvState.rainEnts) || ::MS_EnvState.rainEnts[pid] == null || !::MS_EnvState.rainEnts[pid].IsValid())
+        {
+            local rain = SpawnEntityFromTable("info_particle_system", {
+                targetname   = "ms_rain",
+                effect_name  = "env_rain_001",
+                origin       = rainPos,
+                start_active = 1
+            });
+            if (rain != null && rain.IsValid())
+            {
+                EntFireByHandle(rain, "Start", "", 0.0, null, null);
+                ::MS_EnvState.rainEnts[pid] <- rain;
+            }
+        }
+        else
+        {
+            ::MS_EnvState.rainEnts[pid].SetAbsOrigin(rainPos);
+        }
+    }
+}
+
 ::MS_ApplyFogToPlayers <- function(enableFog)
 {
+    local m = ::MS_ENV_MOODS[::MS_EnvState.moodIdx];
+    local packedColor = (m.r & 255) | ((m.g & 255) << 8) | ((m.b & 255) << 16);
+
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
     {
         if (!p.IsValid())
             continue;
         if (enableFog)
+        {
             EntFireByHandle(p, "SetFogController", "ms_env_fog", 0.0, null, null);
+            // Veil the 2D blue sky & sun in the 3D skybox while keeping the 3D building silhouettes!
+            NetProps.SetPropInt(p, "m_skybox3d.fog.enable", 1);
+            NetProps.SetPropInt(p, "m_skybox3d.fog.colorPrimary", packedColor);
+            NetProps.SetPropInt(p, "m_skybox3d.fog.colorSecondary", packedColor);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.start", m.skyStart);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.end", m.skyEnd);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.maxdensity", 1.0);
+        }
         else
+        {
             EntFireByHandle(p, "SetFogController", "", 0.0, null, null);
+            NetProps.SetPropInt(p, "m_skybox3d.fog.enable", 1);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.start", 10000.0);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.end", 15000.0);
+            NetProps.SetPropFloat(p, "m_skybox3d.fog.maxdensity", 1.0);
+        }
     }
 }
 
@@ -367,6 +434,7 @@ SpawnEntityFromTable("prop_dynamic", {
     }
 
     MS_ApplyFogToPlayers(m.fogOn);
+    MS_UpdateRain();
 
     if (idx == 2)
         ::MS_EnvState.nextStrikeTime = Time() + 3.0;
@@ -412,22 +480,40 @@ SpawnEntityFromTable("prop_dynamic", {
         }
     }
 
-    local skyTop = strikeGround + Vector(RandomFloat(-220.0, 220.0), RandomFloat(-220.0, 220.0), 2600.0);
+    // Trace straight UP to the real skybox ceiling so the top anchor is ALWAYS inside PVS!
+    local upClear = MS_RaycastDist(strikeGround + Vector(0, 0, 64), Vector(0, 0, 1), 3600.0);
+    if (upClear < 600.0) upClear = 1800.0;
+    local skyTop = strikeGround + Vector(RandomFloat(-180.0, 180.0), RandomFloat(-180.0, 180.0), upClear - 64.0);
     local id = UniqueString("ms_bolt_");
 
     local tA = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = skyTop });
     local tB = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = strikeGround });
-    local bolt = SpawnEntityFromTable("env_beam", {
+
+    // Two layered continuous beams (life = 0 so they render IMMEDIATELY, killed after 0.42s)
+    local boltCore = SpawnEntityFromTable("env_beam", {
         targetname     = "ms_lightning",
-        origin         = skyTop,
+        origin         = strikeGround,
         LightningStart = id + "_a",
         LightningEnd   = id + "_b",
         texture        = SPRITE_BEAM,
-        rendercolor    = "190 230 255",
+        rendercolor    = "245 252 255",
         renderamt      = 255,
-        BoltWidth      = 24.0,
-        NoiseAmplitude = 20.0,
-        life           = 0.45,
+        BoltWidth      = 18.0,
+        NoiseAmplitude = 16.0,
+        life           = 0,
+        spawnflags     = 1
+    });
+    local boltGlow = SpawnEntityFromTable("env_beam", {
+        targetname     = "ms_lightning",
+        origin         = strikeGround,
+        LightningStart = id + "_a",
+        LightningEnd   = id + "_b",
+        texture        = SPRITE_BEAM,
+        rendercolor    = "110 195 255",
+        renderamt      = 220,
+        BoltWidth      = 42.0,
+        NoiseAmplitude = 22.0,
+        life           = 0,
         spawnflags     = 1
     });
 
@@ -465,10 +551,11 @@ SpawnEntityFromTable("prop_dynamic", {
         EntFireByHandle(shake, "Kill", "", 1.5, null, null);
     }
 
-    if (bolt != null && bolt.IsValid())   EntFireByHandle(bolt, "Kill", "", 0.55, null, null);
-    if (tA != null && tA.IsValid())       EntFireByHandle(tA, "Kill", "", 0.6, null, null);
-    if (tB != null && tB.IsValid())       EntFireByHandle(tB, "Kill", "", 0.6, null, null);
-    if (flash != null && flash.IsValid()) EntFireByHandle(flash, "Kill", "", 0.35, null, null);
+    if (boltCore != null && boltCore.IsValid()) EntFireByHandle(boltCore, "Kill", "", 0.42, null, null);
+    if (boltGlow != null && boltGlow.IsValid()) EntFireByHandle(boltGlow, "Kill", "", 0.42, null, null);
+    if (tA != null && tA.IsValid())             EntFireByHandle(tA, "Kill", "", 0.5, null, null);
+    if (tB != null && tB.IsValid())             EntFireByHandle(tB, "Kill", "", 0.5, null, null);
+    if (flash != null && flash.IsValid())       EntFireByHandle(flash, "Kill", "", 0.35, null, null);
 
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
     {
@@ -979,6 +1066,7 @@ if (ctrl != null && ctrl.IsValid())
             MS_TriggerLightning(null);
         }
 
+        MS_UpdateRain();
         MS_UpdateDrones(now);
         MS_UpdatePinatas(now);
 
