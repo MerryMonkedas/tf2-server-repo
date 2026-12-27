@@ -10,6 +10,17 @@
 // Loaded automatically by sandbox_mapscripts.smx (reload live with !msreload)
 // =========================================================================
 
+// Cleanly release any active flyby cameras before destroying entities on !msreload
+if ("MS_FlybyState" in getroottable())
+{
+    foreach (pid, st in ::MS_FlybyState)
+    {
+        local p = EntIndexToHScript(pid);
+        if (st != null && st.camEnt != null && st.camEnt.IsValid() && p != null && p.IsValid())
+            EntFireByHandle(st.camEnt, "Disable", "", 0.0, p, p);
+    }
+}
+
 // Clean up any previous controller/entities if reloaded live via !msreload
 for (local old = null; old = Entities.FindByName(old, "ms_*"); )
 {
@@ -1208,9 +1219,11 @@ SpawnEntityFromTable("prop_dynamic", {
     if (p == null || !p.IsValid() || !p.IsAlive())
         return;
 
+    local now = Time();
     if (playerIdx in ::MS_FlybyState)
     {
-        MS_StopFlyby(playerIdx);
+        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.6)
+            MS_StopFlyby(playerIdx);
         return;
     }
 
@@ -1219,14 +1232,15 @@ SpawnEntityFromTable("prop_dynamic", {
         targetname = UniqueString("ms_flyby_"),
         origin     = startPos,
         angles     = QAngle(10, -90, 0),
-        spawnflags = 136 // 8 (Infinite hold) | 128 (Per-player control, never blocks other players)
+        wait       = 9999,
+        spawnflags = 8 // Infinite hold time (unique entity per player)
     });
     if (cam == null || !cam.IsValid())
         return;
 
     EntFireByHandle(cam, "Enable", "", 0.0, p, p);
-    ::MS_FlybyState[playerIdx] <- { camEnt = cam, t = 0.0, startTime = Time() };
-    ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Skyline Flyby started! Press \x07FFCC00SPACE / CTRL / CLICK\x01 to exit.");
+    ::MS_FlybyState[playerIdx] <- { camEnt = cam, t = 0.0, startTime = now };
+    ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Skyline Flyby started! Press \x07FFCC00SPACE / CTRL / CLICK / E\x01 to exit.");
 };
 
 ::MS_StopFlyby <- function(playerIdx)
@@ -1301,8 +1315,9 @@ SpawnEntityFromTable("prop_dynamic", {
 // =========================================================================
 ::MS_ZipState <- {};
 ::MS_UpdraftCD <- {};
+::MS_UseCooldown <- {};
 
-// Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on E (+use) press!
+// Called directly from sandbox_mapscripts.smx OnPlayerRunCmd / voicemenu on E (+use) press!
 ::MS_OnPlayerUse <- function(playerIdx)
 {
     local p = EntIndexToHScript(playerIdx);
@@ -1310,7 +1325,20 @@ SpawnEntityFromTable("prop_dynamic", {
         return;
 
     local now = Time();
+    // Self-debounce in VScript so voicemenu 0 0 + vehicles.sp's injected IN_USE on the next tick can NEVER double-fire!
+    if ((playerIdx in ::MS_UseCooldown) && now < ::MS_UseCooldown[playerIdx])
+        return;
+    ::MS_UseCooldown[playerIdx] <- now + 0.6;
+
     local pPos = p.GetOrigin();
+
+    // 0. If currently in Flyby Camera, E toggles out (after 0.6s grace period)
+    if (playerIdx in ::MS_FlybyState)
+    {
+        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.6)
+            MS_StopFlyby(playerIdx);
+        return;
+    }
 
     // 1. Weather Console
     if ((pPos - ::MS_EnvState.consolePos).Length() <= 130.0 && now >= ::MS_EnvState.lastUseTime + 1.0)
@@ -1324,8 +1352,11 @@ SpawnEntityFromTable("prop_dynamic", {
     // 2. Human Cannons (hop in / hop out)
     if (playerIdx in ::MS_CannonRider)
     {
-        delete ::MS_CannonRider[playerIdx];
-        p.EmitSound(SND_ZIP_END);
+        if (now >= ::MS_CannonRider[playerIdx].enterTime + 0.6)
+        {
+            delete ::MS_CannonRider[playerIdx];
+            p.EmitSound(SND_ZIP_END);
+        }
         return;
     }
     for (local i = 0; i < ::MS_CANNONS.len(); i++)
@@ -1333,8 +1364,10 @@ SpawnEntityFromTable("prop_dynamic", {
         if ((pPos - ::MS_CANNONS[i].pos).Length() <= 120.0)
         {
             ::MS_CannonRider[playerIdx] <- { cannonIdx = i, enterTime = now };
+            p.SetAbsOrigin(::MS_CANNONS[i].pos + Vector(0, 0, 48));
+            p.SetAbsVelocity(Vector(0, 0, 0));
             p.EmitSound(SND_ZIP_ON);
-            ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Mounted \x07FFCC00" + ::MS_CANNONS[i].name + "\x01! Aim with mouse & \x07FFCC00LEFT-CLICK\x01 to FIRE (or SPACE to exit).");
+            ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Mounted \x07FFCC00" + ::MS_CANNONS[i].name + "\x01! Aim with mouse & \x07FFCC00LEFT-CLICK\x01 to FIRE (or SPACE / E to exit).");
             return;
         }
     }
@@ -1350,9 +1383,10 @@ SpawnEntityFromTable("prop_dynamic", {
 // Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Left-Click (IN_ATTACK) press!
 ::MS_OnPlayerAttack <- function(playerIdx)
 {
+    local now = Time();
     if (playerIdx in ::MS_FlybyState)
     {
-        if (Time() > ::MS_FlybyState[playerIdx].startTime + 0.3)
+        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.5)
             MS_StopFlyby(playerIdx);
         return;
     }
@@ -1361,6 +1395,9 @@ SpawnEntityFromTable("prop_dynamic", {
         return;
 
     local st = ::MS_CannonRider[playerIdx];
+    if (now < st.enterTime + 0.35)
+        return;
+
     local c = ::MS_CANNONS[st.cannonIdx];
     delete ::MS_CannonRider[playerIdx];
 
@@ -1409,25 +1446,29 @@ SpawnEntityFromTable("prop_dynamic", {
 // Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Space/Ctrl press!
 ::MS_OnPlayerDismount <- function(playerIdx, isJump)
 {
+    local now = Time();
     if (playerIdx in ::MS_FlybyState)
     {
-        MS_StopFlyby(playerIdx);
+        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.5)
+            MS_StopFlyby(playerIdx);
         return;
     }
 
     if (playerIdx in ::MS_CannonRider)
     {
-        delete ::MS_CannonRider[playerIdx];
-        local p = EntIndexToHScript(playerIdx);
-        if (p != null && p.IsValid())
-            p.EmitSound(SND_ZIP_END);
+        if (now >= ::MS_CannonRider[playerIdx].enterTime + 0.4)
+        {
+            delete ::MS_CannonRider[playerIdx];
+            local p = EntIndexToHScript(playerIdx);
+            if (p != null && p.IsValid())
+                p.EmitSound(SND_ZIP_END);
+        }
         return;
     }
 
     if (!(playerIdx in ::MS_ZipState))
         return;
 
-    local now = Time();
     local st = ::MS_ZipState[playerIdx];
     if (now <= st.mountTime + 0.12)
         return;
@@ -1515,6 +1556,9 @@ if (ctrl != null && ctrl.IsValid())
                 continue;
 
             local pid = p.entindex();
+            if ((pid in ::MS_CannonRider) || (pid in ::MS_FlybyState))
+                continue;
+
             local pPos = p.GetOrigin();
             local btns = NetProps.GetPropInt(p, "m_nButtons") | NetProps.GetPropInt(p, "m_afButtonPressed");
 
@@ -1647,8 +1691,10 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        // Adaptive Think rate: 33 Hz only while riding a zipline/cannon/flyby, 20 Hz idle!
-        if (::MS_ZipState.len() > 0 || ::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+        // Adaptive Think rate: 66.7 Hz while riding a cannon/flyby, 33 Hz on zipline, 20 Hz idle!
+        if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+            return 0.015;
+        if (::MS_ZipState.len() > 0)
             return 0.03;
         return 0.05;
     };
