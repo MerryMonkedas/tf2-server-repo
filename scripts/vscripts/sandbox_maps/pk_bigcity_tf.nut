@@ -1,6 +1,12 @@
 // =========================================================================
-// Living BigCity VScript Prototype (scripts/vscripts/sandbox_maps/pk_bigcity_tf.nut)
-// Features: Rooftop Wind Updrafts + Rooftop Ziplines (100% Stock TF2 Assets)
+// Living BigCity VScript (scripts/vscripts/sandbox_maps/pk_bigcity_tf.nut)
+// Grounded to real pk_bigcity_tf.bsp geometry & rooftop coordinates!
+// Features:
+//   - 8 Connected Rooftop Ziplines (100% Stock TF2 Poles, Hooks & Cables)
+//   - 6 Street-to-Rooftop Industrial Wind Updraft Fans
+//   - Dynamic Environment & Skyscraper Lightning Events (Plaza Console + !mstest)
+//   - 4 Autonomous Raycast Patrol Drones (Zero-Navmesh Steering AI)
+//   - 6 Map-Aware Floating Shootable Pinatas
 // Loaded automatically by sandbox_mapscripts.smx (reload live with !msreload)
 // =========================================================================
 
@@ -35,6 +41,7 @@ PrecacheModel(MODEL_DRONE);
 PrecacheModel(MODEL_PINATA);
 PrecacheModel(MODEL_CONSOLE);
 PrecacheModel(MODEL_BUTTON);
+PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
 PrecacheSound(SND_ZIP_END);
@@ -43,10 +50,9 @@ PrecacheSound(SND_ZAP);
 PrecacheSound(SND_BLIP);
 PrecacheSound(SND_HIT);
 PrecacheSound(SND_LOOT);
-PrecacheModel(SPRITE_BEAM);
 
 // =========================================================================
-// Helper: Snap any X/Y point onto the real map floor using TraceLine
+// Helper: Snap any X/Y point onto the real map floor/rooftop using TraceLine
 // =========================================================================
 function MS_SnapToFloor(origin, maxDrop = 2400.0)
 {
@@ -59,78 +65,130 @@ function MS_SnapToFloor(origin, maxDrop = 2400.0)
     return origin;
 }
 
-// Determine map base anchor from the first teamspawn so this works regardless of BigCity port Z-offset!
-local baseOrigin = Vector(0, 0, 0);
-local sp = Entities.FindByClassname(null, "info_player_teamspawn");
-if (sp != null && sp.IsValid())
-{
-    baseOrigin = MS_SnapToFloor(sp.GetOrigin(), 512.0);
-}
+// Key BigCity landmarks verified from pk_bigcity_tf.bsp
+local northSpawnAnchor = MS_SnapToFloor(Vector(-192.0, 2760.0, -9300.0), 1024.0);
+local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9300.0), 1600.0);
+
+::MS_PlazaCenter <- plazaCenter;
+
+// Tallest BigCity skyscrapers (used as dramatic lightning rod targets during storms)
+::MS_SKYSCRAPERS <- [
+    Vector(-5312.0, -9760.0, -4288.0), // Tallest Red Tower (R20)
+    Vector(-3200.0, -12096.0, -5312.0), // South Red Tower (R12)
+    Vector(4800.0,  -7520.0, -5632.0), // East Red Skyscraper (R17)
+    Vector(-7680.0, -7056.0, -5760.0), // West Downtown Tower (R09)
+    Vector(-5312.0, -4864.0, -6336.0), // Mid-West Tower (R22)
+    Vector(224.0,   -12008.0, -6640.0), // South-Central Tower (R06)
+    Vector(4800.0,  -4672.0, -7552.0), // East Mid-Rise (R10)
+    Vector(-12352.0, -5568.0, -7040.0)  // Far-West Tower (R00)
+];
 
 // =========================================================================
-// 1. Configurable Wind Updrafts & Ziplines
-//    (Stand anywhere in-game and type !mspos to copy exact Vector(x, y, z)!)
+// 1. BSP-Aligned Street-to-Rooftop Wind Updrafts & Rooftop Ziplines
 // =========================================================================
 ::MS_UPDRAFTS <- [
-    // 4 street-to-rooftop wind updraft vents around the main BigCity spawn plaza
     {
-        name   = "North Plaza Updraft",
-        pos    = MS_SnapToFloor(baseOrigin + Vector(320, 0, 64)),
+        name   = "North Spawn Plaza Updraft",
+        pos    = MS_SnapToFloor(Vector(-192.0, 2500.0, -9200.0), 1200.0),
         radius = 96.0,
-        boostZ = 1150.0,
-        height = 520.0
+        boostZ = 1200.0,
+        height = 560.0
     },
     {
-        name   = "South Plaza Updraft",
-        pos    = MS_SnapToFloor(baseOrigin + Vector(-320, 0, 64)),
+        name   = "NE Plaza -> R16 Roof Updraft",
+        pos    = MS_SnapToFloor(Vector(1650.0, 1550.0, -9200.0), 1200.0),
         radius = 96.0,
-        boostZ = 1150.0,
-        height = 520.0
+        boostZ = 1300.0,
+        height = 680.0
     },
     {
-        name   = "East Plaza Updraft",
-        pos    = MS_SnapToFloor(baseOrigin + Vector(0, 380, 64)),
+        name   = "East Blvd -> R02 Roof Updraft",
+        pos    = MS_SnapToFloor(Vector(3420.0, 0.0, -9200.0), 1200.0),
         radius = 96.0,
-        boostZ = 1250.0,
-        height = 580.0
+        boostZ = 1350.0,
+        height = 760.0
     },
     {
-        name   = "West Plaza Updraft",
-        pos    = MS_SnapToFloor(baseOrigin + Vector(0, -380, 64)),
+        name   = "South Spawn -> R08 Roof Updraft",
+        pos    = MS_SnapToFloor(Vector(-560.0, -3720.0, -9200.0), 1200.0),
         radius = 96.0,
-        boostZ = 1250.0,
-        height = 580.0
+        boostZ = 1400.0,
+        height = 820.0
+    },
+    {
+        name   = "Mid-West -> R22 Skyscraper Updraft",
+        pos    = MS_SnapToFloor(Vector(-4280.0, -4860.0, -9200.0), 1200.0),
+        radius = 104.0,
+        boostZ = 1850.0,
+        height = 1200.0
+    },
+    {
+        name   = "East Tower -> R10 Roof Updraft",
+        pos    = MS_SnapToFloor(Vector(3420.0, -4670.0, -9200.0), 1200.0),
+        radius = 104.0,
+        boostZ = 1650.0,
+        height = 1050.0
     }
 ];
 
 ::MS_ZIPLINES <- [
-    // Exact BigCity rooftop ziplines (natural steel cables via move_rope/keyframe_rope)
+    // 1-3: Original user-placed BigCity rooftop ziplines
     {
-        name  = "Rooftop Zipline 1",
+        name  = "North Spawn -> R16 West",
         start = Vector(740.3, 1517.4, -9311.9),
         end   = Vector(2002.1, 1814.4, -8799.9),
         speed = 820.0
     },
     {
-        name  = "Rooftop Zipline 2",
+        name  = "R16 East -> R02 NW",
         start = Vector(2986.6, 1307.3, -8799.9),
         end   = Vector(3881.2, 867.8, -8703.9),
         speed = 820.0
     },
     {
-        name  = "Rooftop Zipline 3",
+        name  = "SE Alley -> R18 NE",
         start = Vector(3870.4, -3561.6, -9487.9),
         end   = Vector(2727.1, -3847.0, -8799.9),
         speed = 860.0
+    },
+    // 4-8: BSP-aligned skyline extensions forming a connected rooftop network
+    {
+        name  = "R18 West -> R08 East",
+        start = MS_SnapToFloor(Vector(1560.0, -4450.0, -8760.0), 300.0),
+        end   = MS_SnapToFloor(Vector(1260.0, -4550.0, -8240.0), 300.0),
+        speed = 800.0
+    },
+    {
+        name  = "R18 SE -> R10 West",
+        start = MS_SnapToFloor(Vector(2650.0, -4600.0, -8760.0), 300.0),
+        end   = MS_SnapToFloor(Vector(3890.0, -4650.0, -7480.0), 300.0),
+        speed = 920.0
+    },
+    {
+        name  = "R10 South -> R17 Skyscraper",
+        start = MS_SnapToFloor(Vector(4800.0, -5210.0, -7480.0), 300.0),
+        end   = MS_SnapToFloor(Vector(4800.0, -6440.0, -5560.0), 300.0),
+        speed = 980.0
+    },
+    {
+        name  = "R22 SW -> R09 Downtown Tower",
+        start = MS_SnapToFloor(Vector(-5850.0, -5340.0, -6260.0), 300.0),
+        end   = MS_SnapToFloor(Vector(-7020.0, -6380.0, -5680.0), 300.0),
+        speed = 940.0
+    },
+    {
+        name  = "R09 SE -> R20 Tallest Tower Summit",
+        start = MS_SnapToFloor(Vector(-7020.0, -7740.0, -5680.0), 300.0),
+        end   = MS_SnapToFloor(Vector(-5920.0, -9240.0, -4200.0), 300.0),
+        speed = 1040.0
     }
 ];
 
 // =========================================================================
-// 2. Spawn Visual Pads & Beams (all targetnames prefixed with "ms_" for Dim #1 isolation)
+// 2. Spawn Visual Fans, Zipline Pylons & Steel Cables (prefixed "ms_" for Dim #1)
 // =========================================================================
 function MS_SpawnUpdraftFan(pos)
 {
-    // Real stock TF2 industrial wind fan laid flat pointing straight up
     local fan = SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_fan",
         model      = MODEL_FAN,
@@ -144,8 +202,7 @@ function MS_SpawnUpdraftFan(pos)
 
 function MS_SpawnZiplinePylon(pos)
 {
-    // Real stock TF2 industrial metal support pole holding up the zipline cable
-    local pole = SpawnEntityFromTable("prop_dynamic", {
+    SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_zip_pole",
         model      = MODEL_POLE,
         origin     = pos,
@@ -153,8 +210,7 @@ function MS_SpawnZiplinePylon(pos)
         modelscale = 1.0
     });
 
-    // Stock TF2 crane hook / pulley mounted at the top of the pole where the cable attaches
-    local hook = SpawnEntityFromTable("prop_dynamic", {
+    SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_zip_hook",
         model      = MODEL_HOOK,
         origin     = pos + Vector(0, 0, 114),
@@ -166,8 +222,8 @@ function MS_SpawnZiplinePylon(pos)
 function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
 {
     local id = UniqueString("ms_pt_");
-    local tA = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
-    local tB = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = endPos });
+    SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
+    SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = endPos });
 
     local beam = SpawnEntityFromTable("env_beam", {
         targetname     = "ms_beam",
@@ -180,25 +236,22 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
         BoltWidth      = width,
         NoiseAmplitude = noise,
         life           = 0,
-        spawnflags     = 1 // Start On
+        spawnflags     = 1
     });
     return beam;
 }
 
 function MS_SpawnCable(startPos, endPos)
 {
-    // Reliable TF2 runtime steel cable: dark charcoal non-glowing env_beam (always renders in TF2!)
     return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.4, 0.0);
 }
 
-// Build Updraft Visuals (TF2 industrial fan + soft wind column)
 foreach (u in ::MS_UPDRAFTS)
 {
     MS_SpawnUpdraftFan(u.pos);
     MS_SpawnBeam(u.pos + Vector(0, 0, 16), u.pos + Vector(0, 0, u.height), "150 225 255", 6.0, 2.5);
 }
 
-// Build Zipline Visuals (TF2 steel security poles + crane hook pulleys + overhead steel cable)
 foreach (z in ::MS_ZIPLINES)
 {
     MS_SpawnZiplinePylon(z.start);
@@ -207,11 +260,9 @@ foreach (z in ::MS_ZIPLINES)
 }
 
 // =========================================================================
-// 3. Dynamic Environment & World Events (R&D Prototype)
-//    - Plaza Spytech Console (press E) or !mstest env / !mstest strike / !mstest auto
+// 3. Dynamic Environment & Skyscraper World Events
+//    - North Spawn Plaza Console (press E) or !mstest env / strike / auto / envreset
 // =========================================================================
-::MS_BaseOrigin <- baseOrigin;
-
 ::MS_ENV_MOODS <- [
     { name = "Clear Day",     fogOn = false, color = "200 220 245", start = 1800, end = 9500,  density = 0.25, lightColor = "255 245 220", lightBright = 0 },
     { name = "Golden Sunset", fogOn = true,  color = "255 145 75",  start = 900,  end = 6200,  density = 0.55, lightColor = "255 150 70",  lightBright = 5 },
@@ -226,44 +277,43 @@ foreach (z in ::MS_ZIPLINES)
     nextStrikeTime = 0.0,
     fogEnt         = null,
     lightEnt       = null,
-    consolePos     = MS_SnapToFloor(baseOrigin + Vector(180, 180, 64)),
+    consolePos     = northSpawnAnchor,
     lastUseTime    = 0.0
 };
 
-// Spawn Plaza Environment Console (100% stock TF2 spytech console + emergency button)
 SpawnEntityFromTable("prop_dynamic", {
     targetname = "ms_env_console",
     model      = MODEL_CONSOLE,
     origin     = ::MS_EnvState.consolePos,
-    angles     = QAngle(0, 225, 0),
+    angles     = QAngle(0, 90, 0),
     solid      = 6
 });
 SpawnEntityFromTable("prop_dynamic", {
     targetname = "ms_env_button",
     model      = MODEL_BUTTON,
     origin     = ::MS_EnvState.consolePos + Vector(0, 0, 44),
-    angles     = QAngle(0, 225, 0),
+    angles     = QAngle(0, 90, 0),
     solid      = 0,
     modelscale = 0.85
 });
 
 ::MS_EnvState.fogEnt = SpawnEntityFromTable("env_fog_controller", {
-    targetname  = "ms_env_fog",
-    origin      = baseOrigin + Vector(0, 0, 64),
-    fogenable   = 0,
-    fogcolor    = "200 220 245",
-    fogstart    = 1800,
-    fogend      = 9500,
+    targetname    = "ms_env_fog",
+    origin        = plazaCenter + Vector(0, 0, 128),
+    fogenable     = 0,
+    fogcolor      = "200 220 245",
+    fogstart      = 1800,
+    fogend        = 9500,
     fogmaxdensity = 0.25,
-    farz        = -1
+    farz          = -1
 });
 
 ::MS_EnvState.lightEnt = SpawnEntityFromTable("light_dynamic", {
-    targetname   = "ms_env_light",
-    origin       = ::MS_EnvState.consolePos + Vector(0, 0, 160),
-    _light       = "0 230 255 200",
-    distance     = 900,
-    brightness   = 0,
+    targetname       = "ms_env_light",
+    origin           = ::MS_EnvState.consolePos + Vector(0, 0, 160),
+    _light           = "0 230 255 200",
+    distance         = 900,
+    brightness       = 0,
     spotlight_radius = 0
 });
 
@@ -347,12 +397,21 @@ function MS_TriggerLightning(customPos = null)
     local strikeGround = customPos;
     if (strikeGround == null)
     {
-        local rx = RandomFloat(-1800.0, 1800.0);
-        local ry = RandomFloat(-1800.0, 1800.0);
-        strikeGround = MS_SnapToFloor(::MS_BaseOrigin + Vector(rx, ry, 1800.0), 3200.0);
+        // 65% chance to strike one of BigCity's actual skyscrapers, 35% open plaza!
+        if (RandomInt(0, 99) < 65)
+        {
+            local tower = ::MS_SKYSCRAPERS[RandomInt(0, ::MS_SKYSCRAPERS.len() - 1)];
+            strikeGround = MS_SnapToFloor(tower + Vector(RandomFloat(-250.0, 250.0), RandomFloat(-250.0, 250.0), 120.0), 600.0);
+        }
+        else
+        {
+            local rx = RandomFloat(-2200.0, 2200.0);
+            local ry = RandomFloat(-2400.0, 2400.0);
+            strikeGround = MS_SnapToFloor(::MS_PlazaCenter + Vector(rx, ry, 1800.0), 3400.0);
+        }
     }
 
-    local skyTop = strikeGround + Vector(RandomFloat(-180.0, 180.0), RandomFloat(-180.0, 180.0), 2200.0);
+    local skyTop = strikeGround + Vector(RandomFloat(-220.0, 220.0), RandomFloat(-220.0, 220.0), 2600.0);
     local id = UniqueString("ms_bolt_");
 
     local tA = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = skyTop });
@@ -365,24 +424,24 @@ function MS_TriggerLightning(customPos = null)
         texture        = SPRITE_BEAM,
         rendercolor    = "190 230 255",
         renderamt      = 255,
-        BoltWidth      = 22.0,
-        NoiseAmplitude = 18.0,
+        BoltWidth      = 24.0,
+        NoiseAmplitude = 20.0,
         life           = 0.45,
         spawnflags     = 1
     });
 
     local flash = SpawnEntityFromTable("light_dynamic", {
         targetname = "ms_lightning_flash",
-        origin     = strikeGround + Vector(0, 0, 180),
+        origin     = strikeGround + Vector(0, 0, 220),
         _light     = "200 230 255 255",
-        distance   = 1800,
+        distance   = 2200,
         brightness = 9
     });
 
     local spark = SpawnEntityFromTable("env_spark", {
-        targetname = "ms_lightning_spark",
-        origin     = strikeGround + Vector(0, 0, 16),
-        Magnitude  = 6,
+        targetname  = "ms_lightning_spark",
+        origin      = strikeGround + Vector(0, 0, 16),
+        Magnitude   = 6,
         TrailLength = 3
     });
     if (spark != null && spark.IsValid())
@@ -395,7 +454,7 @@ function MS_TriggerLightning(customPos = null)
         targetname = "ms_lightning_shake",
         origin     = strikeGround,
         amplitude  = 7.0,
-        radius     = 2600.0,
+        radius     = 3400.0,
         duration   = 1.2,
         frequency  = 40.0
     });
@@ -405,12 +464,11 @@ function MS_TriggerLightning(customPos = null)
         EntFireByHandle(shake, "Kill", "", 1.5, null, null);
     }
 
-    if (bolt != null && bolt.IsValid()) EntFireByHandle(bolt, "Kill", "", 0.55, null, null);
-    if (tA != null && tA.IsValid())     EntFireByHandle(tA, "Kill", "", 0.6, null, null);
-    if (tB != null && tB.IsValid())     EntFireByHandle(tB, "Kill", "", 0.6, null, null);
+    if (bolt != null && bolt.IsValid())   EntFireByHandle(bolt, "Kill", "", 0.55, null, null);
+    if (tA != null && tA.IsValid())       EntFireByHandle(tA, "Kill", "", 0.6, null, null);
+    if (tB != null && tB.IsValid())       EntFireByHandle(tB, "Kill", "", 0.6, null, null);
     if (flash != null && flash.IsValid()) EntFireByHandle(flash, "Kill", "", 0.35, null, null);
 
-    // Subtle sky flash + thunder audio for all players
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
     {
         if (!p.IsValid())
@@ -421,10 +479,17 @@ function MS_TriggerLightning(customPos = null)
 }
 
 // =========================================================================
-// 4. Autonomous Raycast Patrol Drones (Zero-Navmesh Steering AI Prototype)
+// 4. Autonomous Raycast Patrol Drones (4 Drones Over BigCity Open Corridors)
 // =========================================================================
 ::MS_DronesEnabled <- true;
-::MS_Drones <- []; // array of { ent, beam, tTop, tBot, pos, yaw, speed, lastHp, respawnAt, alertUntil }
+::MS_Drones <- [];
+
+::MS_DRONE_SPAWNS <- [
+    Vector(950.0,  1100.0, -8850.0),  // North-East Plaza corridor
+    Vector(1400.0, -1400.0, -8750.0), // Central Plaza heart
+    Vector(700.0,  -3100.0, -8600.0), // South Plaza near R08/R18
+    Vector(-2400.0, -2400.0, -8500.0) // West Avenue toward R22
+];
 
 function MS_ClearDrones()
 {
@@ -440,9 +505,8 @@ function MS_ClearDrones()
 
 function MS_SpawnSingleDrone(slotIdx)
 {
-    local angle = (slotIdx * 2.094) + RandomFloat(-0.4, 0.4);
-    local dist  = RandomFloat(420.0, 950.0);
-    local startPos = ::MS_BaseOrigin + Vector(cos(angle) * dist, sin(angle) * dist, 360.0 + (slotIdx * 65.0));
+    local startPos = ::MS_DRONE_SPAWNS[slotIdx % ::MS_DRONE_SPAWNS.len()];
+    startPos = startPos + Vector(RandomFloat(-160.0, 160.0), RandomFloat(-160.0, 160.0), 0.0);
 
     local ent = SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_drone",
@@ -461,7 +525,7 @@ function MS_SpawnSingleDrone(slotIdx)
 
     local id = UniqueString("ms_drb_");
     local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
-    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 300) });
+    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 350) });
     local beam = SpawnEntityFromTable("env_beam", {
         targetname     = "ms_drone_beam",
         origin         = startPos,
@@ -483,7 +547,7 @@ function MS_SpawnSingleDrone(slotIdx)
         tBot       = tBot,
         pos        = startPos,
         yaw        = RandomFloat(0.0, 360.0),
-        speed      = RandomFloat(185.0, 240.0),
+        speed      = RandomFloat(200.0, 260.0),
         lastHp     = 180,
         respawnAt  = 0.0,
         alertUntil = 0.0,
@@ -496,7 +560,7 @@ function MS_InitDrones()
     MS_ClearDrones();
     if (!::MS_DronesEnabled)
         return;
-    for (local i = 0; i < 3; i++)
+    for (local i = 0; i < ::MS_DRONE_SPAWNS.len(); i++)
     {
         local d = MS_SpawnSingleDrone(i);
         if (d != null)
@@ -511,7 +575,7 @@ function MS_ToggleDrones()
         MS_InitDrones();
     else
         MS_ClearDrones();
-    MS_Broadcast("Autonomous Raycast Patrol Drones: \x07FFCC00" + (::MS_DronesEnabled ? "ON (3 active)" : "OFF") + "\x01.");
+    MS_Broadcast("Autonomous Raycast Patrol Drones: \x07FFCC00" + (::MS_DronesEnabled ? "ON (4 active)" : "OFF") + "\x01.");
 }
 
 function MS_RaycastDist(fromPos, dirVec, maxDist)
@@ -553,7 +617,6 @@ function MS_UpdateDrones(now)
     {
         local d = ::MS_Drones[i];
 
-        // Waiting for respawn after being shot down
         if (d.respawnAt > 0.0)
         {
             if (now >= d.respawnAt)
@@ -565,7 +628,6 @@ function MS_UpdateDrones(now)
             continue;
         }
 
-        // Check if destroyed or HP depleted
         if (d.ent == null || !d.ent.IsValid() || d.ent.GetHealth() <= 0)
         {
             local boomPos = d.pos;
@@ -575,9 +637,9 @@ function MS_UpdateDrones(now)
             if (d.tBot != null && d.tBot.IsValid()) d.tBot.Destroy();
 
             local spark = SpawnEntityFromTable("env_spark", {
-                targetname = "ms_drone_boom",
-                origin     = boomPos,
-                Magnitude  = 8,
+                targetname  = "ms_drone_boom",
+                origin      = boomPos,
+                Magnitude   = 8,
                 TrailLength = 3
             });
             if (spark != null && spark.IsValid())
@@ -586,22 +648,21 @@ function MS_UpdateDrones(now)
                 EntFireByHandle(spark, "Kill", "", 1.0, null, null);
             }
 
-            MS_RewardNearbyPlayers(boomPos, 1800.0, 6.0, "A \x0755DDFFPatrol Drone\x01 was shot down! Nearby players gained 6s Crits + Speed!");
+            MS_RewardNearbyPlayers(boomPos, 2000.0, 6.0, "A \x0755DDFFPatrol Drone\x01 was shot down! Nearby players gained 6s Crits + Speed!");
             d.ent = null; d.beam = null; d.tTop = null; d.tBot = null;
             d.respawnAt = now + 18.0;
             continue;
         }
 
-        // Hit reaction feedback when shot
         local curHp = d.ent.GetHealth();
         if (curHp < d.lastHp)
         {
             d.lastHp = curHp;
             d.ent.EmitSound(SND_ZAP);
-            d.yaw += RandomFloat(-35.0, 35.0); // evasive juke!
+            d.yaw += RandomFloat(-35.0, 35.0);
         }
 
-        // 5-feeler raycast obstacle avoidance (no navmesh needed!)
+        // 5-feeler raycast obstacle avoidance around BigCity skyscrapers
         local rad = d.yaw * 0.01745329;
         local radL = (d.yaw + 35.0) * 0.01745329;
         local radR = (d.yaw - 35.0) * 0.01745329;
@@ -609,22 +670,21 @@ function MS_UpdateDrones(now)
         local left  = Vector(cos(radL), sin(radL), 0.0);
         local right = Vector(cos(radR), sin(radR), 0.0);
 
-        local dFwd   = MS_RaycastDist(d.pos, fwd, 320.0);
-        local dLeft  = MS_RaycastDist(d.pos, left, 320.0);
-        local dRight = MS_RaycastDist(d.pos, right, 320.0);
-        local dDown  = MS_RaycastDist(d.pos, Vector(0, 0, -1), 900.0);
-        local dUp    = MS_RaycastDist(d.pos, Vector(0, 0, 1), 300.0);
+        local dFwd   = MS_RaycastDist(d.pos, fwd, 360.0);
+        local dLeft  = MS_RaycastDist(d.pos, left, 360.0);
+        local dRight = MS_RaycastDist(d.pos, right, 360.0);
+        local dDown  = MS_RaycastDist(d.pos, Vector(0, 0, -1), 1100.0);
+        local dUp    = MS_RaycastDist(d.pos, Vector(0, 0, 1), 320.0);
 
-        if (dFwd < 250.0)
+        if (dFwd < 280.0)
         {
             d.yaw += (dLeft >= dRight) ? 14.0 : -14.0;
         }
         else
         {
-            // Gentle wandering curve + soft tether back toward BigCity plaza
-            local toHome = ::MS_BaseOrigin - d.pos;
+            local toHome = ::MS_PlazaCenter - d.pos;
             toHome.z = 0.0;
-            if (toHome.Length() > 2100.0)
+            if (toHome.Length() > 3400.0)
             {
                 local desiredYaw = atan2(toHome.y, toHome.x) * 57.29578;
                 local diff = desiredYaw - d.yaw;
@@ -638,12 +698,12 @@ function MS_UpdateDrones(now)
             }
         }
 
-        // Maintain hover height 280..520 HU above ground
+        // Maintain hover height 320..620 HU above ground/rooftops
         local vz = sin(now * 2.0 + d.phase) * 28.0;
-        if (dDown < 260.0 && dUp > 100.0)
-            vz = 140.0;
-        else if (dDown > 560.0)
-            vz = -110.0;
+        if (dDown < 300.0 && dUp > 100.0)
+            vz = 150.0;
+        else if (dDown > 660.0)
+            vz = -120.0;
 
         rad = d.yaw * 0.01745329;
         fwd = Vector(cos(rad), sin(rad), 0.0);
@@ -652,12 +712,10 @@ function MS_UpdateDrones(now)
         d.ent.SetAbsOrigin(d.pos);
         d.ent.SetAbsAngles(QAngle(0, d.yaw, sin(now * 3.0 + d.phase) * 6.0));
 
-        // Update scanning spotlight beam below drone
         local groundPt = d.pos - Vector(0, 0, dDown);
         if (d.tTop != null && d.tTop.IsValid()) d.tTop.SetAbsOrigin(d.pos - Vector(0, 0, 16));
         if (d.tBot != null && d.tBot.IsValid()) d.tBot.SetAbsOrigin(groundPt);
 
-        // Scan check: turn beam RED + chirp if a player walks under the scanner!
         local spotted = false;
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
@@ -666,7 +724,7 @@ function MS_UpdateDrones(now)
             local pp = p.GetOrigin();
             local dx = pp.x - groundPt.x;
             local dy = pp.y - groundPt.y;
-            if ((dx * dx + dy * dy) <= (110.0 * 110.0) && pp.z <= d.pos.z)
+            if ((dx * dx + dy * dy) <= (120.0 * 120.0) && pp.z <= d.pos.z)
             {
                 spotted = true;
                 break;
@@ -690,10 +748,19 @@ function MS_UpdateDrones(now)
 }
 
 // =========================================================================
-// 5. Floating Shootable Pinatas (Bonus Loot & Particle Burst Prototype)
+// 5. Map-Aware Floating Shootable Pinatas (6 Real Plaza & Rooftop Spots)
 // =========================================================================
 ::MS_PinatasEnabled <- true;
-::MS_Pinatas <- []; // array of { ent, beam, tTop, tBot, anchor, lastHp, respawnAt, phase }
+::MS_Pinatas <- [];
+
+::MS_PINATA_SPOTS <- [
+    Vector(700.0,   1400.0,  -9200.0), // North Plaza open sky
+    Vector(2496.0,  2240.0,  -8750.0), // R16 Rooftop
+    Vector(4800.0,  0.0,     -8620.0), // R02 Rooftop
+    Vector(1100.0,  -1900.0, -9200.0), // Central Plaza open sky
+    Vector(544.0,   -4768.0, -8240.0), // R08 Rooftop
+    Vector(4800.0,  -4672.0, -7480.0)  // R10 Rooftop
+];
 
 function MS_ClearPinatas()
 {
@@ -709,10 +776,9 @@ function MS_ClearPinatas()
 
 function MS_SpawnSinglePinata(slotIdx)
 {
-    local angle = (slotIdx * 1.5708) + RandomFloat(-0.35, 0.35);
-    local dist  = RandomFloat(340.0, 1250.0);
-    local floorPt = MS_SnapToFloor(::MS_BaseOrigin + Vector(cos(angle) * dist, sin(angle) * dist, 600.0), 1600.0);
-    local anchor  = floorPt + Vector(0, 0, RandomFloat(160.0, 260.0));
+    local basePt  = ::MS_PINATA_SPOTS[slotIdx % ::MS_PINATA_SPOTS.len()];
+    local floorPt = MS_SnapToFloor(basePt + Vector(RandomFloat(-140.0, 140.0), RandomFloat(-140.0, 140.0), 120.0), 1400.0);
+    local anchor  = floorPt + Vector(0, 0, RandomFloat(170.0, 250.0));
 
     local ent = SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_pinata",
@@ -763,7 +829,7 @@ function MS_InitPinatas()
     MS_ClearPinatas();
     if (!::MS_PinatasEnabled)
         return;
-    for (local i = 0; i < 4; i++)
+    for (local i = 0; i < ::MS_PINATA_SPOTS.len(); i++)
     {
         local pi = MS_SpawnSinglePinata(i);
         if (pi != null)
@@ -778,7 +844,7 @@ function MS_TogglePinatas()
         MS_InitPinatas();
     else
         MS_ClearPinatas();
-    MS_Broadcast("Floating Pinatas: \x07FFCC00" + (::MS_PinatasEnabled ? "ON (4 active)" : "OFF") + "\x01.");
+    MS_Broadcast("Floating Pinatas: \x07FFCC00" + (::MS_PinatasEnabled ? "ON (6 active)" : "OFF") + "\x01.");
 }
 
 function MS_UpdatePinatas(now)
@@ -809,7 +875,6 @@ function MS_UpdatePinatas(now)
             if (pi.tTop != null && pi.tTop.IsValid()) pi.tTop.Destroy();
             if (pi.tBot != null && pi.tBot.IsValid()) pi.tBot.Destroy();
 
-            // Spark shower + 3 tumbling mini-gifts (auto-cleaned in 8s)
             local spark = SpawnEntityFromTable("env_spark", {
                 targetname  = "ms_pinata_boom",
                 origin      = burstPos,
@@ -837,13 +902,12 @@ function MS_UpdatePinatas(now)
                 }
             }
 
-            MS_RewardNearbyPlayers(burstPos, 1600.0, 8.0, "A \x07FFCC00Floating Pinata\x01 burst open! Nearby players gained 8s Crits + Speed!");
+            MS_RewardNearbyPlayers(burstPos, 1800.0, 8.0, "A \x07FFCC00Floating Pinata\x01 burst open! Nearby players gained 8s Crits + Speed!");
             pi.ent = null; pi.beam = null; pi.tTop = null; pi.tBot = null;
             pi.respawnAt = now + 15.0;
             continue;
         }
 
-        // Hit bounce feedback
         local curHp = pi.ent.GetHealth();
         if (curHp < pi.lastHp)
         {
@@ -851,7 +915,6 @@ function MS_UpdatePinatas(now)
             pi.ent.EmitSound(SND_HIT);
         }
 
-        // Bob & spin smoothly
         local bobZ = sin(now * 2.6 + pi.phase) * 20.0;
         local curPos = pi.anchor + Vector(0, 0, bobZ);
         pi.ent.SetAbsOrigin(curPos);
@@ -867,12 +930,12 @@ MS_InitPinatas();
 // =========================================================================
 // 6. C++-Speed VScript Controller Think (Updrafts, Ziplines, Env, Drones, Pinatas)
 // =========================================================================
-::MS_ZipState <- {}; // player entindex -> { zipIdx, progress, dir, cooldown }
-::MS_UpdraftCD <- {}; // player entindex -> nextTime
+::MS_ZipState <- {};
+::MS_UpdraftCD <- {};
 
 local ctrl = SpawnEntityFromTable("info_target", {
     targetname = "ms_bigcity_ctrl",
-    origin     = baseOrigin
+    origin     = plazaCenter
 });
 
 if (ctrl != null && ctrl.IsValid())
@@ -884,7 +947,6 @@ if (ctrl != null && ctrl.IsValid())
     {
         local now = Time();
 
-        // Update Dynamic Environment auto-cycle & storm lightning
         if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
         {
             ::MS_EnvState.nextCycleTime = now + 45.0;
@@ -896,7 +958,6 @@ if (ctrl != null && ctrl.IsValid())
             MS_TriggerLightning(null);
         }
 
-        // Update Autonomous Raycast Drones & Floating Pinatas
         MS_UpdateDrones(now);
         MS_UpdatePinatas(now);
 
@@ -909,7 +970,7 @@ if (ctrl != null && ctrl.IsValid())
             local pPos = p.GetOrigin();
             local btns = NetProps.GetPropInt(p, "m_nButtons");
 
-            // --- Interactive Plaza Environment Console (press E near console) ---
+            // Interactive Plaza Environment Console (press E near console)
             if ((btns & Constants.FButtons.IN_USE) && now >= ::MS_EnvState.lastUseTime + 1.2)
             {
                 if ((pPos - ::MS_EnvState.consolePos).Length() <= 115.0)
@@ -920,13 +981,12 @@ if (ctrl != null && ctrl.IsValid())
                 }
             }
 
-            // --- A. Active Zipline Rider ---
+            // Active Zipline Rider
             if (pid in ::MS_ZipState)
             {
                 local st = ::MS_ZipState[pid];
                 local z = ::MS_ZIPLINES[st.zipIdx];
 
-                // Jump (SPACE) dismounts mid-zip with full forward momentum!
                 if ((btns & Constants.FButtons.IN_JUMP) && now > st.mountTime + 0.35)
                 {
                     local v = (z.end - z.start);
@@ -954,7 +1014,6 @@ if (ctrl != null && ctrl.IsValid())
                     if (exitDir.Length() > 1.0)
                         exitDir.Norm();
 
-                    // Carry forward momentum past the anchor pad so standing still never bounces you right back
                     p.SetAbsOrigin(endPt + exitDir * 36.0 + Vector(0, 0, 20));
                     p.SetAbsVelocity(exitDir * 380.0 + Vector(0, 0, 220.0));
                     p.EmitSound(SND_ZIP_END);
@@ -964,13 +1023,12 @@ if (ctrl != null && ctrl.IsValid())
                 }
 
                 local curPt = z.start + ((z.end - z.start) * st.progress);
-                // Hang naturally right below the overhead +108 HU steel cable
                 p.SetAbsOrigin(curPt + Vector(0, 0, 26));
                 p.SetAbsVelocity(Vector(0, 0, 0));
                 continue;
             }
 
-            // --- B. Check Zipline Entry (walk into either gold pad or press E near it) ---
+            // Zipline Entry
             local cdUntil = (pid in ::MS_UpdraftCD) ? ::MS_UpdraftCD[pid] : 0.0;
             if (now >= cdUntil)
             {
@@ -1000,7 +1058,7 @@ if (ctrl != null && ctrl.IsValid())
                     continue;
             }
 
-            // --- C. Check Rooftop Wind Updrafts ---
+            // Rooftop Wind Updrafts
             if (now >= cdUntil)
             {
                 foreach (u in ::MS_UPDRAFTS)
@@ -1025,7 +1083,7 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        return 0.03; // ~33 Hz smooth VScript think
+        return 0.03;
     };
 
     AddThinkToEnt(ctrl, "BigCityThink");

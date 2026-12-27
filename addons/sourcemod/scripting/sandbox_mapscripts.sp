@@ -263,8 +263,8 @@ void DisplayMapScriptTestMenu(int client)
 	menu.AddItem("strike",   "Trigger Lightning Strike (at your pos)");
 	menu.AddItem("auto",     "Toggle Environment Auto-Cycle (45s)");
 	menu.AddItem("envreset", "Reset Environment to Clear Day");
-	menu.AddItem("drones",   "Toggle Autonomous Patrol Drones (3)");
-	menu.AddItem("pinatas",  "Toggle Floating Shootable Pinatas (4)");
+	menu.AddItem("drones",   "Toggle Autonomous Patrol Drones (4)");
+	menu.AddItem("pinatas",  "Toggle Floating Shootable Pinatas (6)");
 	menu.AddItem("reload",   "Reload Map VScript (!msreload)");
 	menu.Display(client, MENU_TIME_FOREVER);
 }
