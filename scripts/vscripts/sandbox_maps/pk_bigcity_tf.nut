@@ -1163,9 +1163,15 @@ foreach (c in ::MS_CANNONS)
         model      = MODEL_CANNON,
         origin     = c.pos + Vector(0, 0, 12),
         angles     = QAngle(-25, 0, 0),
-        solid      = 0,
+        solid      = 2,
         modelscale = 1.9
     });
+    if (c.ent != null && c.ent.IsValid())
+    {
+        c.ent.SetSolid(2); // SOLID_BBOX so traces / +use / selection hit cleanly
+        c.ent.SetSize(Vector(-36, -36, -8), Vector(36, 36, 56));
+        c.ent.SetCollisionGroup(1); // Debris: selectable/traceable without snagging players on launch
+    }
 }
 
 // Cinematic Skyline Flyby Camera Tripod (Central Plaza) + 8-point BigCity spline loop
@@ -1177,14 +1183,20 @@ SpawnEntityFromTable("prop_dynamic", {
     solid      = 0,
     modelscale = 0.75
 });
-SpawnEntityFromTable("prop_dynamic", {
+local camHead = SpawnEntityFromTable("prop_dynamic", {
     targetname = "ms_cam_head",
     model      = MODEL_CAMERA,
     origin     = ::MS_CameraTripodPos + Vector(0, 0, 56),
     angles     = QAngle(-10, 45, 0),
-    solid      = 0,
+    solid      = 2,
     modelscale = 2.2
 });
+if (camHead != null && camHead.IsValid())
+{
+    camHead.SetSolid(2); // SOLID_BBOX so traces / +use / selection hit cleanly
+    camHead.SetSize(Vector(-24, -24, -48), Vector(24, 24, 24));
+    camHead.SetCollisionGroup(1);
+}
 
 ::MS_FLYBY_POINTS <- [
     Vector(1100.0,   1400.0, -9800.0),  // North Plaza overview
