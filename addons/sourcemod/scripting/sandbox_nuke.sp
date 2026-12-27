@@ -54,7 +54,6 @@ enum struct NukeEntry
 
 // ConVars
 ConVar g_cvEnabled;
-ConVar g_cvPublicAllowed;
 ConVar g_cvCooldown;
 ConVar g_cvNukeModel;
 ConVar g_cvNukeScale;
@@ -104,13 +103,12 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnPluginStart()
 {
 	g_cvEnabled       = CreateConVar("sm_nuke_enabled", "1", "Enable Sandbox Physical Nuke (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvPublicAllowed = CreateConVar("sm_nuke_public", "0", "Allow regular players to spawn nukes in Sandbox/Low-Pop (0=VIP/Admin only, 1=everyone)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvCooldown      = CreateConVar("sm_nuke_cooldown", "90.0", "Cooldown in seconds between nuke spawns for non-admins", FCVAR_NONE, true, 5.0, true, 600.0);
 	g_cvNukeModel     = CreateConVar("sm_nuke_model", DEFAULT_NUKE_MODEL, "Visual model path for the physical nuke prop");
 	g_cvNukeScale     = CreateConVar("sm_nuke_scale", "2.8", "Visual scale multiplier for the physical nuke prop", FCVAR_NONE, true, 0.5, true, 8.0);
 	g_cvNukeHP        = CreateConVar("sm_nuke_hp", "220.0", "Damage required to prematurely detonate an unarmed nuke", FCVAR_NONE, true, 50.0, true, 5000.0);
 
-	RegConsoleCmd("sm_nuke", Command_SpawnNuke, "Spawn a heavy physical nuclear bomb (Sandbox / Low-Pop)");
+	RegAdminCmd("sm_nuke", Command_SpawnNuke, ADMFLAG_GENERIC, "Spawn a heavy physical nuclear bomb (Admin only)");
 	RegConsoleCmd("sm_armnuke", Command_ArmNuke, "Arm a nearby physical nuclear bomb");
 	RegAdminCmd("sm_clearnukes", Command_ClearNukes, ADMFLAG_SLAY, "Remove all active physical nukes");
 
@@ -340,10 +338,9 @@ public Action Command_SpawnNuke(int client, int args)
 	}
 
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
-	bool isVip = CheckCommandAccess(client, "sm_nuke_vip", ADMFLAG_RESERVATION, true);
-	if (!isAdmin && !isVip && !g_cvPublicAllowed.BoolValue)
+	if (!isAdmin)
 	{
-		PrintToChat(client, "%s Physical Nukes are currently restricted to VIP & Admins.", NUKE_TAG);
+		PrintToChat(client, "%s Physical Nukes are restricted to Admins.", NUKE_TAG);
 		return Plugin_Handled;
 	}
 

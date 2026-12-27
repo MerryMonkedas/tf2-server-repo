@@ -2959,11 +2959,8 @@ void DisplayEquipMenu(int client, int firstItem = 0)
 	if (CommandExists("sm_propcannon"))
 		hMenu.AddItem("propcannon", "Prop Cannon");
 
-	if (CommandExists("sm_nuke") || CommandExists("sm_blackhole") || CommandExists("sm_jumppad"))
+	if (CommandExists("sm_blackhole") || CommandExists("sm_jumppad"))
 		hMenu.AddItem("specials_hdr", "--SANDBOX SPECIALS--", ITEMDRAW_DISABLED);
-
-	if (CommandExists("sm_nuke"))
-		hMenu.AddItem("nuke", "Spawn Physical Nuke (!nuke)");
 
 	if (CommandExists("sm_blackhole"))
 		hMenu.AddItem("blackhole", "Fire Black Hole (!blackhole)");
@@ -3619,10 +3616,6 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 		else if (StrEqual(item, "propcannon"))
 		{
 			FakeClientCommand(param1, "sm_propcannon");
-		}
-		else if (StrEqual(item, "nuke"))
-		{
-			FakeClientCommand(param1, "sm_nuke");
 		}
 		else if (StrEqual(item, "blackhole"))
 		{
