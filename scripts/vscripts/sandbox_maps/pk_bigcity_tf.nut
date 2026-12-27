@@ -480,9 +480,11 @@ SpawnEntityFromTable("prop_dynamic", {
         {
             local camPos = skyCam.GetOrigin();
             local ringAngles = [
-                QAngle(0, 0, 0),   // 360-deg horizon wrap
-                QAngle(90, 0, 0),  // North-South overhead arch
-                QAngle(0, 0, 90)   // East-West overhead arch
+                QAngle(0, 0, 0),    // 360-deg horizon wrap
+                QAngle(90, 0, 0),   // North-South overhead arch
+                QAngle(90, 45, 0),  // NE-SW diagonal arch
+                QAngle(90, 90, 0),  // East-West overhead arch
+                QAngle(90, 135, 0)  // NW-SE diagonal arch
             ];
             foreach (ang in ringAngles)
             {
