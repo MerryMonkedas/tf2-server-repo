@@ -51,6 +51,9 @@ enum struct ForgeRecipe
 	int lifesteal;      // 0, 10, 25, 50 HP/hit
 	int onHitEffect;    // OnHitEffect
 	bool homing;        // Homing projectiles toggle
+	float spreadMult;   // 1.0 = default, 0.0 = pinpoint/off, >1.0 = wider
+	bool noFalloff;     // true = disable distance damage falloff
+	float pelletsMult;  // 1.0 = default, >1.0 = multishot
 	bool touchedFireRate;
 	bool touchedProjSpeed;
 }
@@ -201,6 +204,14 @@ public void OnClientDisconnect(int client)
 	ResetAllClientSlots(client);
 }
 
+public void OnClientPostAdminCheck(int client)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	LoadClientForgeAutosave(client);
+}
+
 public void OnModifierCvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
 {
 	if (StringToInt(newValue) != 0)
@@ -298,6 +309,9 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.lifesteal = 0;
 	recipe.onHitEffect = view_as<int>(OnHit_None);
 	recipe.homing = false;
+	recipe.spreadMult = 1.0;
+	recipe.noFalloff = false;
+	recipe.pelletsMult = 1.0;
 	recipe.touchedFireRate = false;
 	recipe.touchedProjSpeed = false;
 }
@@ -353,6 +367,8 @@ void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stri
 	TF2Attrib_RemoveByName(weapon, "damage causes airblast");
 	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
 	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
+	TF2Attrib_RemoveByName(weapon, "weapon spread bonus");
+	TF2Attrib_RemoveByName(weapon, "bullets per shot bonus");
 	TF2Attrib_ClearCache(weapon);
 }
 
@@ -442,6 +458,12 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "apply z velocity on damage", 450.0);
 	else if (r.kbMode == view_as<int>(KB_MegaYeet))
 		TF2Attrib_SetByName(wep, "apply look velocity on damage", 800.0);
+
+	if (r.spreadMult != 1.0)
+		TF2Attrib_SetByName(wep, "weapon spread bonus", r.spreadMult);
+
+	if (r.pelletsMult != 1.0)
+		TF2Attrib_SetByName(wep, "bullets per shot bonus", r.pelletsMult);
 
 	TF2Attrib_ClearCache(wep);
 }
@@ -716,6 +738,14 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[attacker][slot].active)
 		return Plugin_Continue;
 
+	bool changed = false;
+
+	if (g_ClientForge[attacker][slot].noFalloff && (damagetype & DMG_USEDISTANCEMOD) != 0)
+	{
+		damagetype &= ~DMG_USEDISTANCEMOD;
+		changed = true;
+	}
+
 	int projType = g_ClientForge[attacker][slot].projType;
 	if (projType >= 2 && inflictor > MaxClients && IsValidEntity(inflictor))
 	{
@@ -738,12 +768,12 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 			if (damage < targetMin)
 			{
 				damage = targetMin;
-				return Plugin_Changed;
+				changed = true;
 			}
 		}
 	}
 
-	return Plugin_Continue;
+	return changed ? Plugin_Changed : Plugin_Continue;
 }
 
 int ResolveDamageSlot(int attacker, int weapon)
@@ -857,6 +887,7 @@ public Action Command_ForgeReset(int client, int args)
 
 	StripAllClientForges(client);
 	ResetAllClientSlots(client);
+	SaveAllClientForgeSlots(client);
 	PrintToChat(client, "%s All forged weapon attributes reset to stock.", FORGE_TAG);
 	return Plugin_Handled;
 }
@@ -920,14 +951,14 @@ public Action Command_ForgePublish(int client, int args)
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char query[768];
+	char query[1024];
 	Format(query, sizeof(query),
 		"INSERT INTO weapon_forge_recipes "
-		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, created_at) "
-		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d);",
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d);",
 		escName, escAuthor, escSteam,
 		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, GetTime());
+		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, GetTime());
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
@@ -1094,6 +1125,7 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 		if (wep != -1 && IsValidEntity(wep))
 			StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
 		ResetRecipe(g_ClientForge[client][slot]);
+		SaveClientForgeSlot(client, slot);
 
 		char slotName[16];
 		GetSlotLabel(slot, slotName, sizeof(slotName));
@@ -1104,6 +1136,7 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	{
 		StripAllClientForges(client);
 		ResetAllClientSlots(client);
+		SaveAllClientForgeSlots(client);
 		PrintToChat(client, "%s Reset all weapon slots to stock.", FORGE_TAG);
 		ShowForgeMainMenu(client);
 	}
@@ -1132,8 +1165,26 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Homing Projectiles: %s", r.homing ? "ON" : "OFF");
 	menu.AddItem("homing", line);
 
-	Format(line, sizeof(line), "Damage: %.1fx", r.dmgMult);
+	Format(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
 	menu.AddItem("dmg", line);
+
+	Format(line, sizeof(line), "Damage Falloff: %s", r.noFalloff ? "OFF (No Falloff)" : "Default");
+	menu.AddItem("falloff", line);
+
+	char spreadLabel[32];
+	if (r.spreadMult <= 0.05)
+		strcopy(spreadLabel, sizeof(spreadLabel), "OFF (Pinpoint)");
+	else if (r.spreadMult < 0.95)
+		Format(spreadLabel, sizeof(spreadLabel), "Tight (%.1fx)", r.spreadMult);
+	else if (r.spreadMult <= 1.05)
+		strcopy(spreadLabel, sizeof(spreadLabel), "Default (1.0x)");
+	else
+		Format(spreadLabel, sizeof(spreadLabel), "Wide (%.1fx)", r.spreadMult);
+	Format(line, sizeof(line), "Bullet Spread: %s", spreadLabel);
+	menu.AddItem("spread", line);
+
+	Format(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
+	menu.AddItem("pellets", line);
 
 	Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
 	menu.AddItem("fire", line);
@@ -1201,6 +1252,20 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 		static const float vals[] = { 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
 		g_ClientForge[client][slot].dmgMult = NextFloatOption(g_ClientForge[client][slot].dmgMult, vals, sizeof(vals));
 	}
+	else if (StrEqual(info, "falloff"))
+	{
+		g_ClientForge[client][slot].noFalloff = !g_ClientForge[client][slot].noFalloff;
+	}
+	else if (StrEqual(info, "spread"))
+	{
+		static const float vals[] = { 1.0, 0.0, 0.5, 2.0, 4.0 };
+		g_ClientForge[client][slot].spreadMult = NextFloatOption(g_ClientForge[client][slot].spreadMult, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "pellets"))
+	{
+		static const float vals[] = { 1.0, 2.0, 3.0, 5.0 };
+		g_ClientForge[client][slot].pelletsMult = NextFloatOption(g_ClientForge[client][slot].pelletsMult, vals, sizeof(vals));
+	}
 	else if (StrEqual(info, "fire"))
 	{
 		static const float vals[] = { 1.0, 0.75, 0.5, 0.33, 0.2, 1.5, 2.0, 3.0 };
@@ -1252,6 +1317,7 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
 	ShowCustomizeMenu(client, menu.Selection);
 	return 0;
 }
@@ -1316,6 +1382,7 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 	g_ClientForge[client][slot].projType = newProj;
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
 
 	if (newProj > 0)
 	{
@@ -1438,6 +1505,7 @@ public int Handler_PresetsMenu(Menu menu, MenuAction action, int client, int ite
 
 	g_ClientForge[client][slot] = r;
 	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
 
 	char slotName[16];
 	GetSlotLabel(slot, slotName, sizeof(slotName));
@@ -1488,8 +1556,147 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 		... ");");
 
 	g_hDB.Query(SQL_OnGenericResult, query);
-	// Safe schema migration for existing DBs created before homing column
+	// Safe schema migrations for existing DBs
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN homing INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spread_mult REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN no_falloff INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN pellets_mult REAL DEFAULT 1.0;");
+
+	char autoQuery[1024];
+	Format(autoQuery, sizeof(autoQuery),
+		"CREATE TABLE IF NOT EXISTS weapon_forge_autosave ("
+		... "steamid TEXT NOT NULL, "
+		... "slot INTEGER NOT NULL, "
+		... "active INTEGER DEFAULT 0, "
+		... "proj_type INTEGER DEFAULT 0, "
+		... "dmg_mult REAL DEFAULT 1.0, "
+		... "fire_rate REAL DEFAULT 1.0, "
+		... "clip_mult REAL DEFAULT 1.0, "
+		... "reload_mult REAL DEFAULT 1.0, "
+		... "blast_mult REAL DEFAULT 1.0, "
+		... "proj_speed REAL DEFAULT 1.0, "
+		... "kb_mode INTEGER DEFAULT 0, "
+		... "lifesteal INTEGER DEFAULT 0, "
+		... "onhit_effect INTEGER DEFAULT 0, "
+		... "homing INTEGER DEFAULT 0, "
+		... "spread_mult REAL DEFAULT 1.0, "
+		... "no_falloff INTEGER DEFAULT 0, "
+		... "pellets_mult REAL DEFAULT 1.0, "
+		... "PRIMARY KEY (steamid, slot)"
+		... ");");
+	g_hDB.Query(SQL_OnGenericResult, autoQuery);
+
+	// Restore autosaved forge loadouts for any players already connected on late load
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsClientAuthorized(i) && !IsFakeClient(i))
+			LoadClientForgeAutosave(i);
+	}
+}
+
+void SaveClientForgeSlot(int client, int slot)
+{
+	if (g_hDB == null || client <= 0 || client > MaxClients || IsFakeClient(client) || !IsClientAuthorized(client))
+		return;
+	if (slot < 0 || slot >= MAX_SLOTS)
+		return;
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	char query[768];
+	Format(query, sizeof(query),
+		"INSERT OR REPLACE INTO weapon_forge_autosave "
+		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult) "
+		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f);",
+		escSteam, slot, r.active ? 1 : 0, r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
+		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult);
+
+	g_hDB.Query(SQL_OnGenericResult, query);
+}
+
+void SaveAllClientForgeSlots(int client)
+{
+	for (int s = 0; s < MAX_SLOTS; s++)
+		SaveClientForgeSlot(client, s);
+}
+
+void LoadClientForgeAutosave(int client)
+{
+	if (g_hDB == null || client <= 0 || client > MaxClients || IsFakeClient(client) || !IsClientAuthorized(client))
+		return;
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	char query[320];
+	Format(query, sizeof(query),
+		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult "
+		... "FROM weapon_forge_autosave WHERE steamid = '%s';", escSteam);
+
+	g_hDB.Query(SQL_OnLoadAutosave, query, GetClientUserId(client));
+}
+
+public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || error[0] != '\0' || results == null)
+		return;
+
+	bool restoredAny = false;
+	while (results.FetchRow())
+	{
+		int slot = results.FetchInt(0);
+		if (slot < 0 || slot >= MAX_SLOTS)
+			continue;
+
+		bool active = (results.FetchInt(1) != 0);
+		if (!active)
+			continue;
+
+		ForgeRecipe r;
+		ResetRecipe(r);
+		r.active = true;
+		r.projType = results.FetchInt(2);
+		r.dmgMult = results.FetchFloat(3);
+		r.fireRate = results.FetchFloat(4);
+		r.clipMult = results.FetchFloat(5);
+		r.reloadMult = results.FetchFloat(6);
+		r.blastMult = results.FetchFloat(7);
+		r.projSpeed = results.FetchFloat(8);
+		r.kbMode = results.FetchInt(9);
+		r.lifesteal = results.FetchInt(10);
+		r.onHitEffect = results.FetchInt(11);
+		r.homing = (results.FetchInt(12) != 0);
+		r.spreadMult = results.FetchFloat(13);
+		r.noFalloff = (results.FetchInt(14) != 0);
+		r.pelletsMult = results.FetchFloat(15);
+		if (r.pelletsMult < 0.5)
+			r.pelletsMult = 1.0;
+
+		g_ClientForge[client][slot] = r;
+		restoredAny = true;
+	}
+
+	if (restoredAny && IsForgeAllowed(client, false))
+	{
+		if (IsPlayerAlive(client))
+		{
+			for (int s = 0; s < MAX_SLOTS; s++)
+			{
+				if (g_ClientForge[client][s].active)
+					ApplyForgeToSlot(client, s);
+			}
+		}
+		PrintToChat(client, "%s Restored your autosaved Weapon Forge loadout! Use \x03!forgereset\x01 to clear.", FORGE_TAG);
+	}
 }
 
 public void SQL_OnSilentMigration(Database db, DBResultSet results, const char[] error, any data)
@@ -1641,9 +1848,9 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	int id = StringToInt(idStr);
 
-	char query[256];
+	char query[320];
 	Format(query, sizeof(query),
-		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing "
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult "
 		... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 	DataPack dp = new DataPack();
@@ -1684,10 +1891,16 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.lifesteal = results.FetchInt(10);
 	r.onHitEffect = results.FetchInt(11);
 	r.homing = (results.FetchInt(12) != 0);
+	r.spreadMult = results.FetchFloat(13);
+	r.noFalloff = (results.FetchInt(14) != 0);
+	r.pelletsMult = results.FetchFloat(15);
+	if (r.pelletsMult < 0.5)
+		r.pelletsMult = 1.0;
 
 	int slot = g_iEditSlot[client];
 	g_ClientForge[client][slot] = r;
 	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
 
 	char upd[128];
 	Format(upd, sizeof(upd), "UPDATE weapon_forge_recipes SET uses = uses + 1 WHERE id = %d;", id);
