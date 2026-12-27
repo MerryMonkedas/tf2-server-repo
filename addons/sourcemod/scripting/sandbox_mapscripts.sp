@@ -49,6 +49,29 @@ public void OnPluginStart()
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	AddCommandListener(Listener_VoiceMenuUse, "voicemenu");
+}
+
+public Action Listener_VoiceMenuUse(int client, const char[] command, int argc)
+{
+	if (g_sLoadedScript[0] == '\0' || client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Continue;
+
+	if (argc >= 2)
+	{
+		char arg1[4], arg2[4];
+		GetCmdArg(1, arg1, sizeof(arg1));
+		GetCmdArg(2, arg2, sizeof(arg2));
+		if (arg1[0] == '0' && arg2[0] == '0') // Default TF2 E key (Call Medic)
+		{
+			g_flGadgetActiveUntil[client] = GetGameTime() + 60.0;
+			char code[128];
+			FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
+			SetVariantString(code);
+			AcceptEntityInput(0, "RunScriptCode");
+		}
+	}
+	return Plugin_Continue;
 }
 
 public void OnMapStart()
