@@ -1439,6 +1439,7 @@ void ShowForgeMainMenu(int client)
 	menu.AddItem("customize", "Customize Active Slot Attributes");
 	menu.AddItem("presets", "Built-In Fun Presets");
 	menu.AddItem("community", "Browse Community Recipes");
+	menu.AddItem("manage_mine", "Manage My Published Recipes");
 
 	char attachLine[64];
 	Format(attachLine, sizeof(attachLine), "Publish With Specified Weapon: %s", g_bPublishAttachWeapon[client] ? "ON" : "OFF");
@@ -1485,6 +1486,10 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	else if (StrEqual(info, "community"))
 	{
 		ShowCommunityRecipes(client);
+	}
+	else if (StrEqual(info, "manage_mine"))
+	{
+		ShowMyPublishedRecipes(client);
 	}
 	else if (StrEqual(info, "toggle_attach"))
 	{
@@ -2411,4 +2416,215 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	}
 
 	FinalizeCommunityRecipeEquip(client, false);
+}
+
+// =========================================================================
+// Manage My Published Recipes (Equip / Update / Delete Own Builds)
+// =========================================================================
+
+int g_iManageRecipeId[MAXPLAYERS + 1];
+char g_sManageRecipeName[MAXPLAYERS + 1][64];
+
+void ShowMyPublishedRecipes(int client)
+{
+	if (g_hDB == null)
+	{
+		PrintToChat(client, "%s Community recipe database is not ready yet.", FORGE_TAG);
+		return;
+	}
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	char query[256];
+	Format(query, sizeof(query),
+		"SELECT id, name, uses FROM weapon_forge_recipes WHERE author_steamid = '%s' ORDER BY id DESC LIMIT 40;",
+		escSteam);
+	g_hDB.Query(SQL_OnListMyRecipes, query, GetClientUserId(client));
+}
+
+public void SQL_OnListMyRecipes(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	if (error[0] != '\0' || results == null)
+	{
+		PrintToChat(client, "%s Could not load your published recipes.", FORGE_TAG);
+		return;
+	}
+
+	Menu menu = new Menu(Handler_MyPublishedList);
+	menu.SetTitle("Manage My Published Recipes");
+
+	if (results.RowCount == 0)
+	{
+		menu.AddItem("empty", "(You haven't published any recipes yet — use !forgepublish <name>)", ITEMDRAW_DISABLED);
+	}
+	else
+	{
+		char idStr[16], name[64], line[128];
+		while (results.FetchRow())
+		{
+			int id = results.FetchInt(0);
+			results.FetchString(1, name, sizeof(name));
+			int uses = results.FetchInt(2);
+
+			IntToString(id, idStr, sizeof(idStr));
+			Format(line, sizeof(line), "#%d %s (%d uses)", id, name, uses);
+			menu.AddItem(idStr, line);
+		}
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_MyPublishedList(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowForgeMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char idStr[16], disp[128];
+	menu.GetItem(item, idStr, sizeof(idStr), _, disp, sizeof(disp));
+	int id = StringToInt(idStr);
+	if (id <= 0)
+		return 0;
+
+	g_iManageRecipeId[client] = id;
+	strcopy(g_sManageRecipeName[client], sizeof(g_sManageRecipeName[]), disp);
+
+	Menu act = new Menu(Handler_ManageRecipeAction);
+	act.SetTitle("Manage Recipe: %s", disp);
+	act.AddItem("equip",  "Equip This Recipe");
+	act.AddItem("update", "Update With My Current Active Weapon Forge");
+	act.AddItem("delete", "Delete This Published Recipe");
+	act.ExitBackButton = true;
+	act.Display(client, MENU_TIME_FOREVER);
+	return 0;
+}
+
+public int Handler_ManageRecipeAction(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowMyPublishedRecipes(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client) || g_hDB == null)
+		return 0;
+
+	int id = g_iManageRecipeId[client];
+	if (id <= 0)
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return 0;
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	if (StrEqual(info, "equip"))
+	{
+		if (!IsForgeAllowed(client, true))
+			return 0;
+
+		char query[384];
+		Format(query, sizeof(query),
+			"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, spec_defindex, spec_classname, spec_wepname "
+			... "FROM weapon_forge_recipes WHERE id = %d;", id);
+
+		DataPack dp = new DataPack();
+		dp.WriteCell(GetClientUserId(client));
+		dp.WriteCell(id);
+		g_hDB.Query(SQL_OnLoadRecipe, query, dp);
+	}
+	else if (StrEqual(info, "update"))
+	{
+		int slot = GetActiveWeaponSlot(client);
+		if (!g_ClientForge[client][slot].active)
+		{
+			PrintToChat(client, "%s Your active weapon has no active Forge modifiers to save. Customize it first!", FORGE_TAG);
+			ShowMyPublishedRecipes(client);
+			return 0;
+		}
+
+		ForgeRecipe r;
+		r = g_ClientForge[client][slot];
+
+		int specDef = -1;
+		char specCls[64], specWepName[64], escSpecCls[128], escSpecWepName[128];
+		specCls[0] = '\0';
+		specWepName[0] = '\0';
+
+		if (g_bPublishAttachWeapon[client])
+		{
+			int wep = GetPlayerWeaponSlot(client, slot);
+			if (wep != -1 && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
+			{
+				specDef = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
+				GetEntityClassname(wep, specCls, sizeof(specCls));
+				#if defined __tf_econ_data_included
+				if (!g_bHasTF2Econ || !TF2Econ_GetItemName(specDef, specWepName, sizeof(specWepName)) || specWepName[0] == '\0')
+					strcopy(specWepName, sizeof(specWepName), specCls);
+				#else
+				strcopy(specWepName, sizeof(specWepName), specCls);
+				#endif
+			}
+		}
+
+		g_hDB.Escape(specCls, escSpecCls, sizeof(escSpecCls));
+		g_hDB.Escape(specWepName, escSpecWepName, sizeof(escSpecWepName));
+
+		char query[1280];
+		Format(query, sizeof(query),
+			"UPDATE weapon_forge_recipes SET "
+			... "proj_type = %d, dmg_mult = %.2f, fire_rate = %.2f, clip_mult = %.2f, reload_mult = %.2f, "
+			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, onhit_effect = %d, "
+			... "homing = %d, spread_mult = %.2f, no_falloff = %d, pellets_mult = %.2f, ability = %d, "
+			... "spec_defindex = %d, spec_classname = '%s', spec_wepname = '%s' "
+			... "WHERE id = %d AND author_steamid = '%s';",
+			r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult,
+			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.onHitEffect,
+			r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability,
+			specDef, escSpecCls, escSpecWepName, id, escSteam);
+
+		g_hDB.Query(SQL_OnGenericResult, query);
+		PrintToChat(client, "%s Updated your published recipe \x03%s\x01 with your current active weapon build!", FORGE_TAG, g_sManageRecipeName[client]);
+		ShowMyPublishedRecipes(client);
+	}
+	else if (StrEqual(info, "delete"))
+	{
+		char query[192];
+		Format(query, sizeof(query),
+			"DELETE FROM weapon_forge_recipes WHERE id = %d AND author_steamid = '%s';",
+			id, escSteam);
+		g_hDB.Query(SQL_OnGenericResult, query);
+		PrintToChat(client, "%s Deleted your published recipe \x03%s\x01.", FORGE_TAG, g_sManageRecipeName[client]);
+		ShowMyPublishedRecipes(client);
+	}
+
+	return 0;
 }
