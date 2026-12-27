@@ -25,7 +25,6 @@ const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
 const MODEL_SKYDOME = "models/props_skybox/skybox_dome.mdl";
-const MODEL_SKYCAP  = "models/props_mvm/dome_roof.mdl";
 const SPRITE_BEAM   = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT   = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON    = "buttons/lever7.wav";
@@ -44,7 +43,6 @@ PrecacheModel(MODEL_PINATA);
 PrecacheModel(MODEL_CONSOLE);
 PrecacheModel(MODEL_BUTTON);
 PrecacheModel(MODEL_SKYDOME);
-PrecacheModel(MODEL_SKYCAP);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -283,7 +281,6 @@ foreach (z in ::MS_ZIPLINES)
     fogEnt         = null,
     lightEnt       = null,
     skyDomeEnt     = null,
-    skyCapEnt      = null,
     rainEnts       = {}, // player entindex -> info_particle_system
     consolePos     = northSpawnAnchor,
     lastUseTime    = 0.0
@@ -324,49 +321,6 @@ SpawnEntityFromTable("prop_dynamic", {
     brightness       = 0,
     spotlight_radius = 0
 });
-
-// Spawn Valve's inverted 3D skybox dome + overhead cap inside BigCity's sky_camera room!
-// Covers the 2D blue sky & sun live mid-map while keeping all 3D skybox buildings in front of it.
-local initSkyCam = Entities.FindByClassname(null, "sky_camera");
-if (initSkyCam != null && initSkyCam.IsValid())
-{
-    local dome = SpawnEntityFromTable("prop_dynamic", {
-        targetname     = "ms_env_skydome",
-        model          = MODEL_SKYDOME,
-        origin         = initSkyCam.GetOrigin() - Vector(0, 0, 120),
-        angles         = QAngle(0, 0, 0),
-        solid          = 0,
-        disableshadows = 1,
-        rendermode     = 1,
-        renderamt      = 255,
-        rendercolor    = "14 16 44",
-        modelscale     = 1.4
-    });
-    if (dome != null && dome.IsValid())
-    {
-        EntFireByHandle(dome, "DisableDraw", "", 0.0, null, null);
-        ::MS_EnvState.skyDomeEnt = dome;
-    }
-
-    // Inverted overhead dome cap sealing the circular top opening of skybox_dome.mdl
-    local cap = SpawnEntityFromTable("prop_dynamic", {
-        targetname     = "ms_env_skycap",
-        model          = MODEL_SKYCAP,
-        origin         = initSkyCam.GetOrigin() + Vector(0, 0, 260),
-        angles         = QAngle(180, 0, 0),
-        solid          = 0,
-        disableshadows = 1,
-        rendermode     = 1,
-        renderamt      = 255,
-        rendercolor    = "14 16 44",
-        modelscale     = 5.0
-    });
-    if (cap != null && cap.IsValid())
-    {
-        EntFireByHandle(cap, "DisableDraw", "", 0.0, null, null);
-        ::MS_EnvState.skyCapEnt = cap;
-    }
-}
 
 ::MS_Broadcast <- function(msg)
 {
@@ -511,31 +465,30 @@ if (initSkyCam != null && initSkyCam.IsValid())
             EntFireByHandle(lgt, "TurnOff", "", 0.0, null, null);
     }
 
-    local dome = ::MS_EnvState.skyDomeEnt;
-    if (dome != null && dome.IsValid())
+    // Spawn 3D skybox dome ONLY during active weather moods; destroy cleanly on Clear Day!
+    if (::MS_EnvState.skyDomeEnt != null && ::MS_EnvState.skyDomeEnt.IsValid())
     {
-        if (m.fogOn)
-        {
-            EntFireByHandle(dome, "Color", m.color, 0.0, null, null);
-            EntFireByHandle(dome, "EnableDraw", "", 0.0, null, null);
-        }
-        else
-        {
-            EntFireByHandle(dome, "DisableDraw", "", 0.0, null, null);
-        }
+        ::MS_EnvState.skyDomeEnt.Destroy();
+        ::MS_EnvState.skyDomeEnt = null;
     }
 
-    local cap = ::MS_EnvState.skyCapEnt;
-    if (cap != null && cap.IsValid())
+    if (m.fogOn)
     {
-        if (m.fogOn)
+        local skyCam = Entities.FindByClassname(null, "sky_camera");
+        if (skyCam != null && skyCam.IsValid())
         {
-            EntFireByHandle(cap, "Color", m.color, 0.0, null, null);
-            EntFireByHandle(cap, "EnableDraw", "", 0.0, null, null);
-        }
-        else
-        {
-            EntFireByHandle(cap, "DisableDraw", "", 0.0, null, null);
+            ::MS_EnvState.skyDomeEnt = SpawnEntityFromTable("prop_dynamic", {
+                targetname     = "ms_env_skydome",
+                model          = MODEL_SKYDOME,
+                origin         = skyCam.GetOrigin() - Vector(0, 0, 140),
+                angles         = QAngle(0, 0, 0),
+                solid          = 0,
+                disableshadows = 1,
+                rendermode     = 1,
+                renderamt      = 255,
+                rendercolor    = m.color,
+                modelscale     = 1.6
+            });
         }
     }
 
