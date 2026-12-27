@@ -82,18 +82,24 @@ if (sp != null && sp.IsValid())
 ];
 
 ::MS_ZIPLINES <- [
-    // Two elevated skyline ziplines spanning across the central BigCity plaza
+    // Exact BigCity rooftop ziplines (natural steel cables via move_rope/keyframe_rope)
     {
-        name  = "Plaza Skyway A",
-        start = baseOrigin + Vector(320, -360, 420),
-        end   = baseOrigin + Vector(-320, 360, 420),
-        speed = 760.0
+        name  = "Rooftop Zipline 1",
+        start = Vector(740.3, 1517.4, -9311.9),
+        end   = Vector(2002.1, 1814.4, -8799.9),
+        speed = 820.0
     },
     {
-        name  = "Plaza Skyway B",
-        start = baseOrigin + Vector(-320, -360, 560),
-        end   = baseOrigin + Vector(320, 360, 560),
+        name  = "Rooftop Zipline 2",
+        start = Vector(2986.6, 1307.3, -8799.9),
+        end   = Vector(3881.2, 867.8, -8703.9),
         speed = 820.0
+    },
+    {
+        name  = "Rooftop Zipline 3",
+        start = Vector(3870.4, -3561.6, -9487.9),
+        end   = Vector(2727.1, -3847.0, -8799.9),
+        speed = 860.0
     }
 ];
 
@@ -138,6 +144,29 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
     return beam;
 }
 
+function MS_SpawnCable(startPos, endPos)
+{
+    local id = UniqueString("ms_rope_");
+    local endNode = SpawnEntityFromTable("keyframe_rope", {
+        targetname   = id + "_end",
+        origin       = endPos,
+        RopeMaterial = "cable/cable.vmt",
+        Width        = 2.5,
+        Slack        = 18,
+        Subdiv       = 2
+    });
+    local startNode = SpawnEntityFromTable("move_rope", {
+        targetname   = id + "_start",
+        origin       = startPos,
+        NextKey      = id + "_end",
+        RopeMaterial = "cable/cable.vmt",
+        Width        = 2.5,
+        Slack        = 18,
+        Subdiv       = 2
+    });
+    return startNode;
+}
+
 // Build Updraft Visuals
 foreach (u in ::MS_UPDRAFTS)
 {
@@ -145,12 +174,12 @@ foreach (u in ::MS_UPDRAFTS)
     MS_SpawnBeam(u.pos + Vector(0, 0, 8), u.pos + Vector(0, 0, u.height), "80 225 255", 10.0, 4.0);
 }
 
-// Build Zipline Visuals
+// Build Zipline Visuals (industrial steel anchor pads + natural dark steel cable)
 foreach (z in ::MS_ZIPLINES)
 {
-    MS_SpawnPad(z.start, 255, 200, 50, 0.55);
-    MS_SpawnPad(z.end,   255, 200, 50, 0.55);
-    MS_SpawnBeam(z.start + Vector(0, 0, 48), z.end + Vector(0, 0, 48), "255 210 60", 4.0, 0.2);
+    MS_SpawnPad(z.start, 175, 185, 195, 0.45);
+    MS_SpawnPad(z.end,   175, 185, 195, 0.45);
+    MS_SpawnCable(z.start + Vector(0, 0, 72), z.end + Vector(0, 0, 72));
 }
 
 // =========================================================================
