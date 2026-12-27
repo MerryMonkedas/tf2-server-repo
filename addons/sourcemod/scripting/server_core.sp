@@ -147,6 +147,10 @@ ConVar g_cvLowPopThreshold;
 ConVar g_cvVoiceSpam;
 ConVar g_cvMaxVoiceDelay;
 ConVar g_cvAdvertInterval;
+ConVar g_cvFlyNoCombat;
+Database g_hFlyBanDB = null;
+int g_iFlyBanExpires[MAXPLAYERS + 1]; // 0 = not banned, -1 = permanent, >0 = unix timestamp
+float g_fLastFlyNoCombatNotice[MAXPLAYERS + 1];
 int g_iAdvertIndex = 0;
 int g_iModeTipIndex = 0;
 Cookie g_hCookieDisableTips = null;
@@ -203,6 +207,7 @@ public void OnPluginStart()
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 	g_cvAdvertInterval      = CreateConVar("sm_core_advert_interval", "120.0", "Seconds between rotating colored server adverts (0 = Off)", FCVAR_NONE, true, 0.0, false);
+	g_cvFlyNoCombat         = CreateConVar("sm_core_fly_nocombat", "1", "Block non-admins from dealing PvP damage while noclipping/flying (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_hCookieDisableTips    = RegClientCookie("tf2sb_disable_tips", "Disable chat tips", CookieAccess_Public);
 
 	g_cvGrappleHookEnable = FindConVar("tf_grapplinghook_enable");
@@ -289,7 +294,12 @@ public void OnPluginStart()
 	RegAdminCmd("sm_forceghost", Command_AdminGhost, ADMFLAG_GENERIC, "Toggle Ghost mode on target(s): sm_forceghost <target>");
 	RegAdminCmd("sm_forcerainbow", Command_AdminRainbow, ADMFLAG_GENERIC, "Toggle Rainbow mode on target(s): sm_forcerainbow <target>");
 	RegAdminCmd("sm_forcefriendly", Command_AdminFriendly, ADMFLAG_GENERIC, "Toggle Friendly mode on target(s): sm_forcefriendly <target>");
+	RegAdminCmd("sm_flyban", Command_FlyBan, ADMFLAG_GENERIC, "Blacklist player(s) from using !fly: sm_flyban <target> [minutes|0=perm]");
+	RegAdminCmd("sm_flyunban", Command_FlyUnban, ADMFLAG_GENERIC, "Remove player(s) from the !fly blacklist: sm_flyunban <target>");
 	RegAdminCmd("sm_corestatus", Command_CoreStatus, ADMFLAG_GENERIC, "Show active mode, map, grapple, and x10 status");
+
+	AddCommandListener(Listener_FlyCommand, "sm_fly");
+	InitFlyBanDB();
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
@@ -664,6 +674,8 @@ public void OnClientPutInServer(int client)
 	g_bBuddhaMode[client] = false;
 	g_iMenuTargetUserId[client] = 0;
 	g_fInOwnSpawnUntil[client] = 0.0;
+	g_iFlyBanExpires[client] = 0;
+	g_fLastFlyNoCombatNotice[client] = 0.0;
 	g_iVoicePitch[client] = 100;
 	g_fProjSpeed[client] = 1.0;
 	g_fProjSize[client] = 1.0;
@@ -687,6 +699,7 @@ public void OnClientDisconnect(int client)
 {
 	g_bGodMode[client] = false;
 	g_bBuddhaMode[client] = false;
+	g_iFlyBanExpires[client] = 0;
 	ResetClientFunStates(client);
 	g_fLastFriendlyToggle[client] = 0.0;
 	g_fLastRespawnMe[client] = 0.0;
@@ -716,6 +729,23 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	{
 		damage = 0.0;
 		return Plugin_Handled;
+	}
+
+	// No-Combat Flight: block non-admins from dealing PvP damage while flying/noclipping
+	if (g_cvFlyNoCombat != null && g_cvFlyNoCombat.BoolValue
+		&& attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
+	{
+		if (GetEntityMoveType(attacker) == MOVETYPE_NOCLIP && !CheckCommandAccess(attacker, "sm_admin", ADMFLAG_GENERIC, true))
+		{
+			float now = GetGameTime();
+			if (now - g_fLastFlyNoCombatNotice[attacker] >= 2.0)
+			{
+				g_fLastFlyNoCombatNotice[attacker] = now;
+				PrintCenterText(attacker, "You cannot deal damage while flying! Turn off !fly to fight.");
+			}
+			damage = 0.0;
+			return Plugin_Handled;
+		}
 	}
 
 	// Sandbox/Trade/Idle spawn room safe zone: prevents shooting through spawn windows (e.g. while flying on BigCity)
@@ -2305,6 +2335,12 @@ public Action Timer_EnforceNoclipSpawnBuffer(Handle timer)
 		if (CheckCommandAccess(i, "sm_admin", ADMFLAG_GENERIC, true))
 			continue;
 
+		if (IsClientFlyBanned(i))
+		{
+			SetEntityMoveType(i, MOVETYPE_WALK);
+			continue;
+		}
+
 		int clientTeam = GetClientTeam(i);
 		if (clientTeam <= 1)
 			continue;
@@ -2643,6 +2679,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!propcannon / !pc",    "Equip the Black Box Prop Cannon (Barrels, Pipes, TVs, Bombs!).","!propcannon [ammo]",        "!pc",                     "sm_propcannon" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "admin",   "!nuke / !armnuke",     "Spawn a physical atomic bomb (Admin only; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
+	{ "admin",   "!flyban / !flyunban",  "Blacklist or unblacklist a player from using !fly (persists).", "!flyban <target> [mins]", "!flyban Bob 60", "sm_flyban" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
@@ -3226,6 +3263,260 @@ public int Native_IsFriendlyMode(Handle plugin, int numParams)
 	if (client <= 0 || client > MaxClients)
 		return false;
 	return g_bFriendlyMode[client];
+}
+
+// =========================================================================
+// Persistent !fly Blacklist (!flyban / !flyunban)
+// =========================================================================
+
+void InitFlyBanDB()
+{
+	Database.Connect(SQL_OnFlyBanDBConnect, "storage-local");
+}
+
+public void SQL_OnFlyBanDBConnect(Database db, const char[] error, any data)
+{
+	if (db == null)
+	{
+		LogError("[ServerCore] Failed to connect to storage-local for flybans: %s", error);
+		return;
+	}
+
+	g_hFlyBanDB = db;
+	g_hFlyBanDB.Query(SQL_OnFlyBanGeneric,
+		"CREATE TABLE IF NOT EXISTS server_core_flybans ("
+		... "steamid TEXT PRIMARY KEY, "
+		... "expires_at INTEGER DEFAULT 0, "
+		... "name TEXT DEFAULT ''"
+		... ");");
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsClientAuthorized(i) && !IsFakeClient(i))
+			LoadClientFlyBan(i);
+	}
+}
+
+public void SQL_OnFlyBanGeneric(Database db, DBResultSet results, const char[] error, any data)
+{
+	if (error[0] != '\0')
+		LogError("[ServerCore] FlyBan SQL error: %s", error);
+}
+
+public void OnClientPostAdminCheck(int client)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	LoadClientFlyBan(client);
+}
+
+void LoadClientFlyBan(int client)
+{
+	if (g_hFlyBanDB == null || client <= 0 || client > MaxClients || IsFakeClient(client) || !IsClientAuthorized(client))
+		return;
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hFlyBanDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	char query[192];
+	Format(query, sizeof(query), "SELECT expires_at FROM server_core_flybans WHERE steamid = '%s';", escSteam);
+	g_hFlyBanDB.Query(SQL_OnLoadFlyBan, query, GetClientUserId(client));
+}
+
+public void SQL_OnLoadFlyBan(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || error[0] != '\0' || results == null)
+		return;
+
+	if (!results.FetchRow())
+	{
+		g_iFlyBanExpires[client] = 0;
+		return;
+	}
+
+	int exp = results.FetchInt(0);
+	if (exp == 0)
+	{
+		g_iFlyBanExpires[client] = -1; // Permanent
+	}
+	else if (exp > GetTime())
+	{
+		g_iFlyBanExpires[client] = exp;
+	}
+	else
+	{
+		g_iFlyBanExpires[client] = 0;
+		RemoveClientFlyBanDB(client);
+	}
+}
+
+void RemoveClientFlyBanDB(int client)
+{
+	if (g_hFlyBanDB == null || !IsClientAuthorized(client))
+		return;
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hFlyBanDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	char query[160];
+	Format(query, sizeof(query), "DELETE FROM server_core_flybans WHERE steamid = '%s';", escSteam);
+	g_hFlyBanDB.Query(SQL_OnFlyBanGeneric, query);
+}
+
+bool IsClientFlyBanned(int client)
+{
+	if (client <= 0 || client > MaxClients)
+		return false;
+	if (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+		return false;
+
+	int exp = g_iFlyBanExpires[client];
+	if (exp == 0)
+		return false;
+	if (exp == -1)
+		return true;
+	if (GetTime() < exp)
+		return true;
+
+	// Expired naturally
+	g_iFlyBanExpires[client] = 0;
+	RemoveClientFlyBanDB(client);
+	return false;
+}
+
+public Action Listener_FlyCommand(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	if (IsClientFlyBanned(client))
+	{
+		if (g_iFlyBanExpires[client] == -1)
+		{
+			PrintToChat(client, "%s Your access to \x03!fly\x01 has been revoked by an admin.", CORE_TAG);
+		}
+		else
+		{
+			int mins = (g_iFlyBanExpires[client] - GetTime() + 59) / 60;
+			PrintToChat(client, "%s Your access to \x03!fly\x01 is restricted for \x03%d more minute(s)\x01.", CORE_TAG, mins);
+		}
+		if (IsPlayerAlive(client) && GetEntityMoveType(client) == MOVETYPE_NOCLIP)
+			SetEntityMoveType(client, MOVETYPE_WALK);
+		return Plugin_Handled;
+	}
+	return Plugin_Continue;
+}
+
+public Action Command_FlyBan(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[ServerCore] Usage: !flyban <target> [minutes | 0 = permanent]");
+		return Plugin_Handled;
+	}
+
+	char targetArg[64];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+
+	int minutes = 0; // 0 = permanent
+	if (args >= 2)
+	{
+		char minArg[16];
+		GetCmdArg(2, minArg, sizeof(minArg));
+		minutes = StringToInt(minArg);
+		if (minutes < 0) minutes = 0;
+	}
+
+	char targetName[MAX_TARGET_LENGTH];
+	int targetList[MAXPLAYERS];
+	bool tnIsMl;
+	int count = ProcessTargetString(targetArg, client, targetList, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, sizeof(targetName), tnIsMl);
+	if (count <= 0)
+	{
+		ReplyToTargetError(client, count);
+		return Plugin_Handled;
+	}
+
+	int dbExp = (minutes > 0) ? (GetTime() + minutes * 60) : 0;
+	int memExp = (minutes > 0) ? dbExp : -1;
+
+	for (int i = 0; i < count; i++)
+	{
+		int t = targetList[i];
+		if (!IsClientInGame(t) || IsFakeClient(t))
+			continue;
+
+		g_iFlyBanExpires[t] = memExp;
+		if (IsPlayerAlive(t) && GetEntityMoveType(t) == MOVETYPE_NOCLIP)
+			SetEntityMoveType(t, MOVETYPE_WALK);
+
+		if (g_hFlyBanDB != null && IsClientAuthorized(t))
+		{
+			char steamId[32], escSteam[64], pName[64], escName[128], query[320];
+			if (GetClientAuthId(t, AuthId_Steam2, steamId, sizeof(steamId)))
+			{
+				GetClientName(t, pName, sizeof(pName));
+				g_hFlyBanDB.Escape(steamId, escSteam, sizeof(escSteam));
+				g_hFlyBanDB.Escape(pName, escName, sizeof(escName));
+				Format(query, sizeof(query),
+					"INSERT OR REPLACE INTO server_core_flybans (steamid, expires_at, name) VALUES ('%s', %d, '%s');",
+					escSteam, dbExp, escName);
+				g_hFlyBanDB.Query(SQL_OnFlyBanGeneric, query);
+			}
+		}
+
+		if (minutes > 0)
+			PrintToChat(t, "%s An admin restricted your \x03!fly\x01 access for \x03%d minute(s)\x01.", CORE_TAG, minutes);
+		else
+			PrintToChat(t, "%s An admin permanently revoked your \x03!fly\x01 access.", CORE_TAG);
+	}
+
+	if (minutes > 0)
+		ReplyToCommand(client, "[ServerCore] Restricted !fly for %s (%d minute(s)).", targetName, minutes);
+	else
+		ReplyToCommand(client, "[ServerCore] Permanently restricted !fly for %s.", targetName);
+	return Plugin_Handled;
+}
+
+public Action Command_FlyUnban(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[ServerCore] Usage: !flyunban <target>");
+		return Plugin_Handled;
+	}
+
+	char targetArg[64];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+
+	char targetName[MAX_TARGET_LENGTH];
+	int targetList[MAXPLAYERS];
+	bool tnIsMl;
+	int count = ProcessTargetString(targetArg, client, targetList, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, sizeof(targetName), tnIsMl);
+	if (count <= 0)
+	{
+		ReplyToTargetError(client, count);
+		return Plugin_Handled;
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		int t = targetList[i];
+		if (!IsClientInGame(t) || IsFakeClient(t))
+			continue;
+
+		g_iFlyBanExpires[t] = 0;
+		RemoveClientFlyBanDB(t);
+		PrintToChat(t, "%s An admin restored your \x03!fly\x01 access.", CORE_TAG);
+	}
+
+	ReplyToCommand(client, "[ServerCore] Restored !fly access for %s.", targetName);
+	return Plugin_Handled;
 }
 
 void ResetClientWeaponModifiers(int client)

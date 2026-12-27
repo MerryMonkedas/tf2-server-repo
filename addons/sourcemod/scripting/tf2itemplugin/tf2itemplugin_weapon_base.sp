@@ -1230,6 +1230,12 @@ stock Action
 			// Make sure the weapon is visible to everyone.
 			SetEntProp(weaponEntity, Prop_Send, "m_bValidatedAttachedEntity", 1);
 
+			if (StrEqual(className, "tf_weapon_builder", false) && class == view_as<int>(TFClass_Spy))
+			{
+				SetEntProp(weaponEntity, Prop_Send, "m_iObjectType", 3);
+				SetEntProp(weaponEntity, Prop_Data, "m_iSubType", 3);
+			}
+
 			// Equip it on the player.
 			EquipPlayerWeapon(client, weaponEntity);
 		}
@@ -1373,7 +1379,8 @@ public Action TF2ItemPlugin_TF2Items_HandleStockWeaponConversion(Handle timer, D
 	Handle hItem = INVALID_HANDLE;
 
 	// Fire a new item modification with the same parameters, but with the creation flag on and the strange variants' definition index.
-	TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(client, class, slot, className, strangeVariantDefinitionIndex, hItem, true, OVERRIDE_ALL | PRESERVE_ATTRIBUTES);
+	// FORCE_GENERATION is required for items like Spy's Strange Sapper (tf_weapon_builder index 736).
+	TF2ItemPlugin_TF2Items_ApplyWeaponPreferences(client, class, slot, className, strangeVariantDefinitionIndex, hItem, true, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 
 	// Set the original stock weapon definition index to the new item.
 	g_inventories[client][class][slot].stockWeaponDefIndex = iItemDefinitionIndex;
