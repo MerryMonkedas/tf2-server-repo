@@ -22,7 +22,7 @@
 #define MAX_HOVERBALLS_PER_PLAYER  6
 #define MAX_TURRETS_PER_PLAYER     4
 
-#define MODEL_THRUSTER "models/props_junk/propanecanister001a.mdl"
+#define MODEL_THRUSTER "models/props_2fort/propane_tank_tall01.mdl"
 #define MODEL_BALLOON  "models/props_gameplay/ball001.mdl"
 #define MODEL_TURRET   "models/buildables/sentry1.mdl"
 

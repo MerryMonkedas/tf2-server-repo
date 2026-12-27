@@ -43,9 +43,9 @@ enum PropAmmoType
 static const char g_sAmmoNames[Ammo_Count][] =
 {
 	"Off",
-	"Explosive Barrel",
-	"Concrete Pipe (Wrecking Ball)",
-	"Propane Rocket Canister",
+	"Explosive Oil Drum",
+	"Giant Boulder (Wrecking Ball)",
+	"Propane Rocket Tank",
 	"Flying Spytech TV (Zapper)",
 	"Surprise Medkit Bomb",
 	"Random Chaos (Every Shot!)"
@@ -54,9 +54,9 @@ static const char g_sAmmoNames[Ammo_Count][] =
 static const char g_sAmmoModels[Ammo_Count][] =
 {
 	"",
-	"models/props_2fort/oildrum001.mdl",
-	"models/props_pipes/concrete_pipe001a.mdl",
-	"models/props_junk/propanecanister001a.mdl",
+	"models/props_2fort/oildrum.mdl",
+	"models/props_coalmines/boulder1_medium.mdl",
+	"models/props_2fort/propane_tank_tall01.mdl",
 	"models/props_spytech/tv001.mdl",
 	"models/items/medkit_large.mdl",
 	""
@@ -706,13 +706,15 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 		case Ammo_ConcretePipe:
 		{
 			speed = 1350.0;
-			scale = 0.75;
+			scale = 0.55;
+			DispatchKeyValue(prop, "overridescript", "mass,120.0");
 			DispatchKeyValue(prop, "massScale", "3.0");
 		}
 		case Ammo_PropaneMissile:
 		{
 			speed = 2350.0;
-			scale = 1.25;
+			scale = 0.65;
+			DispatchKeyValue(prop, "overridescript", "mass,45.0");
 			DispatchKeyValue(prop, "massScale", "0.8");
 		}
 		case Ammo_SpytechTV:

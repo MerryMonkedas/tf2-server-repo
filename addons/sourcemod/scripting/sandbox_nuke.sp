@@ -26,7 +26,7 @@ native void Atmosphere_SetDimTemp(int dim, int preset, float duration);
 #define NUKE_ANNOT_BASE 88000
 
 // Proven solid TF2 physics hull (Concrete Pipe 1 stood upright at 90 deg pitch so it sits flat & never rolls!)
-#define NUKE_PHYS_HULL_MODEL "models/props_pipes/concrete_pipe001a.mdl"
+#define NUKE_PHYS_HULL_MODEL "models/props_2fort/oildrum.mdl"
 #define DEFAULT_NUKE_MODEL "models/props_td/atom_bomb.mdl"
 
 #define SOUND_ALARM "mvm/mvm_bomb_warning.wav"

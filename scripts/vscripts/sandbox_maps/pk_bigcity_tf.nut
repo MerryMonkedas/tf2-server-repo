@@ -11,17 +11,17 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
         old.Destroy();
 }
 
-const MODEL_PAD   = "models/props_gameplay/cap_point_base.mdl";
-const MODEL_POLE  = "models/props_pipes/concrete_pipe001a.mdl";
-const MODEL_WHEEL = "models/props_gameplay/ball001.mdl";
+const MODEL_FAN   = "models/props_island/island_industrial_fan.mdl";
+const MODEL_POLE  = "models/props_gameplay/security_fence_pole01.mdl";
+const MODEL_HOOK  = "models/props_mining/cranehook001.mdl";
 const SPRITE_BEAM = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON  = "buttons/lever7.wav";
 const SND_ZIP_END = "buttons/button14.wav";
 
-PrecacheModel(MODEL_PAD);
+PrecacheModel(MODEL_FAN);
 PrecacheModel(MODEL_POLE);
-PrecacheModel(MODEL_WHEEL);
+PrecacheModel(MODEL_HOOK);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -110,20 +110,39 @@ if (sp != null && sp.IsValid())
 // =========================================================================
 // 2. Spawn Visual Pads & Beams (all targetnames prefixed with "ms_" for Dim #1 isolation)
 // =========================================================================
-function MS_SpawnPad(pos, r, g, b, scale)
+function MS_SpawnUpdraftFan(pos)
 {
-    local pad = SpawnEntityFromTable("prop_dynamic", {
-        targetname = "ms_pad",
-        model      = MODEL_PAD,
+    // Real stock TF2 industrial wind fan laid flat pointing straight up
+    local fan = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_fan",
+        model      = MODEL_FAN,
+        origin     = pos + Vector(0, 0, 10),
+        angles     = QAngle(-90, 0, 0),
+        solid      = 0,
+        modelscale = 0.75
+    });
+    return fan;
+}
+
+function MS_SpawnZiplinePylon(pos)
+{
+    // Real stock TF2 industrial metal support pole holding up the zipline cable
+    local pole = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_zip_pole",
+        model      = MODEL_POLE,
         origin     = pos,
         solid      = 0,
-        modelscale = scale
+        modelscale = 1.0
     });
-    if (pad != null && pad.IsValid())
-    {
-        EntFireByHandle(pad, "Color", format("%d %d %d", r, g, b), 0.0, null, null);
-    }
-    return pad;
+
+    // Stock TF2 crane hook / pulley mounted at the top of the pole where the cable attaches
+    local hook = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_zip_hook",
+        model      = MODEL_HOOK,
+        origin     = pos + Vector(0, 0, 114),
+        solid      = 0,
+        modelscale = 0.45
+    });
 }
 
 function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
@@ -148,50 +167,20 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
     return beam;
 }
 
-function MS_SpawnZiplinePylon(pos)
-{
-    // Vertical steel/concrete anchor pole holding up the zipline cable (100% stock TF2 prop)
-    local pole = SpawnEntityFromTable("prop_dynamic", {
-        targetname = "ms_zip_pole",
-        model      = MODEL_POLE,
-        origin     = pos + Vector(0, 0, 52),
-        angles     = QAngle(90, 0, 0),
-        solid      = 0,
-        modelscale = 0.34
-    });
-    if (pole != null && pole.IsValid())
-    {
-        EntFireByHandle(pole, "Color", "110 118 126", 0.0, null, null);
-    }
-
-    // Pulley / anchor cap at the top of the pole where the cable attaches
-    local wheel = SpawnEntityFromTable("prop_dynamic", {
-        targetname = "ms_zip_wheel",
-        model      = MODEL_WHEEL,
-        origin     = pos + Vector(0, 0, 108),
-        solid      = 0,
-        modelscale = 0.24
-    });
-    if (wheel != null && wheel.IsValid())
-    {
-        EntFireByHandle(wheel, "Color", "65 72 80", 0.0, null, null);
-    }
-}
-
 function MS_SpawnCable(startPos, endPos)
 {
     // Reliable TF2 runtime steel cable: dark charcoal non-glowing env_beam (always renders in TF2!)
     return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.4, 0.0);
 }
 
-// Build Updraft Visuals
+// Build Updraft Visuals (TF2 industrial fan + soft wind column)
 foreach (u in ::MS_UPDRAFTS)
 {
-    MS_SpawnPad(u.pos, 80, 225, 255, 0.70);
-    MS_SpawnBeam(u.pos + Vector(0, 0, 8), u.pos + Vector(0, 0, u.height), "80 225 255", 10.0, 4.0);
+    MS_SpawnUpdraftFan(u.pos);
+    MS_SpawnBeam(u.pos + Vector(0, 0, 16), u.pos + Vector(0, 0, u.height), "150 225 255", 6.0, 2.5);
 }
 
-// Build Zipline Visuals (vertical rooftop anchor pylons + overhead steel cable)
+// Build Zipline Visuals (TF2 steel security poles + crane hook pulleys + overhead steel cable)
 foreach (z in ::MS_ZIPLINES)
 {
     MS_SpawnZiplinePylon(z.start);
