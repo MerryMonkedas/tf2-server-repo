@@ -872,7 +872,34 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	{
 		// Preserve Godmode, Buddha, and Friendly Mode across death!
 		ResetClientFunStates(client, true);
+
+		// Instant respawn in Surf mode ONLY (skips TF2's ~4s deathcam delay)
+		if (StrEqual(g_sActiveMode, "surf", false) && IsClientInGame(client))
+		{
+			int team = GetClientTeam(client);
+			if (team == 2 || team == 3)
+			{
+				CreateTimer(0.1, Timer_SurfInstantRespawn, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+			}
+		}
 	}
+}
+
+public Action Timer_SurfInstantRespawn(Handle timer, int userid)
+{
+	if (!StrEqual(g_sActiveMode, "surf", false))
+		return Plugin_Stop;
+
+	int client = GetClientOfUserId(userid);
+	if (client > 0 && IsClientInGame(client) && !IsPlayerAlive(client))
+	{
+		int team = GetClientTeam(client);
+		if (team == 2 || team == 3)
+		{
+			TF2_RespawnPlayer(client);
+		}
+	}
+	return Plugin_Stop;
 }
 
 public void Event_PostInventoryApplication(Event event, const char[] name, bool dontBroadcast)
