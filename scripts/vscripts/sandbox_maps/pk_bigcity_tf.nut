@@ -480,14 +480,14 @@ SpawnEntityFromTable("prop_dynamic", {
             ::MS_EnvState.skyDomeEnt = SpawnEntityFromTable("prop_dynamic", {
                 targetname     = "ms_env_skydome",
                 model          = MODEL_SKYDOME,
-                origin         = skyCam.GetOrigin() - Vector(0, 0, 140),
+                origin         = skyCam.GetOrigin() - Vector(0, 0, 220),
                 angles         = QAngle(0, 0, 0),
                 solid          = 0,
                 disableshadows = 1,
                 rendermode     = 1,
                 renderamt      = 255,
                 rendercolor    = m.color,
-                modelscale     = 1.6
+                modelscale     = 0.85
             });
         }
     }
