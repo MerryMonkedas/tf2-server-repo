@@ -48,8 +48,11 @@ int g_iPetEntRef[MAXPLAYERS + 1];
 int g_iEquippedIdx[MAXPLAYERS + 1];     // -1 = none
 int g_iPetDim[MAXPLAYERS + 1];
 float g_fPetPos[MAXPLAYERS + 1][3];
+float g_fPetFloorZ[MAXPLAYERS + 1];
+float g_fPetNextTrace[MAXPLAYERS + 1];
 float g_fPetYaw[MAXPLAYERS + 1];
 float g_fPetPhase[MAXPLAYERS + 1];
+float g_fLastPetFrame = 0.0;
 char g_sUnlocked[MAXPLAYERS + 1][256];  // comma-separated pet IDs (for future shop mode)
 bool g_bLoadedDB[MAXPLAYERS + 1];
 
@@ -92,19 +95,19 @@ void RegisterPet(int idx, const char[] id, const char[] name, const char[] model
 
 void InitPetCatalog()
 {
-	// 100% verified stock TF2 models (Zero-FastDL), scaled to knee-high (~16-24 HU tall)
-	RegisterPet(0,  "frog",      "2Fort Frog",         "models/props_2fort/frog.mdl",                             1.45,  0.0,   0.0, PetMove_Ground, 250);
-	RegisterPet(1,  "duck",      "Rubber Duck",        "models/items/target_duck.mdl",                            0.85,  2.0,   0.0, PetMove_Ground, 300);
-	RegisterPet(2,  "dove",      "Archimedes Dove",    "models/props_forest/dove.mdl",                            1.25, 22.0,   0.0, PetMove_Hover,  400);
-	RegisterPet(3,  "bird",      "Forest Bird",        "models/props_forest/bird.mdl",                            1.35, 20.0,   0.0, PetMove_Hover,  350);
-	RegisterPet(4,  "parrot",    "Jungle Macaw",       "models/props_island/macaw_parrot.mdl",                    0.95, 22.0,   0.0, PetMove_Hover,  500);
-	RegisterPet(5,  "cow",       "Mini 2Fort Cow",     "models/props_2fort/cow001_reference.mdl",                 0.22,  0.0,  90.0, PetMove_Ground, 600);
-	RegisterPet(6,  "croc",      "Mini Crocodile",     "models/props_island/crocodile/crocodile.mdl",             0.24,  2.0,   0.0, PetMove_Ground, 650);
-	RegisterPet(7,  "gator",     "Swamp Gator",        "models/props_swamp/gator_ref.mdl",                        0.26,  2.0,   0.0, PetMove_Ground, 650);
-	RegisterPet(8,  "bread",     "Bread Monster",      "models/buildables/breadmonster_sapper_placed.mdl",        1.15,  4.0,   0.0, PetMove_Ground, 750);
-	RegisterPet(9,  "spider",    "Tiny Spider",        "models/props_halloween/smlprop_spider.mdl",               1.10,  2.0,   0.0, PetMove_Ground, 500);
-	RegisterPet(10, "ghost",     "Spooky Mini Ghost",  "models/props_halloween/smlprop_ghost.mdl",                0.65, 20.0,   0.0, PetMove_Hover,  800);
-	RegisterPet(11, "yeti",      "Baby Yeti",          "models/props_island/island_atrium_posed_yeti.mdl",        0.22,  0.0,   0.0, PetMove_Ground, 1000);
+	// 100% verified stock TF2 models (Zero-FastDL), scaled to shin-high (~10-14 HU tall, halfway between knee and ankle)
+	RegisterPet(0,  "frog",      "2Fort Frog",         "models/props_2fort/frog.mdl",                             0.90,  0.0,   0.0, PetMove_Ground, 250);
+	RegisterPet(1,  "duck",      "Rubber Duck",        "models/items/target_duck.mdl",                            0.55,  1.0,   0.0, PetMove_Ground, 300);
+	RegisterPet(2,  "dove",      "Archimedes Dove",    "models/props_forest/dove.mdl",                            0.80, 15.0,   0.0, PetMove_Hover,  400);
+	RegisterPet(3,  "bird",      "Forest Bird",        "models/props_forest/bird.mdl",                            0.85, 14.0,   0.0, PetMove_Hover,  350);
+	RegisterPet(4,  "parrot",    "Jungle Macaw",       "models/props_island/macaw_parrot.mdl",                    0.60, 15.0,   0.0, PetMove_Hover,  500);
+	RegisterPet(5,  "cow",       "Mini 2Fort Cow",     "models/props_2fort/cow001_reference.mdl",                 0.13,  0.0,  90.0, PetMove_Ground, 600);
+	RegisterPet(6,  "croc",      "Mini Crocodile",     "models/props_island/crocodile/crocodile.mdl",             0.14,  1.0,   0.0, PetMove_Ground, 650);
+	RegisterPet(7,  "gator",     "Swamp Gator",        "models/props_swamp/gator_ref.mdl",                        0.15,  1.0,   0.0, PetMove_Ground, 650);
+	RegisterPet(8,  "bread",     "Bread Monster",      "models/buildables/breadmonster_sapper_placed.mdl",        0.70,  2.0,   0.0, PetMove_Ground, 750);
+	RegisterPet(9,  "spider",    "Tiny Spider",        "models/props_halloween/smlprop_spider.mdl",               0.65,  1.0,   0.0, PetMove_Ground, 500);
+	RegisterPet(10, "ghost",     "Spooky Mini Ghost",  "models/props_halloween/smlprop_ghost.mdl",                0.40, 14.0,   0.0, PetMove_Hover,  800);
+	RegisterPet(11, "yeti",      "Baby Yeti",          "models/props_island/island_atrium_posed_yeti.mdl",        0.13,  0.0,   0.0, PetMove_Ground, 1000);
 }
 
 public void OnPluginStart()
@@ -149,9 +152,9 @@ public void OnMapStart()
 	{
 		g_iPetEntRef[i] = INVALID_ENT_REFERENCE;
 		g_iPetDim[i] = 1;
+		g_fPetNextTrace[i] = 0.0;
 	}
-
-	CreateTimer(0.05, Timer_UpdatePets, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_fLastPetFrame = GetGameTime();
 }
 
 public void OnClientPutInServer(int client)
@@ -350,6 +353,8 @@ void SpawnClientPet(int client)
 		SnapPosToFloor(spawnPos, spawnPos);
 
 	g_fPetPos[client] = spawnPos;
+	g_fPetFloorZ[client] = spawnPos[2];
+	g_fPetNextTrace[client] = 0.0;
 	g_fPetYaw[client] = pAng[1];
 
 	float finalPos[3], finalAng[3];
@@ -403,12 +408,17 @@ float NormalizeAngleDelta(float delta)
 	return delta;
 }
 
-public Action Timer_UpdatePets(Handle timer)
+public void OnGameFrame()
 {
 	if (!ArePetsAllowedNow())
-		return Plugin_Continue;
+		return;
 
 	float now = GetGameTime();
+	float dt = now - g_fLastPetFrame;
+	g_fLastPetFrame = now;
+	if (dt < 0.001) dt = 0.015;
+	if (dt > 0.05)  dt = 0.05;
+
 	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_GetClientDimension") == FeatureStatus_Available
 		&& GetFeatureStatus(FeatureType_Native, "Dim_SetEntityDimension") == FeatureStatus_Available);
 
@@ -460,8 +470,8 @@ public Action Timer_UpdatePets(Handle timer)
 		GetAngleVectors(pAng, fwd, right, NULL_VECTOR);
 
 		// Target spot: slightly behind and to the right of the player
-		goalPos[0] = pPos[0] - fwd[0] * 36.0 + right[0] * 38.0;
-		goalPos[1] = pPos[1] - fwd[1] * 36.0 + right[1] * 38.0;
+		goalPos[0] = pPos[0] - fwd[0] * 32.0 + right[0] * 34.0;
+		goalPos[1] = pPos[1] - fwd[1] * 32.0 + right[1] * 34.0;
 		goalPos[2] = pPos[2];
 
 		float curPos[3];
@@ -479,14 +489,17 @@ public Action Timer_UpdatePets(Handle timer)
 			// Teleport catchup (respawn, !tpa, portal gun, zipline)
 			curPos = goalPos;
 			if (g_Pets[idx].style == PetMove_Ground)
+			{
 				SnapPosToFloor(curPos, curPos);
+				g_fPetFloorZ[i] = curPos[2];
+			}
 			g_fPetYaw[i] = pAng[1];
 		}
-		else if (dist2D > 26.0 || FloatAbs(dz) > 32.0)
+		else if (dist2D > 20.0 || FloatAbs(dz) > 28.0)
 		{
-			moving = (dist2D > 26.0);
-			float speed = (dist2D > 160.0) ? 420.0 : 280.0;
-			float step = speed * 0.05; // 20 Hz timer
+			moving = (dist2D > 20.0);
+			float speed = (dist2D > 140.0) ? 460.0 : 310.0;
+			float step = speed * dt;
 			float ratio = (dist2D > 0.1) ? (step / dist2D) : 1.0;
 			if (ratio > 1.0)
 				ratio = 1.0;
@@ -496,25 +509,33 @@ public Action Timer_UpdatePets(Handle timer)
 
 			if (g_Pets[idx].style == PetMove_Ground)
 			{
-				SnapPosToFloor(curPos, curPos);
+				// Throttle floor traces to ~16 Hz and smoothly blend Z every tick at 66.7 Hz
+				if (now >= g_fPetNextTrace[i])
+				{
+					g_fPetNextTrace[i] = now + 0.06;
+					float snapped[3];
+					SnapPosToFloor(curPos, snapped);
+					g_fPetFloorZ[i] = snapped[2];
+				}
+				curPos[2] += (g_fPetFloorZ[i] - curPos[2]) * 0.35;
 			}
 			else
 			{
-				curPos[2] += dz * 0.22;
+				curPos[2] += dz * (dt * 6.5);
 			}
 
-			if (dist2D > 8.0)
+			if (dist2D > 6.0)
 			{
 				float targetYaw = RadToDeg(ArcTangent2(dy, dx));
 				float diff = NormalizeAngleDelta(targetYaw - g_fPetYaw[i]);
-				g_fPetYaw[i] += diff * 0.35;
+				g_fPetYaw[i] += diff * (dt * 10.0);
 			}
 		}
 		else
 		{
 			// Idle: gently turn to face same general direction as owner
 			float diff = NormalizeAngleDelta(pAng[1] - g_fPetYaw[i]);
-			g_fPetYaw[i] += diff * 0.12;
+			g_fPetYaw[i] += diff * (dt * 4.0);
 		}
 
 		g_fPetPos[i] = curPos;
@@ -524,21 +545,20 @@ public Action Timer_UpdatePets(Handle timer)
 		drawPos = curPos;
 		drawPos[2] += g_Pets[idx].zOffset;
 
-		float phase = now * 10.0 + g_fPetPhase[i];
+		float phase = now * 11.0 + g_fPetPhase[i];
 		if (g_Pets[idx].style == PetMove_Ground)
 		{
 			if (moving)
 			{
-				float hop = FloatAbs(Sine(phase)) * 7.5;
+				float hop = FloatAbs(Sine(phase)) * 4.5;
 				drawPos[2] += hop;
 				drawAng[0] = 0.0;
 				drawAng[1] = g_fPetYaw[i] + g_Pets[idx].yawOffset;
-				drawAng[2] = Sine(phase) * 9.0; // Cute waddle tilt
+				drawAng[2] = Sine(phase) * 8.0; // Cute waddle tilt
 			}
 			else
 			{
-				// Subtle idle breathing/bob
-				drawPos[2] += Sine(now * 3.0 + g_fPetPhase[i]) * 0.8;
+				drawPos[2] += Sine(now * 3.0 + g_fPetPhase[i]) * 0.5;
 				drawAng[0] = 0.0;
 				drawAng[1] = g_fPetYaw[i] + g_Pets[idx].yawOffset;
 				drawAng[2] = 0.0;
@@ -546,16 +566,14 @@ public Action Timer_UpdatePets(Handle timer)
 		}
 		else
 		{
-			drawPos[2] += Sine(now * 4.2 + g_fPetPhase[i]) * 5.0;
-			drawAng[0] = moving ? 8.0 : 0.0;
+			drawPos[2] += Sine(now * 4.2 + g_fPetPhase[i]) * 3.5;
+			drawAng[0] = moving ? 7.0 : 0.0;
 			drawAng[1] = g_fPetYaw[i] + g_Pets[idx].yawOffset;
-			drawAng[2] = Sine(now * 3.5 + g_fPetPhase[i]) * 6.0;
+			drawAng[2] = Sine(now * 3.5 + g_fPetPhase[i]) * 5.0;
 		}
 
 		TeleportEntity(ent, drawPos, drawAng, NULL_VECTOR);
 	}
-
-	return Plugin_Continue;
 }
 
 // =========================================================================
