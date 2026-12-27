@@ -601,6 +601,39 @@ public bool TraceFilter_PortalShot(int entity, int contentsMask, any client)
 	return (entity == 0 || (entity > MaxClients && entity != client));
 }
 
+bool IsPointInSpawnRoom(const float pos[3], const float normal[3])
+{
+	float testPt[3];
+	testPt[0] = pos[0] + normal[0] * 24.0;
+	testPt[1] = pos[1] + normal[1] * 24.0;
+	testPt[2] = pos[2] + normal[2] * 24.0;
+
+	int room = -1;
+	float origin[3], mins[3], maxs[3];
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+	{
+		if (!IsValidEntity(room))
+			continue;
+
+		GetEntPropVector(room, Prop_Data, "m_vecAbsOrigin", origin);
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+
+		float minX = origin[0] + mins[0] - 16.0;
+		float maxX = origin[0] + maxs[0] + 16.0;
+		float minY = origin[1] + mins[1] - 16.0;
+		float maxY = origin[1] + maxs[1] + 16.0;
+		float minZ = origin[2] + mins[2] - 16.0;
+		float maxZ = origin[2] + maxs[2] + 16.0;
+
+		bool hitSurface = (pos[0] >= minX && pos[0] <= maxX && pos[1] >= minY && pos[1] <= maxY && pos[2] >= minZ && pos[2] <= maxZ);
+		bool hitExit    = (testPt[0] >= minX && testPt[0] <= maxX && testPt[1] >= minY && testPt[1] <= maxY && testPt[2] >= minZ && testPt[2] <= maxZ);
+		if (hitSurface || hitExit)
+			return true;
+	}
+	return false;
+}
+
 void FirePortal(int client, int which)
 {
 	float eyePos[3], eyeAng[3], endPos[3], normal[3];
@@ -623,6 +656,13 @@ void FirePortal(int client, int which)
 	if ((surfFlags & SURF_SKY) != 0 || GetVectorDistance(eyePos, endPos) > g_cvMaxRange.FloatValue)
 	{
 		EmitSoundToClient(client, g_bHasPortalSounds ? SND_INVALID : FALLBACK_INVALID, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 100);
+		return;
+	}
+
+	if (IsPointInSpawnRoom(endPos, normal))
+	{
+		EmitSoundToClient(client, g_bHasPortalSounds ? SND_INVALID : FALLBACK_INVALID, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 100);
+		PrintCenterText(client, "Cannot place portals inside spawn rooms!");
 		return;
 	}
 
