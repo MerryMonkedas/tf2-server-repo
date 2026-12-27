@@ -958,7 +958,8 @@ void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool
 	if (hasVPhys && Phys_IsPhysicsObject(prop))
 	{
 		Phys_Wake(prop);
-		Phys_SetVelocity(prop, outVel, spin, true);
+		if (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available)
+			Phys_SetVelocity(prop, outVel, spin, true);
 	}
 
 	int dim = g_Portals[owner][exitIdx].dim;

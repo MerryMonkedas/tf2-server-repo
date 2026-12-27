@@ -781,6 +781,16 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 		EmitSoundToDim(dim, SOUND_FIRE_HEAVY, client, 0.75, GetRandomInt(90, 110));
 }
 
+int ResolveCannonDamageAttacker(int owner, int victim)
+{
+	if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner))
+		return 0;
+	// Friendly-fire off blocks teammate SDKHooks_TakeDamage — use world (0) for teammates
+	if (owner != victim && GetClientTeam(owner) == GetClientTeam(victim))
+		return 0;
+	return owner;
+}
+
 public Action Hook_CannonPropTouch(int prop, int other)
 {
 	int ref = EntIndexToEntRef(prop);
@@ -825,7 +835,7 @@ public Action Hook_CannonPropTouch(int prop, int other)
 				EmitSoundToDim(dim, SOUND_ZAP, prop, 0.9, GetRandomInt(95, 120));
 				DrawRingInDim(dim, pos, 160.0, 80, 210, 255);
 				if (GetEntProp(other, Prop_Data, "m_takedamage") != 0)
-					SDKHooks_TakeDamage(other, prop, (owner > 0) ? owner : 0, 55.0, DMG_SHOCK);
+					SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 55.0, DMG_SHOCK);
 				TF2_StunPlayer(other, 2.0, 0.4, TF_STUNFLAGS_SMALLBONK, (owner > 0) ? owner : 0);
 				ClearFiredPropSlot(slot);
 			}
@@ -840,7 +850,7 @@ public Action Hook_CannonPropTouch(int prop, int other)
 				{
 					EmitSoundToDim(dim, SOUND_SMASH, prop, 0.9, GetRandomInt(85, 105));
 					if (GetEntProp(other, Prop_Data, "m_takedamage") != 0)
-						SDKHooks_TakeDamage(other, prop, (owner > 0) ? owner : 0, 75.0, DMG_CRUSH);
+						SDKHooks_TakeDamage(other, prop, ResolveCannonDamageAttacker(owner, other), 75.0, DMG_CRUSH);
 					float push[3];
 					NormalizeVector(vel, push);
 					ScaleVector(push, 850.0);
@@ -910,7 +920,7 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		{
 			float dmg = maxDmg * (1.0 - (dist / (radius * 1.25)));
 			if (dmg < 20.0) dmg = 20.0;
-			SDKHooks_TakeDamage(i, 0, (owner > 0) ? owner : 0, dmg, DMG_BLAST | (ignite ? DMG_BURN : 0));
+			SDKHooks_TakeDamage(i, 0, ResolveCannonDamageAttacker(owner, i), dmg, DMG_BLAST | (ignite ? DMG_BURN : 0));
 			if (ignite && i != owner)
 				TF2_IgnitePlayer(i, (owner > 0) ? owner : i, 2.5);
 		}
