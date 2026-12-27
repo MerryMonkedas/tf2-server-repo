@@ -52,8 +52,8 @@ PrecacheSound(SND_ZAP);
 PrecacheSound(SND_BLIP);
 PrecacheSound(SND_HIT);
 PrecacheSound(SND_LOOT);
-PrecacheEntityFromTable("info_particle_system", { effect_name = "env_rain_001" });
-PrecacheEntityFromTable("info_particle_system", { effect_name = "env_rain_002_256" });
+PrecacheEntityFromTable({ classname = "info_particle_system", effect_name = "env_rain_001" });
+PrecacheEntityFromTable({ classname = "info_particle_system", effect_name = "env_rain_002_256" });
 
 // =========================================================================
 // Helper: Snap any X/Y point onto the real map floor/rooftop using TraceLine
