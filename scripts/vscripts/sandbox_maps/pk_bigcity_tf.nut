@@ -1079,25 +1079,33 @@ if (ctrl != null && ctrl.IsValid())
 {
     ctrl.ValidateScriptScope();
     local scope = ctrl.GetScriptScope();
+    scope.nextWorldTick <- 0.0;
 
     scope.BigCityThink <- function()
     {
         local now = Time();
+        local dt  = FrameTime();
+        if (dt <= 0.0 || dt > 0.1) dt = 0.015;
 
-        if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
+        if (now >= nextWorldTick)
         {
-            ::MS_EnvState.nextCycleTime = now + 45.0;
-            MS_EnvCycle();
-        }
-        if (::MS_EnvState.moodIdx == 2 && now >= ::MS_EnvState.nextStrikeTime)
-        {
-            ::MS_EnvState.nextStrikeTime = now + RandomFloat(8.0, 15.0);
-            MS_TriggerLightning(null);
-        }
+            nextWorldTick = now + 0.03;
 
-        MS_UpdateRain();
-        MS_UpdateDrones(now);
-        MS_UpdatePinatas(now);
+            if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
+            {
+                ::MS_EnvState.nextCycleTime = now + 45.0;
+                MS_EnvCycle();
+            }
+            if (::MS_EnvState.moodIdx == 2 && now >= ::MS_EnvState.nextStrikeTime)
+            {
+                ::MS_EnvState.nextStrikeTime = now + RandomFloat(8.0, 15.0);
+                MS_TriggerLightning(null);
+            }
+
+            MS_UpdateRain();
+            MS_UpdateDrones(now);
+            MS_UpdatePinatas(now);
+        }
 
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
@@ -1106,7 +1114,7 @@ if (ctrl != null && ctrl.IsValid())
 
             local pid = p.entindex();
             local pPos = p.GetOrigin();
-            local btns = NetProps.GetPropInt(p, "m_nButtons");
+            local btns = NetProps.GetPropInt(p, "m_nButtons") | NetProps.GetPropInt(p, "m_afButtonPressed");
 
             // Interactive Plaza Environment Console (press E near console)
             if ((btns & Constants.FButtons.IN_USE) && now >= ::MS_EnvState.lastUseTime + 1.2)
@@ -1119,36 +1127,45 @@ if (ctrl != null && ctrl.IsValid())
                 }
             }
 
-            // Active Zipline Rider
+            // Active Zipline Rider (66.7 Hz so quick Space/Ctrl taps are NEVER missed!)
             if (pid in ::MS_ZipState)
             {
                 local st = ::MS_ZipState[pid];
                 local z = ::MS_ZIPLINES[st.zipIdx];
 
-                local jumpHeld = (btns & 2) != 0; // IN_JUMP = 2
-                if (jumpHeld && now > st.mountTime + 0.15)
+                local wantsOff = (btns & (2 | 4)) != 0; // IN_JUMP (2) or IN_DUCK (4)
+                if (wantsOff && now > st.mountTime + 0.12)
                 {
                     local v = (z.end - z.start);
                     v.Norm();
                     v = v * (z.speed * st.dir);
-                    if (v.z < 120.0)
-                        v.z = 300.0;
+                    if ((btns & 2) != 0)
+                    {
+                        // Space: jump off with full forward momentum + upward hop
+                        if (v.z < 120.0)
+                            v.z = 320.0;
+                        else
+                            v.z += 260.0;
+                    }
                     else
-                        v.z += 240.0;
+                    {
+                        // Ctrl: clean drop off keeping forward speed
+                        v.z = 40.0;
+                    }
 
-                    p.SetAbsOrigin(pPos + Vector(0, 0, 12));
+                    p.SetAbsOrigin(pPos + Vector(0, 0, 16));
                     p.SetGroundEntity(null);
                     p.SetAbsVelocity(v);
                     p.EmitSound(SND_ZIP_END);
                     delete ::MS_ZipState[pid];
-                    ::MS_UpdraftCD[pid] <- now + 0.9;
+                    ::MS_UpdraftCD[pid] <- now + 1.0;
                     continue;
                 }
 
                 local totalDist = (z.end - z.start).Length();
                 if (totalDist < 1.0) totalDist = 1.0;
 
-                local step = (z.speed * 0.03) / totalDist;
+                local step = (z.speed * dt) / totalDist;
                 st.progress += step * st.dir;
 
                 if (st.progress >= 1.0 || st.progress <= 0.0)
@@ -1228,7 +1245,7 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        return 0.03;
+        return -1; // Full 66.7 Hz tick for zero missed Space/Ctrl taps & silky ziplines
     };
 
     AddThinkToEnt(ctrl, "BigCityThink");
