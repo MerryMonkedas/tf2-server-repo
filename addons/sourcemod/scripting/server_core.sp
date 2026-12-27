@@ -164,6 +164,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Core_IsGrappleAllowed", Native_IsGrappleAllowed);
 	CreateNative("Core_IsGrappleEnabled", Native_IsGrappleEnabled);
 	CreateNative("Core_IsLowPopActive", Native_IsLowPopActive);
+	CreateNative("Core_IsGodMode", Native_IsGodMode);
+	CreateNative("Core_IsFriendlyMode", Native_IsFriendlyMode);
 
 	g_fwdOnModeChanged = CreateGlobalForward("Core_OnModeChanged", ET_Ignore, Param_String, Param_String, Param_String);
 	g_fwdOnGrappleStateChanged = CreateGlobalForward("Core_OnGrappleStateChanged", ET_Ignore, Param_Cell, Param_Cell);
@@ -712,7 +714,7 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (g_bFriendlyMode[victim] || (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker) && g_bFriendlyMode[attacker]))
 	{
 		damage = 0.0;
-		return Plugin_Changed;
+		return Plugin_Handled;
 	}
 
 	// Sandbox/Trade/Idle spawn room safe zone: prevents shooting through spawn windows (e.g. while flying on BigCity)
@@ -733,7 +735,7 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (g_bGodMode[victim])
 	{
 		damage = 0.0;
-		return Plugin_Changed;
+		return Plugin_Handled;
 	}
 
 	// Hot Potato mini-event: damaging another player passes the potato!
@@ -807,6 +809,13 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 		if ((g_fFireSpeed[client] > 0.0 && g_fFireSpeed[client] != 1.0) || (g_fProjSpeed[client] > 0.0 && g_fProjSpeed[client] != 1.0))
 			RequestFrame(Frame_ApplyWeaponModifiers, GetClientUserId(client));
 
+		// Re-apply persistent Friendly Mode visual tint on respawn
+		if (g_bFriendlyMode[client] && !g_bRainbowMode[client])
+		{
+			SetEntityRenderMode(client, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(client, 150, 255, 150, 255);
+		}
+
 		if (!IsFakeClient(client) && AreClientCookiesCached(client) && !g_bWelcomed[client] && !g_bWelcomeScheduled[client])
 		{
 			g_bWelcomeScheduled[client] = true;
@@ -820,7 +829,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client > 0 && client <= MaxClients)
 	{
-		ResetClientFunStates(client);
+		// Preserve Godmode, Buddha, and Friendly Mode across death!
+		ResetClientFunStates(client, true);
 	}
 }
 
@@ -3038,10 +3048,13 @@ bool IsValidHumanOrBot(int client)
 	return (client > 0 && client <= MaxClients && IsClientInGame(client) && !IsClientSourceTV(client) && !IsClientReplay(client));
 }
 
-void ResetClientFunStates(int client)
+void ResetClientFunStates(int client, bool preservePersistent = false)
 {
-	g_bGodMode[client] = false;
-	g_bBuddhaMode[client] = false;
+	if (!preservePersistent)
+	{
+		g_bGodMode[client] = false;
+		g_bBuddhaMode[client] = false;
+	}
 	g_bRegenMode[client] = false;
 	g_iRainbowStep[client] = 0;
 
@@ -3060,17 +3073,36 @@ void ResetClientFunStates(int client)
 		{
 			TF2_RemoveCondition(client, TFCond_HalloweenKart);
 		}
-		if (g_bRainbowMode[client] || g_bFriendlyMode[client])
+		if (g_bRainbowMode[client] || (!preservePersistent && g_bFriendlyMode[client]))
 		{
 			SetEntityRenderMode(client, RENDER_NORMAL);
 			SetEntityRenderColor(client, 255, 255, 255, 255);
 		}
 	}
 
-	g_bFriendlyMode[client] = false;
+	if (!preservePersistent)
+	{
+		g_bFriendlyMode[client] = false;
+	}
 	g_bRobotMode[client] = false;
 	g_bGhostMode[client] = false;
 	g_bRainbowMode[client] = false;
+}
+
+public int Native_IsGodMode(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client <= 0 || client > MaxClients)
+		return false;
+	return g_bGodMode[client];
+}
+
+public int Native_IsFriendlyMode(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client <= 0 || client > MaxClients)
+		return false;
+	return g_bFriendlyMode[client];
 }
 
 void ResetClientWeaponModifiers(int client)

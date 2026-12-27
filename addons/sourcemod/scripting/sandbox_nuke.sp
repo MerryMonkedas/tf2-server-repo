@@ -1015,6 +1015,12 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 		if (dist > radius)
 			continue;
 
+		// Respect Godmode, Friendly Mode, and native DAMAGE_NO protection!
+		bool isGod = (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(i));
+		bool isFriendly = (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(i));
+		if (isGod || isFriendly || GetEntProp(i, Prop_Data, "m_takedamage") == 0)
+			continue;
+
 		MakeVectorFromPoints(origin, pPos, push);
 		push[2] = 0.0;
 		if (GetVectorLength(push) < 1.0)
@@ -1031,9 +1037,6 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 
 		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 		TF2_IgnitePlayer(i, (attacker > 0 && IsClientInGame(attacker)) ? attacker : i);
-
-		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0)
-			SetEntProp(i, Prop_Data, "m_takedamage", 2);
 
 		int dmgAttacker = (attacker > 0 && IsClientInGame(attacker)) ? attacker : 0;
 		// Friendly-fire off blocks teammate SDKHooks_TakeDamage — attribute teammate nuke kills to world (0)

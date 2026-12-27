@@ -50,6 +50,22 @@ forward void Core_OnGrappleStateChanged(bool allowed, bool enabled);
 native bool Core_IsLowPopActive();
 
 /**
+ * Returns whether the given client currently has God Mode enabled.
+ *
+ * @param client    Client index.
+ * @return          True if god mode is active, false otherwise.
+ */
+native bool Core_IsGodMode(int client);
+
+/**
+ * Returns whether the given client currently has Friendly Mode enabled.
+ *
+ * @param client    Client index.
+ * @return          True if friendly mode is active, false otherwise.
+ */
+native bool Core_IsFriendlyMode(int client);
+
+/**
  * Called when low-pop freedom state changes.
  *
  * @param active    True if low-pop freedom is active.
@@ -74,5 +90,7 @@ public void __pl_server_core_SetNTVOptional()
 	MarkNativeAsOptional("Core_IsGrappleAllowed");
 	MarkNativeAsOptional("Core_IsGrappleEnabled");
 	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Core_IsGodMode");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
 }
 #endif
