@@ -211,12 +211,12 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 
 	if (IsClientInGame(client))
 	{
+		AnyWep_LoadClientCookies(client);
 		if (IsPlayerAlive(client) && !g_bWeaponsModeBlocked)
 		{
 			g_fLastAnyWepApply[client] = 0.0;
 			TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff);
-			if (activeCount > 0)
-				CPrintToChat(client, "%s Loaded %d active weapon override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
+			CPrintToChat(client, "%s Loaded %d active weapon override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
 		}
 		else if (activeCount > 0)
 		{

@@ -73,10 +73,13 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 				if (g_bWeaponPrefsLoaded[client])
 					TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
 				if (IsPlayerAlive(client))
-					SDKCall(hRegen, client, false);
+				{
+					g_fLastAnyWepApply[client] = 0.0;
+					TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff);
+				}
 
 				// Print a message to their chat to inform them of the reset.
-				CPrintToChat(client, "%s Your weapon preferences and swapped weapons have been reset to default.", PLUGIN_CHATTAG);
+				CPrintToChat(client, "%s Your weapon preferences and swapped weapons have been reset and refreshed.", PLUGIN_CHATTAG);
 
 				return 0;
 			}

@@ -1502,6 +1502,8 @@ public void SQL_OnPublishRecipe(Database db, DBResultSet results, const char[] e
 	}
 }
 
+int g_iCommunityFilter[MAXPLAYERS + 1]; // 0 = All, 1 = My Recipes, 2 = Other Players' Recipes
+
 void ShowCommunityRecipes(int client)
 {
 	if (g_hDB == null)
@@ -1510,9 +1512,24 @@ void ShowCommunityRecipes(int client)
 		return;
 	}
 
-	char query[192];
-	Format(query, sizeof(query),
-		"SELECT id, name, author_name, uses FROM weapon_forge_recipes ORDER BY uses DESC, id DESC LIMIT 40;");
+	int mode = g_iCommunityFilter[client];
+	char query[256];
+
+	if (mode == 1 || mode == 2)
+	{
+		char steamId[32], escSteam[64];
+		GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+		g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+		Format(query, sizeof(query),
+			"SELECT id, name, author_name, uses FROM weapon_forge_recipes WHERE author_steamid %s '%s' ORDER BY uses DESC, id DESC LIMIT 40;",
+			(mode == 1) ? "=" : "!=", escSteam);
+	}
+	else
+	{
+		Format(query, sizeof(query),
+			"SELECT id, name, author_name, uses FROM weapon_forge_recipes ORDER BY uses DESC, id DESC LIMIT 40;");
+	}
 
 	g_hDB.Query(SQL_OnListRecipes, query, GetClientUserId(client));
 }
@@ -1529,27 +1546,40 @@ public void SQL_OnListRecipes(Database db, DBResultSet results, const char[] err
 		return;
 	}
 
-	if (results.RowCount == 0)
+	int mode = g_iCommunityFilter[client];
+	char filterLabel[32];
+	switch (mode)
 	{
-		PrintToChat(client, "%s No community recipes yet! Forge a weapon and type \x03!forgepublish <name>\x01.", FORGE_TAG);
-		ShowForgeMainMenu(client);
-		return;
+		case 1:  strcopy(filterLabel, sizeof(filterLabel), "My Recipes Only");
+		case 2:  strcopy(filterLabel, sizeof(filterLabel), "Other Players Only");
+		default: strcopy(filterLabel, sizeof(filterLabel), "All Recipes");
 	}
 
 	Menu menu = new Menu(Handler_CommunityList);
-	menu.SetTitle("Community Weapon Recipes (Click to Equip)");
+	menu.SetTitle("Community Weapon Recipes\nFilter: %s", filterLabel);
 
-	char idStr[16], name[64], author[48], line[128];
-	while (results.FetchRow())
+	char toggleLine[80];
+	Format(toggleLine, sizeof(toggleLine), "[Filter: %s] (Click to Switch)", filterLabel);
+	menu.AddItem("toggle_filter", toggleLine);
+
+	if (results.RowCount == 0)
 	{
-		int id = results.FetchInt(0);
-		results.FetchString(1, name, sizeof(name));
-		results.FetchString(2, author, sizeof(author));
-		int uses = results.FetchInt(3);
+		menu.AddItem("empty", "(No recipes match this filter)", ITEMDRAW_DISABLED);
+	}
+	else
+	{
+		char idStr[16], name[64], author[48], line[128];
+		while (results.FetchRow())
+		{
+			int id = results.FetchInt(0);
+			results.FetchString(1, name, sizeof(name));
+			results.FetchString(2, author, sizeof(author));
+			int uses = results.FetchInt(3);
 
-		IntToString(id, idStr, sizeof(idStr));
-		Format(line, sizeof(line), "#%d %s by %s (%d uses)", id, name, author, uses);
-		menu.AddItem(idStr, line);
+			IntToString(id, idStr, sizeof(idStr));
+			Format(line, sizeof(line), "#%d %s by %s (%d uses)", id, name, author, uses);
+			menu.AddItem(idStr, line);
+		}
 	}
 
 	menu.ExitBackButton = true;
@@ -1577,6 +1607,13 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	char idStr[16];
 	menu.GetItem(item, idStr, sizeof(idStr));
+	if (StrEqual(idStr, "toggle_filter"))
+	{
+		g_iCommunityFilter[client] = (g_iCommunityFilter[client] + 1) % 3;
+		ShowCommunityRecipes(client);
+		return 0;
+	}
+
 	int id = StringToInt(idStr);
 
 	char query[256];

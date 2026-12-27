@@ -201,6 +201,7 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 	}
 
 	g_bCosmeticPrefsLoaded[client] = true;
+	AnyHat_LoadClientCookies(client);
 
 	if (IsClientInGame(client))
 	{

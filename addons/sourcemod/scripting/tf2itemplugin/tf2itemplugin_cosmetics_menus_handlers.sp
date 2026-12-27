@@ -131,11 +131,18 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 
 			if (StrEqual(option, "reset"))
 			{
-				// Initialize the client's inventory again.
+				// Reset all cosmetic overrides & Any-Hat slots, persist, and refresh immediately!
 				TF2ItemPlugin_InitializeInventory(client);
+				AnyHat_ResetClient(client);
+				for (int cls = 1; cls <= 9; cls++)
+					AnyHat_SaveClassCookie(client, cls);
+				if (g_bCosmeticPrefsLoaded[client])
+					TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+				if (IsPlayerAlive(client))
+					TF2ItemPlugin_Cosmetics_RegenerateLoadout(client, false);
 
 				// Inform the client.
-				CPrintToChat(client, "%s Your cosmetic preferences have been reset.", PLUGIN_CHATTAG);
+				CPrintToChat(client, "%s Your cosmetic preferences and equipped hats have been reset and refreshed.", PLUGIN_CHATTAG);
 
 				return 0;
 			}
