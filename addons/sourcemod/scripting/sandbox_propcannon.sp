@@ -673,14 +673,17 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 	if (slot == -1)
 		return;
 
-	float eyePos[3], eyeAng[3], fwd[3], spawnPos[3], launchVel[3];
+	float eyePos[3], eyeAng[3], fwd[3], right[3], spawnPos[3], launchVel[3];
 	GetClientEyePosition(client, eyePos);
 	GetClientEyeAngles(client, eyeAng);
-	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	GetAngleVectors(eyeAng, fwd, right, NULL_VECTOR);
 
-	spawnPos[0] = eyePos[0] + fwd[0] * 58.0;
-	spawnPos[1] = eyePos[1] + fwd[1] * 58.0;
-	spawnPos[2] = eyePos[2] + fwd[2] * 58.0 - 6.0;
+	// Fire from the right side (matching the Black Box barrel) with extra clearance for the large Concrete Pipe
+	float fwdOffset   = (ammo == Ammo_ConcretePipe) ? 96.0 : 62.0;
+	float rightOffset = (ammo == Ammo_ConcretePipe) ? 42.0 : 22.0;
+	spawnPos[0] = eyePos[0] + fwd[0] * fwdOffset + right[0] * rightOffset;
+	spawnPos[1] = eyePos[1] + fwd[1] * fwdOffset + right[1] * rightOffset;
+	spawnPos[2] = eyePos[2] + fwd[2] * fwdOffset + right[2] * rightOffset - 6.0;
 
 	int prop = CreateEntityByName("prop_physics_override");
 	if (prop == -1)
@@ -733,6 +736,7 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 
 	DispatchSpawn(prop);
 	ActivateEntity(prop);
+	SetEntPropEnt(prop, Prop_Send, "m_hOwnerEntity", client);
 
 	if (scale != 1.0 && HasEntProp(prop, Prop_Send, "m_flModelScale"))
 		SetEntPropFloat(prop, Prop_Send, "m_flModelScale", scale);
