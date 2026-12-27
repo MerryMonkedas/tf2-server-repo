@@ -45,6 +45,12 @@ int g_iPendingInviteDim[MAXPLAYERS + 1];
 int g_iPendingInviteFrom[MAXPLAYERS + 1];
 float g_fPendingInviteExpires[MAXPLAYERS + 1];
 
+// Main Hub PvP-chaos reminder (suggests !dim private / !friendly after 3 PvP deaths in 60s)
+float g_fPvpDeathTimes[MAXPLAYERS + 1][3];
+int g_iPvpDeathCount[MAXPLAYERS + 1];
+float g_fNextPeaceTip[MAXPLAYERS + 1];
+int g_iPeaceTipsShown[MAXPLAYERS + 1];
+
 // DHooks
 DynamicDetour g_hPassFilterDetour = null;
 DynamicDetour g_hVPhysCollideDetour = null;
@@ -148,6 +154,7 @@ public void OnPluginStart()
 
 	AddNormalSoundHook(Hook_NormalSound);
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
 	g_hHudSync = CreateHudSynchronizer();
 	SetupCollisionDetour();
@@ -209,14 +216,75 @@ public void OnMapStart()
 	{
 		g_iPlayerDim[i] = 1;
 		ClearPendingInvite(i);
+		ResetPeaceTipState(i);
 	}
 	RecalcNonDefaultDimFlag();
+}
+
+void ResetPeaceTipState(int client)
+{
+	g_iPvpDeathCount[client] = 0;
+	g_fNextPeaceTip[client] = 0.0;
+	g_iPeaceTipsShown[client] = 0;
+	for (int k = 0; k < 3; k++)
+		g_fPvpDeathTimes[client][k] = 0.0;
+}
+
+public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	if (!g_cvEnabled.BoolValue)
+		return;
+
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+
+	if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim) || IsFakeClient(victim))
+		return;
+	if (attacker <= 0 || attacker > MaxClients || attacker == victim)
+		return;
+	if (g_iPlayerDim[victim] != 1)
+		return;
+	if (g_iPeaceTipsShown[victim] >= 2)
+		return;
+
+	if (LibraryExists("server_core"))
+	{
+		char mode[32];
+		Core_GetActiveMode(mode, sizeof(mode));
+		if (!StrEqual(mode, "sandbox", false) && !StrEqual(mode, "trade", false) && !StrEqual(mode, "idle", false))
+			return;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextPeaceTip[victim])
+		return;
+
+	if (g_iPvpDeathCount[victim] < 3)
+	{
+		g_fPvpDeathTimes[victim][g_iPvpDeathCount[victim]] = now;
+		g_iPvpDeathCount[victim]++;
+	}
+	else
+	{
+		g_fPvpDeathTimes[victim][0] = g_fPvpDeathTimes[victim][1];
+		g_fPvpDeathTimes[victim][1] = g_fPvpDeathTimes[victim][2];
+		g_fPvpDeathTimes[victim][2] = now;
+	}
+
+	if (g_iPvpDeathCount[victim] >= 3 && (now - g_fPvpDeathTimes[victim][0]) <= 60.0)
+	{
+		g_iPvpDeathCount[victim] = 0;
+		g_fNextPeaceTip[victim] = now + 300.0;
+		g_iPeaceTipsShown[victim]++;
+		PrintToChat(victim, "%s Getting caught in the chaos? Type \x03!dim private\x01 for a peaceful building dimension, or \x03!friendly\x01 to toggle passive mode!", DIM_TAG);
+	}
 }
 
 public void OnClientPutInServer(int client)
 {
 	g_iPlayerDim[client] = 1;
 	ClearPendingInvite(client);
+	ResetPeaceTipState(client);
 	HookClientEntities(client);
 	RecalcNonDefaultDimFlag();
 }

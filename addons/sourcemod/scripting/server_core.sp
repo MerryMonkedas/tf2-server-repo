@@ -65,6 +65,7 @@ float g_fLastFriendlyToggle[MAXPLAYERS + 1];
 float g_fLastRespawnMe[MAXPLAYERS + 1];
 float g_fLastYeet[MAXPLAYERS + 1];
 float g_fLastSpawnBounceNotice[MAXPLAYERS + 1];
+float g_fInOwnSpawnUntil[MAXPLAYERS + 1];
 int g_iRainbowStep[MAXPLAYERS + 1];
 int g_iVoicePitch[MAXPLAYERS + 1];
 float g_fProjSpeed[MAXPLAYERS + 1];
@@ -615,6 +616,7 @@ public void OnMapStart()
 		g_fLastTpaRequest[i] = -999.0;
 		g_iTpaRequesterUserId[i] = 0;
 		g_fTpaExpiresAt[i] = 0.0;
+		g_fInOwnSpawnUntil[i] = 0.0;
 	}
 
 	RefreshModeAndRules(true);
@@ -658,6 +660,7 @@ public void OnClientPutInServer(int client)
 	g_bGodMode[client] = false;
 	g_bBuddhaMode[client] = false;
 	g_iMenuTargetUserId[client] = 0;
+	g_fInOwnSpawnUntil[client] = 0.0;
 	g_iVoicePitch[client] = 100;
 	g_fProjSpeed[client] = 1.0;
 	g_fProjSize[client] = 1.0;
@@ -710,6 +713,21 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	{
 		damage = 0.0;
 		return Plugin_Changed;
+	}
+
+	// Sandbox/Trade/Idle spawn room safe zone: prevents shooting through spawn windows (e.g. while flying on BigCity)
+	// and prevents invulnerable shooting out from inside spawn.
+	if (attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
+	{
+		if (StrEqual(g_sActiveMode, "sandbox", false) || StrEqual(g_sActiveMode, "trade", false) || StrEqual(g_sActiveMode, "idle", false))
+		{
+			float now = GetGameTime();
+			if (now <= g_fInOwnSpawnUntil[victim] || now <= g_fInOwnSpawnUntil[attacker])
+			{
+				damage = 0.0;
+				return Plugin_Handled;
+			}
+		}
 	}
 
 	if (g_bGodMode[victim])
@@ -2236,11 +2254,19 @@ public Action Hook_RespawnRoomTouch(int room, int other)
 	if (!IsValidHumanOrBot(other) || !IsPlayerAlive(other))
 		return Plugin_Continue;
 
+	int roomTeam = GetEntProp(room, Prop_Data, "m_iTeamNum");
+	int clientTeam = GetClientTeam(other);
+
+	// Track when a player is inside their own team's spawn room (used for Sandbox/Trade spawn-window protection)
+	if (roomTeam > 1 && clientTeam == roomTeam)
+	{
+		g_fInOwnSpawnUntil[other] = GetGameTime() + 0.25;
+		return Plugin_Continue;
+	}
+
 	if (GetEntityMoveType(other) != MOVETYPE_NOCLIP)
 		return Plugin_Continue;
 
-	int roomTeam = GetEntProp(room, Prop_Data, "m_iTeamNum");
-	int clientTeam = GetClientTeam(other);
 	if (roomTeam > 1 && clientTeam > 1 && roomTeam != clientTeam)
 	{
 		float mins[3], maxs[3], roomOrigin[3], roomCenter[3], clientPos[3], pushDir[3], newPos[3], vel[3];

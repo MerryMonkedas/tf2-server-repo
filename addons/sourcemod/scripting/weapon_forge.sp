@@ -236,6 +236,12 @@ public void OnModifierCvarChanged(ConVar convar, const char[] oldValue, const ch
 // Mode & Conflict Gating
 // =========================================================================
 
+bool IsVipOrAdmin(int client)
+{
+	return (CheckCommandAccess(client, "sm_funextras_vip", ADMFLAG_RESERVATION, true)
+		|| CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true));
+}
+
 bool IsForgeAllowed(int client, bool notify)
 {
 	if (g_cvEnabled == null || !g_cvEnabled.BoolValue)
@@ -545,8 +551,8 @@ public void Frame_OnProjectileSpawned(int entRef)
 	ForgeRecipe r;
 	r = g_ClientForge[owner][slot];
 
-	// Track homing projectile if enabled on this forged slot
-	if (r.homing && g_aHomingProjs != null)
+	// Track homing projectile if enabled on this forged slot (VIP+ only)
+	if (r.homing && IsVipOrAdmin(owner) && g_aHomingProjs != null)
 	{
 		ForgeHomingEntry entry;
 		entry.entRef = entRef;
@@ -1162,7 +1168,10 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Projectile: %s", proj);
 	menu.AddItem("proj", line);
 
-	Format(line, sizeof(line), "Homing Projectiles: %s", r.homing ? "ON" : "OFF");
+	if (IsVipOrAdmin(client))
+		Format(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
+	else
+		strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
 	menu.AddItem("homing", line);
 
 	Format(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
@@ -1245,6 +1254,12 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	}
 	else if (StrEqual(info, "homing"))
 	{
+		if (!IsVipOrAdmin(client))
+		{
+			PrintToChat(client, "%s Homing Projectiles is restricted to \x03VIP+\x01.", FORGE_TAG);
+			ShowCustomizeMenu(client, menu.Selection);
+			return 0;
+		}
 		g_ClientForge[client][slot].homing = !g_ClientForge[client][slot].homing;
 	}
 	else if (StrEqual(info, "dmg"))
@@ -1674,7 +1689,7 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 		r.kbMode = results.FetchInt(9);
 		r.lifesteal = results.FetchInt(10);
 		r.onHitEffect = results.FetchInt(11);
-		r.homing = (results.FetchInt(12) != 0);
+		r.homing = (results.FetchInt(12) != 0) && IsVipOrAdmin(client);
 		r.spreadMult = results.FetchFloat(13);
 		r.noFalloff = (results.FetchInt(14) != 0);
 		r.pelletsMult = results.FetchFloat(15);
@@ -1890,7 +1905,8 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.kbMode = results.FetchInt(9);
 	r.lifesteal = results.FetchInt(10);
 	r.onHitEffect = results.FetchInt(11);
-	r.homing = (results.FetchInt(12) != 0);
+	bool hadHoming = (results.FetchInt(12) != 0);
+	r.homing = hadHoming && IsVipOrAdmin(client);
 	r.spreadMult = results.FetchFloat(13);
 	r.noFalloff = (results.FetchInt(14) != 0);
 	r.pelletsMult = results.FetchFloat(15);
@@ -1908,6 +1924,9 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 
 	char slotName[16];
 	GetSlotLabel(slot, slotName, sizeof(slotName));
-	PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot!", FORGE_TAG, name, author, slotName);
+	if (hadHoming && !r.homing)
+		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot! (Homing disabled: VIP+ only)", FORGE_TAG, name, author, slotName);
+	else
+		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot!", FORGE_TAG, name, author, slotName);
 	ShowForgeMainMenu(client);
 }
