@@ -265,10 +265,10 @@ foreach (z in ::MS_ZIPLINES)
 //    - North Spawn Plaza Console (press E) or !mstest env / strike / auto / envreset
 // =========================================================================
 ::MS_ENV_MOODS <- [
-    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
-    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 600,  end = 4200, density = 0.88, skyStart = 0.0,     skyEnd = 2200.0,  lightColor = "255 140 60",  lightBright = 5, rain = false },
-    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 260,  end = 2600, density = 0.96, skyStart = 0.0,     skyEnd = 900.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
-    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 220,  end = 2200, density = 0.98, skyStart = 0.0,     skyEnd = 700.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
+    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, farz = -1,   skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
+    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 600,  end = 4200, density = 0.92, farz = 6500, skyStart = 0.0,     skyEnd = 220.0,   lightColor = "255 140 60",  lightBright = 5, rain = false },
+    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 260,  end = 2600, density = 1.0,  farz = 3800, skyStart = 0.0,     skyEnd = 160.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
+    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 220,  end = 2200, density = 1.0,  farz = 3400, skyStart = 0.0,     skyEnd = 140.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
 ];
 
 ::MS_EnvState <- {
@@ -377,6 +377,31 @@ SpawnEntityFromTable("prop_dynamic", {
     local m = ::MS_ENV_MOODS[::MS_EnvState.moodIdx];
     local packedColor = (m.r & 255) | ((m.g & 255) << 8) | ((m.b & 255) << 16);
 
+    // Update BigCity's actual sky_camera entity so 3D skybox buildings match the weather fog!
+    local skyCam = Entities.FindByClassname(null, "sky_camera");
+    if (skyCam != null && skyCam.IsValid())
+    {
+        if (enableFog)
+        {
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.enable", 1);
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.colorPrimary", packedColor);
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.colorSecondary", packedColor);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.start", m.skyStart);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.end", m.skyEnd);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.maxdensity", 1.0);
+        }
+        else
+        {
+            local defCol = (185) | (175 << 8) | (145 << 16);
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.enable", 1);
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.colorPrimary", defCol);
+            NetProps.SetPropInt(skyCam, "m_skyboxData.fog.colorSecondary", defCol);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.start", 10000.0);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.end", 15000.0);
+            NetProps.SetPropFloat(skyCam, "m_skyboxData.fog.maxdensity", 1.0);
+        }
+    }
+
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
     {
         if (!p.IsValid())
@@ -384,21 +409,10 @@ SpawnEntityFromTable("prop_dynamic", {
         if (enableFog)
         {
             EntFireByHandle(p, "SetFogController", "ms_env_fog", 0.0, null, null);
-            // Veil the 2D blue sky & sun in the 3D skybox while keeping the 3D building silhouettes!
-            NetProps.SetPropInt(p, "m_skybox3d.fog.enable", 1);
-            NetProps.SetPropInt(p, "m_skybox3d.fog.colorPrimary", packedColor);
-            NetProps.SetPropInt(p, "m_skybox3d.fog.colorSecondary", packedColor);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.start", m.skyStart);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.end", m.skyEnd);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.maxdensity", 1.0);
         }
         else
         {
             EntFireByHandle(p, "SetFogController", "", 0.0, null, null);
-            NetProps.SetPropInt(p, "m_skybox3d.fog.enable", 1);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.start", 10000.0);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.end", 15000.0);
-            NetProps.SetPropFloat(p, "m_skybox3d.fog.maxdensity", 1.0);
         }
     }
 }
@@ -413,9 +427,11 @@ SpawnEntityFromTable("prop_dynamic", {
     if (fog != null && fog.IsValid())
     {
         EntFireByHandle(fog, "SetColor", m.color, 0.0, null, null);
+        EntFireByHandle(fog, "SetColorSecondary", m.color, 0.0, null, null);
         EntFireByHandle(fog, "SetStartDist", m.start.tostring(), 0.0, null, null);
         EntFireByHandle(fog, "SetEndDist", m.end.tostring(), 0.0, null, null);
         EntFireByHandle(fog, "SetMaxDensity", m.density.tostring(), 0.0, null, null);
+        EntFireByHandle(fog, "SetFarZ", m.farz.tostring(), 0.0, null, null);
         if (m.fogOn)
             EntFireByHandle(fog, "TurnOn", "", 0.0, null, null);
         else
@@ -602,13 +618,13 @@ SpawnEntityFromTable("prop_dynamic", {
         origin     = startPos,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
         solid      = 2,
-        modelscale = 3.5
+        modelscale = 0.85
     });
     if (ent == null || !ent.IsValid())
         return null;
 
     ent.SetSolid(2); // SOLID_BBOX so bullets, rockets, and flames always register hits
-    ent.SetSize(Vector(-72, -72, -36), Vector(72, 72, 48));
+    ent.SetSize(Vector(-48, -48, -24), Vector(48, 48, 32));
     ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
