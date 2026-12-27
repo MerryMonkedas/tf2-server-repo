@@ -265,10 +265,10 @@ foreach (z in ::MS_ZIPLINES)
 //    - North Spawn Plaza Console (press E) or !mstest env / strike / auto / envreset
 // =========================================================================
 ::MS_ENV_MOODS <- [
-    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, farz = -1,   skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
-    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 600,  end = 4200, density = 0.92, farz = 6500, skyStart = 0.0,     skyEnd = 220.0,   lightColor = "255 140 60",  lightBright = 5, rain = false },
-    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 260,  end = 2600, density = 1.0,  farz = 3800, skyStart = 0.0,     skyEnd = 160.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
-    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 220,  end = 2200, density = 1.0,  farz = 3400, skyStart = 0.0,     skyEnd = 140.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
+    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, farz = -1, skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
+    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 700,  end = 4800, density = 0.85, farz = -1, skyStart = 0.0,     skyEnd = 220.0,   lightColor = "255 140 60",  lightBright = 5, rain = false },
+    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 320,  end = 3200, density = 0.92, farz = -1, skyStart = 0.0,     skyEnd = 160.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
+    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 280,  end = 2800, density = 0.94, farz = -1, skyStart = 0.0,     skyEnd = 140.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
 ];
 
 ::MS_EnvState <- {
@@ -409,10 +409,23 @@ SpawnEntityFromTable("prop_dynamic", {
         if (enableFog)
         {
             EntFireByHandle(p, "SetFogController", "ms_env_fog", 0.0, null, null);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.enable", 1);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.colorPrimary", packedColor);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.colorSecondary", packedColor);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.start", m.skyStart);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.end", m.skyEnd);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.maxdensity", 1.0);
         }
         else
         {
+            local defCol = (185) | (175 << 8) | (145 << 16);
             EntFireByHandle(p, "SetFogController", "", 0.0, null, null);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.enable", 1);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.colorPrimary", defCol);
+            NetProps.SetPropInt(p, "m_Local.m_skybox3d.fog.colorSecondary", defCol);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.start", 10000.0);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.end", 15000.0);
+            NetProps.SetPropFloat(p, "m_Local.m_skybox3d.fog.maxdensity", 1.0);
         }
     }
 }
