@@ -104,7 +104,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnPluginStart()
 {
 	g_cvEnabled       = CreateConVar("sm_nuke_enabled", "1", "Enable Sandbox Physical Nuke (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvPublicAllowed = CreateConVar("sm_nuke_public", "1", "Allow regular players to spawn nukes in Sandbox/Low-Pop (0=VIP/Admin only, 1=everyone)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvPublicAllowed = CreateConVar("sm_nuke_public", "0", "Allow regular players to spawn nukes in Sandbox/Low-Pop (0=VIP/Admin only, 1=everyone)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvCooldown      = CreateConVar("sm_nuke_cooldown", "90.0", "Cooldown in seconds between nuke spawns for non-admins", FCVAR_NONE, true, 5.0, true, 600.0);
 	g_cvNukeModel     = CreateConVar("sm_nuke_model", DEFAULT_NUKE_MODEL, "Visual model path for the physical nuke prop");
 	g_cvNukeScale     = CreateConVar("sm_nuke_scale", "2.8", "Visual scale multiplier for the physical nuke prop", FCVAR_NONE, true, 0.5, true, 8.0);

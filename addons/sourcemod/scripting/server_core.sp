@@ -2534,7 +2534,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!gravgun / !gg",       "Equip the HL2 Gravity Gun to grab & punt physics props.",       "!gravgun",                  "!gg",                     "sm_gravgun" },
 	{ "regular", "!propcannon / !pc",    "Equip the Black Box Prop Cannon (Barrels, Pipes, TVs, Bombs!).","!propcannon [ammo]",        "!pc",                     "sm_propcannon" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
-	{ "regular", "!nuke / !armnuke",     "Spawn a physical atomic bomb (E to arm, shoot to detonate!).",  "!nuke / !armnuke",          "!nuke",                   "sm_nuke" },
+	{ "vip",     "!nuke / !armnuke",     "Spawn a physical atomic bomb (VIP / Admin; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
 	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
