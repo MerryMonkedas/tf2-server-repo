@@ -146,25 +146,8 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
 
 function MS_SpawnCable(startPos, endPos)
 {
-    local id = UniqueString("ms_rope_");
-    local endNode = SpawnEntityFromTable("keyframe_rope", {
-        targetname   = id + "_end",
-        origin       = endPos,
-        RopeMaterial = "cable/cable.vmt",
-        Width        = 2.5,
-        Slack        = 18,
-        Subdiv       = 2
-    });
-    local startNode = SpawnEntityFromTable("move_rope", {
-        targetname   = id + "_start",
-        origin       = startPos,
-        NextKey      = id + "_end",
-        RopeMaterial = "cable/cable.vmt",
-        Width        = 2.5,
-        Slack        = 18,
-        Subdiv       = 2
-    });
-    return startNode;
+    // Reliable TF2 runtime steel cable: dark charcoal non-glowing env_beam (always renders in TF2!)
+    return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.2, 0.0);
 }
 
 // Build Updraft Visuals
@@ -240,11 +223,17 @@ if (ctrl != null && ctrl.IsValid())
                 if (st.progress >= 1.0 || st.progress <= 0.0)
                 {
                     local endPt = (st.dir > 0) ? z.end : z.start;
-                    p.SetAbsOrigin(endPt + Vector(0, 0, 16));
-                    p.SetAbsVelocity(Vector(0, 0, 180));
+                    local exitDir = (z.end - z.start) * st.dir;
+                    exitDir.z = 0.0;
+                    if (exitDir.Length() > 1.0)
+                        exitDir.Norm();
+
+                    // Carry forward momentum past the anchor pad so standing still never bounces you right back
+                    p.SetAbsOrigin(endPt + exitDir * 36.0 + Vector(0, 0, 20));
+                    p.SetAbsVelocity(exitDir * 380.0 + Vector(0, 0, 220.0));
                     p.EmitSound(SND_ZIP_END);
                     delete ::MS_ZipState[pid];
-                    ::MS_UpdraftCD[pid] <- now + 0.75;
+                    ::MS_UpdraftCD[pid] <- now + 1.6;
                     continue;
                 }
 
