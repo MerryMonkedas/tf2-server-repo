@@ -1254,6 +1254,13 @@ public void OnGameFrame()
 	{
 		if (IsValidTarget(i) && IsPlayerAlive(i))
 		{
+			if (g_fClientCurrentScale[ResizeType_Generic][i] > 3.1)
+			{
+				if (GetEntPropFloat(i, Prop_Send, "m_vecViewOffset[2]") > 255.0)
+				{
+					SetEntPropFloat(i, Prop_Send, "m_vecViewOffset[2]", 255.0);
+				}
+			}
 			if (g_bIsAvailable[ResizeType_Head] && g_fClientCurrentScale[ResizeType_Head][i] != 1.0)
 			{
 				SetEntPropFloat(i, Prop_Send, "m_flHeadScale", g_fClientCurrentScale[ResizeType_Head][i]);
