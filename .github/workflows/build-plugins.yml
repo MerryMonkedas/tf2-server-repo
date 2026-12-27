@@ -17,8 +17,125 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed files and build targets
+        id: changes
+        run: |
+          set -euo pipefail
+          FULL_BUILD=0
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            FULL_BUILD=1
+          fi
+
+          BEFORE="${{ github.event.before }}"
+          if [ "$FULL_BUILD" -eq 0 ]; then
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              FULL_BUILD=1
+            fi
+          fi
+
+          : > /tmp/changed_files.txt
+          : > /tmp/sp_targets.txt
+          : > /tmp/sync_files.txt
+
+          if [ "$FULL_BUILD" -eq 0 ]; then
+            git diff --name-only --diff-filter=ACMR "$BEFORE" "${{ github.sha }}" > /tmp/changed_files.txt || true
+            echo "=== Changed files ==="
+            cat /tmp/changed_files.txt
+
+            # Trigger full compile if workflow or shared scripting/include changed
+            if grep -qE '^(\.github/workflows/build-plugins\.yml|addons/sourcemod/scripting/include/)' /tmp/changed_files.txt; then
+              FULL_BUILD=1
+            fi
+          fi
+
+          if [ "$FULL_BUILD" -eq 1 ]; then
+            echo "Mode: FULL BUILD & DEPLOY"
+            find addons/sourcemod/scripting -maxdepth 1 -type f -name '*.sp' | sort > /tmp/sp_targets.txt
+            # All synced support/config/vscript files
+            find addons/sourcemod/data/microtf2 -maxdepth 1 -type f 2>/dev/null >> /tmp/sync_files.txt || true
+            for f in \
+              addons/sourcemod/gamedata/microtf2.txt \
+              addons/sourcemod/gamedata/dimensions.txt \
+              addons/sourcemod/translations/microtf2.phrases.txt \
+              addons/sourcemod/configs/bowling/maps.cfg \
+              addons/sourcemod/configs/gamemodes.cfg \
+              addons/sourcemod/configs/admins.cfg \
+              addons/sourcemod/configs/admin_groups.cfg; do
+              [ -f "$f" ] && echo "$f" >> /tmp/sync_files.txt
+            done
+            find cfg/gamemodes -maxdepth 1 -type f -name '*.cfg' 2>/dev/null >> /tmp/sync_files.txt || true
+            find scripts/vscripts -maxdepth 1 -type f -name '*.nut' 2>/dev/null >> /tmp/sync_files.txt || true
+            find scripts/vscripts/sandbox_maps -maxdepth 1 -type f -name '*.nut' 2>/dev/null >> /tmp/sync_files.txt || true
+          else
+            echo "Mode: INCREMENTAL BUILD & DEPLOY"
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                addons/sourcemod/scripting/*.sp)
+                  # Top-level .sp vs subfolder include .sp
+                  rel="${f#addons/sourcemod/scripting/}"
+                  if [[ "$rel" != */* ]]; then
+                    echo "$f" >> /tmp/sp_targets.txt
+                  else
+                    sub="${rel%%/*}"
+                    case "$sub" in
+                      tf2sb)
+                        [ -f "addons/sourcemod/scripting/TF2Sandbox.sp" ] && echo "addons/sourcemod/scripting/TF2Sandbox.sp" >> /tmp/sp_targets.txt
+                        [ -f "addons/sourcemod/scripting/TF2Sandbox-SaveSystem.sp" ] && echo "addons/sourcemod/scripting/TF2Sandbox-SaveSystem.sp" >> /tmp/sp_targets.txt
+                        ;;
+                      tf2itemplugin)
+                        [ -f "addons/sourcemod/scripting/tf2itemplugin_weapons.sp" ] && echo "addons/sourcemod/scripting/tf2itemplugin_weapons.sp" >> /tmp/sp_targets.txt
+                        [ -f "addons/sourcemod/scripting/tf2itemplugin_cosmetics.sp" ] && echo "addons/sourcemod/scripting/tf2itemplugin_cosmetics.sp" >> /tmp/sp_targets.txt
+                        ;;
+                      stac)
+                        [ -f "addons/sourcemod/scripting/stac.sp" ] && echo "addons/sourcemod/scripting/stac.sp" >> /tmp/sp_targets.txt
+                        ;;
+                      microtf2)
+                        [ -f "addons/sourcemod/scripting/microtf2.sp" ] && echo "addons/sourcemod/scripting/microtf2.sp" >> /tmp/sp_targets.txt
+                        ;;
+                      *)
+                        # Fallback: recompile all top-level .sp that #include this subfolder
+                        grep -rl "$sub/" addons/sourcemod/scripting/*.sp 2>/dev/null >> /tmp/sp_targets.txt || true
+                        ;;
+                    esac
+                  fi
+                  ;;
+                addons/sourcemod/data/microtf2/*|\
+                addons/sourcemod/gamedata/microtf2.txt|\
+                addons/sourcemod/gamedata/dimensions.txt|\
+                addons/sourcemod/translations/microtf2.phrases.txt|\
+                addons/sourcemod/configs/bowling/maps.cfg|\
+                addons/sourcemod/configs/gamemodes.cfg|\
+                addons/sourcemod/configs/admins.cfg|\
+                addons/sourcemod/configs/admin_groups.cfg|\
+                cfg/gamemodes/*.cfg|\
+                scripts/vscripts/*.nut|\
+                scripts/vscripts/sandbox_maps/*.nut)
+                  [ -f "$f" ] && echo "$f" >> /tmp/sync_files.txt
+                  ;;
+              esac
+            done < /tmp/changed_files.txt
+          fi
+
+          sort -u -o /tmp/sp_targets.txt /tmp/sp_targets.txt
+          sort -u -o /tmp/sync_files.txt /tmp/sync_files.txt
+
+          SP_COUNT=$(wc -l < /tmp/sp_targets.txt | tr -d ' ')
+          SYNC_COUNT=$(wc -l < /tmp/sync_files.txt | tr -d ' ')
+          echo "sp_count=$SP_COUNT" >> "$GITHUB_OUTPUT"
+          echo "sync_count=$SYNC_COUNT" >> "$GITHUB_OUTPUT"
+
+          echo "=== Plugins to compile ($SP_COUNT) ==="
+          cat /tmp/sp_targets.txt
+          echo "=== Support/Config/VScript files to sync ($SYNC_COUNT) ==="
+          cat /tmp/sync_files.txt
 
       - name: Download SourceMod 1.13 (Linux)
+        if: steps.changes.outputs.sp_count != '0'
         run: |
           mkdir -p /tmp/sm
           SM_URL=$(curl -s https://sm.alliedmods.net/smdrop/1.13/sourcemod-latest-linux)
@@ -26,12 +143,14 @@ jobs:
           chmod +x /tmp/sm/addons/sourcemod/scripting/spcomp
 
       - name: Copy repo includes into SourceMod SDK
+        if: steps.changes.outputs.sp_count != '0'
         run: |
           if [ -d "addons/sourcemod/scripting/include" ]; then
             cp -r addons/sourcemod/scripting/include/* /tmp/sm/addons/sourcemod/scripting/include/
           fi
 
-      - name: Compile all .sp plugins and route disabled/modes/optional
+      - name: Compile target .sp plugins and route disabled/modes/optional
+        if: steps.changes.outputs.sp_count != '0'
         run: |
           set -uo pipefail
           rm -rf dist/plugins
@@ -42,10 +161,10 @@ jobs:
           # Patch stock halflife.inc AFTER repo includes are copied so it cannot be overwritten
           sed -i 's/^\([[:space:]]*\)CreateDialog(client, kv, DialogType_AskConnect);/\1\/\/CreateDialog(client, kv, DialogType_AskConnect);\n\1#pragma unused client/' "$INC_DIR/halflife.inc"
 
-          found=0
           failed=()
-          while IFS= read -r -d '' sp; do
-            found=1
+          while IFS= read -r sp; do
+            [ -n "$sp" ] || continue
+            [ -f "$sp" ] || continue
             base=$(basename "$sp" .sp)
             out_name="${base}.smx"
 
@@ -55,15 +174,7 @@ jobs:
               failed+=("$sp")
             fi
             echo "::endgroup::"
-          done < <(
-            find addons/sourcemod/scripting \
-              -maxdepth 1 -type f -name '*.sp' -print0 | sort -z
-          )
-
-          if [ "$found" -eq 0 ]; then
-            echo "No .sp files found under addons/sourcemod/scripting"
-            exit 1
-          fi
+          done < /tmp/sp_targets.txt
 
           if [ "${#failed[@]}" -gt 0 ]; then
             echo ""
@@ -87,7 +198,7 @@ jobs:
             mv -f "${mode_files[@]}" dist/plugins/disabled/modes/
           fi
 
-          # Move conflicting stock/SQL/map plugins into disabled/ (ignoring sm_dev_cmds and serverselfdestruct)
+          # Move conflicting stock/SQL/map plugins into disabled/
           disabled_files=(
             dist/plugins/admin-sql-prefetch.smx
             dist/plugins/admin-sql-threaded.smx
@@ -109,14 +220,15 @@ jobs:
           fi
 
       - name: Upload compiled artifact
+        if: steps.changes.outputs.sp_count != '0'
         uses: actions/upload-artifact@v7
         with:
           name: smx-plugins
           path: dist/plugins/**/*.smx
-          if-no-files-found: error
+          if-no-files-found: ignore
 
-      - name: Deploy compiled .smx to Pterodactyl SFTP
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+      - name: Deploy changed files to Pterodactyl SFTP
+        if: ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') && (steps.changes.outputs.sp_count != '0' || steps.changes.outputs.sync_count != '0')
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_PORT: ${{ secrets.SERVER_PORT }}
@@ -150,80 +262,48 @@ jobs:
           -mkdir tf/scripts/vscripts/sandbox_maps
           EOF
 
+          UPLOAD_COUNT=0
+
           for smx in dist/plugins/*.smx; do
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+            UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
           done
 
           for smx in dist/plugins/disabled/*.smx; do
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/disabled/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+            UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
           done
 
           for smx in dist/plugins/disabled/modes/*.smx; do
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/disabled/modes/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+            UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
           done
 
           for smx in dist/plugins/optional/*.smx; do
             [ -e "$smx" ] || continue
             printf 'put "%s" "tf/addons/sourcemod/plugins/optional/%s"\n' "$smx" "$(basename "$smx")" >> /tmp/sftp_batch
+            UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
           done
 
-          for f in addons/sourcemod/data/microtf2/*; do
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
             [ -f "$f" ] || continue
-            printf 'put "%s" "tf/addons/sourcemod/data/microtf2/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
-          done
+            printf 'put "%s" "tf/%s"\n' "$f" "$f" >> /tmp/sftp_batch
+            UPLOAD_COUNT=$((UPLOAD_COUNT + 1))
+          done < /tmp/sync_files.txt
 
-          if [ -f "addons/sourcemod/gamedata/microtf2.txt" ]; then
-            printf 'put "addons/sourcemod/gamedata/microtf2.txt" "tf/addons/sourcemod/gamedata/microtf2.txt"\n' >> /tmp/sftp_batch
+          echo "Uploading $UPLOAD_COUNT changed file(s) via SFTP..."
+          if [ "$UPLOAD_COUNT" -gt 0 ]; then
+            sftp -b /tmp/sftp_batch \
+              -i ~/.ssh/id_deploy \
+              -P "$SERVER_PORT" \
+              -o StrictHostKeyChecking=no \
+              -o UserKnownHostsFile=/dev/null \
+              "${SERVER_USER}@${SERVER_HOST}"
           fi
-
-          if [ -f "addons/sourcemod/gamedata/dimensions.txt" ]; then
-            printf 'put "addons/sourcemod/gamedata/dimensions.txt" "tf/addons/sourcemod/gamedata/dimensions.txt"\n' >> /tmp/sftp_batch
-          fi
-
-          if [ -f "addons/sourcemod/translations/microtf2.phrases.txt" ]; then
-            printf 'put "addons/sourcemod/translations/microtf2.phrases.txt" "tf/addons/sourcemod/translations/microtf2.phrases.txt"\n' >> /tmp/sftp_batch
-          fi
-
-          if [ -f "addons/sourcemod/configs/bowling/maps.cfg" ]; then
-            printf 'put "addons/sourcemod/configs/bowling/maps.cfg" "tf/addons/sourcemod/configs/bowling/maps.cfg"\n' >> /tmp/sftp_batch
-          fi
-
-          if [ -f "addons/sourcemod/configs/gamemodes.cfg" ]; then
-            printf 'put "addons/sourcemod/configs/gamemodes.cfg" "tf/addons/sourcemod/configs/gamemodes.cfg"\n' >> /tmp/sftp_batch
-          fi
-
-          if [ -f "addons/sourcemod/configs/admins.cfg" ]; then
-            printf 'put "addons/sourcemod/configs/admins.cfg" "tf/addons/sourcemod/configs/admins.cfg"\n' >> /tmp/sftp_batch
-          fi
-
-          if [ -f "addons/sourcemod/configs/admin_groups.cfg" ]; then
-            printf 'put "addons/sourcemod/configs/admin_groups.cfg" "tf/addons/sourcemod/configs/admin_groups.cfg"\n' >> /tmp/sftp_batch
-          fi
-
-          for f in cfg/gamemodes/*.cfg; do
-            [ -f "$f" ] || continue
-            printf 'put "%s" "tf/cfg/gamemodes/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
-          done
-
-          for f in scripts/vscripts/*.nut; do
-            [ -f "$f" ] || continue
-            printf 'put "%s" "tf/scripts/vscripts/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
-          done
-
-          for f in scripts/vscripts/sandbox_maps/*.nut; do
-            [ -f "$f" ] || continue
-            printf 'put "%s" "tf/scripts/vscripts/sandbox_maps/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
-          done
-
-          sftp -b /tmp/sftp_batch \
-            -i ~/.ssh/id_deploy \
-            -P "$SERVER_PORT" \
-            -o StrictHostKeyChecking=no \
-            -o UserKnownHostsFile=/dev/null \
-            "${SERVER_USER}@${SERVER_HOST}"
 
           rm -f ~/.ssh/id_deploy /tmp/sftp_batch
 
