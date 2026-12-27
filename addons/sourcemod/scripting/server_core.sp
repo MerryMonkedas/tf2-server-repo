@@ -2587,6 +2587,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!ks <amount>",         "Set your current killstreak count directly (e.g. !ks 10).",     "!ks <amount>",              "!ks 10",                  "sm_ks" },
 	{ "regular", "!ragdoll",             "Choose Yeet, Space Program, or Moon Gravity ragdoll physics.",  "!ragdoll",                  "!ragdoll",                "sm_ragdoll" },
 	{ "regular", "!vo / !sfx / !mutesfx","Open the Stock TF2 Soundboard (audible to all; !mutesfx mutes).", "!vo",                     "!vo",                     "sm_vo" },
+	{ "regular", "!pet / !pets",         "Equip a knee-high animal companion that follows you around.",   "!pet",                      "!pet",                    "sm_pet" },
 	{ "regular", "!afk [reason]",        "Toggle a floating 3D AFK sign above your head.",                "!afk [reason]",             "!afk getting snacks",     "sm_afk" },
 	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
 	{ "regular", "!utaunt / !utaunts",   "Add an Unusual effect to your taunts (open to all players).",   "!utaunt",                   "!utaunt",                 "sm_utaunt" },
