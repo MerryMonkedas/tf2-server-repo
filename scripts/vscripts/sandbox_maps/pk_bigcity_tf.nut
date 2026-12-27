@@ -1155,20 +1155,14 @@ SpawnEntityFromTable("prop_dynamic", {
     solid      = 0,
     modelscale = 0.75
 });
-local camHead = SpawnEntityFromTable("prop_dynamic", {
+SpawnEntityFromTable("prop_dynamic", {
     targetname = "ms_cam_head",
     model      = MODEL_CAMERA,
     origin     = ::MS_CameraTripodPos + Vector(0, 0, 56),
     angles     = QAngle(-10, 45, 0),
-    solid      = 2,
+    solid      = 0,
     modelscale = 2.2
 });
-if (camHead != null && camHead.IsValid())
-{
-    camHead.SetSolid(2); // SOLID_BBOX so traces / +use / selection hit cleanly
-    camHead.SetSize(Vector(-24, -24, -48), Vector(24, 24, 24));
-    camHead.SetCollisionGroup(1);
-}
 
 // 8-point skyline spline routed cleanly through the open Central Plaza & ABOVE all rooftops (tallest R20 = -4288)
 ::MS_FLYBY_POINTS <- [
@@ -1222,10 +1216,10 @@ if (camHead != null && camHead.IsValid())
 
     local startPos = MS_SampleFlybyPos(0.0);
     local cam = SpawnEntityFromTable("point_viewcontrol", {
-        targetname = "ms_flyby_cam",
+        targetname = UniqueString("ms_flyby_"),
         origin     = startPos,
         angles     = QAngle(10, -90, 0),
-        spawnflags = 8 // Infinite hold time
+        spawnflags = 136 // 8 (Infinite hold) | 128 (Per-player control, never blocks other players)
     });
     if (cam == null || !cam.IsValid())
         return;

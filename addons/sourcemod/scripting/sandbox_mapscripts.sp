@@ -21,6 +21,7 @@ bool g_bDamageHooked[2048];
 bool g_bDimTagged[2048];
 int g_iLastButtons[MAXPLAYERS + 1];
 float g_flGadgetActiveUntil[MAXPLAYERS + 1];
+float g_flLastUseCall[MAXPLAYERS + 1];
 char g_sLastLightStyle[4] = "m";
 
 public Plugin myinfo =
@@ -53,6 +54,21 @@ public void OnPluginStart()
 	AddCommandListener(Listener_VoiceMenuUse, "voicemenu");
 }
 
+void TriggerMapScriptUse(int client)
+{
+	float now = GetGameTime();
+	// 0.35s debounce prevents voicemenu 0 0 + vehicles.sp's injected IN_USE from double-firing on the same E press!
+	if (now < g_flLastUseCall[client] + 0.35)
+		return;
+
+	g_flLastUseCall[client] = now;
+	g_flGadgetActiveUntil[client] = now + 60.0;
+	char code[128];
+	FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
+	SetVariantString(code);
+	AcceptEntityInput(0, "RunScriptCode");
+}
+
 public Action Listener_VoiceMenuUse(int client, const char[] command, int argc)
 {
 	if (g_sLoadedScript[0] == '\0' || client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
@@ -65,11 +81,7 @@ public Action Listener_VoiceMenuUse(int client, const char[] command, int argc)
 		GetCmdArg(2, arg2, sizeof(arg2));
 		if (arg1[0] == '0' && arg2[0] == '0') // Default TF2 E key (Call Medic)
 		{
-			g_flGadgetActiveUntil[client] = GetGameTime() + 60.0;
-			char code[128];
-			FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
-			SetVariantString(code);
-			AcceptEntityInput(0, "RunScriptCode");
+			TriggerMapScriptUse(client);
 		}
 	}
 	return Plugin_Continue;
@@ -89,6 +101,7 @@ public void OnMapStart()
 	{
 		g_iLastButtons[c] = 0;
 		g_flGadgetActiveUntil[c] = 0.0;
+		g_flLastUseCall[c] = 0.0;
 	}
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
 	CreateTimer(5.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -108,11 +121,7 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 
 	if (newlyPressed & IN_USE)
 	{
-		g_flGadgetActiveUntil[client] = GetGameTime() + 60.0;
-		char code[128];
-		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
-		SetVariantString(code);
-		AcceptEntityInput(0, "RunScriptCode");
+		TriggerMapScriptUse(client);
 	}
 	if ((newlyPressed & (IN_JUMP | IN_DUCK)) && (!(GetEntityFlags(client) & FL_ONGROUND) || g_flGadgetActiveUntil[client] > GetGameTime()))
 	{
