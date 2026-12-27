@@ -280,7 +280,7 @@ foreach (z in ::MS_ZIPLINES)
     nextStrikeTime = 0.0,
     fogEnt         = null,
     lightEnt       = null,
-    skyDomeEnt     = null,
+    skyDomeEnts    = [],
     rainEnts       = {}, // player entindex -> info_particle_system
     consolePos     = northSpawnAnchor,
     lastUseTime    = 0.0
@@ -465,30 +465,42 @@ SpawnEntityFromTable("prop_dynamic", {
             EntFireByHandle(lgt, "TurnOff", "", 0.0, null, null);
     }
 
-    // Spawn 3D skybox dome ONLY during active weather moods; destroy cleanly on Clear Day!
-    if (::MS_EnvState.skyDomeEnt != null && ::MS_EnvState.skyDomeEnt.IsValid())
+    // Spawn 3 orthogonal skybox_dome.mdl rings ONLY during active weather moods (seals horizon + zenith 100%)
+    foreach (d in ::MS_EnvState.skyDomeEnts)
     {
-        ::MS_EnvState.skyDomeEnt.Destroy();
-        ::MS_EnvState.skyDomeEnt = null;
+        if (d != null && d.IsValid())
+            d.Destroy();
     }
+    ::MS_EnvState.skyDomeEnts.clear();
 
     if (m.fogOn)
     {
         local skyCam = Entities.FindByClassname(null, "sky_camera");
         if (skyCam != null && skyCam.IsValid())
         {
-            ::MS_EnvState.skyDomeEnt = SpawnEntityFromTable("prop_dynamic", {
-                targetname     = "ms_env_skydome",
-                model          = MODEL_SKYDOME,
-                origin         = skyCam.GetOrigin() - Vector(0, 0, 220),
-                angles         = QAngle(0, 0, 0),
-                solid          = 0,
-                disableshadows = 1,
-                rendermode     = 1,
-                renderamt      = 255,
-                rendercolor    = m.color,
-                modelscale     = 0.85
-            });
+            local camPos = skyCam.GetOrigin();
+            local ringAngles = [
+                QAngle(0, 0, 0),   // 360-deg horizon wrap
+                QAngle(90, 0, 0),  // North-South overhead arch
+                QAngle(0, 0, 90)   // East-West overhead arch
+            ];
+            foreach (ang in ringAngles)
+            {
+                local ring = SpawnEntityFromTable("prop_dynamic", {
+                    targetname     = "ms_env_skydome",
+                    model          = MODEL_SKYDOME,
+                    origin         = camPos,
+                    angles         = ang,
+                    solid          = 0,
+                    disableshadows = 1,
+                    rendermode     = 1,
+                    renderamt      = 255,
+                    rendercolor    = m.color,
+                    modelscale     = 1.15
+                });
+                if (ring != null && ring.IsValid())
+                    ::MS_EnvState.skyDomeEnts.append(ring);
+            }
         }
     }
 
