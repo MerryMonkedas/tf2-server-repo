@@ -29,6 +29,9 @@ int g_iHaloSprite = -1;
 Handle g_hHudSync = null;
 Handle g_hHudTimer = null;
 Handle g_hOrbTimer = null;
+Handle g_hOobTimer = null;
+float g_fLowestSpawnZ = -32768.0;
+bool g_bHasLowestSpawnZ = false;
 
 public Plugin myinfo =
 {
@@ -86,17 +89,28 @@ public void OnMapStart()
 	if (cvAirAccel != null)
 		cvAirAccel.IntValue = 3;
 
+	// Disable TF2 Arena's 1v1 spectator queue so all players can join the round
+	ConVar cvArenaQueue = FindConVar("tf_arena_use_queue");
+	if (cvArenaQueue != null)
+		cvArenaQueue.IntValue = 0;
+
+	CacheLowestSpawnZ();
+
 	delete g_hHudTimer;
 	g_hHudTimer = CreateTimer(0.2, Timer_SmashHudTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 
 	delete g_hOrbTimer;
 	g_hOrbTimer = CreateTimer(25.0, Timer_SpawnSmashOrb, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+
+	delete g_hOobTimer;
+	g_hOobTimer = CreateTimer(0.4, Timer_CheckOutOfBounds, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnMapEnd()
 {
 	delete g_hHudTimer;
 	delete g_hOrbTimer;
+	delete g_hOobTimer;
 	DestroySmashOrb();
 	g_bRoundActive = false;
 }
@@ -105,6 +119,7 @@ public void OnPluginEnd()
 {
 	delete g_hHudTimer;
 	delete g_hOrbTimer;
+	delete g_hOobTimer;
 	DestroySmashOrb();
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -174,9 +189,58 @@ public Action Listener_Suicide(int client, const char[] command, int argc)
 	return Plugin_Continue;
 }
 
+void CacheLowestSpawnZ()
+{
+	g_bHasLowestSpawnZ = false;
+	g_fLowestSpawnZ = 99999.0;
+
+	int ent = -1;
+	float pos[3];
+	while ((ent = FindEntityByClassname(ent, "info_player_teamspawn")) != -1)
+	{
+		if (!IsValidEntity(ent))
+			continue;
+		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
+		if (pos[2] < g_fLowestSpawnZ)
+		{
+			g_fLowestSpawnZ = pos[2];
+			g_bHasLowestSpawnZ = true;
+		}
+	}
+}
+
+public Action Timer_CheckOutOfBounds(Handle timer)
+{
+	if (!g_cvEnabled.BoolValue || !g_bRoundActive)
+		return Plugin_Continue;
+
+	float pos[3];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+
+		GetClientAbsOrigin(i, pos);
+		bool fellOut = (TR_PointOutsideWorld(pos) || (g_bHasLowestSpawnZ && pos[2] < g_fLowestSpawnZ - 1500.0));
+		if (fellOut)
+		{
+			if (g_iStocks[i] > 1)
+			{
+				ConsumeStockAndRespawn(i, "fell out of bounds!");
+			}
+			else
+			{
+				ForcePlayerSuicide(i);
+			}
+		}
+	}
+	return Plugin_Continue;
+}
+
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	g_bRoundActive = true;
+	CacheLowestSpawnZ();
 	DestroySmashOrb();
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -342,16 +406,42 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	if (!g_cvEnabled.BoolValue)
 		return Plugin_Continue;
 
-	// Never take fall damage in Smash Bros
+	// Check for map blast-zone trigger_hurt FIRST (before DMG_FALL block!)
+	// Some sb_* maps use DMG_FALL or non-lethal damage ticks (e.g. 50-100 dmg) on their out-of-bounds trigger_hurt!
+	bool isTriggerHurt = false;
+	if (inflictor > MaxClients && IsValidEntity(inflictor))
+	{
+		char infCls[32];
+		GetEntityClassname(inflictor, infCls, sizeof(infCls));
+		if (StrEqual(infCls, "trigger_hurt", false))
+			isTriggerHurt = true;
+	}
+
+	if (isTriggerHurt)
+	{
+		if (g_bRoundActive)
+		{
+			if (g_iStocks[victim] > 1)
+			{
+				ConsumeStockAndRespawn(victim, "was knocked out!");
+				damage = 0.0;
+				return Plugin_Handled;
+			}
+			// Final stock: force instant elimination so they don't get stuck ticking in a weak trigger_hurt
+			damage = 99999.0;
+			return Plugin_Changed;
+		}
+		return Plugin_Continue;
+	}
+
+	// Never take normal landing fall damage in Smash Bros
 	if (damagetype & DMG_FALL)
 	{
 		damage = 0.0;
 		return Plugin_Handled;
 	}
 
-	// Blast-zone / environmental / trigger_hurt ring-out handling!
-	// Intercept BEFORE death while player still has > 1 stock so Arena maps (tf_logic_arena)
-	// don't prematurely end the round on the first ring-out!
+	// Other environmental / world kill-zone ring-out handling!
 	if (attacker <= 0 || attacker > MaxClients)
 	{
 		if (g_bRoundActive && damage >= float(GetClientHealth(victim)))
@@ -362,7 +452,6 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 				damage = 0.0;
 				return Plugin_Handled;
 			}
-			// Final stock (<= 1): let them die normally so Event_PlayerDeath announces ELIMINATED and ends the round!
 		}
 		return Plugin_Continue;
 	}
