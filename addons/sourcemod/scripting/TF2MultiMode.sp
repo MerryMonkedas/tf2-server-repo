@@ -217,6 +217,11 @@ public void OnConfigsExecuted()
 			{
 				ServerCommand("exec %s", mode.cfg);
 				ServerExecute();
+
+				// On cold server boot (e.g. 4am restart), re-apply mode cfg 1.5s later so late-loading plugins/server.cfg never leave base_reset.cfg cvars (like sm_bhop_enabled 0) stuck!
+				DataPack dp;
+				CreateDataTimer(1.5, Timer_ReapplyModeCfg, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
+				dp.WriteString(mode.cfg);
 			}
 		}
 
@@ -248,6 +253,19 @@ public void OnConfigsExecuted()
 	{
 		CreateTimer(15.0, Timer_CheckEndMapVote, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	}
+}
+
+public Action Timer_ReapplyModeCfg(Handle timer, DataPack dp)
+{
+	dp.Reset();
+	char cfg[PLATFORM_MAX_PATH];
+	dp.ReadString(cfg, sizeof(cfg));
+	if (cfg[0] != '\0')
+	{
+		ServerCommand("exec %s", cfg);
+		ServerExecute();
+	}
+	return Plugin_Stop;
 }
 
 public void OnClientDisconnect(int client)
