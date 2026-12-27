@@ -37,6 +37,7 @@ ConVar g_cvEnabled;
 int g_iPlayerDim[MAXPLAYERS + 1];
 int g_iEntityDim[2049];              // 0 = shared world/map entity, >0 = dimension ID
 bool g_bEntityIsOwnedEquip[2049];    // true for wearables/weapons that dynamically follow owner's dim
+bool g_bEntityDimHooked[2049];       // prevents duplicate SDKHook_SetTransmit / OnTakeDamage stacking!
 bool g_bAnyNonDefaultDim = false;    // fast-path guard for hot hooks (PassServerEntityFilter / Sound)
 
 // Private dimension invites: g_iPendingInviteDim[target] = dimId, g_iPendingInviteFrom[target] = userid
@@ -124,8 +125,12 @@ void TagAndHookPropDimension(int entity, int dim)
 			if (flags & FL_EDICT_ALWAYS)
 				SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 		}
-		SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
-		SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
+		if (!g_bEntityDimHooked[entity])
+		{
+			g_bEntityDimHooked[entity] = true;
+			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
+		}
 	}
 }
 
@@ -151,6 +156,7 @@ public void OnPluginStart()
 	{
 		g_iEntityDim[i] = 0;
 		g_bEntityIsOwnedEquip[i] = false;
+		g_bEntityDimHooked[i] = false;
 	}
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -197,6 +203,7 @@ public void OnMapStart()
 	{
 		g_iEntityDim[i] = 0;
 		g_bEntityIsOwnedEquip[i] = false;
+		g_bEntityDimHooked[i] = false;
 	}
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -447,6 +454,7 @@ public void OnEntityDestroyed(int entity)
 	{
 		g_iEntityDim[entity] = 0;
 		g_bEntityIsOwnedEquip[entity] = false;
+		g_bEntityDimHooked[entity] = false;
 	}
 }
 

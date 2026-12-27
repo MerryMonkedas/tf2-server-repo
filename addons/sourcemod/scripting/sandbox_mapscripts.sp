@@ -18,6 +18,7 @@
 ConVar g_cvEnabled;
 char g_sLoadedScript[128];
 bool g_bDamageHooked[2048];
+bool g_bDimTagged[2048];
 int g_iLastButtons[MAXPLAYERS + 1];
 float g_flGadgetActiveUntil[MAXPLAYERS + 1];
 char g_sLastLightStyle[4] = "m";
@@ -80,7 +81,10 @@ public void OnMapStart()
 	strcopy(g_sLastLightStyle, sizeof(g_sLastLightStyle), "m");
 	SetLightStyle(0, "m");
 	for (int i = 0; i < 2048; i++)
+	{
 		g_bDamageHooked[i] = false;
+		g_bDimTagged[i] = false;
+	}
 	for (int c = 0; c <= MaxClients; c++)
 	{
 		g_iLastButtons[c] = 0;
@@ -130,7 +134,10 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 public void OnEntityDestroyed(int entity)
 {
 	if (entity > 0 && entity < 2048)
+	{
 		g_bDamageHooked[entity] = false;
+		g_bDimTagged[entity] = false;
+	}
 }
 
 void TryHookShootableMapEntity(int ent, const char[] tname)
@@ -236,31 +243,46 @@ void LoadCurrentMapScript(bool announce)
 	CreateTimer(0.5, Timer_TagMapScriptEntities, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
-public Action Timer_TagMapScriptEntities(Handle timer)
+void SweepMapScriptEntities(bool logCount)
 {
-	SyncWorldLightStyleFromFog();
-
 	bool hasDim = LibraryExists("dimensions");
-	char tname[64];
-	int tagged = 0;
+	char tname[64], cls[48];
+	int newlyTagged = 0;
+
 	for (int ent = MaxClients + 1; ent < 2048; ent++)
 	{
+		if (g_bDimTagged[ent] && g_bDamageHooked[ent])
+			continue;
 		if (!IsValidEntity(ent) || !HasEntProp(ent, Prop_Data, "m_iName"))
 			continue;
 
 		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
-		if (StrContains(tname, "ms_", false) == 0)
+		if (StrContains(tname, "ms_", false) != 0)
+			continue;
+
+		TryHookShootableMapEntity(ent, tname);
+
+		if (hasDim && !g_bDimTagged[ent])
 		{
-			if (hasDim)
+			GetEntityClassname(ent, cls, sizeof(cls));
+			// Only hook SetTransmit on visible networked props/beams (never invisible info_target/controllers)
+			if (StrEqual(cls, "prop_dynamic", false) || StrEqual(cls, "env_beam", false) || StrEqual(cls, "info_particle_system", false))
+			{
 				Dim_SetEntityDimension(ent, 1);
-			TryHookShootableMapEntity(ent, tname);
-			tagged++;
+				newlyTagged++;
+			}
+			g_bDimTagged[ent] = true;
 		}
 	}
 
-	if (tagged > 0)
-		LogMessage("[MapScripts] Isolated %d map-script entities to Dimension #1.", tagged);
+	if (logCount && newlyTagged > 0)
+		LogMessage("[MapScripts] Isolated %d map-script entities to Dimension #1.", newlyTagged);
+}
 
+public Action Timer_TagMapScriptEntities(Handle timer)
+{
+	SyncWorldLightStyleFromFog();
+	SweepMapScriptEntities(true);
 	return Plugin_Stop;
 }
 
@@ -301,22 +323,7 @@ public Action Timer_KeepMapScriptEntitiesIsolated(Handle timer)
 		return Plugin_Continue;
 
 	SyncWorldLightStyleFromFog();
-
-	bool hasDim = LibraryExists("dimensions");
-	char tname[64];
-	for (int ent = MaxClients + 1; ent < 2048; ent++)
-	{
-		if (!IsValidEntity(ent) || !HasEntProp(ent, Prop_Data, "m_iName"))
-			continue;
-
-		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
-		if (StrContains(tname, "ms_", false) == 0)
-		{
-			if (hasDim)
-				Dim_SetEntityDimension(ent, 1);
-			TryHookShootableMapEntity(ent, tname);
-		}
-	}
+	SweepMapScriptEntities(false);
 	return Plugin_Continue;
 }
 
