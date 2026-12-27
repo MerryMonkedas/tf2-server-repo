@@ -634,7 +634,10 @@ bool ResizePlayer(ResizeType type, int client, const char[] szScale = "0.0", boo
 	{
 		case ResizeType_Generic:
 		{
-			SetEntPropFloat(client, Prop_Send, "m_flModelScale", fApplied);
+			// Use TF2's native SetModelScale input instead of raw SendProp write so client
+			// prediction & viewmodel height stay smoothly synced without camera/viewmodel jitter!
+			SetVariantFloat(fApplied);
+			AcceptEntityInput(client, "SetModelScale");
 			if (g_iSteps == 1 || (g_iSteps == 2 && fApplied < 1.0) || (g_iSteps == 3 && fApplied > 1.0))
 			{
 				SetEntPropFloat(client, Prop_Send, "m_flStepSize", 18.0 * fApplied);
