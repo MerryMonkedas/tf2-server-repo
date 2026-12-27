@@ -11,21 +11,39 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
         old.Destroy();
 }
 
-const MODEL_FAN   = "models/props_island/island_industrial_fan.mdl";
-const MODEL_POLE  = "models/props_gameplay/security_fence_pole01.mdl";
-const MODEL_HOOK  = "models/props_mining/cranehook001.mdl";
-const SPRITE_BEAM = "materials/sprites/laserbeam.vmt";
-const SND_UPDRAFT = "weapons/bumper_car_jump.wav";
-const SND_ZIP_ON  = "buttons/lever7.wav";
-const SND_ZIP_END = "buttons/button14.wav";
+const MODEL_FAN     = "models/props_island/island_industrial_fan.mdl";
+const MODEL_POLE    = "models/props_gameplay/security_fence_pole01.mdl";
+const MODEL_HOOK    = "models/props_mining/cranehook001.mdl";
+const MODEL_DRONE   = "models/props_teaser/saucer.mdl";
+const MODEL_PINATA  = "models/items/gift_festive.mdl";
+const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
+const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
+const SPRITE_BEAM   = "materials/sprites/laserbeam.vmt";
+const SND_UPDRAFT   = "weapons/bumper_car_jump.wav";
+const SND_ZIP_ON    = "buttons/lever7.wav";
+const SND_ZIP_END   = "buttons/button14.wav";
+const SND_THUNDER   = "ambient/explosions/explode_4.wav";
+const SND_ZAP       = "ambient/energy/zap1.wav";
+const SND_BLIP      = "buttons/blip1.wav";
+const SND_HIT       = "weapons/bumper_car_hit_ball.wav";
+const SND_LOOT      = "items/spawn_item.wav";
 
 PrecacheModel(MODEL_FAN);
 PrecacheModel(MODEL_POLE);
 PrecacheModel(MODEL_HOOK);
-PrecacheModel(SPRITE_BEAM);
+PrecacheModel(MODEL_DRONE);
+PrecacheModel(MODEL_PINATA);
+PrecacheModel(MODEL_CONSOLE);
+PrecacheModel(MODEL_BUTTON);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
 PrecacheSound(SND_ZIP_END);
+PrecacheSound(SND_THUNDER);
+PrecacheSound(SND_ZAP);
+PrecacheSound(SND_BLIP);
+PrecacheSound(SND_HIT);
+PrecacheSound(SND_LOOT);
+PrecacheModel(SPRITE_BEAM);
 
 // =========================================================================
 // Helper: Snap any X/Y point onto the real map floor using TraceLine
@@ -189,7 +207,665 @@ foreach (z in ::MS_ZIPLINES)
 }
 
 // =========================================================================
-// 3. C++-Speed VScript Controller Think (Updraft Launch + Zipline Riding)
+// 3. Dynamic Environment & World Events (R&D Prototype)
+//    - Plaza Spytech Console (press E) or !mstest env / !mstest strike / !mstest auto
+// =========================================================================
+::MS_BaseOrigin <- baseOrigin;
+
+::MS_ENV_MOODS <- [
+    { name = "Clear Day",     fogOn = false, color = "200 220 245", start = 1800, end = 9500,  density = 0.25, lightColor = "255 245 220", lightBright = 0 },
+    { name = "Golden Sunset", fogOn = true,  color = "255 145 75",  start = 900,  end = 6200,  density = 0.55, lightColor = "255 150 70",  lightBright = 5 },
+    { name = "Thunder Storm", fogOn = true,  color = "45 55 72",    start = 450,  end = 3600,  density = 0.78, lightColor = "140 175 255", lightBright = 3 },
+    { name = "Neon Midnight", fogOn = true,  color = "18 20 52",    start = 350,  end = 3000,  density = 0.85, lightColor = "0 230 255",   lightBright = 6 }
+];
+
+::MS_EnvState <- {
+    moodIdx        = 0,
+    autoCycle      = false,
+    nextCycleTime  = 0.0,
+    nextStrikeTime = 0.0,
+    fogEnt         = null,
+    lightEnt       = null,
+    consolePos     = MS_SnapToFloor(baseOrigin + Vector(180, 180, 64)),
+    lastUseTime    = 0.0
+};
+
+// Spawn Plaza Environment Console (100% stock TF2 spytech console + emergency button)
+SpawnEntityFromTable("prop_dynamic", {
+    targetname = "ms_env_console",
+    model      = MODEL_CONSOLE,
+    origin     = ::MS_EnvState.consolePos,
+    angles     = QAngle(0, 225, 0),
+    solid      = 6
+});
+SpawnEntityFromTable("prop_dynamic", {
+    targetname = "ms_env_button",
+    model      = MODEL_BUTTON,
+    origin     = ::MS_EnvState.consolePos + Vector(0, 0, 44),
+    angles     = QAngle(0, 225, 0),
+    solid      = 0,
+    modelscale = 0.85
+});
+
+::MS_EnvState.fogEnt = SpawnEntityFromTable("env_fog_controller", {
+    targetname  = "ms_env_fog",
+    origin      = baseOrigin + Vector(0, 0, 64),
+    fogenable   = 0,
+    fogcolor    = "200 220 245",
+    fogstart    = 1800,
+    fogend      = 9500,
+    fogmaxdensity = 0.25,
+    farz        = -1
+});
+
+::MS_EnvState.lightEnt = SpawnEntityFromTable("light_dynamic", {
+    targetname   = "ms_env_light",
+    origin       = ::MS_EnvState.consolePos + Vector(0, 0, 160),
+    _light       = "0 230 255 200",
+    distance     = 900,
+    brightness   = 0,
+    spotlight_radius = 0
+});
+
+function MS_Broadcast(msg)
+{
+    ClientPrint(null, 3, "\x0755DDFF[BigCity VScript]\x01 " + msg);
+}
+
+function MS_ApplyFogToPlayers(enableFog)
+{
+    for (local p = null; p = Entities.FindByClassname(p, "player"); )
+    {
+        if (!p.IsValid())
+            continue;
+        if (enableFog)
+            EntFireByHandle(p, "SetFogController", "ms_env_fog", 0.0, null, null);
+        else
+            EntFireByHandle(p, "SetFogController", "", 0.0, null, null);
+    }
+}
+
+function MS_EnvSetMood(idx, announce = true)
+{
+    idx = idx % ::MS_ENV_MOODS.len();
+    ::MS_EnvState.moodIdx = idx;
+    local m = ::MS_ENV_MOODS[idx];
+
+    local fog = ::MS_EnvState.fogEnt;
+    if (fog != null && fog.IsValid())
+    {
+        EntFireByHandle(fog, "SetColor", m.color, 0.0, null, null);
+        EntFireByHandle(fog, "SetStartDist", m.start.tostring(), 0.0, null, null);
+        EntFireByHandle(fog, "SetEndDist", m.end.tostring(), 0.0, null, null);
+        EntFireByHandle(fog, "SetMaxDensity", m.density.tostring(), 0.0, null, null);
+        if (m.fogOn)
+            EntFireByHandle(fog, "TurnOn", "", 0.0, null, null);
+        else
+            EntFireByHandle(fog, "TurnOff", "", 0.0, null, null);
+    }
+
+    local lgt = ::MS_EnvState.lightEnt;
+    if (lgt != null && lgt.IsValid())
+    {
+        EntFireByHandle(lgt, "Color", m.lightColor, 0.0, null, null);
+        EntFireByHandle(lgt, "Brightness", m.lightBright.tostring(), 0.0, null, null);
+        if (m.lightBright > 0)
+            EntFireByHandle(lgt, "TurnOn", "", 0.0, null, null);
+        else
+            EntFireByHandle(lgt, "TurnOff", "", 0.0, null, null);
+    }
+
+    MS_ApplyFogToPlayers(m.fogOn);
+
+    if (idx == 2)
+        ::MS_EnvState.nextStrikeTime = Time() + 3.0;
+
+    if (announce)
+        MS_Broadcast("Environment shifted to \x07FFCC00" + m.name + "\x01.");
+}
+
+function MS_EnvCycle()
+{
+    MS_EnvSetMood(::MS_EnvState.moodIdx + 1, true);
+}
+
+function MS_EnvReset()
+{
+    ::MS_EnvState.autoCycle = false;
+    MS_EnvSetMood(0, true);
+}
+
+function MS_EnvToggleAuto()
+{
+    ::MS_EnvState.autoCycle = !::MS_EnvState.autoCycle;
+    ::MS_EnvState.nextCycleTime = Time() + 45.0;
+    MS_Broadcast("Dynamic Environment Auto-Cycle is now \x07FFCC00" + (::MS_EnvState.autoCycle ? "ON (every 45s)" : "OFF") + "\x01.");
+}
+
+function MS_TriggerLightning(customPos = null)
+{
+    local strikeGround = customPos;
+    if (strikeGround == null)
+    {
+        local rx = RandomFloat(-1800.0, 1800.0);
+        local ry = RandomFloat(-1800.0, 1800.0);
+        strikeGround = MS_SnapToFloor(::MS_BaseOrigin + Vector(rx, ry, 1800.0), 3200.0);
+    }
+
+    local skyTop = strikeGround + Vector(RandomFloat(-180.0, 180.0), RandomFloat(-180.0, 180.0), 2200.0);
+    local id = UniqueString("ms_bolt_");
+
+    local tA = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = skyTop });
+    local tB = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = strikeGround });
+    local bolt = SpawnEntityFromTable("env_beam", {
+        targetname     = "ms_lightning",
+        origin         = skyTop,
+        LightningStart = id + "_a",
+        LightningEnd   = id + "_b",
+        texture        = SPRITE_BEAM,
+        rendercolor    = "190 230 255",
+        renderamt      = 255,
+        BoltWidth      = 22.0,
+        NoiseAmplitude = 18.0,
+        life           = 0.45,
+        spawnflags     = 1
+    });
+
+    local flash = SpawnEntityFromTable("light_dynamic", {
+        targetname = "ms_lightning_flash",
+        origin     = strikeGround + Vector(0, 0, 180),
+        _light     = "200 230 255 255",
+        distance   = 1800,
+        brightness = 9
+    });
+
+    local spark = SpawnEntityFromTable("env_spark", {
+        targetname = "ms_lightning_spark",
+        origin     = strikeGround + Vector(0, 0, 16),
+        Magnitude  = 6,
+        TrailLength = 3
+    });
+    if (spark != null && spark.IsValid())
+    {
+        EntFireByHandle(spark, "SparkOnce", "", 0.0, null, null);
+        EntFireByHandle(spark, "Kill", "", 1.0, null, null);
+    }
+
+    local shake = SpawnEntityFromTable("env_shake", {
+        targetname = "ms_lightning_shake",
+        origin     = strikeGround,
+        amplitude  = 7.0,
+        radius     = 2600.0,
+        duration   = 1.2,
+        frequency  = 40.0
+    });
+    if (shake != null && shake.IsValid())
+    {
+        EntFireByHandle(shake, "StartShake", "", 0.0, null, null);
+        EntFireByHandle(shake, "Kill", "", 1.5, null, null);
+    }
+
+    if (bolt != null && bolt.IsValid()) EntFireByHandle(bolt, "Kill", "", 0.55, null, null);
+    if (tA != null && tA.IsValid())     EntFireByHandle(tA, "Kill", "", 0.6, null, null);
+    if (tB != null && tB.IsValid())     EntFireByHandle(tB, "Kill", "", 0.6, null, null);
+    if (flash != null && flash.IsValid()) EntFireByHandle(flash, "Kill", "", 0.35, null, null);
+
+    // Subtle sky flash + thunder audio for all players
+    for (local p = null; p = Entities.FindByClassname(p, "player"); )
+    {
+        if (!p.IsValid())
+            continue;
+        ScreenFade(p, 210, 230, 255, 65, 0.35, 0.05, 1);
+        p.EmitSound(SND_THUNDER);
+    }
+}
+
+// =========================================================================
+// 4. Autonomous Raycast Patrol Drones (Zero-Navmesh Steering AI Prototype)
+// =========================================================================
+::MS_DronesEnabled <- true;
+::MS_Drones <- []; // array of { ent, beam, tTop, tBot, pos, yaw, speed, lastHp, respawnAt, alertUntil }
+
+function MS_ClearDrones()
+{
+    foreach (d in ::MS_Drones)
+    {
+        if (d.ent != null && d.ent.IsValid())  d.ent.Destroy();
+        if (d.beam != null && d.beam.IsValid()) d.beam.Destroy();
+        if (d.tTop != null && d.tTop.IsValid()) d.tTop.Destroy();
+        if (d.tBot != null && d.tBot.IsValid()) d.tBot.Destroy();
+    }
+    ::MS_Drones.clear();
+}
+
+function MS_SpawnSingleDrone(slotIdx)
+{
+    local angle = (slotIdx * 2.094) + RandomFloat(-0.4, 0.4);
+    local dist  = RandomFloat(420.0, 950.0);
+    local startPos = ::MS_BaseOrigin + Vector(cos(angle) * dist, sin(angle) * dist, 360.0 + (slotIdx * 65.0));
+
+    local ent = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_drone",
+        model      = MODEL_DRONE,
+        origin     = startPos,
+        angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
+        solid      = 6,
+        modelscale = 0.35
+    });
+    if (ent == null || !ent.IsValid())
+        return null;
+
+    NetProps.SetPropInt(ent, "m_takedamage", 2);
+    ent.SetMaxHealth(180);
+    ent.SetHealth(180);
+
+    local id = UniqueString("ms_drb_");
+    local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
+    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 300) });
+    local beam = SpawnEntityFromTable("env_beam", {
+        targetname     = "ms_drone_beam",
+        origin         = startPos,
+        LightningStart = id + "_a",
+        LightningEnd   = id + "_b",
+        texture        = SPRITE_BEAM,
+        rendercolor    = "60 225 255",
+        renderamt      = 150,
+        BoltWidth      = 8.0,
+        NoiseAmplitude = 0.5,
+        life           = 0,
+        spawnflags     = 1
+    });
+
+    return {
+        ent        = ent,
+        beam       = beam,
+        tTop       = tTop,
+        tBot       = tBot,
+        pos        = startPos,
+        yaw        = RandomFloat(0.0, 360.0),
+        speed      = RandomFloat(185.0, 240.0),
+        lastHp     = 180,
+        respawnAt  = 0.0,
+        alertUntil = 0.0,
+        phase      = RandomFloat(0.0, 6.28)
+    };
+}
+
+function MS_InitDrones()
+{
+    MS_ClearDrones();
+    if (!::MS_DronesEnabled)
+        return;
+    for (local i = 0; i < 3; i++)
+    {
+        local d = MS_SpawnSingleDrone(i);
+        if (d != null)
+            ::MS_Drones.append(d);
+    }
+}
+
+function MS_ToggleDrones()
+{
+    ::MS_DronesEnabled = !::MS_DronesEnabled;
+    if (::MS_DronesEnabled)
+        MS_InitDrones();
+    else
+        MS_ClearDrones();
+    MS_Broadcast("Autonomous Raycast Patrol Drones: \x07FFCC00" + (::MS_DronesEnabled ? "ON (3 active)" : "OFF") + "\x01.");
+}
+
+function MS_RaycastDist(fromPos, dirVec, maxDist)
+{
+    local tr = {
+        start = fromPos,
+        end   = fromPos + (dirVec * maxDist),
+        mask  = Constants.FContents.CONTENTS_SOLID
+    };
+    TraceLineEx(tr);
+    return tr.hit ? (tr.fraction * maxDist) : maxDist;
+}
+
+function MS_RewardNearbyPlayers(originPos, radius, condDuration, msg)
+{
+    local rewarded = false;
+    for (local p = null; p = Entities.FindByClassname(p, "player"); )
+    {
+        if (!p.IsValid() || !p.IsAlive())
+            continue;
+        if ((p.GetOrigin() - originPos).Length() <= radius)
+        {
+            p.AddCondEx(11, condDuration, null); // Crit boost
+            p.AddCondEx(32, condDuration, null); // Speed boost
+            p.EmitSound(SND_LOOT);
+            rewarded = true;
+        }
+    }
+    if (rewarded)
+        MS_Broadcast(msg);
+}
+
+function MS_UpdateDrones(now)
+{
+    if (!::MS_DronesEnabled)
+        return;
+
+    for (local i = 0; i < ::MS_Drones.len(); i++)
+    {
+        local d = ::MS_Drones[i];
+
+        // Waiting for respawn after being shot down
+        if (d.respawnAt > 0.0)
+        {
+            if (now >= d.respawnAt)
+            {
+                local fresh = MS_SpawnSingleDrone(i);
+                if (fresh != null)
+                    ::MS_Drones[i] = fresh;
+            }
+            continue;
+        }
+
+        // Check if destroyed or HP depleted
+        if (d.ent == null || !d.ent.IsValid() || d.ent.GetHealth() <= 0)
+        {
+            local boomPos = d.pos;
+            if (d.ent != null && d.ent.IsValid())  d.ent.Destroy();
+            if (d.beam != null && d.beam.IsValid()) d.beam.Destroy();
+            if (d.tTop != null && d.tTop.IsValid()) d.tTop.Destroy();
+            if (d.tBot != null && d.tBot.IsValid()) d.tBot.Destroy();
+
+            local spark = SpawnEntityFromTable("env_spark", {
+                targetname = "ms_drone_boom",
+                origin     = boomPos,
+                Magnitude  = 8,
+                TrailLength = 3
+            });
+            if (spark != null && spark.IsValid())
+            {
+                EntFireByHandle(spark, "SparkOnce", "", 0.0, null, null);
+                EntFireByHandle(spark, "Kill", "", 1.0, null, null);
+            }
+
+            MS_RewardNearbyPlayers(boomPos, 1800.0, 6.0, "A \x0755DDFFPatrol Drone\x01 was shot down! Nearby players gained 6s Crits + Speed!");
+            d.ent = null; d.beam = null; d.tTop = null; d.tBot = null;
+            d.respawnAt = now + 18.0;
+            continue;
+        }
+
+        // Hit reaction feedback when shot
+        local curHp = d.ent.GetHealth();
+        if (curHp < d.lastHp)
+        {
+            d.lastHp = curHp;
+            d.ent.EmitSound(SND_ZAP);
+            d.yaw += RandomFloat(-35.0, 35.0); // evasive juke!
+        }
+
+        // 5-feeler raycast obstacle avoidance (no navmesh needed!)
+        local rad = d.yaw * 0.01745329;
+        local radL = (d.yaw + 35.0) * 0.01745329;
+        local radR = (d.yaw - 35.0) * 0.01745329;
+        local fwd   = Vector(cos(rad), sin(rad), 0.0);
+        local left  = Vector(cos(radL), sin(radL), 0.0);
+        local right = Vector(cos(radR), sin(radR), 0.0);
+
+        local dFwd   = MS_RaycastDist(d.pos, fwd, 320.0);
+        local dLeft  = MS_RaycastDist(d.pos, left, 320.0);
+        local dRight = MS_RaycastDist(d.pos, right, 320.0);
+        local dDown  = MS_RaycastDist(d.pos, Vector(0, 0, -1), 900.0);
+        local dUp    = MS_RaycastDist(d.pos, Vector(0, 0, 1), 300.0);
+
+        if (dFwd < 250.0)
+        {
+            d.yaw += (dLeft >= dRight) ? 14.0 : -14.0;
+        }
+        else
+        {
+            // Gentle wandering curve + soft tether back toward BigCity plaza
+            local toHome = ::MS_BaseOrigin - d.pos;
+            toHome.z = 0.0;
+            if (toHome.Length() > 2100.0)
+            {
+                local desiredYaw = atan2(toHome.y, toHome.x) * 57.29578;
+                local diff = desiredYaw - d.yaw;
+                while (diff > 180.0)  diff -= 360.0;
+                while (diff < -180.0) diff += 360.0;
+                d.yaw += (diff > 0.0) ? 4.5 : -4.5;
+            }
+            else
+            {
+                d.yaw += sin(now * 0.7 + d.phase) * 1.4;
+            }
+        }
+
+        // Maintain hover height 280..520 HU above ground
+        local vz = sin(now * 2.0 + d.phase) * 28.0;
+        if (dDown < 260.0 && dUp > 100.0)
+            vz = 140.0;
+        else if (dDown > 560.0)
+            vz = -110.0;
+
+        rad = d.yaw * 0.01745329;
+        fwd = Vector(cos(rad), sin(rad), 0.0);
+        d.pos = d.pos + (fwd * (d.speed * 0.03)) + Vector(0, 0, vz * 0.03);
+
+        d.ent.SetAbsOrigin(d.pos);
+        d.ent.SetAbsAngles(QAngle(0, d.yaw, sin(now * 3.0 + d.phase) * 6.0));
+
+        // Update scanning spotlight beam below drone
+        local groundPt = d.pos - Vector(0, 0, dDown);
+        if (d.tTop != null && d.tTop.IsValid()) d.tTop.SetAbsOrigin(d.pos - Vector(0, 0, 16));
+        if (d.tBot != null && d.tBot.IsValid()) d.tBot.SetAbsOrigin(groundPt);
+
+        // Scan check: turn beam RED + chirp if a player walks under the scanner!
+        local spotted = false;
+        for (local p = null; p = Entities.FindByClassname(p, "player"); )
+        {
+            if (!p.IsValid() || !p.IsAlive())
+                continue;
+            local pp = p.GetOrigin();
+            local dx = pp.x - groundPt.x;
+            local dy = pp.y - groundPt.y;
+            if ((dx * dx + dy * dy) <= (110.0 * 110.0) && pp.z <= d.pos.z)
+            {
+                spotted = true;
+                break;
+            }
+        }
+
+        if (spotted && now > d.alertUntil)
+        {
+            d.alertUntil = now + 1.5;
+            d.ent.EmitSound(SND_BLIP);
+            if (d.beam != null && d.beam.IsValid())
+                EntFireByHandle(d.beam, "Color", "255 55 55", 0.0, null, null);
+        }
+        else if (!spotted && d.alertUntil > 0.0 && now > d.alertUntil)
+        {
+            d.alertUntil = 0.0;
+            if (d.beam != null && d.beam.IsValid())
+                EntFireByHandle(d.beam, "Color", "60 225 255", 0.0, null, null);
+        }
+    }
+}
+
+// =========================================================================
+// 5. Floating Shootable Pinatas (Bonus Loot & Particle Burst Prototype)
+// =========================================================================
+::MS_PinatasEnabled <- true;
+::MS_Pinatas <- []; // array of { ent, beam, tTop, tBot, anchor, lastHp, respawnAt, phase }
+
+function MS_ClearPinatas()
+{
+    foreach (pi in ::MS_Pinatas)
+    {
+        if (pi.ent != null && pi.ent.IsValid())  pi.ent.Destroy();
+        if (pi.beam != null && pi.beam.IsValid()) pi.beam.Destroy();
+        if (pi.tTop != null && pi.tTop.IsValid()) pi.tTop.Destroy();
+        if (pi.tBot != null && pi.tBot.IsValid()) pi.tBot.Destroy();
+    }
+    ::MS_Pinatas.clear();
+}
+
+function MS_SpawnSinglePinata(slotIdx)
+{
+    local angle = (slotIdx * 1.5708) + RandomFloat(-0.35, 0.35);
+    local dist  = RandomFloat(340.0, 1250.0);
+    local floorPt = MS_SnapToFloor(::MS_BaseOrigin + Vector(cos(angle) * dist, sin(angle) * dist, 600.0), 1600.0);
+    local anchor  = floorPt + Vector(0, 0, RandomFloat(160.0, 260.0));
+
+    local ent = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_pinata",
+        model      = MODEL_PINATA,
+        origin     = anchor,
+        angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
+        solid      = 6,
+        modelscale = 2.4
+    });
+    if (ent == null || !ent.IsValid())
+        return null;
+
+    NetProps.SetPropInt(ent, "m_takedamage", 2);
+    ent.SetMaxHealth(100);
+    ent.SetHealth(100);
+
+    local id = UniqueString("ms_pin_");
+    local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = anchor });
+    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = floorPt });
+    local beam = SpawnEntityFromTable("env_beam", {
+        targetname     = "ms_pinata_beam",
+        origin         = anchor,
+        LightningStart = id + "_a",
+        LightningEnd   = id + "_b",
+        texture        = SPRITE_BEAM,
+        rendercolor    = "255 215 65",
+        renderamt      = 140,
+        BoltWidth      = 3.0,
+        NoiseAmplitude = 1.0,
+        life           = 0,
+        spawnflags     = 1
+    });
+
+    return {
+        ent       = ent,
+        beam      = beam,
+        tTop      = tTop,
+        tBot      = tBot,
+        anchor    = anchor,
+        lastHp    = 100,
+        respawnAt = 0.0,
+        phase     = RandomFloat(0.0, 6.28)
+    };
+}
+
+function MS_InitPinatas()
+{
+    MS_ClearPinatas();
+    if (!::MS_PinatasEnabled)
+        return;
+    for (local i = 0; i < 4; i++)
+    {
+        local pi = MS_SpawnSinglePinata(i);
+        if (pi != null)
+            ::MS_Pinatas.append(pi);
+    }
+}
+
+function MS_TogglePinatas()
+{
+    ::MS_PinatasEnabled = !::MS_PinatasEnabled;
+    if (::MS_PinatasEnabled)
+        MS_InitPinatas();
+    else
+        MS_ClearPinatas();
+    MS_Broadcast("Floating Pinatas: \x07FFCC00" + (::MS_PinatasEnabled ? "ON (4 active)" : "OFF") + "\x01.");
+}
+
+function MS_UpdatePinatas(now)
+{
+    if (!::MS_PinatasEnabled)
+        return;
+
+    for (local i = 0; i < ::MS_Pinatas.len(); i++)
+    {
+        local pi = ::MS_Pinatas[i];
+
+        if (pi.respawnAt > 0.0)
+        {
+            if (now >= pi.respawnAt)
+            {
+                local fresh = MS_SpawnSinglePinata(i);
+                if (fresh != null)
+                    ::MS_Pinatas[i] = fresh;
+            }
+            continue;
+        }
+
+        if (pi.ent == null || !pi.ent.IsValid() || pi.ent.GetHealth() <= 0)
+        {
+            local burstPos = pi.anchor;
+            if (pi.ent != null && pi.ent.IsValid())  pi.ent.Destroy();
+            if (pi.beam != null && pi.beam.IsValid()) pi.beam.Destroy();
+            if (pi.tTop != null && pi.tTop.IsValid()) pi.tTop.Destroy();
+            if (pi.tBot != null && pi.tBot.IsValid()) pi.tBot.Destroy();
+
+            // Spark shower + 3 tumbling mini-gifts (auto-cleaned in 8s)
+            local spark = SpawnEntityFromTable("env_spark", {
+                targetname  = "ms_pinata_boom",
+                origin      = burstPos,
+                Magnitude   = 7,
+                TrailLength = 4
+            });
+            if (spark != null && spark.IsValid())
+            {
+                EntFireByHandle(spark, "SparkOnce", "", 0.0, null, null);
+                EntFireByHandle(spark, "Kill", "", 1.0, null, null);
+            }
+
+            for (local g = 0; g < 3; g++)
+            {
+                local loot = SpawnEntityFromTable("prop_physics_override", {
+                    targetname = "ms_pinata_loot",
+                    model      = MODEL_PINATA,
+                    origin     = burstPos + Vector(RandomFloat(-24, 24), RandomFloat(-24, 24), RandomFloat(-10, 20)),
+                    modelscale = 1.0
+                });
+                if (loot != null && loot.IsValid())
+                {
+                    loot.SetPhysVelocity(Vector(RandomFloat(-260, 260), RandomFloat(-260, 260), RandomFloat(180, 340)));
+                    EntFireByHandle(loot, "Kill", "", 8.0, null, null);
+                }
+            }
+
+            MS_RewardNearbyPlayers(burstPos, 1600.0, 8.0, "A \x07FFCC00Floating Pinata\x01 burst open! Nearby players gained 8s Crits + Speed!");
+            pi.ent = null; pi.beam = null; pi.tTop = null; pi.tBot = null;
+            pi.respawnAt = now + 15.0;
+            continue;
+        }
+
+        // Hit bounce feedback
+        local curHp = pi.ent.GetHealth();
+        if (curHp < pi.lastHp)
+        {
+            pi.lastHp = curHp;
+            pi.ent.EmitSound(SND_HIT);
+        }
+
+        // Bob & spin smoothly
+        local bobZ = sin(now * 2.6 + pi.phase) * 20.0;
+        local curPos = pi.anchor + Vector(0, 0, bobZ);
+        pi.ent.SetAbsOrigin(curPos);
+        pi.ent.SetAbsAngles(QAngle(sin(now * 1.8 + pi.phase) * 8.0, (now * 75.0 + pi.phase * 50.0) % 360.0, 0));
+        if (pi.tTop != null && pi.tTop.IsValid())
+            pi.tTop.SetAbsOrigin(curPos);
+    }
+}
+
+MS_InitDrones();
+MS_InitPinatas();
+
+// =========================================================================
+// 6. C++-Speed VScript Controller Think (Updrafts, Ziplines, Env, Drones, Pinatas)
 // =========================================================================
 ::MS_ZipState <- {}; // player entindex -> { zipIdx, progress, dir, cooldown }
 ::MS_UpdraftCD <- {}; // player entindex -> nextTime
@@ -208,6 +884,22 @@ if (ctrl != null && ctrl.IsValid())
     {
         local now = Time();
 
+        // Update Dynamic Environment auto-cycle & storm lightning
+        if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
+        {
+            ::MS_EnvState.nextCycleTime = now + 45.0;
+            MS_EnvCycle();
+        }
+        if (::MS_EnvState.moodIdx == 2 && now >= ::MS_EnvState.nextStrikeTime)
+        {
+            ::MS_EnvState.nextStrikeTime = now + RandomFloat(8.0, 15.0);
+            MS_TriggerLightning(null);
+        }
+
+        // Update Autonomous Raycast Drones & Floating Pinatas
+        MS_UpdateDrones(now);
+        MS_UpdatePinatas(now);
+
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
             if (!p.IsValid() || !p.IsAlive())
@@ -216,6 +908,17 @@ if (ctrl != null && ctrl.IsValid())
             local pid = p.entindex();
             local pPos = p.GetOrigin();
             local btns = NetProps.GetPropInt(p, "m_nButtons");
+
+            // --- Interactive Plaza Environment Console (press E near console) ---
+            if ((btns & Constants.FButtons.IN_USE) && now >= ::MS_EnvState.lastUseTime + 1.2)
+            {
+                if ((pPos - ::MS_EnvState.consolePos).Length() <= 115.0)
+                {
+                    ::MS_EnvState.lastUseTime = now;
+                    p.EmitSound(SND_BLIP);
+                    MS_EnvCycle();
+                }
+            }
 
             // --- A. Active Zipline Rider ---
             if (pid in ::MS_ZipState)

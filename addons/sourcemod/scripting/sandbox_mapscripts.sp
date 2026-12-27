@@ -40,6 +40,7 @@ public void OnPluginStart()
 
 	RegAdminCmd("sm_msreload", Command_ReloadMapScript, ADMFLAG_GENERIC, "Reload the current map's VScript live");
 	RegAdminCmd("sm_mspos",    Command_PrintVScriptPos, ADMFLAG_GENERIC, "Print your exact VScript Vector(x, y, z) coordinates for map scripting");
+	RegAdminCmd("sm_mstest",   Command_MapScriptTest,   ADMFLAG_GENERIC, "Toggle or trigger VScript R&D prototypes (!mstest [env|strike|auto|envreset|drones|pinatas])");
 
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -49,6 +50,7 @@ public void OnMapStart()
 {
 	g_sLoadedScript[0] = '\0';
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(3.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -153,6 +155,144 @@ public Action Timer_TagMapScriptEntities(Handle timer)
 		LogMessage("[MapScripts] Isolated %d map-script entities to Dimension #1.", tagged);
 
 	return Plugin_Stop;
+}
+
+public Action Timer_KeepMapScriptEntitiesIsolated(Handle timer)
+{
+	if (g_sLoadedScript[0] == '\0' || !LibraryExists("dimensions"))
+		return Plugin_Continue;
+
+	char tname[64];
+	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	{
+		if (!IsValidEntity(ent) || !HasEntProp(ent, Prop_Data, "m_iName"))
+			continue;
+
+		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
+		if (StrContains(tname, "ms_", false) == 0)
+			Dim_SetEntityDimension(ent, 1);
+	}
+	return Plugin_Continue;
+}
+
+void RunMapScriptCode(const char[] code)
+{
+	SetVariantString(code);
+	AcceptEntityInput(0, "RunScriptCode");
+	CreateTimer(0.25, Timer_TagMapScriptEntities, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Command_MapScriptTest(int client, int args)
+{
+	if (g_sLoadedScript[0] == '\0')
+	{
+		ReplyToCommand(client, "[MapScripts] No VScript is currently loaded on this map.");
+		return Plugin_Handled;
+	}
+
+	if (args >= 1)
+	{
+		char arg[32];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (!ExecuteMapScriptTestAction(client, arg))
+			ReplyToCommand(client, "[MapScripts] Usage: !mstest [env | strike | auto | envreset | drones | pinatas]");
+		return Plugin_Handled;
+	}
+
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+	{
+		ReplyToCommand(client, "[MapScripts] Usage: sm_mstest <env|strike|auto|envreset|drones|pinatas>");
+		return Plugin_Handled;
+	}
+
+	DisplayMapScriptTestMenu(client);
+	return Plugin_Handled;
+}
+
+bool ExecuteMapScriptTestAction(int client, const char[] action)
+{
+	if (StrEqual(action, "env", false))
+	{
+		RunMapScriptCode("if (\"MS_EnvCycle\" in this) MS_EnvCycle();");
+		return true;
+	}
+	if (StrEqual(action, "strike", false))
+	{
+		if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		{
+			float pos[3];
+			GetClientAbsOrigin(client, pos);
+			char code[128];
+			FormatEx(code, sizeof(code), "if (\"MS_TriggerLightning\" in this) MS_TriggerLightning(Vector(%.1f, %.1f, %.1f));", pos[0], pos[1], pos[2]);
+			RunMapScriptCode(code);
+		}
+		else
+		{
+			RunMapScriptCode("if (\"MS_TriggerLightning\" in this) MS_TriggerLightning(null);");
+		}
+		return true;
+	}
+	if (StrEqual(action, "auto", false))
+	{
+		RunMapScriptCode("if (\"MS_EnvToggleAuto\" in this) MS_EnvToggleAuto();");
+		return true;
+	}
+	if (StrEqual(action, "envreset", false))
+	{
+		RunMapScriptCode("if (\"MS_EnvReset\" in this) MS_EnvReset();");
+		return true;
+	}
+	if (StrEqual(action, "drones", false))
+	{
+		RunMapScriptCode("if (\"MS_ToggleDrones\" in this) MS_ToggleDrones();");
+		return true;
+	}
+	if (StrEqual(action, "pinatas", false))
+	{
+		RunMapScriptCode("if (\"MS_TogglePinatas\" in this) MS_TogglePinatas();");
+		return true;
+	}
+	return false;
+}
+
+void DisplayMapScriptTestMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_MapScriptTest);
+	menu.SetTitle("BigCity VScript R&D Controls");
+	menu.AddItem("env",      "Cycle Environment (Day/Sunset/Storm/Night)");
+	menu.AddItem("strike",   "Trigger Lightning Strike (at your pos)");
+	menu.AddItem("auto",     "Toggle Environment Auto-Cycle (45s)");
+	menu.AddItem("envreset", "Reset Environment to Clear Day");
+	menu.AddItem("drones",   "Toggle Autonomous Patrol Drones (3)");
+	menu.AddItem("pinatas",  "Toggle Floating Shootable Pinatas (4)");
+	menu.AddItem("reload",   "Reload Map VScript (!msreload)");
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int MenuHandler_MapScriptTest(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return 0;
+
+	char info[32];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "reload"))
+	{
+		Command_ReloadMapScript(client, 0);
+	}
+	else
+	{
+		ExecuteMapScriptTestAction(client, info);
+	}
+
+	DisplayMapScriptTestMenu(client);
+	return 0;
 }
 
 public Action Command_ReloadMapScript(int client, int args)
