@@ -12,12 +12,16 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
 }
 
 const MODEL_PAD   = "models/props_gameplay/cap_point_base.mdl";
+const MODEL_POLE  = "models/props_pipes/concrete_pipe001a.mdl";
+const MODEL_WHEEL = "models/props_gameplay/ball001.mdl";
 const SPRITE_BEAM = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON  = "buttons/lever7.wav";
 const SND_ZIP_END = "buttons/button14.wav";
 
 PrecacheModel(MODEL_PAD);
+PrecacheModel(MODEL_POLE);
+PrecacheModel(MODEL_WHEEL);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -144,10 +148,40 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
     return beam;
 }
 
+function MS_SpawnZiplinePylon(pos)
+{
+    // Vertical steel/concrete anchor pole holding up the zipline cable (100% stock TF2 prop)
+    local pole = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_zip_pole",
+        model      = MODEL_POLE,
+        origin     = pos + Vector(0, 0, 52),
+        angles     = QAngle(90, 0, 0),
+        solid      = 0,
+        modelscale = 0.34
+    });
+    if (pole != null && pole.IsValid())
+    {
+        EntFireByHandle(pole, "Color", "110 118 126", 0.0, null, null);
+    }
+
+    // Pulley / anchor cap at the top of the pole where the cable attaches
+    local wheel = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_zip_wheel",
+        model      = MODEL_WHEEL,
+        origin     = pos + Vector(0, 0, 108),
+        solid      = 0,
+        modelscale = 0.24
+    });
+    if (wheel != null && wheel.IsValid())
+    {
+        EntFireByHandle(wheel, "Color", "65 72 80", 0.0, null, null);
+    }
+}
+
 function MS_SpawnCable(startPos, endPos)
 {
     // Reliable TF2 runtime steel cable: dark charcoal non-glowing env_beam (always renders in TF2!)
-    return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.2, 0.0);
+    return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.4, 0.0);
 }
 
 // Build Updraft Visuals
@@ -157,12 +191,12 @@ foreach (u in ::MS_UPDRAFTS)
     MS_SpawnBeam(u.pos + Vector(0, 0, 8), u.pos + Vector(0, 0, u.height), "80 225 255", 10.0, 4.0);
 }
 
-// Build Zipline Visuals (industrial steel anchor pads + natural dark steel cable)
+// Build Zipline Visuals (vertical rooftop anchor pylons + overhead steel cable)
 foreach (z in ::MS_ZIPLINES)
 {
-    MS_SpawnPad(z.start, 175, 185, 195, 0.45);
-    MS_SpawnPad(z.end,   175, 185, 195, 0.45);
-    MS_SpawnCable(z.start + Vector(0, 0, 72), z.end + Vector(0, 0, 72));
+    MS_SpawnZiplinePylon(z.start);
+    MS_SpawnZiplinePylon(z.end);
+    MS_SpawnCable(z.start + Vector(0, 0, 108), z.end + Vector(0, 0, 108));
 }
 
 // =========================================================================
@@ -238,7 +272,8 @@ if (ctrl != null && ctrl.IsValid())
                 }
 
                 local curPt = z.start + ((z.end - z.start) * st.progress);
-                p.SetAbsOrigin(curPt);
+                // Hang naturally right below the overhead +108 HU steel cable
+                p.SetAbsOrigin(curPt + Vector(0, 0, 26));
                 p.SetAbsVelocity(Vector(0, 0, 0));
                 continue;
             }
