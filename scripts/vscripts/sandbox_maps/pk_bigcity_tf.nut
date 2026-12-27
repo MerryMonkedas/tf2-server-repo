@@ -71,8 +71,8 @@ PrecacheEntityFromTable({ classname = "info_particle_system", effect_name = "env
 
 // Key BigCity landmarks verified from pk_bigcity_tf.bsp
 // (North Spawn rooftop platform is Z = -9344; main street level is Z = -11136!)
-local northSpawnAnchor = MS_SnapToFloor(Vector(-192.0, 2980.0, -9300.0), 400.0);
-local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.0);
+local weatherConsolePos = Vector(-829.3, -6566.9, 448.0);
+local plazaCenter       = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.0);
 
 ::MS_PlazaCenter <- plazaCenter;
 
@@ -285,7 +285,7 @@ foreach (z in ::MS_ZIPLINES)
     lightEnt       = null,
     skyDomeEnts    = [],
     rainEnts       = {}, // player entindex -> info_particle_system
-    consolePos     = northSpawnAnchor,
+    consolePos     = weatherConsolePos,
     lastUseTime    = 0.0
 };
 
