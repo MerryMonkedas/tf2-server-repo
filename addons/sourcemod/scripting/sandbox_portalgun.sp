@@ -672,7 +672,17 @@ void FirePortal(int client, int which)
 	int surfFlags = TR_GetSurfaceFlags(tr);
 	delete tr;
 
-	if ((surfFlags & SURF_SKY) != 0 || GetVectorDistance(eyePos, endPos) > g_cvMaxRange.FloatValue)
+	float exitPos[3];
+	exitPos[0] = endPos[0] + normal[0] * 24.0;
+	exitPos[1] = endPos[1] + normal[1] * 24.0;
+	exitPos[2] = endPos[2] + normal[2] * 24.0;
+
+	if ((surfFlags & (SURF_SKY | SURF_SKY2D | SURF_NODRAW)) != 0
+		|| GetVectorDistance(eyePos, endPos) > g_cvMaxRange.FloatValue
+		|| TR_PointOutsideWorld(eyePos)
+		|| TR_PointOutsideWorld(endPos)
+		|| TR_PointOutsideWorld(exitPos)
+		|| (TR_GetPointContents(exitPos) & CONTENTS_SOLID) != 0)
 	{
 		EmitSoundToClient(client, g_bHasPortalSounds ? SND_INVALID : FALLBACK_INVALID, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 100);
 		return;
