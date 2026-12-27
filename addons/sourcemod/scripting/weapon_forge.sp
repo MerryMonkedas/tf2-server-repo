@@ -344,6 +344,8 @@ void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stri
 	if (stripFireRate)
 		TF2Attrib_RemoveByName(weapon, "fire rate bonus");
 	TF2Attrib_RemoveByName(weapon, "clip size bonus");
+	TF2Attrib_RemoveByName(weapon, "maxammo primary increased");
+	TF2Attrib_RemoveByName(weapon, "maxammo secondary increased");
 	TF2Attrib_RemoveByName(weapon, "Reload time decreased");
 	TF2Attrib_RemoveByName(weapon, "Blast radius increased");
 	if (stripProjSpeed)
@@ -409,7 +411,14 @@ void ApplyForgeToSlot(int client, int slot)
 	}
 
 	if (r.clipMult != 1.0)
+	{
 		TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
+		// Sniper Rifles, Flamethrowers, and Miniguns have no clip and draw from reserve ammo!
+		if (slot == 0)
+			TF2Attrib_SetByName(wep, "maxammo primary increased", r.clipMult);
+		else if (slot == 1)
+			TF2Attrib_SetByName(wep, "maxammo secondary increased", r.clipMult);
+	}
 
 	if (r.reloadMult != 1.0)
 		TF2Attrib_SetByName(wep, "Reload time decreased", r.reloadMult);
@@ -1129,7 +1138,7 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
 	menu.AddItem("fire", line);
 
-	Format(line, sizeof(line), "Clip Size: %.1fx", r.clipMult);
+	Format(line, sizeof(line), "Clip / Ammo Size: %.1fx", r.clipMult);
 	menu.AddItem("clip", line);
 
 	Format(line, sizeof(line), "Reload Speed: %.2fx (lower = faster)", r.reloadMult);
@@ -1189,17 +1198,17 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	}
 	else if (StrEqual(info, "dmg"))
 	{
-		static const float vals[] = { 0.5, 1.0, 1.5, 2.0, 3.0 };
+		static const float vals[] = { 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
 		g_ClientForge[client][slot].dmgMult = NextFloatOption(g_ClientForge[client][slot].dmgMult, vals, sizeof(vals));
 	}
 	else if (StrEqual(info, "fire"))
 	{
-		static const float vals[] = { 1.0, 0.75, 0.5, 0.33, 1.5 };
+		static const float vals[] = { 1.0, 0.75, 0.5, 0.33, 0.2, 1.5, 2.0, 3.0 };
 		g_ClientForge[client][slot].fireRate = NextFloatOption(g_ClientForge[client][slot].fireRate, vals, sizeof(vals));
 	}
 	else if (StrEqual(info, "clip"))
 	{
-		static const float vals[] = { 1.0, 2.0, 3.0, 5.0 };
+		static const float vals[] = { 0.5, 1.0, 2.0, 3.0, 5.0 };
 		g_ClientForge[client][slot].clipMult = NextFloatOption(g_ClientForge[client][slot].clipMult, vals, sizeof(vals));
 	}
 	else if (StrEqual(info, "reload"))
@@ -1303,9 +1312,25 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 	menu.GetItem(item, info, sizeof(info));
 
 	int slot = g_iEditSlot[client];
-	g_ClientForge[client][slot].projType = StringToInt(info);
+	int newProj = StringToInt(info);
+	g_ClientForge[client][slot].projType = newProj;
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
+
+	if (newProj > 0)
+	{
+		int wep = GetPlayerWeaponSlot(client, slot);
+		if (wep != -1 && IsValidEntity(wep))
+		{
+			char cls[64];
+			GetEntityClassname(wep, cls, sizeof(cls));
+			if (StrContains(cls, "sniperrifle", false) != -1 || StrContains(cls, "flamethrower", false) != -1)
+			{
+				PrintToChat(client, "%s Note: TF2 ignores projectile overrides on Sniper Rifles and Flamethrowers (works on Shotguns, SMGs, Pistols, Revolvers, Launchers, Miniguns, etc.).", FORGE_TAG);
+			}
+		}
+	}
+
 	ShowCustomizeMenu(client, menu.Selection);
 	return 0;
 }
