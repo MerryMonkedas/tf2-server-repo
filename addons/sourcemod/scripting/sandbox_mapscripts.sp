@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <tf2>
 #include <tf2_stocks>
 
@@ -16,6 +17,7 @@
 
 ConVar g_cvEnabled;
 char g_sLoadedScript[128];
+bool g_bDamageHooked[2048];
 
 public Plugin myinfo =
 {
@@ -49,8 +51,41 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	g_sLoadedScript[0] = '\0';
+	for (int i = 0; i < 2048; i++)
+		g_bDamageHooked[i] = false;
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
 	CreateTimer(3.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public void OnEntityDestroyed(int entity)
+{
+	if (entity > 0 && entity < 2048)
+		g_bDamageHooked[entity] = false;
+}
+
+void TryHookShootableMapEntity(int ent, const char[] tname)
+{
+	if (ent <= MaxClients || ent >= 2048 || g_bDamageHooked[ent])
+		return;
+
+	if (StrEqual(tname, "ms_drone", false) || StrEqual(tname, "ms_pinata", false))
+	{
+		SDKHook(ent, SDKHook_OnTakeDamage, Hook_MSPropTakeDamage);
+		g_bDamageHooked[ent] = true;
+	}
+}
+
+public Action Hook_MSPropTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	if (victim <= MaxClients || !IsValidEntity(victim))
+		return Plugin_Continue;
+
+	int atk = (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker)) ? attacker : 0;
+	char code[128];
+	FormatEx(code, sizeof(code), "if (\"MS_DamageTarget\" in getroottable()) ::MS_DamageTarget(%d, %d, %.1f);", victim, atk, damage);
+	SetVariantString(code);
+	AcceptEntityInput(0, "RunScriptCode");
+	return Plugin_Continue;
 }
 
 public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -133,9 +168,7 @@ void LoadCurrentMapScript(bool announce)
 
 public Action Timer_TagMapScriptEntities(Handle timer)
 {
-	if (!LibraryExists("dimensions"))
-		return Plugin_Stop;
-
+	bool hasDim = LibraryExists("dimensions");
 	char tname[64];
 	int tagged = 0;
 	for (int ent = MaxClients + 1; ent < 2048; ent++)
@@ -146,7 +179,9 @@ public Action Timer_TagMapScriptEntities(Handle timer)
 		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
 		if (StrContains(tname, "ms_", false) == 0)
 		{
-			Dim_SetEntityDimension(ent, 1);
+			if (hasDim)
+				Dim_SetEntityDimension(ent, 1);
+			TryHookShootableMapEntity(ent, tname);
 			tagged++;
 		}
 	}
@@ -159,9 +194,10 @@ public Action Timer_TagMapScriptEntities(Handle timer)
 
 public Action Timer_KeepMapScriptEntitiesIsolated(Handle timer)
 {
-	if (g_sLoadedScript[0] == '\0' || !LibraryExists("dimensions"))
+	if (g_sLoadedScript[0] == '\0')
 		return Plugin_Continue;
 
+	bool hasDim = LibraryExists("dimensions");
 	char tname[64];
 	for (int ent = MaxClients + 1; ent < 2048; ent++)
 	{
@@ -170,7 +206,11 @@ public Action Timer_KeepMapScriptEntitiesIsolated(Handle timer)
 
 		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
 		if (StrContains(tname, "ms_", false) == 0)
-			Dim_SetEntityDimension(ent, 1);
+		{
+			if (hasDim)
+				Dim_SetEntityDimension(ent, 1);
+			TryHookShootableMapEntity(ent, tname);
+		}
 	}
 	return Plugin_Continue;
 }

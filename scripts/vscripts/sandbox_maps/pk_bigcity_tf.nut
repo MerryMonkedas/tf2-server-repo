@@ -20,7 +20,7 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
 const MODEL_FAN     = "models/props_island/island_industrial_fan.mdl";
 const MODEL_POLE    = "models/props_gameplay/security_fence_pole01.mdl";
 const MODEL_HOOK    = "models/props_mining/cranehook001.mdl";
-const MODEL_DRONE   = "models/props_teaser/saucer.mdl";
+const MODEL_DRONE   = "models/props_island/island_helicopter.mdl";
 const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
@@ -515,40 +515,23 @@ SpawnEntityFromTable("prop_dynamic", {
         origin     = startPos,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
         solid      = 2,
-        modelscale = 2.0
+        modelscale = 0.45
     });
     if (ent == null || !ent.IsValid())
         return null;
 
-    ent.SetSolid(2); // SOLID_BBOX (saucer.mdl has no .phy mesh, so SOLID_BBOX makes bullets/rockets hit!)
-    ent.SetSize(Vector(-110, -110, -56), Vector(110, 110, 72));
+    ent.SetSolid(2); // SOLID_BBOX so bullets, rockets, and flames always register hits
+    ent.SetSize(Vector(-96, -96, -48), Vector(96, 96, 64));
     ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
     ent.SetHealth(99999);
 
-    local id = UniqueString("ms_drb_");
-    local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
-    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 450) });
-    local beam = SpawnEntityFromTable("env_beam", {
-        targetname     = "ms_drone_beam",
-        origin         = startPos,
-        LightningStart = id + "_a",
-        LightningEnd   = id + "_b",
-        texture        = SPRITE_BEAM,
-        rendercolor    = "60 225 255",
-        renderamt      = 210,
-        BoltWidth      = 18.0,
-        NoiseAmplitude = 0.5,
-        life           = 0,
-        spawnflags     = 1
-    });
-
     return {
         ent        = ent,
-        beam       = beam,
-        tTop       = tTop,
-        tBot       = tBot,
+        beam       = null,
+        tTop       = null,
+        tBot       = null,
         pos        = startPos,
         yaw        = RandomFloat(0.0, 360.0),
         speed      = RandomFloat(200.0, 260.0),
@@ -926,44 +909,41 @@ SpawnEntityFromTable("prop_dynamic", {
 }
 
 // =========================================================================
-// Native TF2 VScript Damage Hook (makes prop_dynamic Drones & Pinatas shootable!)
+// Damage Bridge (called by sandbox_mapscripts.smx SDKHook_OnTakeDamage)
 // =========================================================================
-::MS_Hooks <- {
-    OnScriptHook_OnTakeDamage = function(params)
+::MS_DamageTarget <- function(entIdx, attackerIdx, dmg)
+{
+    local ent = EntIndexToHScript(entIdx);
+    if (ent == null || !ent.IsValid())
+        return;
+
+    local atk = (attackerIdx > 0) ? EntIndexToHScript(attackerIdx) : null;
+    if (dmg <= 0.0)
+        dmg = 25.0;
+
+    foreach (pi in ::MS_Pinatas)
     {
-        local ent = params.const_entity;
-        if (ent == null || !ent.IsValid())
+        if (pi.ent == ent)
+        {
+            pi.hp -= dmg;
+            pi.attacker = atk;
+            ent.EmitSound(SND_HIT);
             return;
-
-        local dmg = params.damage;
-        if (dmg <= 0.0)
-            dmg = 25.0;
-
-        foreach (pi in ::MS_Pinatas)
-        {
-            if (pi.ent == ent)
-            {
-                pi.hp -= dmg;
-                pi.attacker = params.attacker;
-                ent.EmitSound(SND_HIT);
-                return;
-            }
         }
+    }
 
-        foreach (d in ::MS_Drones)
+    foreach (d in ::MS_Drones)
+    {
+        if (d.ent == ent)
         {
-            if (d.ent == ent)
-            {
-                d.hp -= dmg;
-                d.attacker = params.attacker;
-                ent.EmitSound(SND_ZAP);
-                d.yaw += RandomFloat(-40.0, 40.0);
-                return;
-            }
+            d.hp -= dmg;
+            d.attacker = atk;
+            ent.EmitSound(SND_ZAP);
+            d.yaw += RandomFloat(-40.0, 40.0);
+            return;
         }
     }
 };
-__CollectGameEventCallbacks(::MS_Hooks);
 
 MS_InitDrones();
 MS_InitPinatas();
