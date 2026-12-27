@@ -145,6 +145,9 @@ jobs:
           -mkdir tf/addons/sourcemod/configs/bowling
           -mkdir tf/cfg
           -mkdir tf/cfg/gamemodes
+          -mkdir tf/scripts
+          -mkdir tf/scripts/vscripts
+          -mkdir tf/scripts/vscripts/sandbox_maps
           EOF
 
           for smx in dist/plugins/*.smx; do
@@ -203,6 +206,16 @@ jobs:
           for f in cfg/gamemodes/*.cfg; do
             [ -f "$f" ] || continue
             printf 'put "%s" "tf/cfg/gamemodes/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
+          done
+
+          for f in scripts/vscripts/*.nut; do
+            [ -f "$f" ] || continue
+            printf 'put "%s" "tf/scripts/vscripts/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
+          done
+
+          for f in scripts/vscripts/sandbox_maps/*.nut; do
+            [ -f "$f" ] || continue
+            printf 'put "%s" "tf/scripts/vscripts/sandbox_maps/%s"\n' "$f" "$(basename "$f")" >> /tmp/sftp_batch
           done
 
           sftp -b /tmp/sftp_batch \
