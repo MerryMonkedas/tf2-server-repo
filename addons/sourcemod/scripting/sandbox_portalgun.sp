@@ -655,12 +655,6 @@ bool IsPointInSpawnRoom(const float pos[3], const float normal[3])
 
 void FirePortal(int client, int which)
 {
-	if (GetEntityMoveType(client) == MOVETYPE_NOCLIP && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
-	{
-		EmitSoundToClient(client, g_bHasPortalSounds ? SND_INVALID : FALLBACK_INVALID, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 100);
-		PrintCenterText(client, "Cannot place portals while noclipping!");
-		return;
-	}
 	float eyePos[3], eyeAng[3], endPos[3], normal[3];
 	GetClientEyePosition(client, eyePos);
 	GetClientEyeAngles(client, eyeAng);
