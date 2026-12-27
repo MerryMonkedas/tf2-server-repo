@@ -1198,15 +1198,16 @@ if (camHead != null && camHead.IsValid())
     camHead.SetCollisionGroup(1);
 }
 
+// 8-point skyline spline routed cleanly through the open Central Plaza & ABOVE all rooftops (tallest R20 = -4288)
 ::MS_FLYBY_POINTS <- [
-    Vector(1100.0,   1400.0, -9800.0),  // North Plaza overview
-    Vector(2600.0,    900.0, -8600.0),  // Skimming R16 & R02 rooftops
-    Vector(3400.0,  -2800.0, -7900.0),  // East Boulevard climb
-    Vector(3100.0,  -6200.0, -6100.0),  // Swooping past R17 East Skyscraper
-    Vector(-1800.0, -7800.0, -5200.0),  // High-altitude Twin Towers approach
-    Vector(-5400.0, -6800.0, -5500.0),  // Orbiting R20 & R09 Downtown Towers
-    Vector(-3200.0, -2400.0, -7800.0),  // Diving back over West Avenue
-    Vector(-300.0,    300.0, -9400.0)   // Sweeping back into Central Plaza
+    Vector(900.0,    1200.0, -9600.0),  // Low sweep over open North Central Plaza
+    Vector(2400.0,    600.0, -8200.0),  // Rising over R16 & open NE Plaza
+    Vector(2800.0,  -2200.0, -7000.0),  // Climbing above open Central-East corridor
+    Vector(2600.0,  -5800.0, -4900.0),  // High pass clear of R10 & R17 East Skyscraper
+    Vector(-1200.0, -7800.0, -3700.0),  // Soaring ABOVE the Twin Towers (R20/R12)
+    Vector(-4800.0, -6800.0, -3900.0),  // Panoramic skyline above R20 & R09
+    Vector(-2400.0, -2400.0, -6800.0),  // Descending cleanly over open West-Central Plaza
+    Vector(200.0,    -400.0, -9200.0)   // Gliding back into the Central Plaza park
 ];
 
 ::MS_FlybyState <- {}; // player entindex -> { camEnt, t, startTime }
