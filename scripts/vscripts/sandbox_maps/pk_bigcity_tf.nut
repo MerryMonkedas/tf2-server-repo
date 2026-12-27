@@ -1096,16 +1096,23 @@ if (ctrl != null && ctrl.IsValid())
                 local st = ::MS_ZipState[pid];
                 local z = ::MS_ZIPLINES[st.zipIdx];
 
-                if ((btns & Constants.FButtons.IN_JUMP) && now > st.mountTime + 0.35)
+                local jumpHeld = (btns & 2) != 0; // IN_JUMP = 2
+                if (jumpHeld && now > st.mountTime + 0.15)
                 {
                     local v = (z.end - z.start);
                     v.Norm();
                     v = v * (z.speed * st.dir);
-                    v.z += 280.0;
+                    if (v.z < 120.0)
+                        v.z = 300.0;
+                    else
+                        v.z += 240.0;
+
+                    p.SetAbsOrigin(pPos + Vector(0, 0, 12));
+                    p.SetGroundEntity(null);
                     p.SetAbsVelocity(v);
                     p.EmitSound(SND_ZIP_END);
                     delete ::MS_ZipState[pid];
-                    ::MS_UpdraftCD[pid] <- now + 0.6;
+                    ::MS_UpdraftCD[pid] <- now + 0.9;
                     continue;
                 }
 
