@@ -19,6 +19,7 @@ ConVar g_cvEnabled;
 char g_sLoadedScript[128];
 bool g_bDamageHooked[2048];
 int g_iLastButtons[MAXPLAYERS + 1];
+char g_sLastLightStyle[4] = "m";
 
 public Plugin myinfo =
 {
@@ -52,12 +53,14 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	g_sLoadedScript[0] = '\0';
+	strcopy(g_sLastLightStyle, sizeof(g_sLastLightStyle), "m");
+	SetLightStyle(0, "m");
 	for (int i = 0; i < 2048; i++)
 		g_bDamageHooked[i] = false;
 	for (int c = 0; c <= MaxClients; c++)
 		g_iLastButtons[c] = 0;
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
-	CreateTimer(3.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(1.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public Action OnPlayerRunCmd(int client, int &buttons)
@@ -190,6 +193,8 @@ void LoadCurrentMapScript(bool announce)
 
 public Action Timer_TagMapScriptEntities(Handle timer)
 {
+	SyncWorldLightStyleFromFog();
+
 	bool hasDim = LibraryExists("dimensions");
 	char tname[64];
 	int tagged = 0;
@@ -214,10 +219,43 @@ public Action Timer_TagMapScriptEntities(Handle timer)
 	return Plugin_Stop;
 }
 
+void SyncWorldLightStyleFromFog()
+{
+	int fogEnt = -1;
+	char tname[64];
+	while ((fogEnt = FindEntityByClassname(fogEnt, "env_fog_controller")) != -1)
+	{
+		GetEntPropString(fogEnt, Prop_Data, "m_iName", tname, sizeof(tname));
+		if (StrEqual(tname, "ms_env_fog", false))
+			break;
+	}
+
+	char desired[4] = "m";
+	if (fogEnt != -1 && IsValidEntity(fogEnt) && GetEntProp(fogEnt, Prop_Send, "m_fog.enable") != 0)
+	{
+		int col = GetEntProp(fogEnt, Prop_Send, "m_fog.colorPrimary");
+		int r = col & 0xFF;
+		if (r >= 180)
+			strcopy(desired, sizeof(desired), "i"); // Golden Sunset (warm dusk)
+		else if (r >= 25)
+			strcopy(desired, sizeof(desired), "f"); // Thunder Storm (dark overcast)
+		else
+			strcopy(desired, sizeof(desired), "c"); // Neon Midnight (dark night)
+	}
+
+	if (!StrEqual(desired, g_sLastLightStyle))
+	{
+		strcopy(g_sLastLightStyle, sizeof(g_sLastLightStyle), desired);
+		SetLightStyle(0, desired);
+	}
+}
+
 public Action Timer_KeepMapScriptEntitiesIsolated(Handle timer)
 {
 	if (g_sLoadedScript[0] == '\0')
 		return Plugin_Continue;
+
+	SyncWorldLightStyleFromFog();
 
 	bool hasDim = LibraryExists("dimensions");
 	char tname[64];
