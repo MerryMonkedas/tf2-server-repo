@@ -44,7 +44,7 @@ static const char g_sAmmoNames[Ammo_Count][] =
 {
 	"Off",
 	"Explosive Oil Drum",
-	"Giant Boulder (Wrecking Ball)",
+	"Concrete Pipe (Wrecking Ball)",
 	"Propane Rocket Tank",
 	"Flying Spytech TV (Zapper)",
 	"Surprise Medkit Bomb",
@@ -55,7 +55,7 @@ static const char g_sAmmoModels[Ammo_Count][] =
 {
 	"",
 	"models/props_2fort/oildrum.mdl",
-	"models/props_coalmines/boulder1_medium.mdl",
+	"models/props_farm/concrete_pipe001.mdl",
 	"models/props_2fort/propane_tank_tall01.mdl",
 	"models/props_spytech/tv001.mdl",
 	"models/items/medkit_large.mdl",
