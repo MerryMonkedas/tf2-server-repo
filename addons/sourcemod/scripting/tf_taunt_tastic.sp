@@ -967,7 +967,34 @@ void ForceTaunt(int iClient, int iTauntIndex)
 
     char sClassname[64];
     int iActiveWeapon = GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon");
-    if (iActiveWeapon == -1)
+    bool bUseSafeStockClass = (iActiveWeapon == -1);
+
+    if (!bUseSafeStockClass)
+    {
+        GetEntityClassname(iActiveWeapon, sClassname, sizeof(sClassname));
+
+        // Builder/Sapper/PDA/Invis/Thermal Thruster entities crash TF2 clients if given a taunt item def index!
+        // (This includes Sandbox PhysGun, ToolGun, GravGun, PortalGun, and PropCannon which use tf_weapon_builder.)
+        if (GetEntProp(iActiveWeapon, Prop_Send, "m_iItemDefinitionIndex") == THERMAL_THRUSTER
+            || StrEqual(sClassname, "tf_weapon_builder", false)
+            || StrEqual(sClassname, "tf_weapon_sapper", false)
+            || StrContains(sClassname, "tf_weapon_pda", false) == 0
+            || StrEqual(sClassname, "tf_weapon_invis", false)
+            || StrContains(sClassname, "obj_", false) == 0)
+        {
+            bUseSafeStockClass = true;
+        }
+
+        g_iLastSlot[iClient] = GetSlotForWeapon(iClient, iActiveWeapon);
+        g_iLastWeapon[iClient] = EntIndexToEntRef(iActiveWeapon);
+    }
+    else
+    {
+        g_iLastSlot[iClient] = -1;
+        g_iLastWeapon[iClient] = -1;
+    }
+
+    if (bUseSafeStockClass)
     {
         switch (TF2_GetPlayerClass(iClient))
         {
@@ -982,20 +1009,6 @@ void ForceTaunt(int iClient, int iTauntIndex)
             case TFClass_Spy: sClassname = "tf_weapon_knife";
             default: sClassname = "tf_weapon_bat";
         }
-
-        g_iLastSlot[iClient] = -1;
-        g_iLastWeapon[iClient] = -1;
-    }
-    else
-    {
-        // Thermal Thruster is the only weapon which needs a different classname to work
-        if (GetEntProp(iActiveWeapon, Prop_Send, "m_iItemDefinitionIndex") == THERMAL_THRUSTER)
-            strcopy(sClassname, sizeof(sClassname), "tf_weapon_shotgun_pyro");
-        else
-            GetEntityClassname(iActiveWeapon, sClassname, sizeof(sClassname));
-
-        g_iLastSlot[iClient] = GetSlotForWeapon(iClient, iActiveWeapon);
-        g_iLastWeapon[iClient] = EntIndexToEntRef(iActiveWeapon);
     }
 
     iTaunt = CreateEntityByName(sClassname);

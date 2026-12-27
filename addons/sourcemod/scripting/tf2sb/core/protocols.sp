@@ -419,17 +419,18 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 		if (g_iCvarEnabled == 2 && IsSandboxModeActive() && !g_bDisableTabMenu[client] && !g_bIN_SCORE[client])
 		{
 			if (g_fCoolDown[client] <= GetGameTime())
-			{	
-				g_fCoolDown[client] = GetGameTime() + 2.0;
-				
+			{
+				g_fCoolDown[client] = GetGameTime() + 0.6;
+
+				bool bHandledTarget = false;
 				int iAimTarget = Build_ClientAimEntity(client, false, true);
-				char szClass[32];
-				char szModel[42];
 				if (iAimTarget != -1 && IsValidEdict(iAimTarget))
 				{
+					char szClass[32];
+					char szModel[64];
 					GetEdictClassname(iAimTarget, szClass, sizeof(szClass));
 					GetEntPropString(iAimTarget, Prop_Data, "m_ModelName", szModel, sizeof(szModel));
-		
+
 					if (StrContains(szClass, "prop_door_", false) == 0)
 					{
 						buttons |= IN_USE;
@@ -439,18 +440,17 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 					else if (StrEqual(szModel, "models/props_lab/teleplatform.mdl"))
 					{
 						FakeClientCommand(client, "sm_teleporter");
+						bHandledTarget = true;
 					}
 				}
-				else
+
+				if (!bHandledTarget && GetClientMenu(client, INVALID_HANDLE) == MenuSource_None)
 				{
-					if (GetClientMenu(client, INVALID_HANDLE) == MenuSource_None)
-					{
-						FakeClientCommand(client, "sm_build");
-					}
+					DisplayMainMenu(client);
 				}
 			}
 		}
-		
+
 		g_bIN_SCORE[client] = true;
 	}
 	else
