@@ -596,10 +596,31 @@ int ResolvePropOwner(int entity)
 // Visibility, Combat & Sound Isolation Hooks
 // =========================================================================
 
+public void OnGameFrame()
+{
+	if (!g_bAnyNonDefaultDim)
+		return;
+
+	// Strip FL_EDICT_ALWAYS from players so resized/glowing/noclipping players can NEVER bypass Hook_PlayerSetTransmit!
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsValidEdict(i))
+		{
+			int flags = GetEdictFlags(i);
+			if (flags & FL_EDICT_ALWAYS)
+				SetEdictFlags(i, flags & ~FL_EDICT_ALWAYS);
+		}
+	}
+}
+
 public Action Hook_PlayerSetTransmit(int entity, int client)
 {
 	if (!g_bAnyNonDefaultDim || entity == client)
 		return Plugin_Continue;
+
+	int flags = GetEdictFlags(entity);
+	if (flags & FL_EDICT_ALWAYS)
+		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
 	if (g_iPlayerDim[entity] != g_iPlayerDim[client])
 		return Plugin_Handled;
@@ -611,6 +632,10 @@ public Action Hook_EquipSetTransmit(int entity, int client)
 {
 	if (!g_bAnyNonDefaultDim)
 		return Plugin_Continue;
+
+	int flags = GetEdictFlags(entity);
+	if (flags & FL_EDICT_ALWAYS)
+		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
 	int owner = HasEntProp(entity, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") : -1;
 	if (owner > 0 && owner <= MaxClients && owner != client)
