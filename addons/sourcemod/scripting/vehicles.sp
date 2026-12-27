@@ -513,7 +513,12 @@ public void OnMapEnd()
 public void OnConfigsExecuted()
 {
 	SetupConVar("tf_allow_player_use", "1");
-	SetupConVar("sv_turbophysics", "0");
+	// Only disable TF2's native sv_turbophysics when vehicles are enabled on this mode (Sandbox/Trade/Low-Pop);
+	// keeping sv_turbophysics 1 in Deathrun/SmashBros/etc. preserves standard TF2 dropped-weapon & map prop physics!
+	if (vehicle_public != null && vehicle_public.BoolValue)
+		SetupConVar("sv_turbophysics", "0");
+	else
+		RestoreConVar("sv_turbophysics");
 	
 	ReadVehicleConfig();
 }

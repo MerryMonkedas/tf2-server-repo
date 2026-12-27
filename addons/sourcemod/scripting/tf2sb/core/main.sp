@@ -1361,7 +1361,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 public void OnBouncyBallSpawnPost(int entity)
 {
-	if (g_iCvarEnabled >= 1)
+	if (g_iCvarEnabled == 2)
 		ConfigureBouncyBall(entity);
 }
 
