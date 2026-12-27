@@ -18,6 +18,7 @@
 ConVar g_cvEnabled;
 char g_sLoadedScript[128];
 bool g_bDamageHooked[2048];
+int g_iLastButtons[MAXPLAYERS + 1];
 
 public Plugin myinfo =
 {
@@ -53,8 +54,29 @@ public void OnMapStart()
 	g_sLoadedScript[0] = '\0';
 	for (int i = 0; i < 2048; i++)
 		g_bDamageHooked[i] = false;
+	for (int c = 0; c <= MaxClients; c++)
+		g_iLastButtons[c] = 0;
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
 	CreateTimer(3.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons)
+{
+	if (g_sLoadedScript[0] == '\0' || client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Continue;
+
+	int prev = g_iLastButtons[client];
+	g_iLastButtons[client] = buttons;
+
+	int newlyPressed = buttons & ~prev;
+	if (newlyPressed & (IN_JUMP | IN_DUCK))
+	{
+		char code[128];
+		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerDismount\" in getroottable()) ::MS_OnPlayerDismount(%d, %d);", client, (newlyPressed & IN_JUMP) ? 1 : 0);
+		SetVariantString(code);
+		AcceptEntityInput(0, "RunScriptCode");
+	}
+	return Plugin_Continue;
 }
 
 public void OnEntityDestroyed(int entity)

@@ -1111,6 +1111,46 @@ MS_InitPinatas();
 ::MS_ZipState <- {};
 ::MS_UpdraftCD <- {};
 
+// Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Space/Ctrl press!
+::MS_OnPlayerDismount <- function(playerIdx, isJump)
+{
+    if (!(playerIdx in ::MS_ZipState))
+        return;
+
+    local now = Time();
+    local st = ::MS_ZipState[playerIdx];
+    if (now <= st.mountTime + 0.12)
+        return;
+
+    local p = EntIndexToHScript(playerIdx);
+    local z = ::MS_ZIPLINES[st.zipIdx];
+    delete ::MS_ZipState[playerIdx];
+    ::MS_UpdraftCD[playerIdx] <- now + 1.0;
+
+    if (p == null || !p.IsValid() || !p.IsAlive())
+        return;
+
+    local v = (z.end - z.start);
+    v.Norm();
+    v = v * (z.speed * st.dir);
+    if (isJump != 0)
+    {
+        if (v.z < 120.0)
+            v.z = 320.0;
+        else
+            v.z += 260.0;
+    }
+    else
+    {
+        v.z = 40.0;
+    }
+
+    p.SetAbsOrigin(p.GetOrigin() + Vector(0, 0, 16));
+    p.SetGroundEntity(null);
+    p.SetAbsVelocity(v);
+    p.EmitSound(SND_ZIP_END);
+};
+
 local ctrl = SpawnEntityFromTable("info_target", {
     targetname = "ms_bigcity_ctrl",
     origin     = plazaCenter
