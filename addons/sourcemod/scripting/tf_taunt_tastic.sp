@@ -113,9 +113,48 @@ public void OnPluginStart()
     cvTauntWhileTauntingCooldown.AddChangeHook(OnConVarChanged);
 
     HookEvent("post_inventory_application", OnPlayerResupply, EventHookMode_Pre);
+    AddCommandListener(Listener_SafeTaunt, "taunt");
+    AddCommandListener(Listener_SafeTaunt, "taunt_by_name");
 
     AutoExecConfig(true, "tf_taunt_tastic");
     ParseItemSchema();   
+}
+
+public Action Listener_SafeTaunt(int iClient, const char[] sCommand, int iArgs)
+{
+    if (iClient <= 0 || iClient > MaxClients || !IsClientInGame(iClient) || !IsPlayerAlive(iClient))
+        return Plugin_Continue;
+
+    int iActive = GetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon");
+    if (iActive <= MaxClients || !IsValidEntity(iActive))
+        return Plugin_Continue;
+
+    char sClass[64];
+    GetEntityClassname(iActive, sClass, sizeof(sClass));
+
+    // Prevent native G / taunt / taunt_by_name (or failed partner taunt fallback!) from running a
+    // default weapon taunt on tf_weapon_builder (PhysGun/ToolGun/GravGun/PortalGun/PropCannon),
+    // which crashes connected TF2 clients!
+    if (StrEqual(sClass, "tf_weapon_builder", false)
+        || StrEqual(sClass, "tf_weapon_sapper", false)
+        || StrContains(sClass, "tf_weapon_pda", false) == 0
+        || StrContains(sClass, "obj_", false) == 0)
+    {
+        int iSafeWep = GetPlayerWeaponSlot(iClient, TFWeaponSlot_Melee);
+        if (iSafeWep == -1 || iSafeWep == iActive)
+            iSafeWep = GetPlayerWeaponSlot(iClient, TFWeaponSlot_Primary);
+
+        if (iSafeWep != -1 && IsValidEntity(iSafeWep) && iSafeWep != iActive)
+        {
+            SetEntPropEnt(iClient, Prop_Send, "m_hActiveWeapon", iSafeWep);
+            return Plugin_Continue;
+        }
+
+        // No safe fallback weapon to switch to — block the taunt to prevent client crashes
+        return Plugin_Handled;
+    }
+
+    return Plugin_Continue;
 }
 
 public void OnPluginEnd()
