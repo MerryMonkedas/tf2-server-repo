@@ -7,10 +7,15 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#tryinclude <tf2items>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
 #include <tf2attributes>
+#tryinclude <tf_econ_data>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.0.0"
@@ -37,6 +42,15 @@ enum KnockbackMode
 	KB_MegaYeet
 }
 
+enum ForgeAbility
+{
+	Ability_None = 0,
+	Ability_LaserBeam,
+	Ability_ThrowGrenade,
+	Ability_CleaverThrow,
+	Ability_Fireball
+}
+
 enum struct ForgeRecipe
 {
 	bool active;
@@ -54,8 +68,22 @@ enum struct ForgeRecipe
 	float spreadMult;   // 1.0 = default, 0.0 = pinpoint/off, >1.0 = wider
 	bool noFalloff;     // true = disable distance damage falloff
 	float pelletsMult;  // 1.0 = default, >1.0 = multishot
+	int ability;        // ForgeAbility (triggered via MOUSE3 / Special Attack)
 	bool touchedFireRate;
 	bool touchedProjSpeed;
+}
+
+enum struct PendingRecipeChoice
+{
+	bool valid;
+	int recipeId;
+	char name[64];
+	char author[48];
+	bool hadHoming;
+	int specDefIndex;
+	char specClassname[64];
+	char specWepName[64];
+	ForgeRecipe recipe;
 }
 
 enum struct ForgeHomingEntry
@@ -73,15 +101,28 @@ enum struct ForgeHomingEntry
 ConVar g_cvEnabled = null;
 ConVar g_cvX10Enable = null;
 ConVar g_cvRandomizerEnable = null;
+ConVar g_cvTimeoutKills = null;
+ConVar g_cvTimeoutWindow = null;
+ConVar g_cvTimeoutDuration = null;
 
 Database g_hDB = null;
 bool g_bHasTF2Attrib = false;
+bool g_bHasTF2Items = false;
+bool g_bHasTF2Econ = false;
+int g_iBeamSprite = -1;
 
 ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
+bool g_bPublishAttachWeapon[MAXPLAYERS + 1];
+PendingRecipeChoice g_PendingChoice[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
+float g_fNextAbility[MAXPLAYERS + 1];
+int g_iLastButtons[MAXPLAYERS + 1];
 float g_fNextOnHit[MAXPLAYERS + 1][MAXPLAYERS + 1];
+float g_fForgeKillTimes[MAXPLAYERS + 1][20];
+int g_iForgeKillCount[MAXPLAYERS + 1];
+float g_fForgeTimeoutUntil[MAXPLAYERS + 1];
 ArrayList g_aHomingProjs = null;
 
 // =========================================================================
@@ -105,12 +146,22 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("TF2Attrib_SetByName");
 	MarkNativeAsOptional("TF2Attrib_RemoveByName");
 	MarkNativeAsOptional("TF2Attrib_ClearCache");
+	MarkNativeAsOptional("TF2Items_CreateItem");
+	MarkNativeAsOptional("TF2Items_SetClassname");
+	MarkNativeAsOptional("TF2Items_SetItemIndex");
+	MarkNativeAsOptional("TF2Items_SetLevel");
+	MarkNativeAsOptional("TF2Items_SetQuality");
+	MarkNativeAsOptional("TF2Items_GiveNamedItem");
+	MarkNativeAsOptional("TF2Econ_GetItemName");
 	return APLRes_Success;
 }
 
 public void OnPluginStart()
 {
 	g_cvEnabled = CreateConVar("sm_forge_enabled", "1", "Enable Live Weapon Forge (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvTimeoutKills = CreateConVar("sm_forge_timeout_kills", "8", "PvP kills within timeout window before putting Forge on temporary time-out (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 20.0);
+	g_cvTimeoutWindow = CreateConVar("sm_forge_timeout_window", "60.0", "Rolling window in seconds for Forge kill-rate timeout", FCVAR_NOTIFY, true, 10.0, true, 300.0);
+	g_cvTimeoutDuration = CreateConVar("sm_forge_timeout_duration", "60.0", "Duration in seconds of a Forge kill-rate timeout", FCVAR_NOTIFY, true, 10.0, true, 300.0);
 
 	RegConsoleCmd("sm_forge", Command_Forge, "Open the Live Weapon Forge menu");
 	RegConsoleCmd("sm_weaponforge", Command_Forge, "Open the Live Weapon Forge menu");
@@ -119,6 +170,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_forgedelete", Command_ForgeDelete, ADMFLAG_GENERIC, "Delete a community recipe by ID: !forgedelete <id>");
 
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
 	g_aHomingProjs = new ArrayList(sizeof(ForgeHomingEntry));
 
@@ -139,6 +191,8 @@ public void OnPluginStart()
 public void OnAllPluginsLoaded()
 {
 	g_bHasTF2Attrib = (GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") == FeatureStatus_Available);
+	g_bHasTF2Items = (GetFeatureStatus(FeatureType_Native, "TF2Items_CreateItem") == FeatureStatus_Available);
+	g_bHasTF2Econ = (GetFeatureStatus(FeatureType_Native, "TF2Econ_GetItemName") == FeatureStatus_Available);
 
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
 	if (g_cvX10Enable != null)
@@ -163,6 +217,12 @@ public void OnLibraryRemoved(const char[] name)
 
 public void OnMapStart()
 {
+	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	PrecacheSound("weapons/cow_mangler_main_shot.wav", true);
+	PrecacheSound("weapons/grenade_launcher_shoot.wav", true);
+	PrecacheSound("weapons/cleaver_throw.wav", true);
+	PrecacheSound("weapons/flaregun_shoot.wav", true);
+
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
 
@@ -170,6 +230,11 @@ public void OnMapStart()
 	{
 		g_fNextPublish[i] = 0.0;
 		g_fNextLifesteal[i] = 0.0;
+		g_fNextAbility[i] = 0.0;
+		g_iLastButtons[i] = 0;
+		g_iForgeKillCount[i] = 0;
+		g_fForgeTimeoutUntil[i] = 0.0;
+		g_PendingChoice[i].valid = false;
 		for (int j = 1; j <= MaxClients; j++)
 			g_fNextOnHit[i][j] = 0.0;
 	}
@@ -188,8 +253,14 @@ public void OnClientPutInServer(int client)
 {
 	ResetAllClientSlots(client);
 	g_iEditSlot[client] = 0;
+	g_bPublishAttachWeapon[client] = false;
+	g_PendingChoice[client].valid = false;
 	g_fNextPublish[client] = 0.0;
 	g_fNextLifesteal[client] = 0.0;
+	g_fNextAbility[client] = 0.0;
+	g_iLastButtons[client] = 0;
+	g_iForgeKillCount[client] = 0;
+	g_fForgeTimeoutUntil[client] = 0.0;
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_fNextOnHit[client][i] = 0.0;
@@ -202,6 +273,9 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
 	ResetAllClientSlots(client);
+	g_PendingChoice[client].valid = false;
+	g_iForgeKillCount[client] = 0;
+	g_fForgeTimeoutUntil[client] = 0.0;
 }
 
 public void OnClientPostAdminCheck(int client)
@@ -272,6 +346,16 @@ bool IsForgeAllowed(int client, bool notify)
 		return false;
 	}
 
+	if (client > 0 && client <= MaxClients && GetGameTime() < g_fForgeTimeoutUntil[client])
+	{
+		if (notify)
+		{
+			int rem = RoundToCeil(g_fForgeTimeoutUntil[client] - GetGameTime());
+			PrintToChat(client, "%s Your Weapon Forge is on temporary time-out for \x03%ds\x01 due to rapid kills.", FORGE_TAG, rem);
+		}
+		return false;
+	}
+
 	if (GetFeatureStatus(FeatureType_Native, "Core_GetActiveMode") == FeatureStatus_Available)
 	{
 		char mode[32];
@@ -318,6 +402,7 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.spreadMult = 1.0;
 	recipe.noFalloff = false;
 	recipe.pelletsMult = 1.0;
+	recipe.ability = view_as<int>(Ability_None);
 	recipe.touchedFireRate = false;
 	recipe.touchedProjSpeed = false;
 }
@@ -487,6 +572,246 @@ public void Event_PostInventory(Event event, const char[] name, bool dontBroadca
 		return;
 
 	RequestFrame(Frame_ReapplyForges, GetClientUserId(client));
+}
+
+public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_cvTimeoutKills == null)
+		return;
+
+	int threshold = g_cvTimeoutKills.IntValue;
+	if (threshold <= 0)
+		return;
+
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+
+	if (attacker <= 0 || attacker > MaxClients || attacker == victim || !IsClientInGame(attacker) || IsFakeClient(attacker))
+		return;
+	if (!HasAnyActiveForge(attacker))
+		return;
+	if (CheckCommandAccess(attacker, "sm_admin", ADMFLAG_GENERIC, true))
+		return;
+
+	float now = GetGameTime();
+	if (now < g_fForgeTimeoutUntil[attacker])
+		return;
+
+	if (threshold > 20)
+		threshold = 20;
+
+	if (g_iForgeKillCount[attacker] < threshold)
+	{
+		g_fForgeKillTimes[attacker][g_iForgeKillCount[attacker]] = now;
+		g_iForgeKillCount[attacker]++;
+	}
+	else
+	{
+		for (int k = 0; k < threshold - 1; k++)
+			g_fForgeKillTimes[attacker][k] = g_fForgeKillTimes[attacker][k + 1];
+		g_fForgeKillTimes[attacker][threshold - 1] = now;
+	}
+
+	float window = g_cvTimeoutWindow.FloatValue;
+	if (g_iForgeKillCount[attacker] >= threshold && (now - g_fForgeKillTimes[attacker][0]) <= window)
+	{
+		float dur = g_cvTimeoutDuration.FloatValue;
+		g_iForgeKillCount[attacker] = 0;
+		g_fForgeTimeoutUntil[attacker] = now + dur;
+		StripAllClientForges(attacker);
+		PrintToChat(attacker, "%s Too many kills in %.0fs! Your Forge adjustments are on time-out for \x03%.0fs\x01 (your build is saved and will return automatically).", FORGE_TAG, window, dur);
+		CreateTimer(dur + 0.1, Timer_RestoreAfterTimeout, GetClientUserId(attacker), TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public Action Timer_RestoreAfterTimeout(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Stop;
+
+	if (GetGameTime() < g_fForgeTimeoutUntil[client] - 0.5)
+		return Plugin_Stop;
+
+	if (HasAnyActiveForge(client) && IsForgeAllowed(client, false))
+	{
+		if (IsPlayerAlive(client))
+		{
+			for (int s = 0; s < MAX_SLOTS; s++)
+			{
+				if (g_ClientForge[client][s].active)
+					ApplyForgeToSlot(client, s);
+			}
+		}
+		PrintToChat(client, "%s Your Forge time-out has ended — adjustments restored!", FORGE_TAG);
+	}
+	return Plugin_Stop;
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client) || IsFakeClient(client))
+		return Plugin_Continue;
+
+	int prev = g_iLastButtons[client];
+	g_iLastButtons[client] = buttons;
+
+	if (!((buttons & IN_ATTACK3) && !(prev & IN_ATTACK3)))
+		return Plugin_Continue;
+
+	if (!IsForgeAllowed(client, false))
+		return Plugin_Continue;
+
+	int slot = GetActiveWeaponSlot(client);
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[client][slot].active)
+		return Plugin_Continue;
+
+	ForgeAbility ab = view_as<ForgeAbility>(g_ClientForge[client][slot].ability);
+	if (ab == Ability_None)
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	if (now < g_fNextAbility[client])
+		return Plugin_Continue;
+
+	TriggerForgeAbility(client, slot, ab);
+	return Plugin_Continue;
+}
+
+public bool TraceFilter_ExcludeSelf(int entity, int contentsMask, any client)
+{
+	return (entity != client);
+}
+
+void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
+{
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	float eyePos[3], eyeAng[3], fwd[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	NormalizeVector(fwd, fwd);
+
+	float now = GetGameTime();
+	int team = GetClientTeam(client);
+
+	if (ab == Ability_LaserBeam)
+	{
+		g_fNextAbility[client] = now + 3.0;
+		Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SHOT, RayType_Infinite, TraceFilter_ExcludeSelf, client);
+		float endPos[3];
+		int hitEnt = -1;
+		if (TR_DidHit(tr))
+		{
+			TR_GetEndPosition(endPos, tr);
+			hitEnt = TR_GetEntityIndex(tr);
+		}
+		else
+		{
+			endPos[0] = eyePos[0] + fwd[0] * 4096.0;
+			endPos[1] = eyePos[1] + fwd[1] * 4096.0;
+			endPos[2] = eyePos[2] + fwd[2] * 4096.0;
+		}
+		delete tr;
+
+		float startPos[3];
+		startPos[0] = eyePos[0] + fwd[0] * 16.0;
+		startPos[1] = eyePos[1] + fwd[1] * 16.0;
+		startPos[2] = eyePos[2] + fwd[2] * 16.0 - 4.0;
+
+		if (g_iBeamSprite != -1)
+		{
+			int col[4];
+			if (team == 2)      { col[0] = 255; col[1] = 60;  col[2] = 60;  col[3] = 255; }
+			else if (team == 3) { col[0] = 70;  col[1] = 170; col[2] = 255; col[3] = 255; }
+			else                { col[0] = 255; col[1] = 220; col[2] = 60;  col[3] = 255; }
+
+			TE_SetupBeamPoints(startPos, endPos, g_iBeamSprite, 0, 0, 0, 0.25, 4.0, 1.5, 0, 0.0, col, 0);
+			TE_SendToAll();
+		}
+		EmitSoundToAll("weapons/cow_mangler_main_shot.wav", client, SNDCHAN_WEAPON);
+
+		if (hitEnt > 0 && hitEnt <= MaxClients && IsClientInGame(hitEnt) && IsPlayerAlive(hitEnt) && GetClientTeam(hitEnt) != team)
+		{
+			bool sameDim = true;
+			if (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available)
+				sameDim = Dim_IsSameDimension(client, hitEnt);
+
+			if (sameDim)
+			{
+				SDKHooks_TakeDamage(hitEnt, client, client, 65.0 * r.dmgMult, DMG_ENERGYBEAM | DMG_ALWAYSGIB);
+			}
+		}
+	}
+	else if (ab == Ability_ThrowGrenade || ab == Ability_CleaverThrow || ab == Ability_Fireball)
+	{
+		char cls[32];
+		float speed = 1200.0;
+		float upArc = 160.0;
+		if (ab == Ability_ThrowGrenade)
+		{
+			g_fNextAbility[client] = now + 3.0;
+			strcopy(cls, sizeof(cls), "tf_projectile_pipe");
+			speed = 1200.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
+			upArc = 180.0;
+			EmitSoundToAll("weapons/grenade_launcher_shoot.wav", client, SNDCHAN_WEAPON);
+		}
+		else if (ab == Ability_CleaverThrow)
+		{
+			g_fNextAbility[client] = now + 2.5;
+			strcopy(cls, sizeof(cls), "tf_projectile_cleaver");
+			speed = 1950.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
+			upArc = 120.0;
+			EmitSoundToAll("weapons/cleaver_throw.wav", client, SNDCHAN_WEAPON);
+		}
+		else
+		{
+			g_fNextAbility[client] = now + 3.0;
+			strcopy(cls, sizeof(cls), "tf_projectile_flare");
+			speed = 2000.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
+			upArc = 40.0;
+			EmitSoundToAll("weapons/flaregun_shoot.wav", client, SNDCHAN_WEAPON);
+		}
+
+		int proj = CreateEntityByName(cls);
+		if (proj == -1)
+			return;
+
+		float spawnPos[3], vel[3];
+		spawnPos[0] = eyePos[0] + fwd[0] * 28.0;
+		spawnPos[1] = eyePos[1] + fwd[1] * 28.0;
+		spawnPos[2] = eyePos[2] + fwd[2] * 28.0;
+
+		vel[0] = fwd[0] * speed;
+		vel[1] = fwd[1] * speed;
+		vel[2] = fwd[2] * speed + upArc;
+
+		if (HasEntProp(proj, Prop_Send, "m_iTeamNum"))
+			SetEntProp(proj, Prop_Send, "m_iTeamNum", team);
+		if (HasEntProp(proj, Prop_Send, "m_hOwnerEntity"))
+			SetEntPropEnt(proj, Prop_Send, "m_hOwnerEntity", client);
+		if (HasEntProp(proj, Prop_Send, "m_hThrower"))
+			SetEntPropEnt(proj, Prop_Send, "m_hThrower", client);
+
+		if (ab == Ability_ThrowGrenade)
+		{
+			if (HasEntProp(proj, Prop_Send, "m_iType"))
+				SetEntProp(proj, Prop_Send, "m_iType", 0);
+			if (HasEntProp(proj, Prop_Data, "m_flDamage"))
+				SetEntPropFloat(proj, Prop_Data, "m_flDamage", 90.0 * r.dmgMult);
+			if (HasEntProp(proj, Prop_Send, "m_flDamage"))
+				SetEntPropFloat(proj, Prop_Send, "m_flDamage", 90.0 * r.dmgMult);
+			if (HasEntProp(proj, Prop_Data, "m_DmgRadius"))
+				SetEntPropFloat(proj, Prop_Data, "m_DmgRadius", 146.0 * r.blastMult);
+		}
+
+		DispatchSpawn(proj);
+		if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
+			SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
+		TeleportEntity(proj, spawnPos, eyeAng, vel);
+	}
 }
 
 public void Frame_ReapplyForges(int userid)
@@ -957,14 +1282,39 @@ public Action Command_ForgePublish(int client, int args)
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char query[1024];
+	int specDef = -1;
+	char specCls[64], specWepName[64], escSpecCls[128], escSpecWepName[128];
+	specCls[0] = '\0';
+	specWepName[0] = '\0';
+
+	if (g_bPublishAttachWeapon[client])
+	{
+		int wep = GetPlayerWeaponSlot(client, slot);
+		if (wep != -1 && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
+		{
+			specDef = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
+			GetEntityClassname(wep, specCls, sizeof(specCls));
+			#if defined __tf_econ_data_included
+			if (!g_bHasTF2Econ || !TF2Econ_GetItemName(specDef, specWepName, sizeof(specWepName)) || specWepName[0] == '\0')
+				strcopy(specWepName, sizeof(specWepName), specCls);
+			#else
+			strcopy(specWepName, sizeof(specWepName), specCls);
+			#endif
+		}
+	}
+
+	g_hDB.Escape(specCls, escSpecCls, sizeof(escSpecCls));
+	g_hDB.Escape(specWepName, escSpecWepName, sizeof(escSpecWepName));
+
+	char query[1280];
 	Format(query, sizeof(query),
 		"INSERT INTO weapon_forge_recipes "
-		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, created_at) "
-		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d);",
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, spec_defindex, spec_classname, spec_wepname, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %d, '%s', '%s', %d);",
 		escName, escAuthor, escSteam,
 		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, GetTime());
+		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability,
+		specDef, escSpecCls, escSpecWepName, GetTime());
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
@@ -1061,6 +1411,19 @@ void GetOnHitLabel(int eff, char[] out, int maxlen)
 	}
 }
 
+void GetAbilityLabel(int ab, char[] out, int maxlen)
+{
+	switch (view_as<ForgeAbility>(ab))
+	{
+		case Ability_None:         strcopy(out, maxlen, "None");
+		case Ability_LaserBeam:    strcopy(out, maxlen, "Laser Beam (MOUSE3)");
+		case Ability_ThrowGrenade: strcopy(out, maxlen, "Throw Grenade (MOUSE3)");
+		case Ability_CleaverThrow: strcopy(out, maxlen, "Knife/Cleaver Throw (MOUSE3)");
+		case Ability_Fireball:     strcopy(out, maxlen, "Throw Flare/Fireball (MOUSE3)");
+		default:                   strcopy(out, maxlen, "None");
+	}
+}
+
 void ShowForgeMainMenu(int client)
 {
 	int slot = g_iEditSlot[client];
@@ -1076,6 +1439,10 @@ void ShowForgeMainMenu(int client)
 	menu.AddItem("customize", "Customize Active Slot Attributes");
 	menu.AddItem("presets", "Built-In Fun Presets");
 	menu.AddItem("community", "Browse Community Recipes");
+
+	char attachLine[64];
+	Format(attachLine, sizeof(attachLine), "Publish With Specified Weapon: %s", g_bPublishAttachWeapon[client] ? "ON" : "OFF");
+	menu.AddItem("toggle_attach", attachLine);
 
 	char switchLabel[64];
 	int nextSlot = (slot + 1) % MAX_SLOTS;
@@ -1119,6 +1486,11 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	{
 		ShowCommunityRecipes(client);
 	}
+	else if (StrEqual(info, "toggle_attach"))
+	{
+		g_bPublishAttachWeapon[client] = !g_bPublishAttachWeapon[client];
+		ShowForgeMainMenu(client);
+	}
 	else if (StrEqual(info, "switch_slot"))
 	{
 		g_iEditSlot[client] = (g_iEditSlot[client] + 1) % MAX_SLOTS;
@@ -1156,11 +1528,12 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char slotName[16], proj[32], kb[32], eff[32], line[96];
+	char slotName[16], proj[32], kb[32], eff[32], abil[40], line[96];
 	GetSlotLabel(slot, slotName, sizeof(slotName));
 	GetProjectileLabel(r.projType, proj, sizeof(proj));
 	GetKBLabel(r.kbMode, kb, sizeof(kb));
 	GetOnHitLabel(r.onHitEffect, eff, sizeof(eff));
+	GetAbilityLabel(r.ability, abil, sizeof(abil));
 
 	Menu menu = new Menu(Handler_CustomizeMenu);
 	menu.SetTitle("Weapon Forge — %s Slot", slotName);
@@ -1218,6 +1591,9 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 
 	Format(line, sizeof(line), "On-Hit Effect: %s", eff);
 	menu.AddItem("onhit", line);
+
+	Format(line, sizeof(line), "Active Ability: %s", abil);
+	menu.AddItem("ability", line);
 
 	menu.ExitBackButton = true;
 	menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
@@ -1293,7 +1669,7 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	}
 	else if (StrEqual(info, "reload"))
 	{
-		static const float vals[] = { 1.0, 0.6, 0.35 };
+		static const float vals[] = { 0.15, 0.25, 0.35, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0 };
 		g_ClientForge[client][slot].reloadMult = NextFloatOption(g_ClientForge[client][slot].reloadMult, vals, sizeof(vals));
 	}
 	else if (StrEqual(info, "blast"))
@@ -1328,6 +1704,10 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	else if (StrEqual(info, "onhit"))
 	{
 		g_ClientForge[client][slot].onHitEffect = (g_ClientForge[client][slot].onHitEffect + 1) % 7;
+	}
+	else if (StrEqual(info, "ability"))
+	{
+		g_ClientForge[client][slot].ability = (g_ClientForge[client][slot].ability + 1) % 5;
 	}
 
 	g_ClientForge[client][slot].active = true;
@@ -1576,6 +1956,10 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spread_mult REAL DEFAULT 1.0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN no_falloff INTEGER DEFAULT 0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN pellets_mult REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN ability INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_defindex INTEGER DEFAULT -1;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_classname TEXT DEFAULT '';");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_wepname TEXT DEFAULT '';");
 
 	char autoQuery[1024];
 	Format(autoQuery, sizeof(autoQuery),
@@ -1597,9 +1981,11 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 		... "spread_mult REAL DEFAULT 1.0, "
 		... "no_falloff INTEGER DEFAULT 0, "
 		... "pellets_mult REAL DEFAULT 1.0, "
+		... "ability INTEGER DEFAULT 0, "
 		... "PRIMARY KEY (steamid, slot)"
 		... ");");
 	g_hDB.Query(SQL_OnGenericResult, autoQuery);
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN ability INTEGER DEFAULT 0;");
 
 	// Restore autosaved forge loadouts for any players already connected on late load
 	for (int i = 1; i <= MaxClients; i++)
@@ -1627,10 +2013,10 @@ void SaveClientForgeSlot(int client, int slot)
 	char query[768];
 	Format(query, sizeof(query),
 		"INSERT OR REPLACE INTO weapon_forge_autosave "
-		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult) "
-		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f);",
+		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability) "
+		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %.2f, %d, %.2f, %d);",
 		escSteam, slot, r.active ? 1 : 0, r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult);
+		r.kbMode, r.lifesteal, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability);
 
 	g_hDB.Query(SQL_OnGenericResult, query);
 }
@@ -1651,9 +2037,9 @@ void LoadClientForgeAutosave(int client)
 		return;
 	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
 
-	char query[320];
+	char query[352];
 	Format(query, sizeof(query),
-		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult "
+		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability "
 		... "FROM weapon_forge_autosave WHERE steamid = '%s';", escSteam);
 
 	g_hDB.Query(SQL_OnLoadAutosave, query, GetClientUserId(client));
@@ -1695,6 +2081,7 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 		r.pelletsMult = results.FetchFloat(15);
 		if (r.pelletsMult < 0.5)
 			r.pelletsMult = 1.0;
+		r.ability = results.FetchInt(16);
 
 		g_ClientForge[client][slot] = r;
 		restoredAny = true;
@@ -1863,15 +2250,98 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	int id = StringToInt(idStr);
 
-	char query[320];
+	char query[384];
 	Format(query, sizeof(query),
-		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult "
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, spec_defindex, spec_classname, spec_wepname "
 		... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
 	dp.WriteCell(id);
 	g_hDB.Query(SQL_OnLoadRecipe, query, dp);
+	return 0;
+}
+
+void FinalizeCommunityRecipeEquip(int client, bool equipSpecWeapon)
+{
+	if (!g_PendingChoice[client].valid || !IsClientInGame(client))
+		return;
+
+	PendingRecipeChoice ch;
+	ch = g_PendingChoice[client];
+	g_PendingChoice[client].valid = false;
+
+	int slot = g_iEditSlot[client];
+
+	if (equipSpecWeapon && ch.specDefIndex > 0 && ch.specClassname[0] != '\0' && g_bHasTF2Items && IsPlayerAlive(client))
+	{
+		#if defined _tf2items_included
+		TF2_RemoveWeaponSlot(client, slot);
+		Handle hItem = TF2Items_CreateItem(OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
+		if (hItem != null)
+		{
+			TF2Items_SetClassname(hItem, ch.specClassname);
+			TF2Items_SetItemIndex(hItem, ch.specDefIndex);
+			TF2Items_SetLevel(hItem, 5);
+			TF2Items_SetQuality(hItem, 6);
+			int wep = TF2Items_GiveNamedItem(client, hItem);
+			delete hItem;
+			if (wep > MaxClients && IsValidEntity(wep))
+			{
+				if (HasEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity"))
+					SetEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity", 1);
+				EquipPlayerWeapon(client, wep);
+				FakeClientCommand(client, "use %s", ch.specClassname);
+			}
+		}
+		#endif
+	}
+
+	g_ClientForge[client][slot] = ch.recipe;
+	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
+
+	char upd[128];
+	Format(upd, sizeof(upd), "UPDATE weapon_forge_recipes SET uses = uses + 1 WHERE id = %d;", ch.recipeId);
+	g_hDB.Query(SQL_OnGenericResult, upd);
+
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+	if (ch.hadHoming && !ch.recipe.homing)
+		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot! (Homing disabled: VIP+ only)", FORGE_TAG, ch.name, ch.author, slotName);
+	else if (ch.specDefIndex <= 0)
+		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot! (No specified weapon for this build)", FORGE_TAG, ch.name, ch.author, slotName);
+	else
+		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot!", FORGE_TAG, ch.name, ch.author, slotName);
+	ShowForgeMainMenu(client);
+}
+
+public int Handler_SpecWeaponPrompt(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (IsClientInGame(client))
+		{
+			g_PendingChoice[client].valid = false;
+			if (item == MenuCancel_ExitBack)
+				ShowCommunityRecipes(client);
+		}
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[8];
+	menu.GetItem(item, info, sizeof(info));
+	FinalizeCommunityRecipeEquip(client, StrEqual(info, "yes"));
 	return 0;
 }
 
@@ -1888,7 +2358,7 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	if (!IsForgeAllowed(client, true))
 		return;
 
-	char name[64], author[48];
+	char name[64], author[48], specCls[64], specWepName[64];
 	results.FetchString(0, name, sizeof(name));
 	results.FetchString(1, author, sizeof(author));
 
@@ -1912,21 +2382,33 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.pelletsMult = results.FetchFloat(15);
 	if (r.pelletsMult < 0.5)
 		r.pelletsMult = 1.0;
+	r.ability = results.FetchInt(16);
+	int specDef = results.FetchInt(17);
+	results.FetchString(18, specCls, sizeof(specCls));
+	results.FetchString(19, specWepName, sizeof(specWepName));
 
-	int slot = g_iEditSlot[client];
-	g_ClientForge[client][slot] = r;
-	ApplyForgeToSlot(client, slot);
-	SaveClientForgeSlot(client, slot);
+	g_PendingChoice[client].valid = true;
+	g_PendingChoice[client].recipeId = id;
+	strcopy(g_PendingChoice[client].name, sizeof(g_PendingChoice[].name), name);
+	strcopy(g_PendingChoice[client].author, sizeof(g_PendingChoice[].author), author);
+	g_PendingChoice[client].hadHoming = hadHoming;
+	g_PendingChoice[client].specDefIndex = specDef;
+	strcopy(g_PendingChoice[client].specClassname, sizeof(g_PendingChoice[].specClassname), specCls);
+	strcopy(g_PendingChoice[client].specWepName, sizeof(g_PendingChoice[].specWepName), specWepName[0] ? specWepName : specCls);
+	g_PendingChoice[client].recipe = r;
 
-	char upd[128];
-	Format(upd, sizeof(upd), "UPDATE weapon_forge_recipes SET uses = uses + 1 WHERE id = %d;", id);
-	g_hDB.Query(SQL_OnGenericResult, upd);
+	if (specDef > 0 && specCls[0] != '\0' && g_bHasTF2Items)
+	{
+		Menu menu = new Menu(Handler_SpecWeaponPrompt);
+		menu.SetTitle("%s (by %s)\nSpecified Weapon: %s\n\nUse the weapon specified for this build?", name, author, g_PendingChoice[client].specWepName);
+		char yesLine[96];
+		Format(yesLine, sizeof(yesLine), "Yes — Equip %s + Forge Stats", g_PendingChoice[client].specWepName);
+		menu.AddItem("yes", yesLine);
+		menu.AddItem("no", "No — Apply Forge Stats to My Current Weapon");
+		menu.ExitBackButton = true;
+		menu.Display(client, MENU_TIME_FOREVER);
+		return;
+	}
 
-	char slotName[16];
-	GetSlotLabel(slot, slotName, sizeof(slotName));
-	if (hadHoming && !r.homing)
-		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot! (Homing disabled: VIP+ only)", FORGE_TAG, name, author, slotName);
-	else
-		PrintToChat(client, "%s Equipped \x03%s\x01 (by %s) onto your %s slot!", FORGE_TAG, name, author, slotName);
-	ShowForgeMainMenu(client);
+	FinalizeCommunityRecipeEquip(client, false);
 }
