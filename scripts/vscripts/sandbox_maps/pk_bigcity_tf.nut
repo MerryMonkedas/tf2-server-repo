@@ -25,6 +25,8 @@ const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
 const MODEL_SKYDOME = "models/props_skybox/skybox_dome.mdl";
+const MODEL_CANNON  = "models/workshop/player/items/demo/taunt_drunk_manns_cannon/taunt_drunk_manns_cannon.mdl";
+const MODEL_CAMERA  = "models/props_spytech/security_camera.mdl";
 const SPRITE_BEAM   = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT   = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON    = "buttons/lever7.wav";
@@ -43,6 +45,8 @@ PrecacheModel(MODEL_PINATA);
 PrecacheModel(MODEL_CONSOLE);
 PrecacheModel(MODEL_BUTTON);
 PrecacheModel(MODEL_SKYDOME);
+PrecacheModel(MODEL_CANNON);
+PrecacheModel(MODEL_CAMERA);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -887,6 +891,8 @@ else
         if (d.tBot != null && d.tBot.IsValid()) d.tBot.SetAbsOrigin(groundPt);
 
         local spotted = false;
+        MS_UpdateGadgets(now, dt);
+
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
             if (!p.IsValid() || !p.IsAlive())
@@ -1133,14 +1139,314 @@ MS_InitDrones();
 MS_InitPinatas();
 
 // =========================================================================
-// 6. C++-Speed VScript Controller Think (Updrafts, Ziplines, Env, Drones, Pinatas)
+// 6. Interactive World Gadgets: Human Cannons & Cinematic Skyline Flyby Camera
+// =========================================================================
+::MS_CANNONS <- [
+    {
+        name = "Central Plaza Human Cannon",
+        pos  = MS_SnapToFloor(Vector(950.0, -1100.0, -9200.0), 4000.0),
+        ent  = null,
+        power = 2250.0
+    },
+    {
+        name = "South Roof (R08) Human Cannon",
+        pos  = MS_SnapToFloor(Vector(544.0, -4768.0, -8240.0), 400.0),
+        ent  = null,
+        power = 2400.0
+    }
+];
+
+::MS_CannonRider <- {}; // player entindex -> { cannonIdx, enterTime }
+
+foreach (c in ::MS_CANNONS)
+{
+    c.ent = SpawnEntityFromTable("prop_dynamic", {
+        targetname = "ms_cannon",
+        model      = MODEL_CANNON,
+        origin     = c.pos + Vector(0, 0, 12),
+        angles     = QAngle(-25, 0, 0),
+        solid      = 0,
+        modelscale = 1.9
+    });
+}
+
+// Cinematic Skyline Flyby Camera Tripod (Central Plaza) + 8-point BigCity spline loop
+::MS_CameraTripodPos <- MS_SnapToFloor(Vector(720.0, -1100.0, -9200.0), 4000.0);
+SpawnEntityFromTable("prop_dynamic", {
+    targetname = "ms_cam_pole",
+    model      = MODEL_POLE,
+    origin     = ::MS_CameraTripodPos - Vector(0, 0, 40),
+    solid      = 0,
+    modelscale = 0.75
+});
+SpawnEntityFromTable("prop_dynamic", {
+    targetname = "ms_cam_head",
+    model      = MODEL_CAMERA,
+    origin     = ::MS_CameraTripodPos + Vector(0, 0, 56),
+    angles     = QAngle(-10, 45, 0),
+    solid      = 0,
+    modelscale = 2.2
+});
+
+::MS_FLYBY_POINTS <- [
+    Vector(1100.0,   1400.0, -9800.0),  // North Plaza overview
+    Vector(2600.0,    900.0, -8600.0),  // Skimming R16 & R02 rooftops
+    Vector(3400.0,  -2800.0, -7900.0),  // East Boulevard climb
+    Vector(3100.0,  -6200.0, -6100.0),  // Swooping past R17 East Skyscraper
+    Vector(-1800.0, -7800.0, -5200.0),  // High-altitude Twin Towers approach
+    Vector(-5400.0, -6800.0, -5500.0),  // Orbiting R20 & R09 Downtown Towers
+    Vector(-3200.0, -2400.0, -7800.0),  // Diving back over West Avenue
+    Vector(-300.0,    300.0, -9400.0)   // Sweeping back into Central Plaza
+];
+
+::MS_FlybyState <- {}; // player entindex -> { camEnt, t, startTime }
+
+::MS_CatmullRom <- function(p0, p1, p2, p3, t)
+{
+    local t2 = t * t;
+    local t3 = t2 * t;
+    return Vector(
+        0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * t + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2 + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3),
+        0.5 * ((2.0 * p1.y) + (-p0.y + p2.y) * t + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2 + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3),
+        0.5 * ((2.0 * p1.z) + (-p0.z + p2.z) * t + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2 + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3)
+    );
+};
+
+::MS_SampleFlybyPos <- function(u)
+{
+    local n = ::MS_FLYBY_POINTS.len();
+    local scaled = (u % 1.0) * n;
+    if (scaled < 0.0) scaled += n;
+    local i1 = scaled.tointeger() % n;
+    local i0 = (i1 - 1 + n) % n;
+    local i2 = (i1 + 1) % n;
+    local i3 = (i1 + 2) % n;
+    local frac = scaled - i1;
+    return MS_CatmullRom(::MS_FLYBY_POINTS[i0], ::MS_FLYBY_POINTS[i1], ::MS_FLYBY_POINTS[i2], ::MS_FLYBY_POINTS[i3], frac);
+};
+
+::MS_StartFlyby <- function(playerIdx)
+{
+    local p = EntIndexToHScript(playerIdx);
+    if (p == null || !p.IsValid() || !p.IsAlive())
+        return;
+
+    if (playerIdx in ::MS_FlybyState)
+    {
+        MS_StopFlyby(playerIdx);
+        return;
+    }
+
+    local startPos = MS_SampleFlybyPos(0.0);
+    local cam = SpawnEntityFromTable("point_viewcontrol", {
+        targetname = "ms_flyby_cam",
+        origin     = startPos,
+        angles     = QAngle(10, -90, 0),
+        spawnflags = 8 // Infinite hold time
+    });
+    if (cam == null || !cam.IsValid())
+        return;
+
+    EntFireByHandle(cam, "Enable", "", 0.0, p, p);
+    ::MS_FlybyState[playerIdx] <- { camEnt = cam, t = 0.0, startTime = Time() };
+    ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Skyline Flyby started! Press \x07FFCC00SPACE / CTRL / CLICK\x01 to exit.");
+};
+
+::MS_StopFlyby <- function(playerIdx)
+{
+    if (!(playerIdx in ::MS_FlybyState))
+        return;
+
+    local st = ::MS_FlybyState[playerIdx];
+    local p = EntIndexToHScript(playerIdx);
+    if (st.camEnt != null && st.camEnt.IsValid())
+    {
+        if (p != null && p.IsValid())
+            EntFireByHandle(st.camEnt, "Disable", "", 0.0, p, p);
+        EntFireByHandle(st.camEnt, "Kill", "", 0.1, null, null);
+    }
+    delete ::MS_FlybyState[playerIdx];
+};
+
+::MS_UpdateGadgets <- function(now, dt)
+{
+    // Update players sitting inside Human Cannons (barrel tracks mouse aim live!)
+    local toRemoveCannon = [];
+    foreach (pid, st in ::MS_CannonRider)
+    {
+        local p = EntIndexToHScript(pid);
+        if (p == null || !p.IsValid() || !p.IsAlive())
+        {
+            toRemoveCannon.append(pid);
+            continue;
+        }
+        local c = ::MS_CANNONS[st.cannonIdx];
+        local eyeAng = p.EyeAngles();
+        if (c.ent != null && c.ent.IsValid())
+            c.ent.SetAbsAngles(QAngle(eyeAng.x, eyeAng.y, 0.0));
+
+        p.SetAbsOrigin(c.pos + Vector(0, 0, 48));
+        p.SetAbsVelocity(Vector(0, 0, 0));
+    }
+    foreach (pid in toRemoveCannon)
+        delete ::MS_CannonRider[pid];
+
+    // Update players riding the Cinematic Skyline Flyby Camera
+    local toRemoveFlyby = [];
+    foreach (pid, st in ::MS_FlybyState)
+    {
+        local p = EntIndexToHScript(pid);
+        if (p == null || !p.IsValid() || !p.IsAlive() || st.camEnt == null || !st.camEnt.IsValid())
+        {
+            toRemoveFlyby.append(pid);
+            continue;
+        }
+
+        st.t = (st.t + dt * 0.045) % 1.0; // ~22s per full skyline tour
+        local curPos  = MS_SampleFlybyPos(st.t);
+        local lookPos = MS_SampleFlybyPos((st.t + 0.04) % 1.0);
+        // Blend look slightly toward BigCity's Central Plaza so the city stays framed
+        local focusPt = (lookPos * 0.65) + ((::MS_PlazaCenter + Vector(0, 0, 900)) * 0.35);
+        local dir = focusPt - curPos;
+        local horiz = sqrt(dir.x * dir.x + dir.y * dir.y);
+        local pitch = -atan2(dir.z, horiz) * 57.29578;
+        local yaw   = atan2(dir.y, dir.x) * 57.29578;
+
+        st.camEnt.SetAbsOrigin(curPos);
+        st.camEnt.SetAbsAngles(QAngle(pitch, yaw, 0.0));
+    }
+    foreach (pid in toRemoveFlyby)
+        MS_StopFlyby(pid);
+};
+
+// =========================================================================
+// 7. C++-Speed VScript Controller Think & SourceMod Button Bridges
 // =========================================================================
 ::MS_ZipState <- {};
 ::MS_UpdraftCD <- {};
 
+// Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on E (+use) press!
+::MS_OnPlayerUse <- function(playerIdx)
+{
+    local p = EntIndexToHScript(playerIdx);
+    if (p == null || !p.IsValid() || !p.IsAlive())
+        return;
+
+    local now = Time();
+    local pPos = p.GetOrigin();
+
+    // 1. Weather Console
+    if ((pPos - ::MS_EnvState.consolePos).Length() <= 130.0 && now >= ::MS_EnvState.lastUseTime + 1.0)
+    {
+        ::MS_EnvState.lastUseTime = now;
+        p.EmitSound(SND_BLIP);
+        MS_EnvCycle();
+        return;
+    }
+
+    // 2. Human Cannons (hop in / hop out)
+    if (playerIdx in ::MS_CannonRider)
+    {
+        delete ::MS_CannonRider[playerIdx];
+        p.EmitSound(SND_ZIP_END);
+        return;
+    }
+    for (local i = 0; i < ::MS_CANNONS.len(); i++)
+    {
+        if ((pPos - ::MS_CANNONS[i].pos).Length() <= 120.0)
+        {
+            ::MS_CannonRider[playerIdx] <- { cannonIdx = i, enterTime = now };
+            p.EmitSound(SND_ZIP_ON);
+            ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Mounted \x07FFCC00" + ::MS_CANNONS[i].name + "\x01! Aim with mouse & \x07FFCC00LEFT-CLICK\x01 to FIRE (or SPACE to exit).");
+            return;
+        }
+    }
+
+    // 3. Cinematic Flyby Camera Tripod
+    if ((pPos - ::MS_CameraTripodPos).Length() <= 125.0)
+    {
+        MS_StartFlyby(playerIdx);
+        return;
+    }
+};
+
+// Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Left-Click (IN_ATTACK) press!
+::MS_OnPlayerAttack <- function(playerIdx)
+{
+    if (playerIdx in ::MS_FlybyState)
+    {
+        if (Time() > ::MS_FlybyState[playerIdx].startTime + 0.3)
+            MS_StopFlyby(playerIdx);
+        return;
+    }
+
+    if (!(playerIdx in ::MS_CannonRider))
+        return;
+
+    local st = ::MS_CannonRider[playerIdx];
+    local c = ::MS_CANNONS[st.cannonIdx];
+    delete ::MS_CannonRider[playerIdx];
+
+    local p = EntIndexToHScript(playerIdx);
+    if (p == null || !p.IsValid() || !p.IsAlive())
+        return;
+
+    local fwd = p.EyeAngles().Forward();
+    if (fwd.z < 0.12)
+        fwd.z = 0.12;
+    fwd.Norm();
+
+    p.SetAbsOrigin(c.pos + Vector(0, 0, 72) + fwd * 48.0);
+    p.SetGroundEntity(null);
+    p.SetAbsVelocity(fwd * c.power);
+    p.AddCondEx(81, 4.0, null); // TFCond_BlastJumping (enables Market Gardener mid-flight!)
+    p.EmitSound(SND_THUNDER);
+
+    local spark = SpawnEntityFromTable("env_spark", {
+        targetname  = "ms_cannon_spark",
+        origin      = c.pos + Vector(0, 0, 56) + fwd * 48.0,
+        Magnitude   = 8,
+        TrailLength = 3
+    });
+    if (spark != null && spark.IsValid())
+    {
+        EntFireByHandle(spark, "SparkOnce", "", 0.0, null, null);
+        EntFireByHandle(spark, "Kill", "", 1.0, null, null);
+    }
+
+    local shake = SpawnEntityFromTable("env_shake", {
+        targetname = "ms_cannon_shake",
+        origin     = c.pos,
+        amplitude  = 6.0,
+        radius     = 600.0,
+        duration   = 0.6,
+        frequency  = 40.0
+    });
+    if (shake != null && shake.IsValid())
+    {
+        EntFireByHandle(shake, "StartShake", "", 0.0, null, null);
+        EntFireByHandle(shake, "Kill", "", 0.8, null, null);
+    }
+};
+
 // Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Space/Ctrl press!
 ::MS_OnPlayerDismount <- function(playerIdx, isJump)
 {
+    if (playerIdx in ::MS_FlybyState)
+    {
+        MS_StopFlyby(playerIdx);
+        return;
+    }
+
+    if (playerIdx in ::MS_CannonRider)
+    {
+        delete ::MS_CannonRider[playerIdx];
+        local p = EntIndexToHScript(playerIdx);
+        if (p != null && p.IsValid())
+            p.EmitSound(SND_ZIP_END);
+        return;
+    }
+
     if (!(playerIdx in ::MS_ZipState))
         return;
 
@@ -1214,6 +1520,8 @@ if (ctrl != null && ctrl.IsValid())
             MS_UpdateDrones(now);
             MS_UpdatePinatas(now);
         }
+
+        MS_UpdateGadgets(now, dt);
 
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {

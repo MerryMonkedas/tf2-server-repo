@@ -79,6 +79,20 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 		SetVariantString(code);
 		AcceptEntityInput(0, "RunScriptCode");
 	}
+	if (newlyPressed & IN_USE)
+	{
+		char code[128];
+		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
+		SetVariantString(code);
+		AcceptEntityInput(0, "RunScriptCode");
+	}
+	if (newlyPressed & IN_ATTACK)
+	{
+		char code[128];
+		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerAttack\" in getroottable()) ::MS_OnPlayerAttack(%d);", client);
+		SetVariantString(code);
+		AcceptEntityInput(0, "RunScriptCode");
+	}
 	return Plugin_Continue;
 }
 
@@ -352,6 +366,16 @@ bool ExecuteMapScriptTestAction(int client, const char[] action)
 		RunMapScriptCode("if (\"MS_TogglePinatas\" in getroottable()) ::MS_TogglePinatas();");
 		return true;
 	}
+	if (StrEqual(action, "flyby", false))
+	{
+		if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		{
+			char code[128];
+			FormatEx(code, sizeof(code), "if (\"MS_StartFlyby\" in getroottable()) ::MS_StartFlyby(%d);", client);
+			RunMapScriptCode(code);
+		}
+		return true;
+	}
 	return false;
 }
 
@@ -365,6 +389,7 @@ void DisplayMapScriptTestMenu(int client)
 	menu.AddItem("envreset", "Reset Environment to Clear Day");
 	menu.AddItem("drones",   "Toggle Autonomous Patrol Drones (4)");
 	menu.AddItem("pinatas",  "Toggle Floating Shootable Pinatas (6)");
+	menu.AddItem("flyby",    "Start/Stop Cinematic Skyline Flyby Camera");
 	menu.AddItem("reload",   "Reload Map VScript (!msreload)");
 	menu.Display(client, MENU_TIME_FOREVER);
 }
