@@ -26,9 +26,7 @@ bool g_bCopyIsRunning[MAXPLAYERS + 1] = { false, ... };
 
 bool g_bBuffer[MAXPLAYERS + 1];
 
-Handle g_hMainMenu = INVALID_HANDLE;
 Handle g_hPropMenu = INVALID_HANDLE;
-Handle g_hEquipMenu = INVALID_HANDLE;
 Handle g_hPoseMenu = INVALID_HANDLE;
 Handle g_hCondMenu = INVALID_HANDLE;
 Handle g_hModelMenu = INVALID_HANDLE;
@@ -154,13 +152,6 @@ public void OnPluginStart_Main()
 	HookEntityOutput("prop_physics_respawnable", "OnBreak", OnPropBreak);
 	HookEvent("player_builtobject", Event_player_builtobject);
 	
-	g_hMainMenu = CreateMenu(MainMenu);
-	SetMenuTitle(g_hMainMenu, "Team Fortress 2 Sandbox");
-	AddMenuItem(g_hMainMenu, "spawnlist", "Spawn Props");
-	AddMenuItem(g_hMainMenu, "equipmenu", "Equip Weapons");
-	AddMenuItem(g_hMainMenu, "playerstuff", "Player Conditions");
-	AddMenuItem(g_hMainMenu, "toggletips", "Toggle Chat Tips");
-	
 	g_hBuildHelperMenu = CreateMenu(BuildHelperMenu);
 	SetMenuTitle(g_hBuildHelperMenu, "Build Helper");
 	AddMenuItem(g_hBuildHelperMenu, "delprop", "| Delete");
@@ -238,10 +229,6 @@ public void OnPluginStart_Main()
 	AddMenuItem(g_hDSPMenu, "135", "Demon");
 	AddMenuItem(g_hDSPMenu, "116", "Micspam");
 	SetMenuExitBackButton(g_hDSPMenu, true);
-	
-	g_hEquipMenu = CreateMenu(EquipMenu);
-	SetMenuTitle(g_hEquipMenu, "Equip Weapons");
-	SetMenuExitBackButton(g_hEquipMenu, true);
 	
 	g_hPoseMenu = CreateMenu(TF2SBPoseMenu);
 	SetMenuTitle(g_hPoseMenu, "Player Poser");
@@ -1248,111 +1235,6 @@ public void OnAllPluginsLoaded()
 	AddMenuItem(g_hPropMenu, "donatorprops", "Donator Props");
 	AddMenuItem(g_hPropMenu, "hl2props", "Half-Life 2");
 
-	AddMenuItem(g_hEquipMenu, "toolgun", "--SANDBOX WEAPONS--", ITEMDRAW_DISABLED);
-
-	if(GetCommandFlags("sm_sbpg") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "physgun2", "Physics Gun V2");
-	}
-
-	if(GetCommandFlags("sm_physgun") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "physgunnew", "Physics Gun");
-	}
-	else if(GetCommandFlags("sm_pg") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "physgunv2", "Physics Gun");
-	}
-
-	if(GetCommandFlags("sm_portal") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "portalgun_new", "Portal Gun");
-	}
-	else if(GetCommandFlags("portalgun") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "portalgun", "Portal Gun");
-	}
-
-	if(GetCommandFlags("sm_gravgun") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "gravgun", "HL2 Gravity Gun");
-	}
-
-	if(GetCommandFlags("sm_propcannon") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "propcannon", "Prop Cannon");
-	}
-
-	if(GetCommandFlags("sm_nuke") != INVALID_FCVAR_FLAGS || GetCommandFlags("sm_blackhole") != INVALID_FCVAR_FLAGS || GetCommandFlags("sm_jumppad") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "specials_hdr", "--SANDBOX SPECIALS--", ITEMDRAW_DISABLED);
-	}
-
-	if(GetCommandFlags("sm_nuke") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "nuke", "Spawn Physical Nuke (!nuke)");
-	}
-
-	if(GetCommandFlags("sm_blackhole") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "blackhole", "Fire Black Hole (!blackhole)");
-	}
-
-	if(GetCommandFlags("sm_jumppad") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "jumppad", "Spawn Jump Pad (!jumppad)");
-	}
-
-	if(GetCommandFlags("sm_ss") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "savesys", "Save System");
-	}
-
-	if(GetCommandFlags("sm_bp") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "blueprints", "Community Blueprints (!bp)");
-	}
-
-	if(GetCommandFlags("sm_contraption") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "contraptions", "Contraptions (Thrusters/Hover/Turrets)");
-	}
-
-	if(GetCommandFlags("sm_dim") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "dimensions", "Dimensions (Private Worlds)");
-	}
-
-	if(GetCommandFlags("sm_cam") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "cameras", "Security Cameras (CCTV)");
-	}
-
-	if(GetCommandFlags("sm_car") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "vehicles", "Spawn Vehicles (!car)");
-	}
-
-	if(GetCommandFlags("sm_forge") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "forge", "Weapon Forge (!forge)");
-	}
-
-	if(GetCommandFlags("sm_chaos") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "chaos", "Chaos Mod Roulette (!chaos)");
-	}
-
-	if(GetCommandFlags("sm_weather") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "weather", "Weather & Flashlight (!weather)");
-	}
-
-	if(GetCommandFlags("sm_tf2sbperms") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hMainMenu, "permissions", "Permission System");
-	}
-
 	if(GetCommandFlags("sm_teleporter") != INVALID_FCVAR_FLAGS)
 	{
 		AddMenuItem(g_hPropMenuLead, "teleporter", "Teleporter");
@@ -1372,11 +1254,6 @@ public void OnAllPluginsLoaded()
 	AddMenuItem(g_hPropMenuLead, "sdoor", "Sliding Door");
 	AddMenuItem(g_hPropMenuLead, "sdoor2", "Blast Door");
 
-	if(GetCommandFlags("sm_tg") != INVALID_FCVAR_FLAGS)
-	{
-		AddMenuItem(g_hEquipMenu, "toolgun", "Tool Gun");
-	} 
-
 	RegAdminCmd("sm_g", Command_PhysGun, 0);
 
 	StrCat(buffer, sizeof(buffer), "Thank you so much for playing TF2SB!\n");
@@ -1386,8 +1263,6 @@ public void OnAllPluginsLoaded()
 	
 	RegAdminCmd("sm_tf2sb", Command_TF2SBCred, 0);
 	RegAdminCmd("sm_credits", Command_TF2SBCred, 0);
-
-	AddMenuItem(g_hMainMenu, "credits", "Credits");
 }
 
 public Action Command_TF2SBCred(int client, int args)
@@ -1405,7 +1280,7 @@ public int TF2SBCred1(Handle menu, MenuAction action, int param1, int param2)
 		
 		if (StrEqual(item, "back"))
 		{
-			DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+			DisplayMainMenu(param1);
 		}
 	}
 	return 0;
@@ -3006,12 +2881,102 @@ stock int CreateDissolver(char szDissolveType[4])
 	return Dissolver_Index;
 }
 
-public Action Command_BuildMenu(int client, int args)
+void DisplayMainMenu(int client, int firstItem = 0)
 {
 	if (!Build_IsClientValid(client, client) || !Build_AllowToUse(client) || Build_IsBlacklisted(client))
-		return Plugin_Handled;
+		return;
 
-	DisplayMenu(g_hMainMenu, client, MENU_TIME_FOREVER);
+	Menu hMenu = new Menu(MainMenu);
+	hMenu.SetTitle("Team Fortress 2 Sandbox");
+	hMenu.AddItem("spawnlist", "Spawn Props");
+	hMenu.AddItem("equipmenu", "Equip Weapons");
+	hMenu.AddItem("playerstuff", "Player Conditions");
+	hMenu.AddItem("toggletips", "Toggle Chat Tips");
+
+	if (CommandExists("sm_ss"))
+		hMenu.AddItem("savesys", "Save System");
+
+	if (CommandExists("sm_bp"))
+		hMenu.AddItem("blueprints", "Community Blueprints (!bp)");
+
+	if (CommandExists("sm_contraption"))
+		hMenu.AddItem("contraptions", "Contraptions (Thrusters/Hover/Turrets)");
+
+	if (CommandExists("sm_dim"))
+		hMenu.AddItem("dimensions", "Dimensions (Private Worlds)");
+
+	if (CommandExists("sm_cam"))
+		hMenu.AddItem("cameras", "Security Cameras (CCTV)");
+
+	if (CommandExists("sm_car"))
+		hMenu.AddItem("vehicles", "Spawn Vehicles (!car)");
+
+	if (CommandExists("sm_forge"))
+		hMenu.AddItem("forge", "Weapon Forge (!forge)");
+
+	if (CommandExists("sm_chaos"))
+		hMenu.AddItem("chaos", "Chaos Mod Roulette (!chaos)");
+
+	if (CommandExists("sm_weather"))
+		hMenu.AddItem("weather", "Weather & Flashlight (!weather)");
+
+	if (CommandExists("sm_tf2sbperms"))
+		hMenu.AddItem("permissions", "Permission System");
+
+	hMenu.AddItem("credits", "Credits");
+	hMenu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
+}
+
+void DisplayEquipMenu(int client, int firstItem = 0)
+{
+	if (!Build_IsClientValid(client, client) || !Build_AllowToUse(client) || Build_IsBlacklisted(client))
+		return;
+
+	Menu hMenu = new Menu(EquipMenu);
+	hMenu.SetTitle("Equip Weapons");
+	hMenu.ExitBackButton = true;
+	hMenu.AddItem("weapons_hdr", "--SANDBOX WEAPONS--", ITEMDRAW_DISABLED);
+
+	if (CommandExists("sm_sbpg"))
+		hMenu.AddItem("physgun2", "Physics Gun V2");
+
+	if (CommandExists("sm_physgun"))
+		hMenu.AddItem("physgunnew", "Physics Gun");
+	else if (CommandExists("sm_pg"))
+		hMenu.AddItem("physgunv2", "Physics Gun");
+
+	if (CommandExists("sm_tg"))
+		hMenu.AddItem("toolgun", "Tool Gun");
+
+	if (CommandExists("sm_portal"))
+		hMenu.AddItem("portalgun_new", "Portal Gun");
+	else if (CommandExists("portalgun"))
+		hMenu.AddItem("portalgun", "Portal Gun");
+
+	if (CommandExists("sm_gravgun"))
+		hMenu.AddItem("gravgun", "HL2 Gravity Gun");
+
+	if (CommandExists("sm_propcannon"))
+		hMenu.AddItem("propcannon", "Prop Cannon");
+
+	if (CommandExists("sm_nuke") || CommandExists("sm_blackhole") || CommandExists("sm_jumppad"))
+		hMenu.AddItem("specials_hdr", "--SANDBOX SPECIALS--", ITEMDRAW_DISABLED);
+
+	if (CommandExists("sm_nuke"))
+		hMenu.AddItem("nuke", "Spawn Physical Nuke (!nuke)");
+
+	if (CommandExists("sm_blackhole"))
+		hMenu.AddItem("blackhole", "Fire Black Hole (!blackhole)");
+
+	if (CommandExists("sm_jumppad"))
+		hMenu.AddItem("jumppad", "Spawn Jump Pad (!jumppad)");
+
+	hMenu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
+}
+
+public Action Command_BuildMenu(int client, int args)
+{
+	DisplayMainMenu(client);
 	return Plugin_Handled;
 }
 
@@ -3094,7 +3059,7 @@ public int PropFinderMenu(Handle menu, MenuAction action, int param1, int param2
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+		DisplayMainMenu(param1);
 	}
 	else if (action == MenuAction_End)
 	{
@@ -3171,7 +3136,7 @@ public int MainMenu(Handle menu, MenuAction action, int param1, int param2)
 		
 		if (StrEqual(item, "equipmenu"))
 		{
-			DisplayMenu(g_hEquipMenu, param1, MENU_TIME_FOREVER);
+			DisplayEquipMenu(param1);
 		}
 		
 		if (StrEqual(item, "playerstuff"))
@@ -3182,7 +3147,7 @@ public int MainMenu(Handle menu, MenuAction action, int param1, int param2)
 		if (StrEqual(item, "toggletips"))
 		{
 			FakeClientCommand(param1, "sm_tips");
-			DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+			DisplayMainMenu(param1);
 		}
 		
 		if (StrEqual(item, "buildhelper"))
@@ -3235,6 +3200,11 @@ public int MainMenu(Handle menu, MenuAction action, int param1, int param2)
 			FakeClientCommand(param1, "sm_weather");
 		}
 
+		if (StrEqual(item, "permissions"))
+		{
+			FakeClientCommand(param1, "sm_tf2sbperms");
+		}
+
 		if (StrEqual(item, "credits"))
 		{
 			FakeClientCommand(param1, "sm_tf2sb");
@@ -3244,6 +3214,10 @@ public int MainMenu(Handle menu, MenuAction action, int param1, int param2)
 		{
 			FakeClientCommand(param1, "sm_propdoor");
 		}
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
 	}
 	return 0;
 }
@@ -3315,7 +3289,7 @@ public int PropMenu(Handle menu, MenuAction action, int param1, int param2)
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+		DisplayMainMenu(param1);
 	}
 	return 0;
 }
@@ -3593,7 +3567,7 @@ public int PlayerStuff(Handle menu, MenuAction action, int param1, int param2)
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+		DisplayMainMenu(param1);
 	}
 	else if (action == MenuAction_End)
 	{
@@ -3606,7 +3580,7 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 {
 	if (action == MenuAction_Select && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenuAtItem(g_hEquipMenu, param1, GetMenuSelectionPosition(), MENU_TIME_FOREVER);
+		int pos = GetMenuSelectionPosition();
 		char item[64];
 		GetMenuItem(menu, param2, item, sizeof(item));
 		
@@ -3625,6 +3599,10 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 		else if (StrEqual(item, "physgunnew"))
 		{
 			FakeClientCommand(param1, "sm_physgun");
+		}
+		else if (StrEqual(item, "toolgun"))
+		{
+			FakeClientCommand(param1, "sm_tg");
 		}
 		else if (StrEqual(item, "portalgun_new"))
 		{
@@ -3661,10 +3639,15 @@ public int EquipMenu(Handle menu, MenuAction action, int param1, int param2)
 				SetEntPropEnt(param1, Prop_Send, "m_hActiveWeapon", szWeapon);  
 			#endif
 		}
+		DisplayEquipMenu(param1, pos);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+		DisplayMainMenu(param1);
+	}
+	else if (action == MenuAction_End)
+	{
+		delete menu;
 	}
 	return 0;
 }
@@ -3731,7 +3714,7 @@ public int BuildHelperMenu(Handle menu, MenuAction action, int param1, int param
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack && param1 > 0 && param1 <= MaxClients && IsClientInGame(param1))
 	{
-		DisplayMenu(g_hMainMenu, param1, MENU_TIME_FOREVER);
+		DisplayMainMenu(param1);
 	}
 	return 0;
 }
