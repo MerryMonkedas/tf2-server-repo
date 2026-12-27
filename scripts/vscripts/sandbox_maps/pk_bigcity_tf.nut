@@ -723,6 +723,8 @@ else
         pos        = startPos,
         yaw        = RandomFloat(0.0, 360.0),
         speed      = RandomFloat(200.0, 260.0),
+        vz         = 0.0,
+        nextScanAt = 0.0,
         hp         = 180.0,
         attacker   = null,
         respawnAt  = 0.0,
@@ -836,88 +838,58 @@ else
             continue;
         }
 
-        // 5-feeler raycast obstacle avoidance around BigCity skyscrapers
-        local rad = d.yaw * 0.01745329;
-        local radL = (d.yaw + 35.0) * 0.01745329;
-        local radR = (d.yaw - 35.0) * 0.01745329;
-        local fwd   = Vector(cos(rad), sin(rad), 0.0);
-        local left  = Vector(cos(radL), sin(radL), 0.0);
-        local right = Vector(cos(radR), sin(radR), 0.0);
-
-        local dFwd   = MS_RaycastDist(d.pos, fwd, 360.0);
-        local dLeft  = MS_RaycastDist(d.pos, left, 360.0);
-        local dRight = MS_RaycastDist(d.pos, right, 360.0);
-        local dDown  = MS_RaycastDist(d.pos, Vector(0, 0, -1), 1100.0);
-        local dUp    = MS_RaycastDist(d.pos, Vector(0, 0, 1), 320.0);
-
-        if (dFwd < 280.0)
+        // 5-feeler raycast obstacle avoidance throttled to ~6.6 Hz (0.15s) to keep CPU ultra-light!
+        if (now >= d.nextScanAt)
         {
-            d.yaw += (dLeft >= dRight) ? 14.0 : -14.0;
-        }
-        else
-        {
-            local toHome = ::MS_PlazaCenter - d.pos;
-            toHome.z = 0.0;
-            if (toHome.Length() > 3400.0)
+            d.nextScanAt = now + 0.15;
+            local rad  = d.yaw * 0.01745329;
+            local radL = (d.yaw + 35.0) * 0.01745329;
+            local radR = (d.yaw - 35.0) * 0.01745329;
+            local fwdS   = Vector(cos(rad), sin(rad), 0.0);
+            local left   = Vector(cos(radL), sin(radL), 0.0);
+            local right  = Vector(cos(radR), sin(radR), 0.0);
+
+            local dFwd   = MS_RaycastDist(d.pos, fwdS, 360.0);
+            local dLeft  = MS_RaycastDist(d.pos, left, 360.0);
+            local dRight = MS_RaycastDist(d.pos, right, 360.0);
+            local dDown  = MS_RaycastDist(d.pos, Vector(0, 0, -1), 1100.0);
+            local dUp    = MS_RaycastDist(d.pos, Vector(0, 0, 1), 320.0);
+
+            if (dFwd < 280.0)
             {
-                local desiredYaw = atan2(toHome.y, toHome.x) * 57.29578;
-                local diff = desiredYaw - d.yaw;
-                while (diff > 180.0)  diff -= 360.0;
-                while (diff < -180.0) diff += 360.0;
-                d.yaw += (diff > 0.0) ? 4.5 : -4.5;
+                d.yaw += (dLeft >= dRight) ? 28.0 : -28.0;
             }
             else
             {
-                d.yaw += sin(now * 0.7 + d.phase) * 1.4;
+                local toHome = ::MS_PlazaCenter - d.pos;
+                toHome.z = 0.0;
+                if (toHome.Length() > 3400.0)
+                {
+                    local desiredYaw = atan2(toHome.y, toHome.x) * 57.29578;
+                    local diff = desiredYaw - d.yaw;
+                    while (diff > 180.0)  diff -= 360.0;
+                    while (diff < -180.0) diff += 360.0;
+                    d.yaw += (diff > 0.0) ? 12.0 : -12.0;
+                }
+                else
+                {
+                    d.yaw += sin(now * 0.7 + d.phase) * 4.0;
+                }
             }
+
+            d.vz = sin(now * 2.0 + d.phase) * 28.0;
+            if (dDown < 300.0 && dUp > 100.0)
+                d.vz = 150.0;
+            else if (dDown > 660.0)
+                d.vz = -120.0;
         }
 
-        // Maintain hover height 320..620 HU above ground/rooftops
-        local vz = sin(now * 2.0 + d.phase) * 28.0;
-        if (dDown < 300.0 && dUp > 100.0)
-            vz = 150.0;
-        else if (dDown > 660.0)
-            vz = -120.0;
-
-        rad = d.yaw * 0.01745329;
-        fwd = Vector(cos(rad), sin(rad), 0.0);
-        d.pos = d.pos + (fwd * (d.speed * 0.03)) + Vector(0, 0, vz * 0.03);
+        local moveRad = d.yaw * 0.01745329;
+        local moveFwd = Vector(cos(moveRad), sin(moveRad), 0.0);
+        d.pos = d.pos + (moveFwd * (d.speed * 0.05)) + Vector(0, 0, d.vz * 0.05);
 
         d.ent.SetAbsOrigin(d.pos);
         d.ent.SetAbsAngles(QAngle(0, d.yaw, sin(now * 3.0 + d.phase) * 6.0));
-
-        local groundPt = d.pos - Vector(0, 0, dDown);
-        if (d.tTop != null && d.tTop.IsValid()) d.tTop.SetAbsOrigin(d.pos - Vector(0, 0, 16));
-        if (d.tBot != null && d.tBot.IsValid()) d.tBot.SetAbsOrigin(groundPt);
-
-        local spotted = false;
-        for (local p = null; p = Entities.FindByClassname(p, "player"); )
-        {
-            if (!p.IsValid() || !p.IsAlive())
-                continue;
-            local pp = p.GetOrigin();
-            local dx = pp.x - groundPt.x;
-            local dy = pp.y - groundPt.y;
-            if ((dx * dx + dy * dy) <= (120.0 * 120.0) && pp.z <= d.pos.z)
-            {
-                spotted = true;
-                break;
-            }
-        }
-
-        if (spotted && now > d.alertUntil)
-        {
-            d.alertUntil = now + 1.5;
-            d.ent.EmitSound(SND_BLIP);
-            if (d.beam != null && d.beam.IsValid())
-                EntFireByHandle(d.beam, "Color", "255 55 55", 0.0, null, null);
-        }
-        else if (!spotted && d.alertUntil > 0.0 && now > d.alertUntil)
-        {
-            d.alertUntil = 0.0;
-            if (d.beam != null && d.beam.IsValid())
-                EntFireByHandle(d.beam, "Color", "60 225 255", 0.0, null, null);
-        }
     }
 }
 
@@ -1408,7 +1380,7 @@ if (camHead != null && camHead.IsValid())
     fwd.Norm();
 
     p.SetAbsOrigin(c.pos + Vector(0, 0, 72) + fwd * 48.0);
-    p.SetGroundEntity(null);
+    NetProps.SetPropEntity(p, "m_hGroundEntity", null);
     p.SetAbsVelocity(fwd * c.power);
     p.AddCondEx(81, 4.0, null); // TFCond_BlastJumping (enables Market Gardener mid-flight!)
     p.EmitSound(SND_THUNDER);
@@ -1490,7 +1462,7 @@ if (camHead != null && camHead.IsValid())
     }
 
     p.SetAbsOrigin(p.GetOrigin() + Vector(0, 0, 16));
-    p.SetGroundEntity(null);
+    NetProps.SetPropEntity(p, "m_hGroundEntity", null);
     p.SetAbsVelocity(v);
     p.EmitSound(SND_ZIP_END);
 };
@@ -1505,16 +1477,19 @@ if (ctrl != null && ctrl.IsValid())
     ctrl.ValidateScriptScope();
     local scope = ctrl.GetScriptScope();
     scope.nextWorldTick <- 0.0;
+    scope.nextRainTick  <- 0.0;
+    scope.lastThinkTime <- Time();
 
     scope.BigCityThink <- function()
     {
         local now = Time();
-        local dt  = FrameTime();
-        if (dt <= 0.0 || dt > 0.1) dt = 0.015;
+        local dt  = now - lastThinkTime;
+        lastThinkTime = now;
+        if (dt <= 0.0 || dt > 0.15) dt = 0.05;
 
         if (now >= nextWorldTick)
         {
-            nextWorldTick = now + 0.03;
+            nextWorldTick = now + 0.05;
 
             if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
             {
@@ -1527,12 +1502,18 @@ if (ctrl != null && ctrl.IsValid())
                 MS_TriggerLightning(null);
             }
 
-            MS_UpdateRain();
             MS_UpdateDrones(now);
             MS_UpdatePinatas(now);
         }
 
-        MS_UpdateGadgets(now, dt);
+        if (now >= nextRainTick)
+        {
+            nextRainTick = now + 0.25;
+            MS_UpdateRain();
+        }
+
+        if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+            MS_UpdateGadgets(now, dt);
 
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
@@ -1581,7 +1562,7 @@ if (ctrl != null && ctrl.IsValid())
                     }
 
                     p.SetAbsOrigin(pPos + Vector(0, 0, 16));
-                    p.SetGroundEntity(null);
+                    NetProps.SetPropEntity(p, "m_hGroundEntity", null);
                     p.SetAbsVelocity(v);
                     p.EmitSound(SND_ZIP_END);
                     delete ::MS_ZipState[pid];
@@ -1672,7 +1653,10 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        return -1; // Full 66.7 Hz tick for zero missed Space/Ctrl taps & silky ziplines
+        // Adaptive Think rate: 33 Hz only while riding a zipline/cannon/flyby, 20 Hz idle!
+        if (::MS_ZipState.len() > 0 || ::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+            return 0.03;
+        return 0.05;
     };
 
     AddThinkToEnt(ctrl, "BigCityThink");

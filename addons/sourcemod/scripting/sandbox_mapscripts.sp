@@ -19,6 +19,7 @@ ConVar g_cvEnabled;
 char g_sLoadedScript[128];
 bool g_bDamageHooked[2048];
 int g_iLastButtons[MAXPLAYERS + 1];
+float g_flGadgetActiveUntil[MAXPLAYERS + 1];
 char g_sLastLightStyle[4] = "m";
 
 public Plugin myinfo =
@@ -58,9 +59,12 @@ public void OnMapStart()
 	for (int i = 0; i < 2048; i++)
 		g_bDamageHooked[i] = false;
 	for (int c = 0; c <= MaxClients; c++)
+	{
 		g_iLastButtons[c] = 0;
+		g_flGadgetActiveUntil[c] = 0.0;
+	}
 	CreateTimer(1.5, Timer_AutoLoadMapScript, _, TIMER_FLAG_NO_MAPCHANGE);
-	CreateTimer(1.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	CreateTimer(5.0, Timer_KeepMapScriptEntitiesIsolated, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public Action OnPlayerRunCmd(int client, int &buttons)
@@ -72,21 +76,25 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 	g_iLastButtons[client] = buttons;
 
 	int newlyPressed = buttons & ~prev;
-	if (newlyPressed & (IN_JUMP | IN_DUCK))
+	if (newlyPressed == 0)
+		return Plugin_Continue;
+
+	if (newlyPressed & IN_USE)
+	{
+		g_flGadgetActiveUntil[client] = GetGameTime() + 60.0;
+		char code[128];
+		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
+		SetVariantString(code);
+		AcceptEntityInput(0, "RunScriptCode");
+	}
+	if ((newlyPressed & (IN_JUMP | IN_DUCK)) && (!(GetEntityFlags(client) & FL_ONGROUND) || g_flGadgetActiveUntil[client] > GetGameTime()))
 	{
 		char code[128];
 		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerDismount\" in getroottable()) ::MS_OnPlayerDismount(%d, %d);", client, (newlyPressed & IN_JUMP) ? 1 : 0);
 		SetVariantString(code);
 		AcceptEntityInput(0, "RunScriptCode");
 	}
-	if (newlyPressed & IN_USE)
-	{
-		char code[128];
-		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerUse\" in getroottable()) ::MS_OnPlayerUse(%d);", client);
-		SetVariantString(code);
-		AcceptEntityInput(0, "RunScriptCode");
-	}
-	if (newlyPressed & IN_ATTACK)
+	if ((newlyPressed & IN_ATTACK) && g_flGadgetActiveUntil[client] > GetGameTime())
 	{
 		char code[128];
 		FormatEx(code, sizeof(code), "if (\"MS_OnPlayerAttack\" in getroottable()) ::MS_OnPlayerAttack(%d);", client);
@@ -370,6 +378,7 @@ bool ExecuteMapScriptTestAction(int client, const char[] action)
 	{
 		if (client > 0 && client <= MaxClients && IsClientInGame(client))
 		{
+			g_flGadgetActiveUntil[client] = GetGameTime() + 120.0;
 			char code[128];
 			FormatEx(code, sizeof(code), "if (\"MS_StartFlyby\" in getroottable()) ::MS_StartFlyby(%d);", client);
 			RunMapScriptCode(code);
