@@ -1036,8 +1036,15 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			SetEntProp(i, Prop_Data, "m_takedamage", 2);
 
 		int dmgAttacker = (attacker > 0 && IsClientInGame(attacker)) ? attacker : 0;
+		// Friendly-fire off blocks teammate SDKHooks_TakeDamage — attribute teammate nuke kills to world (0)
+		// so everyone in the blast radius actually dies instead of surviving on the same team!
+		if (dmgAttacker > 0 && dmgAttacker != i && GetClientTeam(dmgAttacker) == GetClientTeam(i))
+			dmgAttacker = 0;
+
 		// No DMG_ALWAYSGIB so the player becomes a screaming, burning ragdoll flying across the map!
 		SDKHooks_TakeDamage(i, dmgAttacker, dmgAttacker, 99999.0, DMG_BURN | DMG_CLUB);
+		if (IsPlayerAlive(i))
+			SDKHooks_TakeDamage(i, 0, 0, 99999.0, DMG_BURN | DMG_GENERIC);
 	}
 
 	// 2. Unfreeze & fling ALL physics props/vehicles AND shatter player-built static/Blueprint props!
