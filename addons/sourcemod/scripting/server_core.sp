@@ -145,6 +145,7 @@ ConVar g_cvRandomizerVotePassRatio;
 ConVar g_cvRandomizerVoteDuration;
 ConVar g_cvLowPopThreshold;
 ConVar g_cvVoiceSpam;
+ConVar g_cvVoiceHideChat;
 ConVar g_cvMaxVoiceDelay;
 ConVar g_cvAdvertInterval;
 ConVar g_cvFlyNoCombat;
@@ -206,6 +207,7 @@ public void OnPluginStart()
 	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "6", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
+	g_cvVoiceHideChat       = CreateConVar("sm_core_voice_hidechat", "1", "Hide (Voice) callout lines from chat while keeping voice audio & Medic bubbles (0 = Show, 1 = Hide)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvAdvertInterval      = CreateConVar("sm_core_advert_interval", "120.0", "Seconds between rotating colored server adverts (0 = Off)", FCVAR_NONE, true, 0.0, false);
 	g_cvFlyNoCombat         = CreateConVar("sm_core_fly_nocombat", "1", "Block non-admins from dealing PvP damage while noclipping/flying (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_hCookieDisableTips    = RegClientCookie("tf2sb_disable_tips", "Disable chat tips", CookieAccess_Public);
@@ -311,6 +313,12 @@ public void OnPluginStart()
 	if (sayText2 != INVALID_MESSAGE_ID)
 	{
 		HookUserMessage(sayText2, UserMsg_SayText2, true);
+	}
+
+	UserMsg voiceSub = GetUserMessageId("VoiceSubtitle");
+	if (voiceSub != INVALID_MESSAGE_ID)
+	{
+		HookUserMessage(voiceSub, UserMsg_VoiceSubtitle, true);
 	}
 
 	TopMenu topmenu;
@@ -2542,6 +2550,13 @@ void ApplyVoiceSpamSetting()
 		g_cvMaxVoiceDelay.SetBounds(ConVarBound_Lower, true, 0.1);
 		g_cvMaxVoiceDelay.SetFloat(0.5);
 	}
+}
+
+public Action UserMsg_VoiceSubtitle(UserMsg msg_id, BfRead msg, const int[] players, int playersNum, bool reliable, bool init)
+{
+	if (g_cvVoiceHideChat != null && g_cvVoiceHideChat.BoolValue)
+		return Plugin_Handled;
+	return Plugin_Continue;
 }
 
 public Action CommandListener_Voicemenu(int client, const char[] command, int argc)
