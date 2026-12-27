@@ -52,6 +52,8 @@ PrecacheSound(SND_ZAP);
 PrecacheSound(SND_BLIP);
 PrecacheSound(SND_HIT);
 PrecacheSound(SND_LOOT);
+PrecacheEntityFromTable("info_particle_system", { effect_name = "env_rain_001" });
+PrecacheEntityFromTable("info_particle_system", { effect_name = "env_rain_002_256" });
 
 // =========================================================================
 // Helper: Snap any X/Y point onto the real map floor/rooftop using TraceLine
@@ -267,10 +269,10 @@ foreach (z in ::MS_ZIPLINES)
 //    - North Spawn Plaza Console (press E) or !mstest env / strike / auto / envreset
 // =========================================================================
 ::MS_ENV_MOODS <- [
-    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, farz = -1, skyStart = 10000.0, skyEnd = 15000.0, lightColor = "255 245 220", lightBright = 0, rain = false },
-    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 700,  end = 4800, density = 0.85, farz = -1, skyStart = 0.0,     skyEnd = 220.0,   lightColor = "255 140 60",  lightBright = 5, rain = false },
-    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 320,  end = 3200, density = 0.92, farz = -1, skyStart = 0.0,     skyEnd = 160.0,   lightColor = "140 175 255", lightBright = 3, rain = true  },
-    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 280,  end = 2800, density = 0.94, farz = -1, skyStart = 0.0,     skyEnd = 140.0,   lightColor = "0 230 255",   lightBright = 6, rain = false }
+    { name = "Clear Day",     fogOn = false, color = "200 220 245", r = 200, g = 220, b = 245, start = 1800, end = 9500, density = 0.25, farz = -1, skyStart = 10000.0, skyEnd = 15000.0, expMin = "0.5",  expMax = "2.0",  lightColor = "255 245 220", lightBright = 0, rain = false },
+    { name = "Golden Sunset", fogOn = true,  color = "235 125 60",  r = 235, g = 125, b = 60,  start = 700,  end = 4800, density = 0.85, farz = -1, skyStart = 0.0,     skyEnd = 220.0,   expMin = "0.35", expMax = "0.85", lightColor = "255 140 60",  lightBright = 5, rain = false },
+    { name = "Thunder Storm", fogOn = true,  color = "38 46 62",    r = 38,  g = 46,  b = 62,  start = 320,  end = 3200, density = 0.92, farz = -1, skyStart = 0.0,     skyEnd = 160.0,   expMin = "0.14", expMax = "0.34", lightColor = "140 175 255", lightBright = 3, rain = true  },
+    { name = "Neon Midnight", fogOn = true,  color = "14 16 44",    r = 14,  g = 16,  b = 44,  start = 280,  end = 2800, density = 0.94, farz = -1, skyStart = 0.0,     skyEnd = 140.0,   expMin = "0.06", expMax = "0.18", lightColor = "0 230 255",   lightBright = 6, rain = false }
 ];
 
 ::MS_EnvState <- {
@@ -279,6 +281,7 @@ foreach (z in ::MS_ZIPLINES)
     nextCycleTime  = 0.0,
     nextStrikeTime = 0.0,
     fogEnt         = null,
+    toneEnt        = null,
     lightEnt       = null,
     skyDomeEnts    = [],
     rainEnts       = {}, // player entindex -> info_particle_system
@@ -312,6 +315,20 @@ SpawnEntityFromTable("prop_dynamic", {
     fogmaxdensity = 0.25,
     farz          = -1
 });
+
+// Reuse map's env_tonemap_controller if present, or spawn one to darken HDR floors/walls live!
+local existingTone = Entities.FindByClassname(null, "env_tonemap_controller");
+if (existingTone != null && existingTone.IsValid())
+{
+    ::MS_EnvState.toneEnt = existingTone;
+}
+else
+{
+    ::MS_EnvState.toneEnt = SpawnEntityFromTable("env_tonemap_controller", {
+        targetname = "ms_env_tonemap",
+        origin     = plazaCenter + Vector(0, 0, 128)
+    });
+}
 
 ::MS_EnvState.lightEnt = SpawnEntityFromTable("light_dynamic", {
     targetname       = "ms_env_light",
@@ -358,7 +375,7 @@ SpawnEntityFromTable("prop_dynamic", {
         {
             local rain = SpawnEntityFromTable("info_particle_system", {
                 targetname   = "ms_rain",
-                effect_name  = "env_rain_001",
+                effect_name  = "env_rain_002_256",
                 origin       = rainPos,
                 start_active = 1
             });
@@ -452,6 +469,13 @@ SpawnEntityFromTable("prop_dynamic", {
             EntFireByHandle(fog, "TurnOn", "", 0.0, null, null);
         else
             EntFireByHandle(fog, "TurnOff", "", 0.0, null, null);
+    }
+
+    local tone = ::MS_EnvState.toneEnt;
+    if (tone != null && tone.IsValid())
+    {
+        EntFireByHandle(tone, "SetAutoExposureMin", m.expMin, 0.0, null, null);
+        EntFireByHandle(tone, "SetAutoExposureMax", m.expMax, 0.0, null, null);
     }
 
     local lgt = ::MS_EnvState.lightEnt;

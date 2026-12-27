@@ -238,9 +238,9 @@ void SyncWorldLightStyleFromFog()
 		if (r >= 180)
 			strcopy(desired, sizeof(desired), "i"); // Golden Sunset (warm dusk)
 		else if (r >= 25)
-			strcopy(desired, sizeof(desired), "f"); // Thunder Storm (dark overcast)
+			strcopy(desired, sizeof(desired), "d"); // Thunder Storm (dark overcast)
 		else
-			strcopy(desired, sizeof(desired), "c"); // Neon Midnight (dark night)
+			strcopy(desired, sizeof(desired), "b"); // Neon Midnight (deep night)
 	}
 
 	if (!StrEqual(desired, g_sLastLightStyle))
