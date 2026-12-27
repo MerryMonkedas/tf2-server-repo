@@ -54,7 +54,7 @@ PrecacheSound(SND_LOOT);
 // =========================================================================
 // Helper: Snap any X/Y point onto the real map floor/rooftop using TraceLine
 // =========================================================================
-function MS_SnapToFloor(origin, maxDrop = 2400.0)
+function MS_SnapToFloor(origin, maxDrop = 6000.0)
 {
     local start = Vector(origin.x, origin.y, origin.z + 128.0);
     local end   = Vector(origin.x, origin.y, origin.z - maxDrop);
@@ -66,8 +66,9 @@ function MS_SnapToFloor(origin, maxDrop = 2400.0)
 }
 
 // Key BigCity landmarks verified from pk_bigcity_tf.bsp
-local northSpawnAnchor = MS_SnapToFloor(Vector(-192.0, 2760.0, -9300.0), 1024.0);
-local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9300.0), 1600.0);
+// (North Spawn rooftop platform is Z = -9344; main street level is Z = -11136!)
+local northSpawnAnchor = MS_SnapToFloor(Vector(-192.0, 2980.0, -9300.0), 400.0);
+local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.0);
 
 ::MS_PlazaCenter <- plazaCenter;
 
@@ -89,45 +90,45 @@ local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9300.0), 1600.0
 ::MS_UPDRAFTS <- [
     {
         name   = "North Spawn Plaza Updraft",
-        pos    = MS_SnapToFloor(Vector(-192.0, 2500.0, -9200.0), 1200.0),
-        radius = 96.0,
-        boostZ = 1200.0,
-        height = 560.0
+        pos    = MS_SnapToFloor(Vector(-192.0, 2500.0, -9200.0), 4000.0),
+        radius = 104.0,
+        boostZ = 1550.0,
+        height = 1100.0
     },
     {
         name   = "NE Plaza -> R16 Roof Updraft",
-        pos    = MS_SnapToFloor(Vector(1650.0, 1550.0, -9200.0), 1200.0),
-        radius = 96.0,
-        boostZ = 1300.0,
-        height = 680.0
+        pos    = MS_SnapToFloor(Vector(1650.0, 1550.0, -9200.0), 4000.0),
+        radius = 104.0,
+        boostZ = 1650.0,
+        height = 1400.0
     },
     {
         name   = "East Blvd -> R02 Roof Updraft",
-        pos    = MS_SnapToFloor(Vector(3420.0, 0.0, -9200.0), 1200.0),
-        radius = 96.0,
-        boostZ = 1350.0,
-        height = 760.0
+        pos    = MS_SnapToFloor(Vector(3420.0, 0.0, -9200.0), 4000.0),
+        radius = 104.0,
+        boostZ = 1750.0,
+        height = 1500.0
     },
     {
         name   = "South Spawn -> R08 Roof Updraft",
-        pos    = MS_SnapToFloor(Vector(-560.0, -3720.0, -9200.0), 1200.0),
-        radius = 96.0,
-        boostZ = 1400.0,
-        height = 820.0
+        pos    = MS_SnapToFloor(Vector(-560.0, -3720.0, -9200.0), 4000.0),
+        radius = 104.0,
+        boostZ = 1750.0,
+        height = 1500.0
     },
     {
         name   = "Mid-West -> R22 Skyscraper Updraft",
-        pos    = MS_SnapToFloor(Vector(-4280.0, -4860.0, -9200.0), 1200.0),
-        radius = 104.0,
-        boostZ = 1850.0,
-        height = 1200.0
+        pos    = MS_SnapToFloor(Vector(-4280.0, -4860.0, -9200.0), 4000.0),
+        radius = 112.0,
+        boostZ = 2100.0,
+        height = 2200.0
     },
     {
         name   = "East Tower -> R10 Roof Updraft",
-        pos    = MS_SnapToFloor(Vector(3420.0, -4670.0, -9200.0), 1200.0),
-        radius = 104.0,
-        boostZ = 1650.0,
-        height = 1050.0
+        pos    = MS_SnapToFloor(Vector(3420.0, -4670.0, -9200.0), 4000.0),
+        radius = 112.0,
+        boostZ = 1950.0,
+        height = 1900.0
     }
 ];
 
@@ -485,10 +486,10 @@ function MS_TriggerLightning(customPos = null)
 ::MS_Drones <- [];
 
 ::MS_DRONE_SPAWNS <- [
-    Vector(950.0,  1100.0, -8850.0),  // North-East Plaza corridor
-    Vector(1400.0, -1400.0, -8750.0), // Central Plaza heart
-    Vector(700.0,  -3100.0, -8600.0), // South Plaza near R08/R18
-    Vector(-2400.0, -2400.0, -8500.0) // West Avenue toward R22
+    Vector(950.0,   1100.0, -10650.0), // North-East Plaza boulevard (~480 HU above -11136 street)
+    Vector(1400.0, -1400.0, -10600.0), // Central Plaza heart
+    Vector(700.0,  -3100.0, -10580.0), // South Plaza near R08/R18
+    Vector(-2400.0, -2400.0, -10550.0) // West Avenue toward R22
 ];
 
 function MS_ClearDrones()
@@ -514,18 +515,18 @@ function MS_SpawnSingleDrone(slotIdx)
         origin     = startPos,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
         solid      = 6,
-        modelscale = 0.35
+        modelscale = 0.75
     });
     if (ent == null || !ent.IsValid())
         return null;
 
     NetProps.SetPropInt(ent, "m_takedamage", 2);
-    ent.SetMaxHealth(180);
-    ent.SetHealth(180);
+    ent.SetMaxHealth(99999);
+    ent.SetHealth(99999);
 
     local id = UniqueString("ms_drb_");
     local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
-    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 350) });
+    local tBot = SpawnEntityFromTable("info_target", { targetname = id + "_b", origin = startPos - Vector(0, 0, 450) });
     local beam = SpawnEntityFromTable("env_beam", {
         targetname     = "ms_drone_beam",
         origin         = startPos,
@@ -533,8 +534,8 @@ function MS_SpawnSingleDrone(slotIdx)
         LightningEnd   = id + "_b",
         texture        = SPRITE_BEAM,
         rendercolor    = "60 225 255",
-        renderamt      = 150,
-        BoltWidth      = 8.0,
+        renderamt      = 175,
+        BoltWidth      = 12.0,
         NoiseAmplitude = 0.5,
         life           = 0,
         spawnflags     = 1
@@ -548,7 +549,8 @@ function MS_SpawnSingleDrone(slotIdx)
         pos        = startPos,
         yaw        = RandomFloat(0.0, 360.0),
         speed      = RandomFloat(200.0, 260.0),
-        lastHp     = 180,
+        hp         = 180.0,
+        attacker   = null,
         respawnAt  = 0.0,
         alertUntil = 0.0,
         phase      = RandomFloat(0.0, 6.28)
@@ -628,7 +630,7 @@ function MS_UpdateDrones(now)
             continue;
         }
 
-        if (d.ent == null || !d.ent.IsValid() || d.ent.GetHealth() <= 0)
+        if (d.ent == null || !d.ent.IsValid() || d.hp <= 0.0)
         {
             local boomPos = d.pos;
             if (d.ent != null && d.ent.IsValid())  d.ent.Destroy();
@@ -648,18 +650,16 @@ function MS_UpdateDrones(now)
                 EntFireByHandle(spark, "Kill", "", 1.0, null, null);
             }
 
-            MS_RewardNearbyPlayers(boomPos, 2000.0, 6.0, "A \x0755DDFFPatrol Drone\x01 was shot down! Nearby players gained 6s Crits + Speed!");
+            if (d.attacker != null && d.attacker.IsValid() && d.attacker.IsPlayer() && d.attacker.IsAlive())
+            {
+                d.attacker.AddCondEx(11, 6.0, null);
+                d.attacker.AddCondEx(32, 6.0, null);
+                d.attacker.EmitSound(SND_LOOT);
+            }
+            MS_RewardNearbyPlayers(boomPos, 2000.0, 6.0, "A \x0755DDFFPatrol Drone\x01 was shot down! Players gained 6s Crits + Speed!");
             d.ent = null; d.beam = null; d.tTop = null; d.tBot = null;
             d.respawnAt = now + 18.0;
             continue;
-        }
-
-        local curHp = d.ent.GetHealth();
-        if (curHp < d.lastHp)
-        {
-            d.lastHp = curHp;
-            d.ent.EmitSound(SND_ZAP);
-            d.yaw += RandomFloat(-35.0, 35.0);
         }
 
         // 5-feeler raycast obstacle avoidance around BigCity skyscrapers
@@ -754,10 +754,10 @@ function MS_UpdateDrones(now)
 ::MS_Pinatas <- [];
 
 ::MS_PINATA_SPOTS <- [
-    Vector(700.0,   1400.0,  -9200.0), // North Plaza open sky
+    Vector(700.0,   1400.0,  -9200.0), // North Plaza street
     Vector(2496.0,  2240.0,  -8750.0), // R16 Rooftop
     Vector(4800.0,  0.0,     -8620.0), // R02 Rooftop
-    Vector(1100.0,  -1900.0, -9200.0), // Central Plaza open sky
+    Vector(1100.0,  -1900.0, -9200.0), // Central Plaza street
     Vector(544.0,   -4768.0, -8240.0), // R08 Rooftop
     Vector(4800.0,  -4672.0, -7480.0)  // R10 Rooftop
 ];
@@ -777,8 +777,8 @@ function MS_ClearPinatas()
 function MS_SpawnSinglePinata(slotIdx)
 {
     local basePt  = ::MS_PINATA_SPOTS[slotIdx % ::MS_PINATA_SPOTS.len()];
-    local floorPt = MS_SnapToFloor(basePt + Vector(RandomFloat(-140.0, 140.0), RandomFloat(-140.0, 140.0), 120.0), 1400.0);
-    local anchor  = floorPt + Vector(0, 0, RandomFloat(170.0, 250.0));
+    local floorPt = MS_SnapToFloor(basePt + Vector(RandomFloat(-140.0, 140.0), RandomFloat(-140.0, 140.0), 120.0), 4000.0);
+    local anchor  = floorPt + Vector(0, 0, RandomFloat(150.0, 220.0));
 
     local ent = SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_pinata",
@@ -792,8 +792,8 @@ function MS_SpawnSinglePinata(slotIdx)
         return null;
 
     NetProps.SetPropInt(ent, "m_takedamage", 2);
-    ent.SetMaxHealth(100);
-    ent.SetHealth(100);
+    ent.SetMaxHealth(99999);
+    ent.SetHealth(99999);
 
     local id = UniqueString("ms_pin_");
     local tTop = SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = anchor });
@@ -818,7 +818,8 @@ function MS_SpawnSinglePinata(slotIdx)
         tTop      = tTop,
         tBot      = tBot,
         anchor    = anchor,
-        lastHp    = 100,
+        hp        = 100.0,
+        attacker  = null,
         respawnAt = 0.0,
         phase     = RandomFloat(0.0, 6.28)
     };
@@ -867,7 +868,7 @@ function MS_UpdatePinatas(now)
             continue;
         }
 
-        if (pi.ent == null || !pi.ent.IsValid() || pi.ent.GetHealth() <= 0)
+        if (pi.ent == null || !pi.ent.IsValid() || pi.hp <= 0.0)
         {
             local burstPos = pi.anchor;
             if (pi.ent != null && pi.ent.IsValid())  pi.ent.Destroy();
@@ -902,17 +903,16 @@ function MS_UpdatePinatas(now)
                 }
             }
 
-            MS_RewardNearbyPlayers(burstPos, 1800.0, 8.0, "A \x07FFCC00Floating Pinata\x01 burst open! Nearby players gained 8s Crits + Speed!");
+            if (pi.attacker != null && pi.attacker.IsValid() && pi.attacker.IsPlayer() && pi.attacker.IsAlive())
+            {
+                pi.attacker.AddCondEx(11, 8.0, null);
+                pi.attacker.AddCondEx(32, 8.0, null);
+                pi.attacker.EmitSound(SND_LOOT);
+            }
+            MS_RewardNearbyPlayers(burstPos, 1800.0, 8.0, "A \x07FFCC00Floating Pinata\x01 burst open! Players gained 8s Crits + Speed!");
             pi.ent = null; pi.beam = null; pi.tTop = null; pi.tBot = null;
             pi.respawnAt = now + 15.0;
             continue;
-        }
-
-        local curHp = pi.ent.GetHealth();
-        if (curHp < pi.lastHp)
-        {
-            pi.lastHp = curHp;
-            pi.ent.EmitSound(SND_HIT);
         }
 
         local bobZ = sin(now * 2.6 + pi.phase) * 20.0;
@@ -923,6 +923,46 @@ function MS_UpdatePinatas(now)
             pi.tTop.SetAbsOrigin(curPos);
     }
 }
+
+// =========================================================================
+// Native TF2 VScript Damage Hook (makes prop_dynamic Drones & Pinatas shootable!)
+// =========================================================================
+::MS_Hooks <- {
+    OnScriptHook_OnTakeDamage = function(params)
+    {
+        local ent = params.const_entity;
+        if (ent == null || !ent.IsValid())
+            return;
+
+        local dmg = params.damage;
+        if (dmg <= 0.0)
+            dmg = 25.0;
+
+        foreach (pi in ::MS_Pinatas)
+        {
+            if (pi.ent == ent)
+            {
+                pi.hp -= dmg;
+                pi.attacker = params.attacker;
+                ent.EmitSound(SND_HIT);
+                return;
+            }
+        }
+
+        foreach (d in ::MS_Drones)
+        {
+            if (d.ent == ent)
+            {
+                d.hp -= dmg;
+                d.attacker = params.attacker;
+                ent.EmitSound(SND_ZAP);
+                d.yaw += RandomFloat(-40.0, 40.0);
+                return;
+            }
+        }
+    }
+};
+__CollectGameEventCallbacks(::MS_Hooks);
 
 MS_InitDrones();
 MS_InitPinatas();
