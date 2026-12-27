@@ -54,7 +54,7 @@ PrecacheSound(SND_LOOT);
 // =========================================================================
 // Helper: Snap any X/Y point onto the real map floor/rooftop using TraceLine
 // =========================================================================
-function MS_SnapToFloor(origin, maxDrop = 6000.0)
+::MS_SnapToFloor <- function(origin, maxDrop = 6000.0)
 {
     local start = Vector(origin.x, origin.y, origin.z + 128.0);
     local end   = Vector(origin.x, origin.y, origin.z - maxDrop);
@@ -188,7 +188,7 @@ local plazaCenter      = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.0
 // =========================================================================
 // 2. Spawn Visual Fans, Zipline Pylons & Steel Cables (prefixed "ms_" for Dim #1)
 // =========================================================================
-function MS_SpawnUpdraftFan(pos)
+::MS_SpawnUpdraftFan <- function(pos)
 {
     local fan = SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_fan",
@@ -201,7 +201,7 @@ function MS_SpawnUpdraftFan(pos)
     return fan;
 }
 
-function MS_SpawnZiplinePylon(pos)
+::MS_SpawnZiplinePylon <- function(pos)
 {
     SpawnEntityFromTable("prop_dynamic", {
         targetname = "ms_zip_pole",
@@ -220,7 +220,7 @@ function MS_SpawnZiplinePylon(pos)
     });
 }
 
-function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
+::MS_SpawnBeam <- function(startPos, endPos, colorStr, width, noise)
 {
     local id = UniqueString("ms_pt_");
     SpawnEntityFromTable("info_target", { targetname = id + "_a", origin = startPos });
@@ -242,7 +242,7 @@ function MS_SpawnBeam(startPos, endPos, colorStr, width, noise)
     return beam;
 }
 
-function MS_SpawnCable(startPos, endPos)
+::MS_SpawnCable <- function(startPos, endPos)
 {
     return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.4, 0.0);
 }
@@ -318,12 +318,12 @@ SpawnEntityFromTable("prop_dynamic", {
     spotlight_radius = 0
 });
 
-function MS_Broadcast(msg)
+::MS_Broadcast <- function(msg)
 {
     ClientPrint(null, 3, "\x0755DDFF[BigCity VScript]\x01 " + msg);
 }
 
-function MS_ApplyFogToPlayers(enableFog)
+::MS_ApplyFogToPlayers <- function(enableFog)
 {
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
     {
@@ -336,7 +336,7 @@ function MS_ApplyFogToPlayers(enableFog)
     }
 }
 
-function MS_EnvSetMood(idx, announce = true)
+::MS_EnvSetMood <- function(idx, announce = true)
 {
     idx = idx % ::MS_ENV_MOODS.len();
     ::MS_EnvState.moodIdx = idx;
@@ -375,25 +375,25 @@ function MS_EnvSetMood(idx, announce = true)
         MS_Broadcast("Environment shifted to \x07FFCC00" + m.name + "\x01.");
 }
 
-function MS_EnvCycle()
+::MS_EnvCycle <- function()
 {
     MS_EnvSetMood(::MS_EnvState.moodIdx + 1, true);
 }
 
-function MS_EnvReset()
+::MS_EnvReset <- function()
 {
     ::MS_EnvState.autoCycle = false;
     MS_EnvSetMood(0, true);
 }
 
-function MS_EnvToggleAuto()
+::MS_EnvToggleAuto <- function()
 {
     ::MS_EnvState.autoCycle = !::MS_EnvState.autoCycle;
     ::MS_EnvState.nextCycleTime = Time() + 45.0;
     MS_Broadcast("Dynamic Environment Auto-Cycle is now \x07FFCC00" + (::MS_EnvState.autoCycle ? "ON (every 45s)" : "OFF") + "\x01.");
 }
 
-function MS_TriggerLightning(customPos = null)
+::MS_TriggerLightning <- function(customPos = null)
 {
     local strikeGround = customPos;
     if (strikeGround == null)
@@ -492,7 +492,7 @@ function MS_TriggerLightning(customPos = null)
     Vector(-2400.0, -2400.0, -10550.0) // West Avenue toward R22
 ];
 
-function MS_ClearDrones()
+::MS_ClearDrones <- function()
 {
     foreach (d in ::MS_Drones)
     {
@@ -504,7 +504,7 @@ function MS_ClearDrones()
     ::MS_Drones.clear();
 }
 
-function MS_SpawnSingleDrone(slotIdx)
+::MS_SpawnSingleDrone <- function(slotIdx)
 {
     local startPos = ::MS_DRONE_SPAWNS[slotIdx % ::MS_DRONE_SPAWNS.len()];
     startPos = startPos + Vector(RandomFloat(-160.0, 160.0), RandomFloat(-160.0, 160.0), 0.0);
@@ -557,7 +557,7 @@ function MS_SpawnSingleDrone(slotIdx)
     };
 }
 
-function MS_InitDrones()
+::MS_InitDrones <- function()
 {
     MS_ClearDrones();
     if (!::MS_DronesEnabled)
@@ -570,7 +570,7 @@ function MS_InitDrones()
     }
 }
 
-function MS_ToggleDrones()
+::MS_ToggleDrones <- function()
 {
     ::MS_DronesEnabled = !::MS_DronesEnabled;
     if (::MS_DronesEnabled)
@@ -580,7 +580,7 @@ function MS_ToggleDrones()
     MS_Broadcast("Autonomous Raycast Patrol Drones: \x07FFCC00" + (::MS_DronesEnabled ? "ON (4 active)" : "OFF") + "\x01.");
 }
 
-function MS_RaycastDist(fromPos, dirVec, maxDist)
+::MS_RaycastDist <- function(fromPos, dirVec, maxDist)
 {
     local tr = {
         start = fromPos,
@@ -591,7 +591,7 @@ function MS_RaycastDist(fromPos, dirVec, maxDist)
     return tr.hit ? (tr.fraction * maxDist) : maxDist;
 }
 
-function MS_RewardNearbyPlayers(originPos, radius, condDuration, msg)
+::MS_RewardNearbyPlayers <- function(originPos, radius, condDuration, msg)
 {
     local rewarded = false;
     for (local p = null; p = Entities.FindByClassname(p, "player"); )
@@ -610,7 +610,7 @@ function MS_RewardNearbyPlayers(originPos, radius, condDuration, msg)
         MS_Broadcast(msg);
 }
 
-function MS_UpdateDrones(now)
+::MS_UpdateDrones <- function(now)
 {
     if (!::MS_DronesEnabled)
         return;
@@ -762,7 +762,7 @@ function MS_UpdateDrones(now)
     Vector(4800.0,  -4672.0, -7480.0)  // R10 Rooftop
 ];
 
-function MS_ClearPinatas()
+::MS_ClearPinatas <- function()
 {
     foreach (pi in ::MS_Pinatas)
     {
@@ -774,7 +774,7 @@ function MS_ClearPinatas()
     ::MS_Pinatas.clear();
 }
 
-function MS_SpawnSinglePinata(slotIdx)
+::MS_SpawnSinglePinata <- function(slotIdx)
 {
     local basePt  = ::MS_PINATA_SPOTS[slotIdx % ::MS_PINATA_SPOTS.len()];
     local floorPt = MS_SnapToFloor(basePt + Vector(RandomFloat(-140.0, 140.0), RandomFloat(-140.0, 140.0), 120.0), 4000.0);
@@ -825,7 +825,7 @@ function MS_SpawnSinglePinata(slotIdx)
     };
 }
 
-function MS_InitPinatas()
+::MS_InitPinatas <- function()
 {
     MS_ClearPinatas();
     if (!::MS_PinatasEnabled)
@@ -838,7 +838,7 @@ function MS_InitPinatas()
     }
 }
 
-function MS_TogglePinatas()
+::MS_TogglePinatas <- function()
 {
     ::MS_PinatasEnabled = !::MS_PinatasEnabled;
     if (::MS_PinatasEnabled)
@@ -848,7 +848,7 @@ function MS_TogglePinatas()
     MS_Broadcast("Floating Pinatas: \x07FFCC00" + (::MS_PinatasEnabled ? "ON (6 active)" : "OFF") + "\x01.");
 }
 
-function MS_UpdatePinatas(now)
+::MS_UpdatePinatas <- function(now)
 {
     if (!::MS_PinatasEnabled)
         return;

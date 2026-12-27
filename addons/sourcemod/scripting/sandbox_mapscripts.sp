@@ -213,7 +213,7 @@ bool ExecuteMapScriptTestAction(int client, const char[] action)
 {
 	if (StrEqual(action, "env", false))
 	{
-		RunMapScriptCode("if (\"MS_EnvCycle\" in this) MS_EnvCycle();");
+		RunMapScriptCode("if (\"MS_EnvCycle\" in getroottable()) ::MS_EnvCycle();");
 		return true;
 	}
 	if (StrEqual(action, "strike", false))
@@ -222,34 +222,34 @@ bool ExecuteMapScriptTestAction(int client, const char[] action)
 		{
 			float pos[3];
 			GetClientAbsOrigin(client, pos);
-			char code[128];
-			FormatEx(code, sizeof(code), "if (\"MS_TriggerLightning\" in this) MS_TriggerLightning(Vector(%.1f, %.1f, %.1f));", pos[0], pos[1], pos[2]);
+			char code[160];
+			FormatEx(code, sizeof(code), "if (\"MS_TriggerLightning\" in getroottable()) ::MS_TriggerLightning(Vector(%.1f, %.1f, %.1f));", pos[0], pos[1], pos[2]);
 			RunMapScriptCode(code);
 		}
 		else
 		{
-			RunMapScriptCode("if (\"MS_TriggerLightning\" in this) MS_TriggerLightning(null);");
+			RunMapScriptCode("if (\"MS_TriggerLightning\" in getroottable()) ::MS_TriggerLightning(null);");
 		}
 		return true;
 	}
 	if (StrEqual(action, "auto", false))
 	{
-		RunMapScriptCode("if (\"MS_EnvToggleAuto\" in this) MS_EnvToggleAuto();");
+		RunMapScriptCode("if (\"MS_EnvToggleAuto\" in getroottable()) ::MS_EnvToggleAuto();");
 		return true;
 	}
 	if (StrEqual(action, "envreset", false))
 	{
-		RunMapScriptCode("if (\"MS_EnvReset\" in this) MS_EnvReset();");
+		RunMapScriptCode("if (\"MS_EnvReset\" in getroottable()) ::MS_EnvReset();");
 		return true;
 	}
 	if (StrEqual(action, "drones", false))
 	{
-		RunMapScriptCode("if (\"MS_ToggleDrones\" in this) MS_ToggleDrones();");
+		RunMapScriptCode("if (\"MS_ToggleDrones\" in getroottable()) ::MS_ToggleDrones();");
 		return true;
 	}
 	if (StrEqual(action, "pinatas", false))
 	{
-		RunMapScriptCode("if (\"MS_TogglePinatas\" in this) MS_TogglePinatas();");
+		RunMapScriptCode("if (\"MS_TogglePinatas\" in getroottable()) ::MS_TogglePinatas();");
 		return true;
 	}
 	return false;
