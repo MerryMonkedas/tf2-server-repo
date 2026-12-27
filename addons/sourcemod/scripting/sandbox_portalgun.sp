@@ -603,11 +603,15 @@ public bool TraceFilter_PortalShot(int entity, int contentsMask, any client)
 
 bool IsPointInSpawnRoom(const float pos[3], const float normal[3])
 {
-	float testPt[3];
+	float testPt[3], farPt[3];
 	testPt[0] = pos[0] + normal[0] * 24.0;
 	testPt[1] = pos[1] + normal[1] * 24.0;
 	testPt[2] = pos[2] + normal[2] * 24.0;
+	farPt[0]  = pos[0] + normal[0] * 56.0;
+	farPt[1]  = pos[1] + normal[1] * 56.0;
+	farPt[2]  = pos[2] + normal[2] * 56.0;
 
+	// 1. Check widened bounding boxes of ALL func_respawnroom brushes (ally + enemy)
 	int room = -1;
 	float origin[3], mins[3], maxs[3];
 	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
@@ -619,23 +623,44 @@ bool IsPointInSpawnRoom(const float pos[3], const float normal[3])
 		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
 		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
 
-		float minX = origin[0] + mins[0] - 16.0;
-		float maxX = origin[0] + maxs[0] + 16.0;
-		float minY = origin[1] + mins[1] - 16.0;
-		float maxY = origin[1] + maxs[1] + 16.0;
-		float minZ = origin[2] + mins[2] - 16.0;
-		float maxZ = origin[2] + maxs[2] + 16.0;
+		float minX = origin[0] + mins[0] - 220.0;
+		float maxX = origin[0] + maxs[0] + 220.0;
+		float minY = origin[1] + mins[1] - 220.0;
+		float maxY = origin[1] + maxs[1] + 220.0;
+		float minZ = origin[2] + mins[2] - 120.0;
+		float maxZ = origin[2] + maxs[2] + 120.0;
 
 		bool hitSurface = (pos[0] >= minX && pos[0] <= maxX && pos[1] >= minY && pos[1] <= maxY && pos[2] >= minZ && pos[2] <= maxZ);
 		bool hitExit    = (testPt[0] >= minX && testPt[0] <= maxX && testPt[1] >= minY && testPt[1] <= maxY && testPt[2] >= minZ && testPt[2] <= maxZ);
-		if (hitSurface || hitExit)
+		bool hitFar     = (farPt[0] >= minX && farPt[0] <= maxX && farPt[1] >= minY && farPt[1] <= maxY && farPt[2] >= minZ && farPt[2] <= maxZ);
+		if (hitSurface || hitExit || hitFar)
 			return true;
 	}
+
+	// 2. Also check proximity to ALL info_player_teamspawn entities (covers spawn rooms with small/missing func_respawnroom)
+	int sp = -1;
+	float spPos[3];
+	while ((sp = FindEntityByClassname(sp, "info_player_teamspawn")) != -1)
+	{
+		if (!IsValidEntity(sp))
+			continue;
+
+		GetEntPropVector(sp, Prop_Data, "m_vecAbsOrigin", spPos);
+		if (GetVectorDistance(pos, spPos) <= 360.0 || GetVectorDistance(testPt, spPos) <= 360.0)
+			return true;
+	}
+
 	return false;
 }
 
 void FirePortal(int client, int which)
 {
+	if (GetEntityMoveType(client) == MOVETYPE_NOCLIP && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		EmitSoundToClient(client, g_bHasPortalSounds ? SND_INVALID : FALLBACK_INVALID, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 100);
+		PrintCenterText(client, "Cannot place portals while noclipping!");
+		return;
+	}
 	float eyePos[3], eyeAng[3], endPos[3], normal[3];
 	GetClientEyePosition(client, eyePos);
 	GetClientEyeAngles(client, eyeAng);

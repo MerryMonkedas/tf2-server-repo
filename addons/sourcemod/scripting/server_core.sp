@@ -622,6 +622,7 @@ public void OnMapStart()
 	}
 
 	RefreshModeAndRules(true);
+	CreateTimer(0.2, Timer_EnforceNoclipSpawnBuffer, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -2257,6 +2258,107 @@ void HookRespawnRooms()
 		SDKHook(ent, SDKHook_StartTouch, Hook_RespawnRoomTouch);
 		SDKHook(ent, SDKHook_Touch, Hook_RespawnRoomTouch);
 	}
+}
+
+void BounceNoclipperAwayFromPoint(int client, const float center[3])
+{
+	float clientPos[3], pushDir[3], newPos[3], vel[3];
+	GetClientAbsOrigin(client, clientPos);
+	SubtractVectors(clientPos, center, pushDir);
+	pushDir[2] = 0.0;
+	if (GetVectorLength(pushDir, true) < 1.0)
+	{
+		pushDir[0] = 1.0;
+		pushDir[1] = 0.0;
+	}
+	NormalizeVector(pushDir, pushDir);
+
+	newPos[0] = clientPos[0] + pushDir[0] * 72.0;
+	newPos[1] = clientPos[1] + pushDir[1] * 72.0;
+	newPos[2] = clientPos[2];
+	vel[0] = pushDir[0] * 450.0;
+	vel[1] = pushDir[1] * 450.0;
+	vel[2] = 0.0;
+	TeleportEntity(client, newPos, NULL_VECTOR, vel);
+
+	float now = GetGameTime();
+	if (now - g_fLastSpawnBounceNotice[client] >= 0.75)
+	{
+		g_fLastSpawnBounceNotice[client] = now;
+		PrintCenterText(client, "You cannot noclip near spawn rooms!");
+	}
+}
+
+public Action Timer_EnforceNoclipSpawnBuffer(Handle timer)
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsValidHumanOrBot(i) || !IsPlayerAlive(i))
+			continue;
+		if (GetEntityMoveType(i) != MOVETYPE_NOCLIP)
+			continue;
+		if (CheckCommandAccess(i, "sm_admin", ADMFLAG_GENERIC, true))
+			continue;
+
+		int clientTeam = GetClientTeam(i);
+		if (clientTeam <= 1)
+			continue;
+
+		float pos[3];
+		GetClientAbsOrigin(i, pos);
+		bool bounced = false;
+
+		// 1. Check widened enemy func_respawnroom bounds (+220 HU X/Y, +120 HU Z)
+		int room = -1;
+		float origin[3], mins[3], maxs[3], center[3];
+		while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+		{
+			if (!IsValidEntity(room))
+				continue;
+			int roomTeam = GetEntProp(room, Prop_Data, "m_iTeamNum");
+			if (roomTeam <= 1 || roomTeam == clientTeam)
+				continue;
+
+			GetEntPropVector(room, Prop_Data, "m_vecAbsOrigin", origin);
+			GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+			GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+
+			if (pos[0] >= origin[0] + mins[0] - 220.0 && pos[0] <= origin[0] + maxs[0] + 220.0 &&
+				pos[1] >= origin[1] + mins[1] - 220.0 && pos[1] <= origin[1] + maxs[1] + 220.0 &&
+				pos[2] >= origin[2] + mins[2] - 120.0 && pos[2] <= origin[2] + maxs[2] + 120.0)
+			{
+				center[0] = origin[0] + (mins[0] + maxs[0]) * 0.5;
+				center[1] = origin[1] + (mins[1] + maxs[1]) * 0.5;
+				center[2] = origin[2] + (mins[2] + maxs[2]) * 0.5;
+				BounceNoclipperAwayFromPoint(i, center);
+				bounced = true;
+				break;
+			}
+		}
+
+		if (bounced)
+			continue;
+
+		// 2. Also check proximity to enemy info_player_teamspawn entities (360 HU radius)
+		int sp = -1;
+		float spPos[3];
+		while ((sp = FindEntityByClassname(sp, "info_player_teamspawn")) != -1)
+		{
+			if (!IsValidEntity(sp))
+				continue;
+			int spTeam = GetEntProp(sp, Prop_Data, "m_iTeamNum");
+			if (spTeam <= 1 || spTeam == clientTeam)
+				continue;
+
+			GetEntPropVector(sp, Prop_Data, "m_vecAbsOrigin", spPos);
+			if (GetVectorDistance(pos, spPos) <= 360.0)
+			{
+				BounceNoclipperAwayFromPoint(i, spPos);
+				break;
+			}
+		}
+	}
+	return Plugin_Continue;
 }
 
 public Action Hook_RespawnRoomTouch(int room, int other)
