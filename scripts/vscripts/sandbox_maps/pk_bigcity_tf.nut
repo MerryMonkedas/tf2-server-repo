@@ -514,12 +514,15 @@ SpawnEntityFromTable("prop_dynamic", {
         model      = MODEL_DRONE,
         origin     = startPos,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
-        solid      = 6,
-        modelscale = 0.75
+        solid      = 2,
+        modelscale = 2.0
     });
     if (ent == null || !ent.IsValid())
         return null;
 
+    ent.SetSolid(2); // SOLID_BBOX (saucer.mdl has no .phy mesh, so SOLID_BBOX makes bullets/rockets hit!)
+    ent.SetSize(Vector(-110, -110, -56), Vector(110, 110, 72));
+    ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
     ent.SetHealth(99999);
@@ -534,8 +537,8 @@ SpawnEntityFromTable("prop_dynamic", {
         LightningEnd   = id + "_b",
         texture        = SPRITE_BEAM,
         rendercolor    = "60 225 255",
-        renderamt      = 175,
-        BoltWidth      = 12.0,
+        renderamt      = 210,
+        BoltWidth      = 18.0,
         NoiseAmplitude = 0.5,
         life           = 0,
         spawnflags     = 1
@@ -785,12 +788,15 @@ SpawnEntityFromTable("prop_dynamic", {
         model      = MODEL_PINATA,
         origin     = anchor,
         angles     = QAngle(0, RandomFloat(0.0, 360.0), 0),
-        solid      = 6,
-        modelscale = 2.4
+        solid      = 2,
+        modelscale = 2.8
     });
     if (ent == null || !ent.IsValid())
         return null;
 
+    ent.SetSolid(2); // SOLID_BBOX (gift_festive.mdl has no .phy mesh, so SOLID_BBOX makes bullets/rockets hit!)
+    ent.SetSize(Vector(-56, -56, -56), Vector(56, 56, 56));
+    ent.SetCollisionGroup(0);
     NetProps.SetPropInt(ent, "m_takedamage", 2);
     ent.SetMaxHealth(99999);
     ent.SetHealth(99999);
@@ -890,17 +896,12 @@ SpawnEntityFromTable("prop_dynamic", {
 
             for (local g = 0; g < 3; g++)
             {
-                local loot = SpawnEntityFromTable("prop_physics_override", {
+                local loot = SpawnEntityFromTable("item_healthkit_small", {
                     targetname = "ms_pinata_loot",
-                    model      = MODEL_PINATA,
-                    origin     = burstPos + Vector(RandomFloat(-24, 24), RandomFloat(-24, 24), RandomFloat(-10, 20)),
-                    modelscale = 1.0
+                    origin     = MS_SnapToFloor(burstPos + Vector(RandomFloat(-70, 70), RandomFloat(-70, 70), 0), 500.0) + Vector(0, 0, 16)
                 });
                 if (loot != null && loot.IsValid())
-                {
-                    loot.SetPhysVelocity(Vector(RandomFloat(-260, 260), RandomFloat(-260, 260), RandomFloat(180, 340)));
-                    EntFireByHandle(loot, "Kill", "", 8.0, null, null);
-                }
+                    EntFireByHandle(loot, "Kill", "", 12.0, null, null);
             }
 
             if (pi.attacker != null && pi.attacker.IsValid() && pi.attacker.IsPlayer() && pi.attacker.IsAlive())
