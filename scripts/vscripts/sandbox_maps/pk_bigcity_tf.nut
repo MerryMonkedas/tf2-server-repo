@@ -891,8 +891,6 @@ else
         if (d.tBot != null && d.tBot.IsValid()) d.tBot.SetAbsOrigin(groundPt);
 
         local spotted = false;
-        MS_UpdateGadgets(now, dt);
-
         for (local p = null; p = Entities.FindByClassname(p, "player"); )
         {
             if (!p.IsValid() || !p.IsAlive())
