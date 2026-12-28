@@ -92,9 +92,14 @@ bool g_bGroupTagEnabled[MAXPLAYERS + 1];
 bool g_bHoverHudEnabled[MAXPLAYERS + 1];
 StringMap g_hUnlocks[MAXPLAYERS + 1];
 
-// Anti-farm throttles
+// Anti-farm throttles & idle tracking
 float g_fLastBuildReward[MAXPLAYERS + 1];
 float g_fLastKillVictim[MAXPLAYERS + 1][MAXPLAYERS + 1];
+float g_fLastOrigin[MAXPLAYERS + 1][3];
+float g_fLastAngles[MAXPLAYERS + 1][3];
+bool g_bHasPosSample[MAXPLAYERS + 1];
+
+native bool FunExtras_IsClientAFK(int client);
 
 public Plugin myinfo =
 {
@@ -122,6 +127,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Forge_GetTitle", Native_GetTitle);
 	CreateNative("Forge_HasUnlock", Native_HasUnlock);
 	CreateNative("Forge_BuyUnlock", Native_BuyUnlock);
+
+	MarkNativeAsOptional("FunExtras_IsClientAFK");
 
 	RegPluginLibrary("forge_economy");
 	return APLRes_Success;
@@ -218,6 +225,12 @@ void ResetClientState(int client)
 	delete g_hUnlocks[client];
 	g_hUnlocks[client] = new StringMap();
 	g_fLastBuildReward[client] = 0.0;
+	g_bHasPosSample[client] = false;
+	for (int j = 0; j < 3; j++)
+	{
+		g_fLastOrigin[client][j] = 0.0;
+		g_fLastAngles[client][j] = 0.0;
+	}
 	for (int j = 0; j <= MAXPLAYERS; j++)
 		g_fLastKillVictim[client][j] = 0.0;
 }
@@ -526,16 +539,52 @@ void AwardXPInternal(int client, int amount, const char[] reason = "", bool sile
 public Action Timer_PlaytimeReward(Handle timer)
 {
 	int cpm = (g_cvCreditsPerMin != null) ? g_cvCreditsPerMin.IntValue : 10;
-	int xpm = (g_cvXPPerMin != null) ? g_cvXPPerMin.IntValue : 15;
+	int xpm = (g_cvXPPerMin != null) ? g_cvXPPerMin.IntValue : 5;
+	bool hasAfkNative = (GetFeatureStatus(FeatureType_Native, "FunExtras_IsClientAFK") == FeatureStatus_Available);
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || IsFakeClient(i) || !g_bLoaded[i])
 			continue;
 
+		// Skip Unassigned (0) and Spectator (1)
 		int team = GetClientTeam(i);
 		if (team < 2)
+		{
+			g_bHasPosSample[i] = false;
 			continue;
+		}
+
+		// Skip players marked /afk
+		if (hasAfkNative && FunExtras_IsClientAFK(i))
+			continue;
+
+		// Skip players standing completely still (no movement or camera rotation for 60s)
+		if (IsPlayerAlive(i))
+		{
+			float origin[3], angles[3];
+			GetClientAbsOrigin(i, origin);
+			GetClientEyeAngles(i, angles);
+
+			bool idle = false;
+			if (g_bHasPosSample[i]
+				&& GetVectorDistance(origin, g_fLastOrigin[i]) < 8.0
+				&& GetVectorDistance(angles, g_fLastAngles[i]) < 1.0)
+			{
+				idle = true;
+			}
+
+			g_fLastOrigin[i][0] = origin[0];
+			g_fLastOrigin[i][1] = origin[1];
+			g_fLastOrigin[i][2] = origin[2];
+			g_fLastAngles[i][0] = angles[0];
+			g_fLastAngles[i][1] = angles[1];
+			g_fLastAngles[i][2] = angles[2];
+			g_bHasPosSample[i] = true;
+
+			if (idle)
+				continue;
+		}
 
 		g_iPlaytimeMins[i]++;
 		AwardCreditsInternal(i, cpm, "", true);

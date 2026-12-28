@@ -125,10 +125,21 @@ public Plugin myinfo =
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
+	CreateNative("FunExtras_IsClientAFK", Native_FunExtras_IsClientAFK);
+	RegPluginLibrary("fun_extras");
+
 	MarkNativeAsOptional("Build_RegisterEntityOwner");
 	MarkNativeAsOptional("Core_IsFriendlyMode");
 	MarkNativeAsOptional("Core_IsGodMode");
 	return APLRes_Success;
+}
+
+public int Native_FunExtras_IsClientAFK(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return 0;
+	return g_bIsAfk[client] ? 1 : 0;
 }
 
 public void OnPluginStart()
