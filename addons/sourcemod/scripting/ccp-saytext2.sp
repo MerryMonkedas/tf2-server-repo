@@ -108,11 +108,9 @@ public void OnNextFrame(StringMap mMessage) {
 
     delete mMessage;
 
-    int team;
-    team = (sender) ? GetClientTeam(sender) : 1;
-
-    bool alive;
-    alive = (sender) ? IsPlayerAlive(sender) : false;
+    bool senderValid = (sender > 0 && sender <= MaxClients && IsClientInGame(sender));
+    int team = senderValid ? GetClientTeam(sender) : 1;
+    bool alive = senderValid ? IsPlayerAlive(sender) : false;
 
     char szIndent[NAME_LENGTH];
     strcopy(SZ(szIndent), indent_def[chatType]);
