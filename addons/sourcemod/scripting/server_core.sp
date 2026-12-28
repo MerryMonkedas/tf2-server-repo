@@ -2818,6 +2818,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!corestatus",          "Print active mode, map, grapple, and x10 status.",              "!corestatus",               "!corestatus",             "sm_corestatus" },
 	{ "admin",   "!customvote / !cvote", "Start a custom vote (pipe-separated options or Yes/No).",       "!cvote <q> | <opt1> | <opt2>", "!cvote Boss? | Yes | No", "" },
 	{ "admin",   "!votemapmode",         "Start a MultiMode map vote for current or chosen gamemode.",    "!votemapmode [mode_id]",    "!votemapmode surf",       "" },
+	{ "admin",   "!givew / !giveweapon", "Give any TF2 weapon to target(s) regardless of class.",         "!givew <target> <name|id>", "!givew @me minigun",      "" },
 	{ "admin",   "!kick",                "Kick a player from the server.",                                "!kick <target> [reason]",   "!kick Player griefing",   "" },
 	{ "admin",   "!ban",                 "Ban a player from the server.",                                 "!ban <target> <mins> [rsn]","!ban Player 60 cheating",  "" },
 	{ "admin",   "!slay",                "Slay a player immediately.",                                    "!slay <target>",            "!slay Player",            "" },

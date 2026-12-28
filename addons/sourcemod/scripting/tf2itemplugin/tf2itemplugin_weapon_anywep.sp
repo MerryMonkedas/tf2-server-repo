@@ -39,7 +39,8 @@ void AnyWep_OnPluginStart()
 	g_hAnyWepEquipWearable = AnyWep_LoadEquipWearableSDK();
 
 	RegConsoleCmd("sm_givewep", Command_GiveWep, "Search and equip any TF2 weapon by name: !givewep <name>");
-	RegConsoleCmd("sm_giveweapon", Command_GiveWep, "Search and equip any TF2 weapon by name: !giveweapon <name>");
+	RegAdminCmd("sm_givew", Command_AdminGiveCrossClassWeapon, ADMFLAG_GENERIC, "Give any TF2 weapon to target(s) regardless of class: !givew <target> <weapon name or id>");
+	RegAdminCmd("sm_giveweapon", Command_AdminGiveCrossClassWeapon, ADMFLAG_GENERIC, "Give any TF2 weapon to target(s) regardless of class: !giveweapon <target> <weapon name or id>");
 	HookEvent("post_inventory_application", Event_AnyWepPostInventory, EventHookMode_Post);
 	HookEvent("player_spawn", Event_AnyWepPlayerSpawn, EventHookMode_Post);
 
@@ -939,4 +940,280 @@ bool AnyWep_HandleChatSearch(int client, const char[] message)
 
 	AnyWep_DisplayPickerMenu(client, g_iSearchingAnyWepSlot[client], query);
 	return true;
+}
+
+// =========================================================================
+// Admin Cross-Class Weapon Giver (!givew / !giveweapon <target> <name|id>)
+// =========================================================================
+
+char g_sAdminGiveWepTarget[MAXPLAYERS + 1][MAX_TARGET_LENGTH];
+
+static bool AnyWep_ResolveNativeClassAndSlot(int defIndex, int &outNativeCls, int &outSlot)
+{
+	for (int c = 1; c <= 9; c++)
+	{
+		int lSlot = TF2Econ_GetItemLoadoutSlot(defIndex, view_as<TFClassType>(c));
+		int wSlot = AnyWep_MapLoadoutToWeaponSlot(c, lSlot);
+		if (wSlot >= 0 && wSlot < MAX_ANYWEP_SLOTS)
+		{
+			outNativeCls = c;
+			outSlot = wSlot;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AnyWep_GiveCrossClassWeapon(int target, int defIndex)
+{
+	if (!IsValidClient(target) || !IsPlayerAlive(target))
+		return false;
+
+	if (!TF2Econ_IsValidItemDefinition(defIndex))
+		return false;
+
+	char clsName[64];
+	if (!TF2Econ_GetItemClassName(defIndex, clsName, sizeof(clsName)))
+		return false;
+
+	int nativeCls = TF2_GetPlayerClassInt(target);
+	int slot = 0;
+	if (!AnyWep_ResolveNativeClassAndSlot(defIndex, nativeCls, slot))
+		return false;
+
+	TF2Econ_TranslateWeaponEntForClass(clsName, sizeof(clsName), view_as<TFClassType>(nativeCls));
+	bool isWearable = (StrContains(clsName, "tf_wearable", false) == 0);
+	if (isWearable && g_hAnyWepEquipWearable == null)
+		return false;
+
+	int flags = OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION;
+	Handle hItem = TF2Items_CreateItem(flags);
+	if (hItem == null)
+		return false;
+
+	TF2Items_SetClassname(hItem, clsName);
+	TF2Items_SetItemIndex(hItem, defIndex);
+	TF2Items_SetLevel(hItem, 5);
+
+	if (defIndex == 1071)
+	{
+		TF2Items_SetQuality(hItem, TF2Quality_Strange);
+		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
+		TF2Items_SetNumAttributes(hItem, 4);
+		TF2Items_SetAttribute(hItem, 0, 150, 1.0);
+		TF2Items_SetAttribute(hItem, 1, 542, 1.0);
+		TF2Items_SetAttribute(hItem, 2, 2027, 1.0);
+		TF2Items_SetAttribute(hItem, 3, 2022, 1.0);
+	}
+	else
+	{
+		TF2Items_SetQuality(hItem, TF2Quality_Unique);
+	}
+
+	int ent = TF2Items_GiveNamedItem(target, hItem);
+	delete hItem;
+
+	if (ent <= MaxClients || !IsValidEntity(ent))
+		return false;
+
+	// Remove any existing weapon/wearable in that slot on target only after new entity succeeded
+	int existing = GetPlayerWeaponSlot(target, slot);
+	if (existing > MaxClients && existing != ent && IsValidEntity(existing))
+	{
+		RemovePlayerItem(target, existing);
+		AcceptEntityInput(existing, "Kill");
+	}
+	AnyWep_RemoveWearableInSlot(target, TF2_GetPlayerClassInt(target), slot);
+
+	if (HasEntProp(ent, Prop_Send, "m_bValidatedAttachedEntity"))
+		SetEntProp(ent, Prop_Send, "m_bValidatedAttachedEntity", 1);
+
+	if (StrEqual(clsName, "tf_weapon_builder", false))
+	{
+		SetEntProp(ent, Prop_Send, "m_iObjectType", 3);
+		SetEntProp(ent, Prop_Data, "m_iSubType", 3);
+	}
+
+	if (isWearable)
+	{
+		SDKCall(g_hAnyWepEquipWearable, target, ent);
+	}
+	else
+	{
+		EquipPlayerWeapon(target, ent);
+		SetEntPropEnt(target, Prop_Send, "m_hActiveWeapon", ent);
+	}
+	return true;
+}
+
+void AnyWep_ExecuteAdminGive(int admin, const char[] targetPattern, int defIndex)
+{
+	char targetName[MAX_TARGET_LENGTH];
+	int targetList[MAXPLAYERS];
+	bool tnIsMl;
+
+	int count = ProcessTargetString(
+		targetPattern,
+		admin,
+		targetList,
+		MAXPLAYERS,
+		COMMAND_FILTER_ALIVE,
+		targetName,
+		sizeof(targetName),
+		tnIsMl
+	);
+
+	if (count <= 0)
+	{
+		ReplyToTargetError(admin, count);
+		return;
+	}
+
+	char wepName[64];
+	if (!TF2Econ_GetItemName(defIndex, wepName, sizeof(wepName)))
+		FormatEx(wepName, sizeof(wepName), "Weapon #%d", defIndex);
+
+	int given = 0;
+	for (int i = 0; i < count; i++)
+	{
+		int t = targetList[i];
+		if (AnyWep_GiveCrossClassWeapon(t, defIndex))
+		{
+			given++;
+			if (t != admin)
+				CPrintToChat(t, "%s An admin gave you \x0733CCFF%s\x01!", PLUGIN_CHATTAG, wepName);
+		}
+	}
+
+	if (given == 0)
+	{
+		ReplyToCommand(admin, "[Weapons] Failed to give '%s' (ID %d).", wepName, defIndex);
+		return;
+	}
+
+	if (tnIsMl)
+		ShowActivity2(admin, "[Weapons] ", "gave %s to %t.", wepName, targetName);
+	else
+		ShowActivity2(admin, "[Weapons] ", "gave %s to %s.", wepName, targetName);
+}
+
+public Action Command_AdminGiveCrossClassWeapon(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[Weapons] Usage: !givew <target> <weapon name or defindex>  (e.g. !givew @me minigun, !givew @all 1071)");
+		return Plugin_Handled;
+	}
+
+	char targetArg[MAX_TARGET_LENGTH], query[64];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+
+	// Combine remaining args into weapon query (so multi-word names work without quotes!)
+	query[0] = '\0';
+	for (int i = 2; i <= args; i++)
+	{
+		char part[32];
+		GetCmdArg(i, part, sizeof(part));
+		if (i > 2) StrCat(query, sizeof(query), " ");
+		StrCat(query, sizeof(query), part);
+	}
+	TrimString(query);
+	StripQuotes(query);
+
+	// 1. Numeric definition index?
+	int numericDef = StringToInt(query);
+	if (numericDef > 0 || StrEqual(query, "0"))
+	{
+		if (!TF2Econ_IsValidItemDefinition(numericDef))
+		{
+			ReplyToCommand(client, "[Weapons] Invalid item definition index: %d", numericDef);
+			return Plugin_Handled;
+		}
+		AnyWep_ExecuteAdminGive(client, targetArg, numericDef);
+		return Plugin_Handled;
+	}
+
+	// 2. Name search across ALL classes in the weapon catalog
+	if (!g_bAnyWepCatalogReady || g_aAnyWepCatalog == null)
+	{
+		AnyWep_StartAsyncCatalogBuild();
+		ReplyToCommand(client, "[Weapons] Weapon catalog is still loading — try again in a second.");
+		return Plugin_Handled;
+	}
+
+	int exactMatch = -1;
+	int singleMatch = -1;
+	int matchCount = 0;
+
+	Menu menu = (client > 0) ? new Menu(MenuHandler_AdminGiveWep) : null;
+	if (menu != null)
+		menu.SetTitle("Give Weapon to %s: \"%s\"", targetArg, query);
+
+	int len = g_aAnyWepCatalog.Length;
+	for (int i = 0; i < len; i++)
+	{
+		AnyWepInfo info;
+		g_aAnyWepCatalog.GetArray(i, info);
+
+		if (StrEqual(info.name, query, false))
+		{
+			exactMatch = info.defIndex;
+			break;
+		}
+		if (StrContains(info.name, query, false) != -1)
+		{
+			singleMatch = info.defIndex;
+			matchCount++;
+			if (menu != null && matchCount <= 60)
+			{
+				char idStr[12], label[96];
+				IntToString(info.defIndex, idStr, sizeof(idStr));
+				FormatEx(label, sizeof(label), "%s (ID %d)", info.name, info.defIndex);
+				menu.AddItem(idStr, label);
+			}
+		}
+	}
+
+	if (exactMatch != -1)
+	{
+		delete menu;
+		AnyWep_ExecuteAdminGive(client, targetArg, exactMatch);
+		return Plugin_Handled;
+	}
+
+	if (matchCount == 0)
+	{
+		delete menu;
+		ReplyToCommand(client, "[Weapons] No weapon matching \"%s\" found.", query);
+		return Plugin_Handled;
+	}
+
+	if (matchCount == 1 || client == 0)
+	{
+		delete menu;
+		AnyWep_ExecuteAdminGive(client, targetArg, singleMatch);
+		return Plugin_Handled;
+	}
+
+	strcopy(g_sAdminGiveWepTarget[client], sizeof(g_sAdminGiveWepTarget[]), targetArg);
+	menu.ExitButton = true;
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int MenuHandler_AdminGiveWep(Menu menu, MenuAction action, int client, int param)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsValidClient(client))
+		return 0;
+
+	char idStr[12];
+	menu.GetItem(param, idStr, sizeof(idStr));
+	int defIndex = StringToInt(idStr);
+	AnyWep_ExecuteAdminGive(client, g_sAdminGiveWepTarget[client], defIndex);
+	return 0;
 }
