@@ -330,19 +330,15 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	RequestFrame(Frame_HookClientEquipment, GetClientUserId(client));
 }
 
-public void Frame_HookClientEquipment(int userid)
+void SyncClientEquipmentDimension(int client, int dim)
 {
-	int client = GetClientOfUserId(userid);
-	if (client <= 0 || !IsClientInGame(client))
-		return;
-
 	for (int slot = 0; slot <= 5; slot++)
 	{
 		int wep = GetPlayerWeaponSlot(client, slot);
 		if (wep > MaxClients && wep < 2048 && IsValidEntity(wep))
 		{
 			g_bEntityIsOwnedEquip[wep] = true;
-			g_iEntityDim[wep] = g_iPlayerDim[client];
+			g_iEntityDim[wep] = dim;
 			if (!g_bEntityDimHooked[wep])
 			{
 				g_bEntityDimHooked[wep] = true;
@@ -357,7 +353,7 @@ public void Frame_HookClientEquipment(int userid)
 		if (ent > MaxClients && ent < 2048 && GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") == client)
 		{
 			g_bEntityIsOwnedEquip[ent] = true;
-			g_iEntityDim[ent] = g_iPlayerDim[client];
+			g_iEntityDim[ent] = dim;
 			if (!g_bEntityDimHooked[ent])
 			{
 				g_bEntityDimHooked[ent] = true;
@@ -365,6 +361,15 @@ public void Frame_HookClientEquipment(int userid)
 			}
 		}
 	}
+}
+
+public void Frame_HookClientEquipment(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client))
+		return;
+
+	SyncClientEquipmentDimension(client, g_iPlayerDim[client]);
 }
 
 void HookClientEntities(int client)
@@ -868,6 +873,7 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 	}
 
 	g_iPlayerDim[client] = newDim;
+	SyncClientEquipmentDimension(client, newDim);
 	RecalcNonDefaultDimFlag();
 
 	// Subtle warp audio + brief purple screen flash
@@ -941,6 +947,11 @@ public Action Command_Dim(int client, int args)
 		char arg1[32];
 		GetCmdArg(1, arg1, sizeof(arg1));
 
+		if (StrEqual(arg1, "hub", false) || StrEqual(arg1, "main", false))
+		{
+			SetClientDimension(client, 1);
+			return Plugin_Handled;
+		}
 		if (StrEqual(arg1, "private", false) || StrEqual(arg1, "priv", false))
 		{
 			SetClientDimension(client, PRIVATE_DIM_BASE + client);
@@ -954,6 +965,20 @@ public Action Command_Dim(int client, int args)
 		if (StrEqual(arg1, "list", false))
 		{
 			PrintDimensionList(client);
+			return Plugin_Handled;
+		}
+		if (StrEqual(arg1, "kick", false))
+		{
+			if (args < 2)
+			{
+				PrintToChat(client, "%s Usage: \x03!dim kick <player>\x01 (works in your private dimension).", DIM_TAG);
+				return Plugin_Handled;
+			}
+			char targetArg[64];
+			GetCmdArg(2, targetArg, sizeof(targetArg));
+			int target = FindTarget(client, targetArg, true, false);
+			if (target > 0)
+				KickFromPrivateDimension(client, target);
 			return Plugin_Handled;
 		}
 		if (StrEqual(arg1, "invite", false))
@@ -1112,6 +1137,27 @@ void AcceptDimensionInvite(int client)
 	int targetDim = g_iPendingInviteDim[client];
 	ClearPendingInvite(client);
 	SetClientDimension(client, targetDim);
+}
+
+void KickFromPrivateDimension(int host, int target)
+{
+	int myPriv = PRIVATE_DIM_BASE + host;
+	if (g_iPlayerDim[host] != myPriv)
+	{
+		PrintToChat(host, "%s You must be inside your own private dimension (\x03!dim private\x01) to kick guests.", DIM_TAG);
+		return;
+	}
+	if (target == host || !IsClientInGame(target))
+		return;
+	if (g_iPlayerDim[target] != myPriv)
+	{
+		PrintToChat(host, "%s \x03%N\x01 is not in your private dimension.", DIM_TAG, target);
+		return;
+	}
+
+	SetClientDimension(target, 1, true);
+	PrintToChat(host, "%s Removed \x03%N\x01 from your private dimension.", DIM_TAG, target);
+	PrintToChat(target, "%s \x03%N\x01 returned you to \x07AA66FFDimension 1 (Main Hub)\x01.", DIM_TAG, host);
 }
 
 void PrintDimensionList(int client)
