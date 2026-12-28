@@ -233,6 +233,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_r", Command_WhisperReply, "Reply to the last player who whispered you: sm_r <message>");
 	RegConsoleCmd("sm_pmtoggle", Command_WhisperToggle, "Toggle accepting private whispers on or off");
 	RegConsoleCmd("sm_whispers", Command_WhisperToggle, "Toggle accepting private whispers on or off");
+	RegConsoleCmd("sm_hub", Command_HubMenu, "Open The Forge main hub menu");
+	RegConsoleCmd("sm_menu", Command_HubMenu, "Open The Forge main hub menu");
 	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_welcome", Command_Welcome, "Open the New Player Quick-Start Welcome menu");
@@ -2707,6 +2709,7 @@ enum struct HelpCmdEntry
 static HelpCmdEntry g_HelpCommands[] =
 {
 	// Regular Player Commands (one command per line; true aliases grouped)
+	{ "regular", "!hub / !menu",         "Open The Forge Hub — every feature & tool in one menu!",        "!hub / !menu",              "!hub",                    "sm_hub" },
 	{ "regular", "!welcome",             "Open the New Player Quick-Start Welcome guide.",                "!welcome",                  "!welcome",                "sm_welcome" },
 	{ "regular", "!style / !colors",     "Open your Name, Chat, Tag, Trail & Footprint style menu.",      "!style",                    "!style",                  "sm_style" },
 	{ "regular", "!trail / !trails",     "Equip a colored player trail behind your feet.",                "!trail",                    "!trail",                  "sm_trail" },
@@ -2753,7 +2756,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!voteextend",          "Start a vote to extend the current map time.",                  "!voteextend",               "!voteextend",             "sm_voteextend" },
 	{ "regular", "!whisper / !w / !r",   "Privately message a player (!r replies, !pmtoggle toggles).",   "!w <player> <msg>",         "!w Bob hey!",             "" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
-	{ "vip",     "!homing",              "Toggle homing projectiles (VIP / Admin; Admins can target).",   "!homing",                   "!homing",                 "sm_homing" },
+	{ "admin",   "!homing",              "Toggle homing projectiles (Admin only; can target players).",   "!homing [target]",          "!homing",                 "sm_homing" },
 	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
 	{ "regular", "!jumppad / !pad",      "Spawn movable booster jump pads (!clearpads to remove).",       "!jumppad",                  "!pad",                    "sm_jumppad" },
 	{ "regular", "!build / !sandbox",    "Open the TF2Sandbox Spawnlist (Sandbox / Trade).",              "!build",                    "!build",                  "sm_build" },
@@ -2773,7 +2776,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "admin",   "!nuke / !armnuke",     "Spawn a physical atomic bomb (Admin only; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
 	{ "admin",   "!flyban / !flyunban",  "Blacklist or unblacklist a player from using !fly (persists).", "!flyban <target> [mins]", "!flyban Bob 60", "sm_flyban" },
-	{ "vip",     "!blackhole / !bh",     "Launch a gravitational singularity (VIP / Admin).",               "!blackhole",                "!blackhole",              "sm_blackhole" },
+	{ "admin",   "!blackhole / !bh",     "Launch a gravitational singularity (Admin only).",                "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
@@ -2793,15 +2796,15 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!steam / !group",      "Open our community Steam Group page directly in-game.",         "!steam",                    "!steam",                  "sm_steam" },
 	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
 
-	// VIP Commands
+	// VIP Commands (100% Cosmetic)
 	{ "vip",     "!tag",                 "Set or clear your personal chat tag.",                          "!tag <text|clear>",         "!tag [Builder]",          "" },
 	{ "vip",     "!tagcolor / !tagmenu", "Customize your personal chat tag color and style.",             "!tagmenu",                  "!tagmenu",                "sm_tagmenu" },
-	{ "vip",     "!airstrike",           "Call in a Tactical Airstrike (VIP / Admin / Low-Pop Sandbox).", "!airstrike",                "!airstrike",              "sm_airstrike" },
-	{ "vip",     "!projspeed",           "Scale your projectile speed (VIP: 0.1-10.0, Admin: unlimited).", "!projspeed [target] <val|reset>", "!projspeed 5.0",   "" },
-	{ "vip",     "!projsize",            "Scale your projectile size (VIP: 0.25-10.0, Admin: unlimited).", "!projsize [target] <val|reset>",  "!projsize 3.0",    "" },
-	{ "vip",     "!firespeed",           "Scale your fire rate (VIP: 0.1-10.0, Admin: unlimited).",        "!firespeed [target] <val|reset>", "!firespeed 5.0",   "" },
 
 	// Admin Commands
+	{ "admin",   "!airstrike",           "Call in a Tactical Airstrike (Admin / Low-Pop Sandbox).",       "!airstrike",                "!airstrike",              "sm_airstrike" },
+	{ "admin",   "!projspeed",           "Scale projectile speed (Admin only).",                          "!projspeed [target] <val|reset>", "!projspeed 2.0",   "" },
+	{ "admin",   "!projsize",            "Scale projectile size (Admin only).",                           "!projsize [target] <val|reset>",  "!projsize 3.0",    "" },
+	{ "admin",   "!firespeed",           "Scale fire rate (Admin only).",                                 "!firespeed [target] <val|reset>", "!firespeed 3.0",   "" },
 	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
 	{ "admin",   "!permhp / !hp",        "Set permanent Max+Current HP (persists across death/class).",   "!permhp <target> <amt|+amt|reset>", "!permhp @me 5000", "" },
 	{ "admin",   "!temphp / !givehp",    "Set temporary overheal HP (decays, resets on death/class).",    "!temphp <target> <amt|+amt> [sec]", "!temphp @me 500",  "" },
@@ -2884,7 +2887,7 @@ void DisplayServerRulesMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_HelpRules);
 	menu.ExitBackButton = true;
-	menu.SetTitle("Server Rules — Monkedas Multi-Mode");
+	menu.SetTitle("Server Rules — The Forge | Sandbox & Party");
 	menu.AddItem("", "1. Be respectful — no hate speech, harassment, or slurs.", ITEMDRAW_DISABLED);
 	menu.AddItem("", "2. No cheating, hacking, or exploiting server bugs.", ITEMDRAW_DISABLED);
 	menu.AddItem("", "3. No prop-spamming, spawn-blocking, or crashing Sandbox.", ITEMDRAW_DISABLED);
@@ -3012,7 +3015,7 @@ public Action Command_OpenDiscord(int client, int args)
 	if (client <= 0 || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	ShowMOTDPanel(client, "Monkedas Community Discord", "https://discord.gg/tT9f7BgNyv", MOTDPANEL_TYPE_URL);
+	ShowMOTDPanel(client, "The Forge Community Discord", "https://discord.gg/tT9f7BgNyv", MOTDPANEL_TYPE_URL);
 	PrintToChat(client, "\x075865F2[Discord]\x01 Opening Discord... (Link also printed to console: \x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
 	PrintToConsole(client, "[Discord] https://discord.gg/tT9f7BgNyv");
 	return Plugin_Handled;
@@ -3023,7 +3026,7 @@ public Action Command_OpenSteamGroup(int client, int args)
 	if (client <= 0 || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	ShowMOTDPanel(client, "Monkedas Steam Group", "https://steamcommunity.com/groups/MonkedasMultiMode", MOTDPANEL_TYPE_URL);
+	ShowMOTDPanel(client, "The Forge Steam Group", "https://steamcommunity.com/groups/MonkedasMultiMode", MOTDPANEL_TYPE_URL);
 	PrintToChat(client, "\x0766C0F4[Steam Group]\x01 Opening Steam Group... (Link also printed to console: \x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
 	PrintToConsole(client, "[Steam Group] https://steamcommunity.com/groups/MonkedasMultiMode");
 	return Plugin_Handled;
@@ -3630,10 +3633,10 @@ bool CanUseFunModifier(int client)
 		PrintToChat(client, "%s Fun modifiers are disabled in this gamemode.", CORE_TAG);
 		return false;
 	}
-	if (IsHelpVIP(client))
+	if (IsHelpAdmin(client))
 		return true;
 
-	PrintToChat(client, "%s This command is restricted to VIP and Admins.", CORE_TAG);
+	PrintToChat(client, "%s This command is restricted to Admins.", CORE_TAG);
 	return false;
 }
 
@@ -4006,9 +4009,9 @@ void MarkClientWelcomed(int client)
 void DisplayWelcomeMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Welcome);
-	menu.SetTitle("Welcome to [AU] Monkedas Multi-Mode & Sandbox!\nCurrent Mode: %s | Type !help or !welcome anytime:\n ", g_sActiveMode);
+	menu.SetTitle("Welcome to [AU] The Forge | Sandbox & Party!\nCurrent Mode: %s | Type !hub or !menu anytime:\n ", g_sActiveMode);
 
-	menu.AddItem("help",     "Full Commands & Rules Menu (!help)");
+	menu.AddItem("hub",      "Open The Forge Hub (!hub / !menu)");
 	menu.AddItem("hats",     "Equip Any Hat & Unusuals (!hats)");
 	menu.AddItem("weapons",  "War Paints, Unusuals & Killstreaks (!weapons)");
 	if (IsSandboxOrTradeMode())
@@ -4043,8 +4046,8 @@ public int MenuHandler_Welcome(Menu menu, MenuAction action, int client, int ite
 	char info[16];
 	menu.GetItem(item, info, sizeof(info));
 
-	if (StrEqual(info, "help"))
-		DisplayHelpMainMenu(client);
+	if (StrEqual(info, "hub"))
+		DisplayHubMainMenu(client);
 	else if (StrEqual(info, "hats"))
 		FakeClientCommand(client, "sm_hats");
 	else if (StrEqual(info, "weapons"))
@@ -4060,7 +4063,173 @@ public int MenuHandler_Welcome(Menu menu, MenuAction action, int client, int ite
 	else if (StrEqual(info, "discord"))
 		FakeClientCommand(client, "sm_discord");
 
-	PrintToChat(client, "%s Type \x03!help\x01 anytime for all commands, or \x03!welcome\x01 to reopen this guide.", CORE_TAG);
+	PrintToChat(client, "%s Type \x03!hub\x01 or \x03!menu\x01 anytime to access everything on The Forge!", CORE_TAG);
+	return 0;
+}
+
+// =========================================================================
+// Unified Front-Door Hub Menu (!hub / !menu)
+// =========================================================================
+
+public Action Command_HubMenu(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	DisplayHubMainMenu(client);
+	return Plugin_Handled;
+}
+
+void DisplayHubMainMenu(int client)
+{
+	Menu menu = new Menu(MenuHandler_HubMain);
+	menu.SetTitle("The Forge | Sandbox & Party (!hub)\nCurrent Mode: %s\n ", g_sActiveMode);
+
+	menu.AddItem("sandbox",   "Build & Sandbox Tools");
+	menu.AddItem("forge",     "Weapon Forge & Loadout");
+	menu.AddItem("cosmetics", "Style, Pets & Cosmetics");
+	menu.AddItem("toys",      "Fun Toys, Gadgets & Chaos");
+	menu.AddItem("votes",     "Votes, Modes & Utility");
+	menu.AddItem("community", "Community, Rules & Full Help");
+
+	menu.ExitButton = true;
+	menu.Display(client, 45);
+}
+
+public int MenuHandler_HubMain(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char cat[24];
+	menu.GetItem(item, cat, sizeof(cat));
+	DisplayHubCategoryMenu(client, cat);
+	return 0;
+}
+
+void DisplayHubCategoryMenu(int client, const char[] cat)
+{
+	Menu menu = new Menu(MenuHandler_HubAction);
+	menu.ExitBackButton = true;
+	menu.ExitButton = true;
+
+	if (StrEqual(cat, "sandbox"))
+	{
+		menu.SetTitle("The Forge — Build & Sandbox\n ");
+		menu.AddItem("sm_build",       "Spawnlist / Prop Builder (!build)");
+		menu.AddItem("sm_physgun",     "Equip Physics Gun (!pg)");
+		menu.AddItem("sm_toolgun",     "Equip Tool Gun (!tg)");
+		menu.AddItem("sm_dim",         "Dimensions & Private Rooms (!dim)");
+		menu.AddItem("sm_contraption", "Contraptions: Thrusters/Welds/Turrets (!contraption)");
+		menu.AddItem("sm_cam",         "CCTV Cameras & Monitors (!cam)");
+		menu.AddItem("sm_bp",          "Community Blueprints (!bp)");
+		menu.AddItem("sm_ss",          "Save / Load Your Builds (!ss)");
+		menu.AddItem("sm_teleporter",  "Sandbox Teleporters (!teleporter)");
+		menu.AddItem("sm_fly",         "Toggle Flight / Noclip (!fly)");
+		menu.AddItem("sm_resupply",    "Instant Resupply (!resupply)");
+	}
+	else if (StrEqual(cat, "forge"))
+	{
+		menu.SetTitle("The Forge — Weapon Forge & Loadout\n ");
+		menu.AddItem("sm_forge",       "Live Weapon Forge (!forge)");
+		menu.AddItem("sm_loadout",     "Unified Loadout Hub (!loadout)");
+		menu.AddItem("sm_hats",        "Hats, Unusuals & Spells (!hats)");
+		menu.AddItem("sm_weapons",     "War Paints & Killstreaks (!weapons)");
+		menu.AddItem("sm_forgereset",  "Reset Forged Weapons (!forgereset)");
+	}
+	else if (StrEqual(cat, "cosmetics"))
+	{
+		menu.SetTitle("The Forge — Style, Pets & Cosmetics\n ");
+		menu.AddItem("sm_pet",         "Pet Companions (!pet)");
+		menu.AddItem("sm_style",       "Name, Chat & Tag Style (!style)");
+		menu.AddItem("sm_trail",       "Player Trails (!trail)");
+		menu.AddItem("sm_footprints",  "Halloween Footprints (!footprints)");
+		menu.AddItem("sm_killeffect",  "Kill Effects: Dissolve/Gold/Ice (!killeffect)");
+		menu.AddItem("sm_ragdoll",     "Ragdoll Physics (!ragdoll)");
+		menu.AddItem("sm_models",      "Player & Boss Models (!models)");
+		menu.AddItem("sm_taunt",       "Any TF2 Taunt (!taunt)");
+		menu.AddItem("sm_utaunt",      "Unusual Taunt Effects (!utaunt)");
+		menu.AddItem("sm_visor",       "Screen Overlays / Visors (!visor)");
+		menu.AddItem("sm_weather",     "Personal Weather & Flashlight (!weather)");
+	}
+	else if (StrEqual(cat, "toys"))
+	{
+		menu.SetTitle("The Forge — Fun Toys & Chaos\n ");
+		menu.AddItem("sm_portal",      "Portal Gun (!portal)");
+		menu.AddItem("sm_gravgun",     "HL2 Gravity Gun (!gravgun)");
+		menu.AddItem("sm_propcannon",  "Black Box Prop Cannon (!propcannon)");
+		menu.AddItem("sm_rtd",         "Roll The Dice (!rtd)");
+		menu.AddItem("sm_chaos",       "Chaos Mod Roulette (!chaos)");
+		menu.AddItem("sm_multijump",   "Multi-Jump Config (!multijump)");
+		menu.AddItem("sm_jumppad",     "Spawn Jump Pads (!jumppad)");
+		menu.AddItem("sm_car",         "Driveable Vehicle (!car — Low-Pop)");
+		menu.AddItem("sm_kart",        "Halloween Bumper Car (!kart)");
+		menu.AddItem("sm_friendly",    "Toggle Friendly Mode (!friendly)");
+		menu.AddItem("sm_aiame",       "Infinite Ammo (!aiame — Low-Pop)");
+		menu.AddItem("sm_resizeme",    "Resize Yourself (!size — Low-Pop)");
+	}
+	else if (StrEqual(cat, "votes"))
+	{
+		menu.SetTitle("The Forge — Votes, Modes & Utility\n ");
+		menu.AddItem("sm_rtv",            "Rock The Vote (!rtv)");
+		menu.AddItem("sm_nominate",       "Nominate Mode / Map (!nominate)");
+		menu.AddItem("sm_modes",          "View Gamemodes (!modes)");
+		menu.AddItem("sm_votegrapple",    "Vote Grappling Hooks (!votegrapple)");
+		menu.AddItem("sm_votex10",        "Vote TF2x10 (!votex10)");
+		menu.AddItem("sm_voterandomizer", "Vote Randomizer (!voterandomizer)");
+		menu.AddItem("sm_votelowgrav",    "Vote Low Gravity (!votelowgrav)");
+		menu.AddItem("sm_voteextend",     "Vote Extend Map (!voteextend)");
+		menu.AddItem("sm_tp",             "Thirdperson View (!tp)");
+		menu.AddItem("sm_fp",             "Firstperson View (!fp)");
+		menu.AddItem("sm_speed",          "Toggle Speedometer (!speed)");
+		menu.AddItem("sm_keys",           "Toggle ShowKeys HUD (!keys)");
+		menu.AddItem("sm_stuck",          "Unstuck Yourself (!stuck)");
+	}
+	else
+	{
+		menu.SetTitle("The Forge — Community & Help\n ");
+		menu.AddItem("sm_discord",     "Join Community Discord (!discord)");
+		menu.AddItem("sm_steam",       "Join Steam Group (!steam)");
+		menu.AddItem("__rules__",      "Read Server Rules");
+		menu.AddItem("__help__",       "Full Command Reference (!help)");
+		menu.AddItem("sm_tips",        "Toggle Chat Tips (!tips)");
+		menu.AddItem("sm_pmtoggle",    "Toggle Private Whispers (!pmtoggle)");
+	}
+
+	menu.Display(client, 45);
+}
+
+public int MenuHandler_HubAction(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			DisplayHubMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char cmd[48];
+	menu.GetItem(item, cmd, sizeof(cmd));
+
+	if (StrEqual(cmd, "__rules__"))
+		DisplayServerRulesMenu(client);
+	else if (StrEqual(cmd, "__help__"))
+		DisplayHelpMainMenu(client);
+	else
+		FakeClientCommand(client, "%s", cmd);
+
 	return 0;
 }
 

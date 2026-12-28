@@ -441,8 +441,8 @@ bool IsSandboxOrLowPop()
 
 bool IsVipOrAdmin(int client)
 {
-	return (CheckCommandAccess(client, "sm_funextras_vip", ADMFLAG_RESERVATION, true)
-		|| CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true));
+	// Gameplay-altering perks are Admin-only (VIP is 100% cosmetic-only)
+	return CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
 }
 
 // =========================================================================
@@ -462,9 +462,9 @@ public Action Command_Homing(int client, int args)
 		return Plugin_Handled;
 	}
 
-	if (!isAdmin && !IsVipOrAdmin(client))
+	if (!isAdmin)
 	{
-		PrintToChat(client, "%s Homing Projectiles is restricted to \x03VIP+\x01.", FUN_TAG);
+		PrintToChat(client, "%s Homing Projectiles is restricted to \x03Admins\x01.", FUN_TAG);
 		return Plugin_Handled;
 	}
 
@@ -758,7 +758,7 @@ void DisplayMultiJumpMenu(int client)
 	menu.AddItem("10", g_iMultiJumpMax[client] == 10 ? "[X] 10 Extra Jumps" : "10 Extra Jumps");
 	if (IsVipOrAdmin(client))
 	{
-		menu.AddItem("-1", g_iMultiJumpMax[client] == -1 ? "[X] Unlimited (VIP/Admin)" : "Unlimited (VIP/Admin)");
+		menu.AddItem("-1", g_iMultiJumpMax[client] == -1 ? "[X] Unlimited (Admin)" : "Unlimited (Admin)");
 	}
 
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -1090,7 +1090,7 @@ public Action Command_JumpPad(int client, int args)
 
 	if (!IsSandboxOrLowPop() && !IsVipOrAdmin(client))
 	{
-		PrintToChat(client, "%s Jump Pads are available in Sandbox, Trade, or for VIP/Admins.", FUN_TAG);
+		PrintToChat(client, "%s Jump Pads are available in Sandbox, Trade, or for Admins.", FUN_TAG);
 		return Plugin_Handled;
 	}
 
@@ -1774,7 +1774,7 @@ public Action Command_Airstrike(int client, int args)
 	bool isLowPop = (LibraryExists("server_core") && Core_IsLowPopActive());
 	if (!IsVipOrAdmin(client) && !isLowPop)
 	{
-		PrintToChat(client, "%s !airstrike is restricted to VIP/Admin (or low-pop Sandbox/Trade).", FUN_TAG);
+		PrintToChat(client, "%s !airstrike is restricted to Admins (or low-pop Sandbox/Trade).", FUN_TAG);
 		return Plugin_Handled;
 	}
 

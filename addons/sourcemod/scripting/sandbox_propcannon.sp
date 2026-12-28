@@ -261,8 +261,8 @@ bool AreCannonAllowed()
 
 bool IsVipOrAdmin(int client)
 {
-	return (CheckCommandAccess(client, "sm_propcannon_vip", ADMFLAG_RESERVATION, true)
-		|| CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true));
+	// Gameplay cooldown perks are Admin-only (VIP is 100% cosmetic-only)
+	return CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
 }
 
 int GetClientDimSafe(int client)

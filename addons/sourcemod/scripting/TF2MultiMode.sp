@@ -33,6 +33,7 @@ enum struct GamemodeInfo
 	bool funToysPublic;
 	int cooldown;
 	int mapsInVote;
+	int minPlayers;
 	ArrayList mapNames;
 	ArrayList mapDisplays;
 }
@@ -1278,12 +1279,15 @@ void StartGamemodeVote()
 	if (TryTriggerBossFightEvent(false, ""))
 		return;
 
+	int humans = CountHumanPlayers();
 	ArrayList candidates = new ArrayList();
 	for (int i = 0; i < g_Modes.Length; i++)
 	{
 		GamemodeInfo mode;
 		g_Modes.GetArray(i, mode, sizeof(mode));
 		if (!mode.enabled || mode.mapNames.Length == 0)
+			continue;
+		if (mode.minPlayers > 0 && humans < mode.minPlayers)
 			continue;
 		if (!IsModeOnCooldown(mode))
 			candidates.Push(i);
@@ -1295,7 +1299,7 @@ void StartGamemodeVote()
 		{
 			GamemodeInfo mode;
 			g_Modes.GetArray(i, mode, sizeof(mode));
-			if (mode.enabled && mode.mapNames.Length > 0)
+			if (mode.enabled && mode.mapNames.Length > 0 && (mode.minPlayers <= 0 || humans >= mode.minPlayers))
 				candidates.Push(i);
 		}
 	}
@@ -1705,6 +1709,7 @@ void LoadGamemodesConfig()
 			mode.funToysPublic = (kv.GetNum("fun_toys_public", 0) != 0);
 			mode.cooldown = kv.GetNum("cooldown", 1);
 			mode.mapsInVote = kv.GetNum("maps_invote", 5);
+			mode.minPlayers = kv.GetNum("min_players", 0);
 			mode.mapNames = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 			mode.mapDisplays = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 

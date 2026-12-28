@@ -193,9 +193,9 @@ public Action Command_BlackHole(int client, int args)
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return Plugin_Handled;
 
-	if (!CheckCommandAccess(client, "sm_blackhole_vip", ADMFLAG_RESERVATION))
+	if (!CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC))
 	{
-		PrintToChat(client, "%s Black Hole Launcher is restricted to \x03VIP+\x01 members.", BH_TAG);
+		PrintToChat(client, "%s Black Hole Launcher is restricted to \x03Admins\x01.", BH_TAG);
 		return Plugin_Handled;
 	}
 
