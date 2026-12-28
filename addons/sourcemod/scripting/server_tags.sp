@@ -1123,12 +1123,10 @@ void GetVipTagForClient(int client, char[] out, int maxlen)
 	}
 
 	#if defined _forge_economy_included
-	if (LibraryExists("forge_economy") && Forge_IsGroupTagEnabled(client))
+	// Show [FORGE] Steam Group badge if no higher Staff/VIP badge is already displayed (keeps chat to 1 clean badge)
+	if (out[0] == '\0' && LibraryExists("forge_economy") && Forge_IsGroupTagEnabled(client))
 	{
-		if (out[0] != '\0')
-			StrCat(out, maxlen, " \x07FFAA00[FORGE]\x01");
-		else
-			strcopy(out, maxlen, "\x07FFAA00[FORGE]\x01");
+		strcopy(out, maxlen, "\x07FFAA00[FORGE]\x01");
 	}
 	#endif
 }
@@ -1560,12 +1558,36 @@ void BuildCombinedPrefix(int client, char[] out, int maxlen)
 		Style_SanitizeHex(g_sCustomTagHex[client], safeHex, sizeof(safeHex), "FFD700");
 		FormatEx(customTag, sizeof(customTag), "\x07%s[%s]\x01", safeHex, g_sCustomTag[client]);
 	}
+	else
+	{
+		#if defined _forge_economy_included
+		if (LibraryExists("forge_economy"))
+		{
+			char forgeTitle[32];
+			Forge_GetTitle(client, forgeTitle, sizeof(forgeTitle));
+			if (forgeTitle[0] != '\0' && !StrEqual(forgeTitle, "Newcomer", false))
+			{
+				int lvl = Forge_GetLevel(client);
+				char tierHex[8];
+				if (lvl >= 100)      strcopy(tierHex, sizeof(tierHex), "FF6E1E");
+				else if (lvl >= 75)  strcopy(tierHex, sizeof(tierHex), "B96EFF");
+				else if (lvl >= 50)  strcopy(tierHex, sizeof(tierHex), "FFD728");
+				else if (lvl >= 35)  strcopy(tierHex, sizeof(tierHex), "5AE1FF");
+				else if (lvl >= 20)  strcopy(tierHex, sizeof(tierHex), "FFC33C");
+				else if (lvl >= 10)  strcopy(tierHex, sizeof(tierHex), "C8D7E6");
+				else if (lvl >= 5)   strcopy(tierHex, sizeof(tierHex), "E1914B");
+				else                 strcopy(tierHex, sizeof(tierHex), "55DDFF");
+				FormatEx(customTag, sizeof(customTag), "\x07%s[%s]\x01", tierHex, forgeTitle);
+			}
+		}
+		#endif
+	}
 
 	if (g_iTagDisplayMode[client] == TagMode_CustomOnly && customTag[0] != '\0')
 	{
 		strcopy(out, maxlen, customTag);
 	}
-	else if (g_iTagDisplayMode[client] == TagMode_Both && roleAndVip[0] != '\0' && customTag[0] != '\0')
+	else if (roleAndVip[0] != '\0' && customTag[0] != '\0')
 	{
 		FormatEx(out, maxlen, "%s %s", roleAndVip, customTag);
 	}
