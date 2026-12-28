@@ -65,6 +65,8 @@ jobs:
               addons/sourcemod/translations/microtf2.phrases.txt \
               addons/sourcemod/configs/bowling/maps.cfg \
               addons/sourcemod/configs/gamemodes.cfg \
+              addons/sourcemod/configs/adminmenu_custom.txt \
+              addons/sourcemod/configs/banreasons.txt \
               addons/sourcemod/configs/admins.cfg \
               addons/sourcemod/configs/admin_groups.cfg; do
               [ -f "$f" ] && echo "$f" >> /tmp/sync_files.txt
@@ -114,6 +116,8 @@ jobs:
                 addons/sourcemod/translations/microtf2.phrases.txt|\
                 addons/sourcemod/configs/bowling/maps.cfg|\
                 addons/sourcemod/configs/gamemodes.cfg|\
+                addons/sourcemod/configs/adminmenu_custom.txt|\
+                addons/sourcemod/configs/banreasons.txt|\
                 addons/sourcemod/configs/admins.cfg|\
                 addons/sourcemod/configs/admin_groups.cfg|\
                 cfg/gamemodes/*.cfg|\

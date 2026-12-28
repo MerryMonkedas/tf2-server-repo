@@ -1,12 +1,295 @@
-// Custom admin menu commands.
-// For more information:
-//
-// http://wiki.alliedmods.net/Custom_Admin_Menu_%28SourceMod%29
-//
-// Note: This file must be in Valve KeyValues format (no multiline comments)
-//
+// Custom admin menu commands for [AU] Monkedas Multi-Mode & Sandbox
+// Valve KeyValues format (no multiline comments)
 
 "Commands"
 {
+	"MultiMode & Votes"
+	{
+		"admin"		"sm_votemode"
 
+		"Force Gamemode -> Map Vote"
+		{
+			"cmd"		"sm_votemode"
+			"admin"		"sm_votemode"
+			"execute"	"player"
+		}
+		"Map Vote for Gamemode"
+		{
+			"cmd"		"sm_votemapmode #1"
+			"admin"		"sm_votemapmode"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"Select Gamemode:"
+				"1"			""
+				"1."		"Current Gamemode"
+				"2"			"sandbox"
+				"2."		"Sandbox"
+				"3"			"surf"
+				"3."		"Surf"
+				"4"			"smashbros"
+				"4."		"Super Smash Bros"
+				"5"			"deathrun"
+				"5."		"Deathrun"
+				"6"			"dodgeball"
+				"6."		"Dodgeball"
+				"7"			"prophunt"
+				"7."		"PropHunt"
+				"8"			"vsh"
+				"8."		"Versus Saxton Hale"
+				"9"			"bowling"
+				"9."		"TF2 Bowling"
+				"10"		"microtf2"
+				"10."		"WarioWare"
+				"11"		"zi"
+				"11."		"Zombie Infection"
+				"12"		"x10"
+				"12."		"TF2x10"
+				"13"		"arena"
+				"13."		"Arena"
+			}
+		}
+		"Quick Switch Gamemode"
+		{
+			"cmd"		"sm_setmode #1"
+			"admin"		"sm_setmode"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"Switch Immediately To:"
+				"1"			"sandbox"
+				"1."		"Sandbox"
+				"2"			"surf"
+				"2."		"Surf"
+				"3"			"smashbros"
+				"3."		"Super Smash Bros"
+				"4"			"deathrun"
+				"4."		"Deathrun"
+				"5"			"dodgeball"
+				"5."		"Dodgeball"
+				"6"			"prophunt"
+				"6."		"PropHunt"
+				"7"			"vsh"
+				"7."		"Versus Saxton Hale"
+				"8"			"bowling"
+				"8."		"TF2 Bowling"
+				"9"			"microtf2"
+				"9."		"WarioWare"
+				"10"		"zi"
+				"10."		"Zombie Infection"
+				"11"		"x10"
+				"11."		"TF2x10"
+				"12"		"arena"
+				"12."		"Arena"
+			}
+		}
+		"Toggle Grappling Hooks"
+		{
+			"cmd"		"sm_grapple toggle"
+			"admin"		"sm_grapple"
+			"execute"	"player"
+		}
+		"Toggle TF2x10"
+		{
+			"cmd"		"sm_x10 toggle"
+			"admin"		"sm_x10"
+			"execute"	"player"
+		}
+		"Toggle Randomizer"
+		{
+			"cmd"		"sm_randomizer toggle"
+			"admin"		"sm_randomizer"
+			"execute"	"player"
+		}
+		"Server Core Status"
+		{
+			"cmd"		"sm_corestatus"
+			"admin"		"sm_corestatus"
+			"execute"	"player"
+		}
+	}
+
+	"Sandbox Moderation"
+	{
+		"admin"		"sm_flyban"
+
+		"Fly-Ban Player"
+		{
+			"cmd"		"sm_flyban #1 #2"
+			"admin"		"sm_flyban"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"player"
+				"title"		"Select Player to Fly-Ban:"
+			}
+			"2"
+			{
+				"type"		"list"
+				"title"		"Fly-Ban Duration:"
+				"1"			"15"
+				"1."		"15 Minutes"
+				"2"			"60"
+				"2."		"1 Hour"
+				"3"			"1440"
+				"3."		"24 Hours"
+				"4"			"0"
+				"4."		"Permanent"
+			}
+		}
+		"Fly-Unban Player"
+		{
+			"cmd"		"sm_flyunban #1"
+			"admin"		"sm_flyunban"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"player"
+				"title"		"Select Player to Fly-Unban:"
+			}
+		}
+		"Remove Player Vehicles"
+		{
+			"cmd"		"sm_vehicle_remove #1"
+			"admin"		"sm_vehicle_remove"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"player"
+				"title"		"Remove Vehicles Owned By:"
+			}
+		}
+		"Clear All Vehicles"
+		{
+			"cmd"		"sm_vehicle_removeall"
+			"admin"		"sm_vehicle_removeall"
+			"execute"	"player"
+		}
+		"Clear All Active Nukes"
+		{
+			"cmd"		"sm_clearnukes"
+			"admin"		"sm_clearnukes"
+			"execute"	"player"
+		}
+		"Toggle Sandbox on Current Map"
+		{
+			"cmd"		"sm_sboxtoggle"
+			"admin"		"sm_sboxtoggle"
+			"execute"	"player"
+		}
+	}
+
+	"Events, Bosses & Bots"
+	{
+		"admin"		"sm_chaos"
+
+		"Open Chaos Mod Menu"
+		{
+			"cmd"		"sm_chaos"
+			"admin"		"sm_chaos"
+			"execute"	"player"
+		}
+		"Spawn Physical Nuke"
+		{
+			"cmd"		"sm_nuke"
+			"admin"		"sm_nuke"
+			"execute"	"player"
+		}
+		"Spawn TF2 Boss"
+		{
+			"cmd"		"sm_bossspawn #1"
+			"admin"		"sm_bossspawn"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"Select Boss:"
+				"1"			"hhh"
+				"1."		"Horseless Headless Horsemann"
+				"2"			"monoculus"
+				"2."		"MONOCULUS!"
+				"3"			"merasmus"
+				"3."		"Merasmus"
+				"4"			"skeleton"
+				"4."		"Skeleton King"
+			}
+		}
+		"Mutate Active Boss"
+		{
+			"cmd"		"sm_bossmutant #1"
+			"admin"		"sm_bossmutant"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"Select Mutation:"
+				"1"			"random"
+				"1."		"Random Mutation"
+				"2"			"giant"
+				"2."		"Giant Titan"
+				"3"			"speed"
+				"3."		"Turbo Speed"
+				"4"			"gravity"
+				"4."		"Gravity Vortex"
+				"5"			"vampire"
+				"5."		"Vampire"
+				"6"			"none"
+				"6."		"Clear Mutation"
+			}
+		}
+		"Kill All Bosses"
+		{
+			"cmd"		"sm_bosskill"
+			"admin"		"sm_bosskill"
+			"execute"	"player"
+		}
+		"Spawn Test TFBots"
+		{
+			"cmd"		"sm_bots #1"
+			"admin"		"sm_bots"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"How Many TFBots?"
+				"1"			"2"
+				"1."		"2 Bots"
+				"2"			"4"
+				"2."		"4 Bots"
+				"3"			"8"
+				"3."		"8 Bots"
+			}
+		}
+		"Spawn Puppet Bots (No Nav)"
+		{
+			"cmd"		"sm_puppets #1"
+			"admin"		"sm_puppets"
+			"execute"	"player"
+			"1"
+			{
+				"type"		"list"
+				"title"		"How Many Puppets?"
+				"1"			"2"
+				"1."		"2 Puppets"
+				"2"			"4"
+				"2."		"4 Puppets"
+				"3"			"8"
+				"3."		"8 Puppets"
+			}
+		}
+		"Kick All Bots"
+		{
+			"cmd"		"sm_kickbots"
+			"admin"		"sm_kickbots"
+			"execute"	"player"
+		}
+		"Sync FastDL"
+		{
+			"cmd"		"sm_syncfastdl"
+			"admin"		"sm_syncfastdl"
+			"execute"	"player"
+		}
+	}
 }
