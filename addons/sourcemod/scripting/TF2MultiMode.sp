@@ -308,7 +308,7 @@ public Action Timer_AnnounceModeToClient(Handle timer, int userid)
 		else
 			PrintToChat(client, "\x04[MultiMode]\x01 Active Mode: \x03%s\x01", mode.name);
 	}
-	PrintToChat(client, "\x04[MultiMode]\x01 Type \x03!help\x01 for commands, \x03!nominate\x01 to pick a map, or \x03!rtv\x01 to switch modes!");
+	PrintToChat(client, "\x04[MultiMode]\x01 Type \x03!hub\x01 for everything, \x03!nominate\x01 to pick a map, or \x03!rtv\x01 to switch modes!");
 	return Plugin_Stop;
 }
 

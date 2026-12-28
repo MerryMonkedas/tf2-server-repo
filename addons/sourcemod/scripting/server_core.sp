@@ -3168,22 +3168,24 @@ public Action Timer_ServerAdverts(Handle timer)
 	if (CountHumanPlayers() <= 0)
 		return Plugin_Continue;
 
-	switch (g_iAdvertIndex % 6)
+	switch (g_iAdvertIndex % 7)
 	{
 		case 0:
-			PrintToChatAll("\x075865F2[Discord]\x01 Join our community Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
+			PrintTipToChatAll("\x07FFAA00[The Forge]\x01 Type \x03!hub\x01 or \x03!menu\x01 anytime to access Building, Weapon Forge, Cosmetics, Toys, and Votes in one place!");
 		case 1:
-			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group! Type \x03!steam\x01 to open it (\x07A4D007https://steamcommunity.com/groups/MonkedasMultiMode\x01)");
+			PrintTipToChatAll("\x07FFD700[Forge Shop]\x01 Earn Credits & XP by playing, building, and publishing! Spend Credits in \x03!shop\x01 on Pets, Trails, Footprints, Kill Effects & Titles.");
 		case 2:
-			PrintTipToChatAll("\x07FFAA00[Server Info]\x01 This server is actively in development! Please post \x07FF5555bug reports\x01, \x0755FF55requests\x01, and \x0755AAFFrecommendations\x01 in our \x075865F2Discord\x01 (\x03!discord\x01).");
+			PrintToChatAll("\x075865F2[Discord]\x01 Join The Forge Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
 		case 3:
-			PrintTipToChatAll("\x0733CCFF[Commands]\x01 Want to see all available commands and server features? Type \x03!help\x01 in chat!");
+			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag (\x03!grouptag\x01)!");
 		case 4:
-			PrintGamemodeTip();
+			PrintTipToChatAll("\x0733CCFF[Profiles]\x01 Check your Level & Rank with \x03!profile\x01, equip free Level Titles with \x03!titles\x01, and unlock custom hover quotes (\x03!quote\x01) at Level 5!");
 		case 5:
+			PrintGamemodeTip();
+		case 6:
 			PrintTipToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle chat tips on or off.");
 	}
-	g_iAdvertIndex = (g_iAdvertIndex + 1) % 6;
+	g_iAdvertIndex = (g_iAdvertIndex + 1) % 7;
 	return Plugin_Continue;
 }
 

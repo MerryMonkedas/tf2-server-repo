@@ -681,7 +681,7 @@ else
 // =========================================================================
 // 4. Autonomous Raycast Patrol Drones (4 Drones Over BigCity Open Corridors)
 // =========================================================================
-::MS_DronesEnabled <- true;
+::MS_DronesEnabled <- false;
 ::MS_Drones <- [];
 
 ::MS_DRONE_SPAWNS <- [
@@ -907,7 +907,7 @@ else
 // =========================================================================
 // 5. Map-Aware Floating Shootable Pinatas (6 Real Plaza & Rooftop Spots)
 // =========================================================================
-::MS_PinatasEnabled <- true;
+::MS_PinatasEnabled <- false;
 ::MS_Pinatas <- [];
 
 ::MS_PINATA_SPOTS <- [
