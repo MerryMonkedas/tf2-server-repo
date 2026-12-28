@@ -1192,11 +1192,27 @@ public Action Command_BotCmd(int client, int args)
 
 public Action Timer_CheckEndMapVote(Handle timer)
 {
-	if (g_bVoteInProgress || g_bVoteCompletedThisMap || g_bBossEventPending)
+	if (g_bVoteInProgress || g_bBossEventPending)
 		return Plugin_Continue;
 
 	int timeLeft = 0;
-	if (GetMapTimeLeft(timeLeft) && timeLeft > 0 && timeLeft <= RoundToNearest(g_cvEndVoteTime.FloatValue))
+	if (!GetMapTimeLeft(timeLeft))
+		return Plugin_Continue;
+
+	// If a vote already completed on a non-round map (Sandbox/Trade/Surf/Idle) and timelimit hit 0,
+	// TF2 waits forever for a round end — force the map change cleanly!
+	if (g_bVoteCompletedThisMap)
+	{
+		if (!g_bRtvChangePending && timeLeft <= 1 && g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap) && !IsRoundBasedActiveMode())
+		{
+			g_bRtvChangePending = true;
+			PrintToChatAll("\x04[MultiMode]\x01 Map time expired — changing to \x03%s\x01 in 5 seconds!", g_sPendingMap);
+			CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
+		}
+		return Plugin_Continue;
+	}
+
+	if (timeLeft > 0 && timeLeft <= RoundToNearest(g_cvEndVoteTime.FloatValue))
 	{
 		PrintToChatAll("\x04[MultiMode]\x01 Map time running low — starting next Gamemode -> Map vote!");
 		StartGamemodeVote();
@@ -1581,6 +1597,29 @@ public int MenuHandler_Stage2Vote(Menu menu, MenuAction action, int param1, int 
 	return 0;
 }
 
+bool IsRoundBasedActiveMode()
+{
+	// Sandbox, Trade, Surf, and Idle maps don't have real rounds (even if a dummy/paused team_round_timer exists)
+	if (StrEqual(g_sActiveMode, "sandbox", false)
+		|| StrEqual(g_sActiveMode, "trade", false)
+		|| StrEqual(g_sActiveMode, "surf", false)
+		|| StrEqual(g_sActiveMode, "idle", false))
+	{
+		return false;
+	}
+
+	int timerEnt = -1;
+	while ((timerEnt = FindEntityByClassname(timerEnt, "team_round_timer")) != -1)
+	{
+		if (HasEntProp(timerEnt, Prop_Send, "m_bIsDisabled") && GetEntProp(timerEnt, Prop_Send, "m_bIsDisabled") != 0)
+			continue;
+		if (HasEntProp(timerEnt, Prop_Send, "m_bTimerPaused") && GetEntProp(timerEnt, Prop_Send, "m_bTimerPaused") != 0)
+			continue;
+		return true;
+	}
+	return false;
+}
+
 void FinalizeVoteSelection(const GamemodeInfo mode, const char[] mapName)
 {
 	g_bVoteCompletedThisMap = true;
@@ -1589,9 +1628,11 @@ void FinalizeVoteSelection(const GamemodeInfo mode, const char[] mapName)
 	SaveStateFile();
 	SetNextMap(mapName);
 
+	bool roundBased = IsRoundBasedActiveMode();
+
 	if (g_bRtvChangePending)
 	{
-		if (FindEntityByClassname(-1, "team_round_timer") != -1)
+		if (roundBased)
 		{
 			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 — changing at round end!", mode.name, mapName);
 		}
@@ -1603,7 +1644,17 @@ void FinalizeVoteSelection(const GamemodeInfo mode, const char[] mapName)
 	}
 	else
 	{
-		PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 (at map end).", mode.name, mapName);
+		int timeLeft = 0;
+		if (!roundBased && GetMapTimeLeft(timeLeft) && timeLeft <= 1)
+		{
+			g_bRtvChangePending = true;
+			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 — time expired, changing in 5 seconds!", mode.name, mapName);
+			CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
+		}
+		else
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 Next: \x03%s\x01 on \x03%s\x01 (%s).", mode.name, mapName, roundBased ? "at round/map end" : "when map time expires");
+		}
 	}
 }
 
