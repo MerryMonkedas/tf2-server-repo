@@ -204,7 +204,7 @@ public void OnPluginStart()
 	g_cvRandomizerVoteMinPlayers = CreateConVar("sm_core_randomizer_vote_minplayers", "1", "Minimum human players required to start a Randomizer vote", FCVAR_NOTIFY, true, 0.0, false);
 	g_cvRandomizerVotePassRatio  = CreateConVar("sm_core_randomizer_vote_ratio", "0.60", "Fraction of votes needed to pass a Randomizer vote (0.05 - 1.0)", FCVAR_NOTIFY, true, 0.05, true, 1.0);
 	g_cvRandomizerVoteDuration   = CreateConVar("sm_core_randomizer_vote_duration", "15", "Seconds a Randomizer vote stays open", FCVAR_NOTIFY, true, 5.0, true, 60.0);
-	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "6", "Enable low-pop freedom (public sandbox/vehicles) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
+	g_cvLowPopThreshold     = CreateConVar("sm_core_lowpop_threshold", "10", "Enable low-pop freedom (public sandbox/vehicles/perks) when human players < threshold (0 = disabled)", FCVAR_NOTIFY, true, 0.0, true, 32.0);
 	g_cvVoiceSpam           = CreateConVar("sm_core_voicespam", "1", "Allow players to spam voice commands (voicemenu) without cooldown (0 = Off, 1 = On)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceSpam.AddChangeHook(OnVoiceSpamChanged);
 	g_cvVoiceHideChat       = CreateConVar("sm_core_voice_hidechat", "1", "Hide (Voice) callout lines from chat while keeping voice audio & Medic bubbles (0 = Show, 1 = Hide)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
@@ -1096,14 +1096,14 @@ void EvaluateGrappleRules(const char[] mode, const char[] mapName, bool &hardBlo
 		StrEqual(mode, "ff2", false) ||
 		StrEqual(mode, "prophunt", false) ||
 		StrEqual(mode, "ph", false) ||
-		StrEqual(mode, "jailbreak", false) ||
-		StrEqual(mode, "jb", false) ||
 		StrEqual(mode, "deathrun", false) ||
 		StrEqual(mode, "dr", false) ||
 		StrEqual(mode, "smashbros", false) ||
 		StrEqual(mode, "bowling", false) ||
 		StrEqual(mode, "microtf2", false) ||
 		StrEqual(mode, "dodgeball", false) ||
+		StrEqual(mode, "zi", false) ||
+		StrEqual(mode, "arena", false) ||
 		StrEqual(mode, "surf", false))
 	{
 		hardBlocked = true;
@@ -1114,15 +1114,13 @@ void EvaluateGrappleRules(const char[] mode, const char[] mapName, bool &hardBlo
 	if (StrContains(mapName, "vsh_", false) == 0 ||
 		StrContains(mapName, "ph_", false) == 0 ||
 		StrContains(mapName, "prophunt_", false) == 0 ||
-		StrContains(mapName, "jb_", false) == 0 ||
-		StrContains(mapName, "jail_", false) == 0 ||
-		StrContains(mapName, "ba_", false) == 0 ||
 		StrContains(mapName, "dr_", false) == 0 ||
 		StrContains(mapName, "deathrun_", false) == 0 ||
 		StrContains(mapName, "sb_", false) == 0 ||
 		StrContains(mapName, "bowl_", false) == 0 ||
 		StrContains(mapName, "warioware_", false) == 0 ||
 		StrContains(mapName, "tfdb_", false) == 0 ||
+		StrContains(mapName, "zi_", false) == 0 ||
 		StrContains(mapName, "surf_", false) == 0)
 	{
 		hardBlocked = true;
@@ -1231,12 +1229,12 @@ bool IsRandomizerBlockedMode(const char[] mode, const char[] mapName)
 		StrEqual(mode, "deathrun", false) ||
 		StrEqual(mode, "prophunt", false) ||
 		StrEqual(mode, "dodgeball", false) ||
-		StrEqual(mode, "jailbreak", false) ||
 		StrEqual(mode, "vsh", false) ||
 		StrEqual(mode, "zi", false) ||
 		StrEqual(mode, "microtf2", false) ||
 		StrEqual(mode, "smashbros", false) ||
 		StrEqual(mode, "bowling", false) ||
+		StrEqual(mode, "arena", false) ||
 		StrEqual(mode, "surf", false)
 	);
 }
@@ -1264,7 +1262,6 @@ public void TF2_OnWaitingForPlayersStart()
 		|| StrEqual(g_sActiveMode, "trade", false)
 		|| StrEqual(g_sActiveMode, "idle", false)
 		|| StrContains(g_sCurrentMap, "trade_", false) == 0
-		|| StrContains(g_sCurrentMap, "sb_", false) == 0
 		|| StrContains(g_sCurrentMap, "gm_", false) == 0
 		|| StrContains(g_sCurrentMap, "sandbox_", false) == 0)
 	{
@@ -1985,7 +1982,7 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 		if (duration > 0.0)
 		{
 			DataPack pack;
-			CreateDataTimer(duration, Timer_RestoreHP, pack, TIMER_FLAG_NO_MAPCHANGE);
+			CreateDataTimer(duration, Timer_GiveHP_Restore, pack, TIMER_FLAG_NO_MAPCHANGE);
 			pack.WriteCell(GetClientUserId(target));
 			pack.WriteCell(oldHp);
 			pack.WriteCell(permanent ? 1 : 0);
@@ -2021,15 +2018,9 @@ void ApplyHPToPattern(int admin, const char[] targetArg, int amount, float durat
 
 public Action Command_God(int client, int args)
 {
-	if (args == 0 && g_bLowPopFreedomActive && IsValidHumanOrBot(client))
-	{
-		ApplyGodToPattern(client, "@me", "toggle");
-		return Plugin_Handled;
-	}
-
 	if (client > 0 && !CheckCommandAccess(client, "sm_god", ADMFLAG_ROOT))
 	{
-		ReplyToCommand(client, "%s God mode is only available to admins or in low-pop Sandbox/Trade (< %d players).", CORE_TAG, g_cvLowPopThreshold.IntValue);
+		ReplyToCommand(client, "%s God mode is admin-only. Use \x03!friendly\x01 or \x03!buddha\x01 (in low-pop) instead!", CORE_TAG);
 		return Plugin_Handled;
 	}
 
@@ -2155,7 +2146,7 @@ public Action Command_TempHP(int client, int args)
 	return Plugin_Handled;
 }
 
-public Action Timer_RestoreHP(Handle timer, DataPack pack)
+public Action Timer_GiveHP_Restore(Handle timer, DataPack pack)
 {
 	pack.Reset();
 	int userid = pack.ReadCell();
@@ -2553,32 +2544,45 @@ void EvaluateLowPopFreedom(bool announce)
 		cvSbox.SetInt(2);
 	}
 
+	ConVar cvVeh = FindConVar("sm_vehicle_public");
+	if (cvVeh != null)
+	{
+		int desiredVeh = shouldEnable ? 1 : 0;
+		if (cvVeh.IntValue != desiredVeh)
+			cvVeh.SetInt(desiredVeh);
+	}
+
 	if (shouldEnable == g_bLowPopFreedomActive)
 		return;
 
 	g_bLowPopFreedomActive = shouldEnable;
 
-	ConVar cvVeh = FindConVar("sm_vehicle_public");
-
 	if (shouldEnable)
 	{
 		if (cvSbox != null) cvSbox.SetInt(2);
-		if (cvVeh != null) cvVeh.SetInt(1);
 		if (announce)
-			PrintToChatAll("%s Low-pop freedom \x03ENABLED\x01 (< %d players): Sandbox & vehicles unlocked!", CORE_TAG, threshold);
+			PrintToChatAll("%s Low-pop freedom \x03ENABLED\x01 (< %d players): Vehicles (\x03!car\x01), Resize (\x03!size\x01), Infinite Ammo (\x03!aiame\x01), Airstrike (\x03!airstrike\x01) & \x03!buddha\x01 unlocked!", CORE_TAG, threshold);
 	}
 	else
 	{
 		if (!isSandboxMode && cvSbox != null) cvSbox.SetInt(1);
-		if (cvVeh != null) cvVeh.SetInt(0);
 		for (int i = 1; i <= MaxClients; i++)
 		{
 			if (IsValidHumanOrBot(i))
 			{
-				if (!CheckCommandAccess(i, "sm_god", ADMFLAG_ROOT))
+				bool changed = false;
+				if (g_bGodMode[i] && !CheckCommandAccess(i, "sm_god", ADMFLAG_ROOT))
+				{
 					g_bGodMode[i] = false;
-				if (!CheckCommandAccess(i, "sm_buddha", ADMFLAG_ROOT))
+					changed = true;
+				}
+				if (g_bBuddhaMode[i] && !CheckCommandAccess(i, "sm_buddha", ADMFLAG_ROOT))
+				{
 					g_bBuddhaMode[i] = false;
+					changed = true;
+				}
+				if (changed)
+					SyncClientTakeDamage(i);
 			}
 		}
 		if (announce && isSandboxOrTrade && humans >= threshold && threshold > 0)
@@ -2702,7 +2706,6 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!weapons / !givewep",  "Equip any TF2 weapon & customize Unusuals/Killstreaks/Spells.", "!weapons / !givewep",       "!weapons",                "sm_weapons" },
 	{ "regular", "!ks <amount>",         "Set your current killstreak count directly (e.g. !ks 10).",     "!ks <amount>",              "!ks 10",                  "sm_ks" },
 	{ "regular", "!ragdoll",             "Choose Yeet, Space Program, or Moon Gravity ragdoll physics.",  "!ragdoll",                  "!ragdoll",                "sm_ragdoll" },
-	{ "regular", "!vo / !sfx / !mutesfx","Open the Stock TF2 Soundboard (audible to all; !mutesfx mutes).", "!vo",                     "!vo",                     "sm_vo" },
 	{ "regular", "!pet / !pets",         "Equip a knee-high animal companion that follows you around.",   "!pet",                      "!pet",                    "sm_pet" },
 	{ "regular", "!afk [reason]",        "Toggle a floating 3D AFK sign above your head.",                "!afk [reason]",             "!afk getting snacks",     "sm_afk" },
 	{ "regular", "!taunt / !taunts",     "Play any TF2 taunt from the taunt menu.",                       "!taunt",                    "!taunt",                  "sm_taunt" },
@@ -2755,7 +2758,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "admin",   "!nuke / !armnuke",     "Spawn a physical atomic bomb (Admin only; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
 	{ "admin",   "!flyban / !flyunban",  "Blacklist or unblacklist a player from using !fly (persists).", "!flyban <target> [mins]", "!flyban Bob 60", "sm_flyban" },
-	{ "regular", "!blackhole / !bh",     "Launch a gravitational singularity that pulls players & props.", "!blackhole",                "!blackhole",              "sm_blackhole" },
+	{ "vip",     "!blackhole / !bh",     "Launch a gravitational singularity (VIP / Admin).",               "!blackhole",                "!blackhole",              "sm_blackhole" },
 	{ "regular", "!tabmenu / !tabbuild", "Toggle whether pressing TAB opens the /build menu.",            "!tabmenu",                  "!tabmenu",                "sm_tabmenu" },
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
@@ -2771,9 +2774,6 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!resizemyhands",       "Resize your hands (menu or custom scale).",                     "!resizemyhands [scale]",    "!resizemyhands",          "sm_resizemyhands" },
 	{ "regular", "!aiame / !ammo",       "Toggle Infinite Ammo on yourself (Low-Pop Sandbox / Admin).",   "!aiame",                    "!aiame",                  "sm_aiame" },
 	{ "regular", "!killeffect",          "Choose a Sci-Fi dissolve, Gold, or Ice ragdoll kill effect.",   "!killeffect",               "!killeffect",             "sm_killeffect" },
-	{ "regular", "!ammobox",             "Deploy an Incendiary or Explosive Upgrade Ammo Box.",           "!ammobox [incendiary|explosive]", "!ammobox incendiary", "sm_ammobox" },
-	{ "regular", "!healpack",            "Equip a wearable Healing Pack on your back (+6 HP/s for 35s).", "!healpack",                 "!healpack",               "sm_healpack" },
-	{ "regular", "!jukebox",             "Spawn an interactive TF2 Soundtrack Jukebox prop.",             "!jukebox",                  "!jukebox",                "sm_jukebox" },
 	{ "regular", "!discord",             "Open our community Discord invite directly in-game.",           "!discord",                  "!discord",                "sm_discord" },
 	{ "regular", "!steam / !group",      "Open our community Steam Group page directly in-game.",         "!steam",                    "!steam",                  "sm_steam" },
 	{ "regular", "!calladmin / !report", "Send an urgent alert to server admins on Discord.",             "!calladmin <reason>",       "!calladmin mic spammer",  "" },
@@ -2812,8 +2812,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "root",    "!sboxtoggle",          "Force toggle Sandbox building on any map.",                     "!sboxtoggle",               "!sboxtoggle",             "sm_sboxtoggle" },
 	{ "root",    "!bossspawn",           "Summon a TF2 boss at your crosshair.",                          "!bossspawn <hhh|monoculus|merasmus|skeleton>", "!bossspawn hhh", "" },
 	{ "root",    "!bosskill",            "Remove all spawned TF2 bosses.",                                "!bosskill",                 "!bosskill",               "sm_bosskill" },
-	{ "root",    "!bossmutant",          "Mutate active bosses or playable Merasmus.",                    "!bossmutant <type|random|none>", "!bossmutant gravity", "" },
-	{ "root",    "!bemerasmus",          "Transform a player into playable Merasmus (works with !bossmutant).", "!bemerasmus <target> [hp]", "!bemerasmus @me 5000", "" },
+	{ "root",    "!bossmutant",          "Mutate active TF2 bosses with special powers.",                 "!bossmutant <type|random|none>", "!bossmutant gravity", "" },
 	{ "root",    "!forcetaunt",          "Force a taunt on any target player by taunt ID.",               "!forcetaunt <target> <id>", "!forcetaunt @me 1157",    "" },
 	{ "root",    "!god",                 "Toggle god mode on self or target.",                            "!god [target] [0|1]",       "!god @me",                "sm_god" },
 	{ "root",    "!buddha",              "Toggle buddha mode on self or target.",                         "!buddha [target] [0|1]",    "!buddha @me",             "sm_buddha" },
@@ -3902,12 +3901,13 @@ bool IsRestrictedFunMode()
 		|| StrEqual(g_sActiveMode, "deathrun", false)
 		|| StrEqual(g_sActiveMode, "prophunt", false)
 		|| StrEqual(g_sActiveMode, "dodgeball", false)
-		|| StrEqual(g_sActiveMode, "jailbreak", false)
 		|| StrEqual(g_sActiveMode, "vsh", false)
 		|| StrEqual(g_sActiveMode, "zi", false)
 		|| StrEqual(g_sActiveMode, "microtf2", false)
 		|| StrEqual(g_sActiveMode, "smashbros", false)
-		|| StrEqual(g_sActiveMode, "bowling", false));
+		|| StrEqual(g_sActiveMode, "bowling", false)
+		|| StrEqual(g_sActiveMode, "arena", false)
+		|| StrEqual(g_sActiveMode, "surf", false));
 }
 
 public void OnMapEnd()

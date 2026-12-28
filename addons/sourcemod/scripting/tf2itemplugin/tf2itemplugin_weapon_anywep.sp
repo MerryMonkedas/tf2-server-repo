@@ -457,15 +457,6 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		return -1;
 	}
 
-	// Cleanly remove any existing weapon or wearable weapon occupying this slot without dropping a pickup on the floor
-	int existing = GetPlayerWeaponSlot(client, slot);
-	if (existing > MaxClients && IsValidEntity(existing))
-	{
-		RemovePlayerItem(client, existing);
-		AcceptEntityInput(existing, "Kill");
-	}
-	AnyWep_RemoveWearableInSlot(client, cls, slot);
-
 	// Check if player has active customizations (War Paint / Unusual / Australium / Killstreak / Spells) for this weapon
 	int giveDef = defIndex;
 	int strangeDef = TF2ItemPlugin_GetStrangeVariant(defIndex);
@@ -525,6 +516,15 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 
 	if (ent <= MaxClients || !IsValidEntity(ent))
 		return -1;
+
+	// Remove the old weapon/wearable in this slot ONLY after the new entity succeeded
+	int existing = GetPlayerWeaponSlot(client, slot);
+	if (existing > MaxClients && existing != ent && IsValidEntity(existing))
+	{
+		RemovePlayerItem(client, existing);
+		AcceptEntityInput(existing, "Kill");
+	}
+	AnyWep_RemoveWearableInSlot(client, cls, slot);
 
 	if (HasEntProp(ent, Prop_Send, "m_bValidatedAttachedEntity"))
 		SetEntProp(ent, Prop_Send, "m_bValidatedAttachedEntity", 1);

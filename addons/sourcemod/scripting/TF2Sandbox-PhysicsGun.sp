@@ -123,6 +123,7 @@ int g_iBeamOwner[2049];
 bool g_bBeamModeCurved[MAXPLAYERS + 1];
 bool g_bBeamActive[MAXPLAYERS + 1];
 bool g_bHookedWeaponSwitch[MAXPLAYERS + 1];
+bool g_bPhysGunFrozeClient[MAXPLAYERS + 1];
 bool g_bWasHoldingPhysGun[MAXPLAYERS + 1];
 bool g_bRestorePhysMotion[MAXPLAYERS + 1];
 float g_fClientVMFov[MAXPLAYERS + 1];
@@ -601,11 +602,7 @@ public void Event_PlayerSpawn(Event event, const char[] name, bool dontBroadcast
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if(client > 0 && client <= MaxClients && IsClientInGame(client))
 	{
-		ConVar cvEnable = FindConVar("sbox_enable");
-		if (cvEnable != null && cvEnable.IntValue == 2)
-		{
-			TF2_RegeneratePlayer(client);
-		}
+		g_bPhysGunFrozeClient[client] = false;
 		g_mtOriginal[client] = GetEntityMoveType(client);
 	}
 }
@@ -1416,14 +1413,16 @@ stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], 
 			if(!(EntityFlags & FL_FROZEN))
 			{
 				SetEntityFlags(client, EntityFlags | FL_FROZEN);
+				g_bPhysGunFrozeClient[client] = true;
 			}
 		}
-		else
+		else if (g_bPhysGunFrozeClient[client])
 		{
 			if(EntityFlags & FL_FROZEN)
 			{
 				SetEntityFlags(client, EntityFlags & ~FL_FROZEN);
 			}
+			g_bPhysGunFrozeClient[client] = false;
 		}
 	}
 	//Reset all
@@ -1441,10 +1440,14 @@ stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], 
 			SetEntProp(client, Prop_Send, "m_iHideHUD", iHideHUD & ~HIDEHUD_WEAPONSELECTION);
 		}
 		
-		int EntityFlags = GetEntityFlags(client);
-		if(EntityFlags & FL_FROZEN)
+		if (g_bPhysGunFrozeClient[client])
 		{
-			SetEntityFlags(client, EntityFlags & ~FL_FROZEN);
+			int EntityFlags = GetEntityFlags(client);
+			if(EntityFlags & FL_FROZEN)
+			{
+				SetEntityFlags(client, EntityFlags & ~FL_FROZEN);
+			}
+			g_bPhysGunFrozeClient[client] = false;
 		}
 	}
 }

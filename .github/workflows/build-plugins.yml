@@ -61,6 +61,7 @@ jobs:
               addons/sourcemod/data/entity_guard.cfg \
               addons/sourcemod/gamedata/microtf2.txt \
               addons/sourcemod/gamedata/dimensions.txt \
+              addons/sourcemod/gamedata/vphysics_x64.txt \
               addons/sourcemod/translations/microtf2.phrases.txt \
               addons/sourcemod/configs/bowling/maps.cfg \
               addons/sourcemod/configs/gamemodes.cfg \
@@ -109,6 +110,7 @@ jobs:
                 addons/sourcemod/data/entity_guard.cfg|\
                 addons/sourcemod/gamedata/microtf2.txt|\
                 addons/sourcemod/gamedata/dimensions.txt|\
+                addons/sourcemod/gamedata/vphysics_x64.txt|\
                 addons/sourcemod/translations/microtf2.phrases.txt|\
                 addons/sourcemod/configs/bowling/maps.cfg|\
                 addons/sourcemod/configs/gamemodes.cfg|\

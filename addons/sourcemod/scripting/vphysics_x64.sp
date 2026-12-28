@@ -118,7 +118,7 @@ Handle PrepVoidCall(GameData gd, const char[] name)
 
 Address GetPhysicsObject(int entity)
 {
-	if (entity < 0 || !IsValidEntity(entity))
+	if (entity <= 0 || !IsValidEntity(entity))
 	{
 		return Address_Null;
 	}

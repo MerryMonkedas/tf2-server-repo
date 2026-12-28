@@ -127,7 +127,7 @@ public void OnPluginStart()
 
     AnyWep_OnPluginStart();
 
-#if defined DEBUG
+#if DEBUG
     RegAdminCmd("sm_weapons_debug", CMD_TF2ItemPlugin_DebugInventory, ADMFLAG_ROOT, "Print the player's inventory state.");
     RegAdminCmd("sm_weapons_debug_current", CMD_TF2ItemPlugin_DebugCurrent, ADMFLAG_ROOT, "Print the player's current weapon state.");
     RegAdminCmd("sm_weapons_debug_force_call", CMD_TF2ItemPlugin_ForceCall, ADMFLAG_ROOT, "Force a call to the Regenerate function.");
@@ -164,9 +164,13 @@ void UpdateWeaponsModeBlock(const char[] mode)
     g_bWeaponsModeBlocked = (
         StrEqual(mode, "prophunt", false) ||
         StrEqual(mode, "deathrun", false) ||
-        StrEqual(mode, "jailbreak", false) ||
         StrEqual(mode, "dodgeball", false) ||
         StrEqual(mode, "vsh", false) ||
+        StrEqual(mode, "microtf2", false) ||
+        StrEqual(mode, "zi", false) ||
+        StrEqual(mode, "smashbros", false) ||
+        StrEqual(mode, "bowling", false) ||
+        StrEqual(mode, "surf", false) ||
         StrEqual(mode, "x10", false)
     );
 }

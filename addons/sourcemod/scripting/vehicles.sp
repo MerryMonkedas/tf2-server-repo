@@ -619,10 +619,6 @@ public void OnEntityDestroyed(int entity)
 		}
 
 		Vehicle(entity).Destroy();
-		if (IsEntityClient(driver) && IsClientInGame(driver))
-		{
-			SDKCall_HandleEntryExitFinish(GetServerVehicle(entity), true, true);
-		}
 	}
 }
 
@@ -1411,6 +1407,12 @@ public Action ConCmd_CreateVehicle(int client, int args)
 		return Plugin_Handled;
 	}
 
+	if (!IsPlayerAlive(client))
+	{
+		ReplyToCommand(client, "[SM] You must be alive to spawn a vehicle.");
+		return Plugin_Handled;
+	}
+
 	if (!CanUsePublicVehicle(client))
 	{
 		ReplyToCommand(client, "[SM] Vehicles are currently restricted to admins.");
@@ -1569,9 +1571,13 @@ public Action ConCmd_ReloadVehicleConfig(int client, int args)
 public Action CommandListener_VoiceMenu(int client, const char[] command, int args)
 {
 	char arg1[2], arg2[2];
-	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return Plugin_Continue;
 	
+	// Only inject IN_USE on MEDIC! when player is in a vehicle or vehicles are enabled (never in competitive modes)
+	if (!IsInAVehicle(client) && (vehicle_public == null || !vehicle_public.BoolValue) && !IsVehicleAdmin(client))
+		return Plugin_Continue;
+
 	GetCmdArg(1, arg1, sizeof(arg1));
 	GetCmdArg(2, arg2, sizeof(arg2));
 	

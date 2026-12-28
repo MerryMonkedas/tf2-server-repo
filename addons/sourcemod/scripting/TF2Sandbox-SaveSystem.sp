@@ -444,7 +444,7 @@ public Action Timer_Load(Handle timer, int userid)
 		if (DataFileExist(client, 0)) Command_CacheMenu(client, -1);
 		else if (g_hCacheTimer[client] == INVALID_HANDLE)
 		{
-			g_hCacheTimer[client] = CreateTimer(5.0, Timer_Save, client, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+			g_hCacheTimer[client] = CreateTimer(45.0, Timer_Save, client, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 		}
 	}
 	else
@@ -507,7 +507,10 @@ public int Handler_CacheMenu(Menu menu, MenuAction action, int client, int selec
 			if (FileExists(cFileName)) DeleteFile(cFileName); //Delete
 		}
 		
-		CreateTimer(5.0, Timer_Save, client);
+		if (g_hCacheTimer[client] == INVALID_HANDLE)
+		{
+			g_hCacheTimer[client] = CreateTimer(45.0, Timer_Save, client, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+		}
 	}
 	else if (action == MenuAction_Cancel)
 	{
@@ -1901,7 +1904,7 @@ void SetDataName(int client, int slot, char[] name)
 					}
 					
 					ReplaceString(szLoadString, sizeof(szLoadString), "\n", "");
-					WriteFileLine(hNewFile, szLoadString);
+					WriteFileLine(hNewFile, "%s", szLoadString);
 				}
 			}
 			

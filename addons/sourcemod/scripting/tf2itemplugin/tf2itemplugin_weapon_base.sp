@@ -1218,17 +1218,18 @@ stock Action
 		// Remove any weapons they could have equipped on the slot.
 		int currentWeapon = GetPlayerWeaponSlot(client, slot);
 
-		if (currentWeapon != -1)
-			TF2_RemoveWeaponSlot(client, slot);
-
-		// Give the item to the player.
+		// Spawn the new item FIRST so a failed GiveNamedItem never leaves the player with an empty slot.
 		int weaponEntity = TF2Items_GiveNamedItem(client, hItem);
 		delete hItem;
 
-		if (IsValidEntity(weaponEntity))
+		if (weaponEntity > MaxClients && IsValidEntity(weaponEntity))
 		{
+			if (currentWeapon != -1)
+				TF2_RemoveWeaponSlot(client, slot);
+
 			// Make sure the weapon is visible to everyone.
-			SetEntProp(weaponEntity, Prop_Send, "m_bValidatedAttachedEntity", 1);
+			if (HasEntProp(weaponEntity, Prop_Send, "m_bValidatedAttachedEntity"))
+				SetEntProp(weaponEntity, Prop_Send, "m_bValidatedAttachedEntity", 1);
 
 			if (StrEqual(className, "tf_weapon_builder", false) && class == view_as<int>(TFClass_Spy))
 			{
@@ -1316,7 +1317,7 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 	}
 
 	// If this is an overriden weapon and their item index corresponds to a stock weapon, create a strange variant instead.
-	if (g_inventories[client][class][slot].stockWeaponDefIndex != -1)
+	if (g_inventories[client][class][slot].stockWeaponDefIndex != -1 && TF2ItemPlugin_GetStrangeVariant(iItemDefinitionIndex) != -1)
 	{
 		// Create a `DataPack` to transfer the necessary information to the next frame.
 		DataPack data = new DataPack();
@@ -1396,6 +1397,6 @@ public void TF2Items_OnGiveNamedItem_Post(int client, char[] classname, int iIte
 	delete g_hPendingWeaponItem;
 
 	// Attach the `m_bValidatedAttachedEntity` property to every weapon/cosmetic.
-	if (HasEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity"))
+	if (entityIndex > MaxClients && IsValidEntity(entityIndex) && HasEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity"))
 		SetEntProp(entityIndex, Prop_Send, "m_bValidatedAttachedEntity", 1);
 }
