@@ -1517,16 +1517,19 @@ if (ctrl != null && ctrl.IsValid())
 
     scope.BigCityThink <- function()
     {
-        // Fast O(MaxClients) human check — sleeps 5s when empty/hibernating (ignores SourceTV/bots)
+        // Fast O(MaxClients) human check + cache alive players (avoids scanning 2048 entities!)
         local hasHuman = false;
+        local alivePlayers = [];
         local maxP = MaxClients().tointeger();
         for (local idx = 1; idx <= maxP; idx++)
         {
             local pl = PlayerInstanceFromIndex(idx);
-            if (pl != null && pl.IsValid() && !IsPlayerABot(pl))
+            if (pl != null && pl.IsValid())
             {
-                hasHuman = true;
-                break;
+                if (!IsPlayerABot(pl))
+                    hasHuman = true;
+                if (pl.IsAlive())
+                    alivePlayers.append(pl);
             }
         }
         if (!hasHuman)
@@ -1542,7 +1545,7 @@ if (ctrl != null && ctrl.IsValid())
 
         if (now >= nextWorldTick)
         {
-            nextWorldTick = now + 0.05;
+            nextWorldTick = now + 0.15;
 
             if (::MS_EnvState.autoCycle && now >= ::MS_EnvState.nextCycleTime)
             {
@@ -1555,20 +1558,23 @@ if (ctrl != null && ctrl.IsValid())
                 MS_TriggerLightning(null);
             }
 
-            MS_UpdateDrones(now);
-            MS_UpdatePinatas(now);
+            if (::MS_DronesEnabled)
+                MS_UpdateDrones(now);
+            if (::MS_PinatasEnabled)
+                MS_UpdatePinatas(now);
         }
 
         if (now >= nextRainTick)
         {
-            nextRainTick = now + 0.25;
-            MS_UpdateRain();
+            nextRainTick = now + 0.50;
+            if (::MS_EnvState.moodIdx == 2 || ::MS_EnvState.rainEnts.len() > 0)
+                MS_UpdateRain();
         }
 
         if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
             MS_UpdateGadgets(now, dt);
 
-        for (local p = null; p = Entities.FindByClassname(p, "player"); )
+        foreach (p in alivePlayers)
         {
             if (!p.IsValid() || !p.IsAlive())
                 continue;
@@ -1709,12 +1715,12 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        // Adaptive Think rate: 66.7 Hz while riding a cannon/flyby, 33 Hz on zipline, 20 Hz idle!
+        // Adaptive Think rate: 66.7 Hz while riding a cannon/flyby, 33 Hz on zipline, ~8 Hz idle!
         if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
             return 0.015;
         if (::MS_ZipState.len() > 0)
             return 0.03;
-        return 0.05;
+        return 0.12;
     };
 
     AddThinkToEnt(ctrl, "BigCityThink");
