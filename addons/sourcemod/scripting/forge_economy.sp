@@ -651,17 +651,7 @@ public Action Command_Titles(int client, int args)
 		menu.AddItem(g_Titles[i].label, line, unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	}
 
-	// Also show any owned Shop Titles so they can be equipped here
-	for (int i = 0; i < sizeof(g_ShopTitles); i++)
-	{
-		if (!ClientHasUnlockInternal(client, g_ShopTitles[i].key))
-			continue;
-
-		bool equipped = StrEqual(g_sTitle[client], g_ShopTitles[i].label, false);
-		FormatEx(line, sizeof(line), "%s%s [Shop]", equipped ? "[X] " : "", g_ShopTitles[i].label);
-		menu.AddItem(g_ShopTitles[i].label, line);
-	}
-
+	menu.ExitBackButton = true;
 	menu.ExitButton = true;
 	menu.Display(client, 30);
 	return Plugin_Handled;
@@ -672,6 +662,12 @@ public int Handler_TitlesMenu(Menu menu, MenuAction action, int client, int item
 	if (action == MenuAction_End)
 	{
 		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			DisplayShopMainMenu(client);
 		return 0;
 	}
 	if (action != MenuAction_Select || !IsClientInGame(client))
@@ -1164,6 +1160,7 @@ void DisplayShopMainMenu(int client)
 	menu.AddItem("titles",     "Exclusive Shop Titles");
 	menu.AddItem("free_titles","Free Level-Unlocked Titles (!titles)");
 
+	menu.ExitBackButton = true;
 	menu.ExitButton = true;
 	menu.Display(client, 45);
 }
@@ -1173,6 +1170,12 @@ public int Handler_ShopMain(Menu menu, MenuAction action, int client, int item)
 	if (action == MenuAction_End)
 	{
 		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			FakeClientCommand(client, "sm_hub");
 		return 0;
 	}
 	if (action != MenuAction_Select || !IsClientInGame(client))
