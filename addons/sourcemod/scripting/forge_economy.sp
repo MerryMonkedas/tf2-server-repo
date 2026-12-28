@@ -129,9 +129,9 @@ public void OnPluginStart()
 
 	g_cvSteamGroupId  = CreateConVar("sm_forge_steamgroup_id", "44128933", "32-bit Steam Group Account ID for optional [FORGE] tag check (0 = disabled)", FCVAR_NOTIFY, true, 0.0);
 	g_cvCreditsPerMin = CreateConVar("sm_forge_credits_per_min", "10", "Credits earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
-	g_cvXPPerMin      = CreateConVar("sm_forge_xp_per_min", "15", "XP earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
+	g_cvXPPerMin      = CreateConVar("sm_forge_xp_per_min", "5", "XP earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
 	g_cvDailyCredits  = CreateConVar("sm_forge_daily_credits", "150", "Daily first-join bonus Credits", FCVAR_NONE, true, 0.0, true, 5000.0);
-	g_cvDailyXP       = CreateConVar("sm_forge_daily_xp", "50", "Daily first-join bonus XP", FCVAR_NONE, true, 0.0, true, 5000.0);
+	g_cvDailyXP       = CreateConVar("sm_forge_daily_xp", "25", "Daily first-join bonus XP", FCVAR_NONE, true, 0.0, true, 5000.0);
 	g_cvHoverEnabled  = CreateConVar("sm_forge_hover_hud", "1", "Enable target profile hover-card HUD (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
 	RegConsoleCmd("sm_profile", Command_Profile, "View your Forge profile, Level, XP, Credits, and Quote: !profile [player]");
@@ -281,7 +281,7 @@ public int SteamWorks_OnClientGroupStatus(int authid, int groupAccountID, bool i
 int GetXPRequiredForNextLevel(int level)
 {
 	if (level < 1) level = 1;
-	return 100 + (level - 1) * 50;
+	return 250 + (level - 1) * 100;
 }
 
 void GetRankTierName(int level, char[] out, int maxlen)
@@ -467,25 +467,37 @@ public Action Timer_UpdateHoverHud(Handle timer)
 
 		int target = GetClientAimTarget(i, true);
 		if (target <= 0 || target > MaxClients || target == i || !IsClientInGame(target) || !IsPlayerAlive(target))
+		{
+			ClearSyncHud(i, g_hHoverHud);
 			continue;
+		}
 
 		// Never leak players across Sandbox dimensions
 		#if defined _dimensions_included
 		if (hasDim && !Dim_IsSameDimension(i, target))
+		{
+			ClearSyncHud(i, g_hHoverHud);
 			continue;
+		}
 		#endif
 
 		// Never give away cloaked or disguised enemy Spies
 		if (GetClientTeam(i) != GetClientTeam(target))
 		{
 			if (TF2_IsPlayerInCondition(target, TFCond_Cloaked) || TF2_IsPlayerInCondition(target, TFCond_Disguised))
+			{
+				ClearSyncHud(i, g_hHoverHud);
 				continue;
+			}
 		}
 
 		GetClientEyePosition(i, eyePos);
 		GetClientAbsOrigin(target, targetPos);
 		if (GetVectorDistance(eyePos, targetPos) > 1200.0)
+		{
+			ClearSyncHud(i, g_hHoverHud);
 			continue;
+		}
 
 		char tName[MAX_NAME_LENGTH], tier[32], hudText[256];
 		GetClientName(target, tName, sizeof(tName));
@@ -509,7 +521,8 @@ public Action Timer_UpdateHoverHud(Handle timer)
 
 		int r, g, b;
 		GetRankTierColor(lvl, r, g, b);
-		SetHudTextParams(-1.0, 0.56, 0.30, r, g, b, 230, 0, 0.0, 0.05, 0.10);
+		// fadeIn = 0.0 and holdTime = 0.50 on a 0.20s timer eliminates any HUD blinking!
+		SetHudTextParams(-1.0, 0.56, 0.50, r, g, b, 235, 0, 0.0, 0.0, 0.15);
 		ShowSyncHudText(i, g_hHoverHud, "%s", hudText);
 	}
 	return Plugin_Continue;

@@ -1141,7 +1141,6 @@ public Action Command_AdminGiveCrossClassWeapon(int client, int args)
 		return Plugin_Handled;
 	}
 
-	int exactMatch = -1;
 	int singleMatch = -1;
 	int matchCount = 0;
 
@@ -1155,11 +1154,6 @@ public Action Command_AdminGiveCrossClassWeapon(int client, int args)
 		AnyWepInfo info;
 		g_aAnyWepCatalog.GetArray(i, info);
 
-		if (StrEqual(info.name, query, false))
-		{
-			exactMatch = info.defIndex;
-			break;
-		}
 		if (StrContains(info.name, query, false) != -1)
 		{
 			singleMatch = info.defIndex;
@@ -1172,13 +1166,6 @@ public Action Command_AdminGiveCrossClassWeapon(int client, int args)
 				menu.AddItem(idStr, label);
 			}
 		}
-	}
-
-	if (exactMatch != -1)
-	{
-		delete menu;
-		AnyWep_ExecuteAdminGive(client, targetArg, exactMatch);
-		return Plugin_Handled;
 	}
 
 	if (matchCount == 0)

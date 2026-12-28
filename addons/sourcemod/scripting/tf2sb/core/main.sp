@@ -2692,12 +2692,6 @@ public void EntityInfo(int client, int iTarget)
 	}
 	
 	SetHudTextParams(-1.0, 0.85, 0.25, 255, 255, 255, 255, 0, 0.0, 0.0, 0.0);
-	if (IsPlayer(iTarget) && GetClientTeam(iTarget) != GetClientTeam(client) && TF2_GetPlayerClass(client) != TFClass_Spy) {
-		if (g_hEntityInfoHud != INVALID_HANDLE)
-			ShowSyncHudText(client, g_hEntityInfoHud, "\n%N", iTarget);
-		return;
-	}
-
 	if (IsPlayer(iTarget)) {
 		if (g_hEntityInfoHud != INVALID_HANDLE)
 			ClearSyncHud(client, g_hEntityInfoHud);
