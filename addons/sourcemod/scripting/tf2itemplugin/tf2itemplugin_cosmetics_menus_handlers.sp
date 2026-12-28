@@ -313,7 +313,12 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 			// Handle the option.
 			if (StrEqual(option, "changehat"))
 			{
-				AnyHat_DisplayPickerMenu(client, slot, itemDefIndex);
+				int cls = TF2_GetPlayerClassInt(client);
+				bool isStandalone = (slot >= 0 && slot < MAX_COSMETICS
+					&& ((g_iAnyHatDef[client][cls][slot] > 0 && g_iAnyHatOrigDef[client][cls][slot] <= 0)
+						|| (g_iAnyHatEntRef[client][slot] != 0 && g_iAnyHatEntRef[client][slot] != INVALID_ENT_REFERENCE
+							&& EntRefToEntIndex(g_iAnyHatEntRef[client][slot]) == cosmetic)));
+				AnyHat_DisplayPickerMenu(client, slot, isStandalone ? -1 : itemDefIndex);
 				return 0;
 			}
 

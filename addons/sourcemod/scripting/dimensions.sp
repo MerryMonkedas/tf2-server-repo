@@ -375,9 +375,42 @@ public void Frame_HookClientEquipment(int userid)
 void HookClientEntities(int client)
 {
 	SDKHook(client, SDKHook_SetTransmit, Hook_PlayerSetTransmit);
+	SDKHook(client, SDKHook_PostThinkPost, Hook_PlayerPostThinkPost);
 	SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	SDKHook(client, SDKHook_TraceAttack, Hook_TraceAttack);
 	RequestFrame(Frame_HookClientEquipment, GetClientUserId(client));
+}
+
+public void TF2_OnConditionAdded(int client, TFCond condition)
+{
+	if (!g_bAnyNonDefaultDim || client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	if (condition == TFCond_Disguised || condition == TFCond_Disguising)
+	{
+		if (IsValidEdict(client))
+		{
+			int flags = GetEdictFlags(client);
+			if (flags & FL_EDICT_ALWAYS)
+				SetEdictFlags(client, flags & ~FL_EDICT_ALWAYS);
+		}
+		RequestFrame(Frame_HookClientEquipment, GetClientUserId(client));
+	}
+}
+
+public void Hook_PlayerPostThinkPost(int client)
+{
+	if (!g_bAnyNonDefaultDim)
+		return;
+
+	// Runs AFTER CTFPlayer::PostThink (right before CheckTransmit), so disguised Spies (including
+	// Your Eternal Reward) and glowing/resized players cannot re-enable FL_EDICT_ALWAYS to bypass SetTransmit.
+	if (IsValidEdict(client))
+	{
+		int flags = GetEdictFlags(client);
+		if (flags & FL_EDICT_ALWAYS)
+			SetEdictFlags(client, flags & ~FL_EDICT_ALWAYS);
+	}
 }
 
 // =========================================================================
@@ -675,6 +708,8 @@ public Action Hook_EquipSetTransmit(int entity, int client)
 		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
 	int owner = HasEntProp(entity, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") : -1;
+	if ((owner <= 0 || owner > MaxClients) && HasEntProp(entity, Prop_Data, "m_hMoveParent"))
+		owner = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
 	if (owner > 0 && owner <= MaxClients && owner != client)
 	{
 		if (g_iPlayerDim[owner] != g_iPlayerDim[client])

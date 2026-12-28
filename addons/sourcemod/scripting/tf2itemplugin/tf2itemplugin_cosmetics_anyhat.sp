@@ -341,18 +341,47 @@ void AnyHat_ApplyClientHats(int client)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
-	// Only spawn standalone wearables for empty slots (origDef <= 0).
-	// Slots with origDef > 0 are replaced cleanly in-place inside TF2Items_OnGiveNamedItem!
+	// Spawn standalone wearables for empty slots (origDef <= 0).
+	// Also self-heal any previously corrupted slot where origDef > 0 but the player doesn't
+	// actually own a Steam cosmetic matching defIndex (e.g. hatless user who swapped a hat).
+	bool cookieRepaired = false;
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
 		int defIndex = g_iAnyHatDef[client][cls][s];
-		if (defIndex <= 0 || g_iAnyHatOrigDef[client][cls][s] > 0)
+		if (defIndex <= 0)
 			continue;
+
+		if (g_iAnyHatOrigDef[client][cls][s] > 0)
+		{
+			if (AnyHat_ClientHasWearableDef(client, defIndex))
+				continue;
+
+			// Self-heal: player didn't receive this hat via Steam loadout replacement
+			g_iAnyHatOrigDef[client][cls][s] = -1;
+			cookieRepaired = true;
+		}
 
 		int wearable = AnyHat_SpawnWearable(client, cls, s, defIndex);
 		if (wearable != -1)
 			g_iAnyHatEntRef[client][s] = EntIndexToEntRef(wearable);
 	}
+
+	if (cookieRepaired)
+		AnyHat_SaveClassCookie(client, cls);
+}
+
+bool AnyHat_ClientHasWearableDef(int client, int defIndex)
+{
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1)
+	{
+		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") == client
+			&& GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex") == defIndex)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 int AnyHat_SpawnWearable(int client, int cls, int slot, int defIndex)
@@ -420,8 +449,9 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex, int origDef = -1)
 		return;
 	}
 
-	// Preserve existing origDef if this slot was already swapped before
-	if (g_iAnyHatOrigDef[client][cls][slot] <= 0 && origDef > 0)
+	// Only record origDef when replacing a real Steam-owned cosmetic (not an already-standalone AnyHat slot!)
+	bool wasStandaloneAnyHat = (g_iAnyHatDef[client][cls][slot] > 0 && g_iAnyHatOrigDef[client][cls][slot] <= 0);
+	if (!wasStandaloneAnyHat && g_iAnyHatOrigDef[client][cls][slot] <= 0 && origDef > 0)
 		g_iAnyHatOrigDef[client][cls][slot] = origDef;
 
 	g_iAnyHatDef[client][cls][slot] = defIndex;

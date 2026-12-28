@@ -119,6 +119,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Core_GetActiveMode");
 	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
+	MarkNativeAsOptional("Core_IsGodMode");
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_SetEntityDimension");
 	MarkNativeAsOptional("Dim_TagEntityToClient");
@@ -128,7 +130,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 public void OnPluginStart()
 {
 	g_cvEnabled      = CreateConVar("sm_propcannon_enabled", "1", "Enable Sandbox Prop Cannon (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvCooldown     = CreateConVar("sm_propcannon_cooldown", "0.85", "Fire cooldown in seconds for regular players", FCVAR_NONE, true, 0.2, true, 10.0);
+	g_cvCooldown     = CreateConVar("sm_propcannon_cooldown", "1.70", "Fire cooldown in seconds for regular players", FCVAR_NONE, true, 0.2, true, 10.0);
 	g_cvPropLifetime = CreateConVar("sm_propcannon_lifetime", "5.5", "Seconds before fired cannon props auto-despawn", FCVAR_NONE, true, 2.0, true, 15.0);
 
 	RegConsoleCmd("sm_propcannon", Command_PropCannon, "Equip the Slot 2 Black Box Prop Cannon: !propcannon [barrel|pipe|propane|ball|tv|medkit|random]");
@@ -781,11 +783,77 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 		EmitSoundToDim(dim, SOUND_FIRE_HEAVY, client, 0.75, GetRandomInt(90, 110));
 }
 
+bool IsClientInSpawnRoom(int client)
+{
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+	pos[2] += 36.0;
+
+	const float SPAWN_PAD = 64.0;
+	const float SPAWN_PT_RADIUS = 260.0;
+
+	int room = -1;
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+	{
+		float mins[3], maxs[3], origin[3];
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+		GetEntPropVector(room, Prop_Send, "m_vecOrigin", origin);
+
+		if (pos[0] >= origin[0] + mins[0] - SPAWN_PAD && pos[0] <= origin[0] + maxs[0] + SPAWN_PAD
+			&& pos[1] >= origin[1] + mins[1] - SPAWN_PAD && pos[1] <= origin[1] + maxs[1] + SPAWN_PAD
+			&& pos[2] >= origin[2] + mins[2] - SPAWN_PAD && pos[2] <= origin[2] + maxs[2] + SPAWN_PAD)
+		{
+			return true;
+		}
+	}
+
+	int spawn = -1;
+	while ((spawn = FindEntityByClassname(spawn, "info_player_teamspawn")) != -1)
+	{
+		if (GetEntProp(spawn, Prop_Data, "m_bDisabled"))
+			continue;
+
+		float sPos[3];
+		GetEntPropVector(spawn, Prop_Send, "m_vecOrigin", sPos);
+		if (GetVectorDistance(pos, sPos) <= SPAWN_PT_RADIUS)
+			return true;
+	}
+
+	return false;
+}
+
+bool CanCannonHurtVictim(int owner, int victim)
+{
+	if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim) || !IsPlayerAlive(victim))
+		return false;
+
+	if (GetEntProp(victim, Prop_Data, "m_takedamage") == 0)
+		return false;
+
+	if (LibraryExists("server_core"))
+	{
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(victim))
+			return false;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(victim))
+			return false;
+	}
+
+	// Never hurt or fling teammates (friendly fire disabled)
+	if (owner > 0 && owner <= MaxClients && IsClientInGame(owner) && victim != owner && GetClientTeam(owner) == GetClientTeam(victim))
+		return false;
+
+	// Never hurt or fling players inside their spawn room (e.g. bigcity_winter)
+	if (victim != owner && IsClientInSpawnRoom(victim))
+		return false;
+
+	return true;
+}
+
 int ResolveCannonDamageAttacker(int owner, int victim)
 {
 	if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner))
 		return 0;
-	// Friendly-fire off blocks teammate SDKHooks_TakeDamage — use world (0) for teammates
 	if (owner != victim && GetClientTeam(owner) == GetClientTeam(victim))
 		return 0;
 	return owner;
@@ -831,7 +899,7 @@ public Action Hook_CannonPropTouch(int prop, int other)
 		{
 			if (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && IsClientInDim(other, dim))
 			{
-				if (GetEntProp(other, Prop_Data, "m_takedamage") == 0)
+				if (!CanCannonHurtVictim(owner, other))
 					return Plugin_Continue;
 				g_FiredProps[slot].detonated = true;
 				EmitSoundToDim(dim, SOUND_ZAP, prop, 0.9, GetRandomInt(95, 120));
@@ -845,7 +913,7 @@ public Action Hook_CannonPropTouch(int prop, int other)
 		{
 			if (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && IsClientInDim(other, dim))
 			{
-				if (GetEntProp(other, Prop_Data, "m_takedamage") == 0)
+				if (!CanCannonHurtVictim(owner, other))
 					return Plugin_Continue;
 				float vel[3];
 				GetEntPropVector(prop, Prop_Data, "m_vecAbsVelocity", vel);
@@ -899,11 +967,12 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		DrawRingInDim(dim, pos, radius, 110, 255, 130);
 
 	float pPos[3], push[3];
-	int ownerTeam = (owner > 0 && IsClientInGame(owner)) ? GetClientTeam(owner) : 0;
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i) || !IsPlayerAlive(i) || !IsClientInDim(i, dim))
+			continue;
+		if (!CanCannonHurtVictim(owner, i))
 			continue;
 
 		GetClientAbsOrigin(i, pPos);
@@ -916,19 +985,14 @@ void TriggerPropBlast(const float pos[3], int owner, int dim, float radius, floa
 		NormalizeVector(push, push);
 		ScaleVector(push, kbForce);
 		push[2] = 420.0;
-		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0)
-			continue;
 
 		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 
-		if (i == owner || ownerTeam == 0 || GetClientTeam(i) != ownerTeam)
-		{
-			float dmg = maxDmg * (1.0 - (dist / (radius * 1.25)));
-			if (dmg < 20.0) dmg = 20.0;
-			SDKHooks_TakeDamage(i, 0, ResolveCannonDamageAttacker(owner, i), dmg, DMG_BLAST | (ignite ? DMG_BURN : 0));
-			if (ignite && i != owner)
-				TF2_IgnitePlayer(i, (owner > 0) ? owner : i, 2.5);
-		}
+		float dmg = maxDmg * (1.0 - (dist / (radius * 1.25)));
+		if (dmg < 20.0) dmg = 20.0;
+		SDKHooks_TakeDamage(i, 0, ResolveCannonDamageAttacker(owner, i), dmg, DMG_BLAST | (ignite ? DMG_BURN : 0));
+		if (ignite && i != owner)
+			TF2_IgnitePlayer(i, (owner > 0) ? owner : i, 2.5);
 	}
 }
 
