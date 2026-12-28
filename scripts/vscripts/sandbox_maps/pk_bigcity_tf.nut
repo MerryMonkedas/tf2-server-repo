@@ -1517,6 +1517,13 @@ if (ctrl != null && ctrl.IsValid())
 
     scope.BigCityThink <- function()
     {
+        // Sleep cleanly while server is empty / hibernating so VScript does zero background work
+        if (Entities.FindByClassname(null, "player") == null)
+        {
+            lastThinkTime = Time();
+            return 2.0;
+        }
+
         local now = Time();
         local dt  = now - lastThinkTime;
         lastThinkTime = now;
