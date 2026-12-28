@@ -2074,6 +2074,21 @@ public Action Command_LightDynamic(int client, int args)
 		DispatchKeyValue(Obj_LightDMelon, "rendercolor", szColor);
 		DispatchKeyValue(Obj_LightDMelon, "skin", szBrightness);
 		
+		int lightCount = 0;
+		int tmpLight = -1;
+		while ((tmpLight = FindEntityByClassname(tmpLight, "light_dynamic")) != -1)
+		{
+			lightCount++;
+		}
+		if (lightCount >= 16)
+		{
+			Build_PrintToChat(client, "Server dynamic light limit reached (16). Delete some lights first!");
+			Build_RegisterEntityOwner(Obj_LightDMelon, -1);
+			Build_SetLimit(client, -1);
+			if (IsValidEntity(Obj_LightDMelon)) RemoveEntity(Obj_LightDMelon);
+			return Plugin_Handled;
+		}
+
 		int Obj_LightDynamic = CreateEntityByName("light_dynamic");
 		
 		if (StringToInt(szBrightness) > 7) {
@@ -2085,14 +2100,10 @@ public Action Command_LightDynamic(int client, int args)
 			return Plugin_Handled;
 		}
 		
-		SetVariantString("500");
-		AcceptEntityInput(Obj_LightDynamic, "distance", -1);
-		SetVariantString(szBrightness);
-		AcceptEntityInput(Obj_LightDynamic, "brightness", -1);
-		SetVariantString("2");
-		AcceptEntityInput(Obj_LightDynamic, "style", -1);
-		SetVariantString(szColor);
-		AcceptEntityInput(Obj_LightDynamic, "color", -1);
+		DispatchKeyValue(Obj_LightDynamic, "distance", "500");
+		DispatchKeyValue(Obj_LightDynamic, "brightness", szBrightness);
+		DispatchKeyValue(Obj_LightDynamic, "style", "0");
+		DispatchKeyValue(Obj_LightDynamic, "_light", szColor);
 		SetEntProp(Obj_LightDMelon, Prop_Send, "m_nSolidType", 6);
 		
 		DispatchSpawn(Obj_LightDMelon);
@@ -2104,7 +2115,7 @@ public Action Command_LightDynamic(int client, int args)
 		DispatchKeyValue(Obj_LightDMelon, "targetname", szNameMelon);
 		SetVariantString(szNameMelon);
 		AcceptEntityInput(Obj_LightDynamic, "setparent", -1);
-		AcceptEntityInput(Obj_LightDynamic, "turnon", client, client);
+		AcceptEntityInput(Obj_LightDynamic, "TurnOn", client, client);
 		
 	} else
 		RemoveEdict(Obj_LightDMelon);

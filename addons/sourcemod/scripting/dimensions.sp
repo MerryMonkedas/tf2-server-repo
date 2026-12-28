@@ -32,6 +32,8 @@ static const char g_sPublicDimNames[MAX_PUBLIC_DIMS + 1][] = {
 
 // ConVars
 ConVar g_cvEnabled;
+ConVar g_cvCollisionDetour;
+ConVar g_cvVPhysDetour;
 
 // State
 int g_iPlayerDim[MAXPLAYERS + 1];
@@ -147,6 +149,8 @@ void TagAndHookPropDimension(int entity, int dim)
 public void OnPluginStart()
 {
 	g_cvEnabled = CreateConVar("sm_dimensions_enabled", "1", "Enable Parallel Sandbox Dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvCollisionDetour = CreateConVar("sm_dimensions_collision_detour", "1", "Enable PassServerEntityFilter collision isolation (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvVPhysDetour = CreateConVar("sm_dimensions_vphys_detour", "0", "Enable CCollisionEvent::ShouldCollide VPhysics detour (0=off/safe default, 1=on)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
 	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | invite <player> | accept | list]");
 	RegConsoleCmd("sm_dimension", Command_Dim, "Switch parallel dimensions");
@@ -338,7 +342,12 @@ public void Frame_HookClientEquipment(int userid)
 		if (wep > MaxClients && wep < 2048 && IsValidEntity(wep))
 		{
 			g_bEntityIsOwnedEquip[wep] = true;
-			SDKHook(wep, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+			g_iEntityDim[wep] = g_iPlayerDim[client];
+			if (!g_bEntityDimHooked[wep])
+			{
+				g_bEntityDimHooked[wep] = true;
+				SDKHook(wep, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+			}
 		}
 	}
 
@@ -348,7 +357,12 @@ public void Frame_HookClientEquipment(int userid)
 		if (ent > MaxClients && ent < 2048 && GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") == client)
 		{
 			g_bEntityIsOwnedEquip[ent] = true;
-			SDKHook(ent, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+			g_iEntityDim[ent] = g_iPlayerDim[client];
+			if (!g_bEntityDimHooked[ent])
+			{
+				g_bEntityDimHooked[ent] = true;
+				SDKHook(ent, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+			}
 		}
 	}
 }
@@ -388,26 +402,43 @@ void SetupCollisionDetour()
 		}
 	}
 
-	g_hVPhysCollideDetour = DynamicDetour.FromConf(gd, "CCollisionEvent::ShouldCollide");
-	if (g_hVPhysCollideDetour != null)
+	if (g_cvVPhysDetour.BoolValue)
 	{
-		if (g_hVPhysCollideDetour.Enable(Hook_Pre, Detour_VPhysShouldCollide))
+		g_hVPhysCollideDetour = DynamicDetour.FromConf(gd, "CCollisionEvent::ShouldCollide");
+		if (g_hVPhysCollideDetour != null)
 		{
-			LogMessage("[Dimensions] Enabled DHooks CCollisionEvent::ShouldCollide VPhysics isolation!");
+			if (g_hVPhysCollideDetour.Enable(Hook_Pre, Detour_VPhysShouldCollide))
+			{
+				LogMessage("[Dimensions] Enabled DHooks CCollisionEvent::ShouldCollide VPhysics isolation!");
+			}
+			else
+			{
+				LogError("[Dimensions] Failed to enable CCollisionEvent::ShouldCollide detour.");
+				delete g_hVPhysCollideDetour;
+			}
 		}
-		else
-		{
-			LogError("[Dimensions] Failed to enable CCollisionEvent::ShouldCollide detour.");
-			delete g_hVPhysCollideDetour;
-		}
+	}
+	else
+	{
+		LogMessage("[Dimensions] CCollisionEvent::ShouldCollide detour disabled (sm_dimensions_vphys_detour = 0) for 64-bit Havok stability.");
 	}
 
 	delete gd;
 }
 
+// Pure O(1) array-only lookup safe to call inside hot C++ collision detours (zero engine calls)
+int GetEntityDimensionPure(int entity)
+{
+	if (entity <= 0 || entity >= 2048)
+		return 0;
+	if (entity <= MaxClients)
+		return g_iPlayerDim[entity];
+	return g_iEntityDim[entity];
+}
+
 public MRESReturn Detour_VPhysShouldCollide(DHookReturn hReturn, DHookParam hParams)
 {
-	if (!g_bAnyNonDefaultDim)
+	if (!g_bAnyNonDefaultDim || !g_cvVPhysDetour.BoolValue)
 		return MRES_Ignored;
 
 	if (hParams.IsNull(3) || hParams.IsNull(4))
@@ -419,8 +450,8 @@ public MRESReturn Detour_VPhysShouldCollide(DHookReturn hReturn, DHookParam hPar
 	if (ent1 <= 0 || ent1 >= 2048 || ent2 <= 0 || ent2 >= 2048)
 		return MRES_Ignored;
 
-	int d1 = GetEntityDimensionFast(ent1);
-	int d2 = GetEntityDimensionFast(ent2);
+	int d1 = GetEntityDimensionPure(ent1);
+	int d2 = GetEntityDimensionPure(ent2);
 
 	if (d1 > 0 && d2 > 0 && d1 != d2)
 	{
@@ -433,8 +464,8 @@ public MRESReturn Detour_VPhysShouldCollide(DHookReturn hReturn, DHookParam hPar
 
 public MRESReturn Detour_PassServerEntityFilter(DHookReturn hReturn, DHookParam hParams)
 {
-	// Ultra-fast O(1) exit when everyone is in Dimension 1
-	if (!g_bAnyNonDefaultDim)
+	// Ultra-fast O(1) exit when everyone is in Dimension 1 or detour is toggled off
+	if (!g_bAnyNonDefaultDim || !g_cvCollisionDetour.BoolValue)
 		return MRES_Ignored;
 
 	if (hParams.IsNull(1) || hParams.IsNull(2))
@@ -446,8 +477,8 @@ public MRESReturn Detour_PassServerEntityFilter(DHookReturn hReturn, DHookParam 
 	if (ent1 <= 0 || ent1 >= 2048 || ent2 <= 0 || ent2 >= 2048)
 		return MRES_Ignored;
 
-	int d1 = GetEntityDimensionFast(ent1);
-	int d2 = GetEntityDimensionFast(ent2);
+	int d1 = GetEntityDimensionPure(ent1);
+	int d2 = GetEntityDimensionPure(ent2);
 
 	if (d1 > 0 && d2 > 0 && d1 != d2)
 	{
@@ -495,6 +526,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 	if (StrContains(classname, "tf_wearable", false) == 0 || StrContains(classname, "tf_weapon_", false) == 0 || StrEqual(classname, "saxxy", false))
 	{
 		g_bEntityIsOwnedEquip[entity] = true;
+		g_bEntityDimHooked[entity] = true;
 		SDKHook(entity, SDKHook_SetTransmit, Hook_EquipSetTransmit);
 		return;
 	}
@@ -601,10 +633,10 @@ public void OnGameFrame()
 	if (!g_bAnyNonDefaultDim)
 		return;
 
-	// Strip FL_EDICT_ALWAYS from players so resized/glowing/noclipping players can NEVER bypass Hook_PlayerSetTransmit!
+	// Strip FL_EDICT_ALWAYS from alive players so resized/glowing/noclipping players can NEVER bypass Hook_PlayerSetTransmit
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsValidEdict(i))
+		if (IsClientInGame(i) && IsPlayerAlive(i) && IsValidEdict(i))
 		{
 			int flags = GetEdictFlags(i);
 			if (flags & FL_EDICT_ALWAYS)
