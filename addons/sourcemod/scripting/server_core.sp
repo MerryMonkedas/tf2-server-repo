@@ -640,7 +640,36 @@ public void OnMapStart()
 	}
 
 	RefreshModeAndRules(true);
+	ClampAllLightGlows();
 	CreateTimer(0.2, Timer_EnforceNoclipSpawnBuffer, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void ClampAllLightGlows()
+{
+	int entity = -1;
+	while ((entity = FindEntityByClassname(entity, "env_lightglow")) != -1)
+	{
+		ClampLightGlow(entity);
+	}
+}
+
+void ClampLightGlow(int entity)
+{
+	if (HasEntProp(entity, Prop_Send, "m_flGlowProxySize"))
+	{
+		float val = GetEntPropFloat(entity, Prop_Send, "m_flGlowProxySize");
+		if (val > 64.0)
+			SetEntPropFloat(entity, Prop_Send, "m_flGlowProxySize", 64.0);
+		else if (val < 0.0)
+			SetEntPropFloat(entity, Prop_Send, "m_flGlowProxySize", 0.0);
+	}
+}
+
+public void Frame_ClampLightGlow(int entRef)
+{
+	int entity = EntRefToEntIndex(entRef);
+	if (entity != INVALID_ENT_REFERENCE && IsValidEntity(entity))
+		ClampLightGlow(entity);
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
@@ -649,6 +678,10 @@ public void OnEntityCreated(int entity, const char[] classname)
 	{
 		SDKHook(entity, SDKHook_StartTouch, Hook_RespawnRoomTouch);
 		SDKHook(entity, SDKHook_Touch, Hook_RespawnRoomTouch);
+	}
+	else if (StrEqual(classname, "env_lightglow", false))
+	{
+		RequestFrame(Frame_ClampLightGlow, EntIndexToEntRef(entity));
 	}
 	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0)
 	{
