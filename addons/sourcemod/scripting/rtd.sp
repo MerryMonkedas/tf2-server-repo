@@ -205,11 +205,11 @@ bool IsModeAllowedForRTD()
 		if (StrEqual(mode, "deathrun", false)
 			|| StrEqual(mode, "prophunt", false)
 			|| StrEqual(mode, "dodgeball", false)
-			|| StrEqual(mode, "jailbreak", false)
 			|| StrEqual(mode, "vsh", false)
 			|| StrEqual(mode, "microtf2", false)
 			|| StrEqual(mode, "smashbros", false)
 			|| StrEqual(mode, "bowling", false)
+			|| StrEqual(mode, "surf", false)
 			|| StrEqual(mode, "zi", false))
 		{
 			return false;
@@ -2019,6 +2019,11 @@ stock bool IsPlayerFriendly(const int client)
 	if (g_bPluginFriendlySimple)
 		if (FriendlySimple_IsFriendly(client))
 			return true;
+#endif
+
+#if defined _server_core_included
+	if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(client))
+		return true;
 #endif
 
 	return false;
