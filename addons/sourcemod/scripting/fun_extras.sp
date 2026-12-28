@@ -11,7 +11,6 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
-#include <tf2attributes>
 #define REQUIRE_PLUGIN
 
 // Optional TF2Sandbox native so spawned Jump Pads can be moved with the Physics Gun
@@ -61,69 +60,6 @@ enum RagdollMode
 }
 
 // =========================================================================
-// Soundboard Table (100% Stock TF2 Assets)
-// =========================================================================
-
-#define MAX_SFX_ITEMS 21
-
-static const char g_sSfxCategory[MAX_SFX_ITEMS][] = {
-	// Bosses & Announcer (0..6)
-	"boss", "boss", "boss", "boss", "boss", "boss", "boss",
-	// Class Classics (7..14)
-	"class", "class", "class", "class", "class", "class", "class", "class",
-	// Chaos & Memes (15..20)
-	"meme", "meme", "meme", "meme", "meme", "meme"
-};
-
-static const char g_sSfxNames[MAX_SFX_ITEMS][] = {
-	"Merasmus: BONUS DUCKS!",
-	"Merasmus: I have come!",
-	"Merasmus: Magic!",
-	"Announcer: Overtime!",
-	"Announcer: Victory!",
-	"MvM: Giant Robot Siren",
-	"Halloween: Spooky Boo!",
-	"Engineer: Nope.",
-	"Engineer: YEEEHAW!",
-	"Heavy: Put Dispenser Here",
-	"Heavy: Sandvich Nom",
-	"Soldier: Screaming Eagles!",
-	"Demoman: Ka-BOOM!",
-	"Spy: Gentlemen / Laugh",
-	"Scout: BONK!",
-	"Bumper Car Horn",
-	"Frying Pan Clang",
-	"Critical Hit Impact",
-	"MvM Tank Horn",
-	"Halloween: Gargoyle Spawn",
-	"Slot Machine Jackpot"
-};
-
-static const char g_sSfxPaths[MAX_SFX_ITEMS][] = {
-	"vo/halloween_merasmus/sf14_merasmus_minigame_duckhunt_bonusducks_01.mp3",
-	"vo/halloween_merasmus/sf12_appears04.mp3",
-	"vo/halloween_merasmus/sf12_wheel_gravity01.mp3",
-	"vo/announcer_overtime.mp3",
-	"vo/announcer_victory.mp3",
-	"mvm/mvm_warning.wav",
-	"vo/halloween_boo1.mp3",
-	"vo/engineer_no01.mp3",
-	"vo/engineer_cheers07.mp3",
-	"vo/heavy_needdispenser01.mp3",
-	"vo/sandwicheat09.mp3",
-	"vo/soldier_battlecry01.mp3",
-	"vo/demoman_specialcompleted11.mp3",
-	"vo/spy_laughlong01.mp3",
-	"vo/scout_specialcompleted03.mp3",
-	"weapons/bumper_car_horn1.wav",
-	"weapons/pan/melee_frying_pan_01.wav",
-	"player/crit_hit.wav",
-	"mvm/mvm_tank_horn.wav",
-	"ui/halloween_loot_found.wav",
-	"misc/happy_birthday.wav"
-};
-
-// =========================================================================
 // Globals
 // =========================================================================
 
@@ -133,7 +69,6 @@ ConVar g_cvEnabled;
 Cookie g_hCookieMultiJump = null;
 Cookie g_hCookieKS = null;
 Cookie g_hCookieRagdoll = null;
-Cookie g_hCookieSfxMute = null;
 
 // Per-client state
 bool g_bHoming[MAXPLAYERS + 1];
@@ -147,8 +82,6 @@ RagdollMode g_RagdollMode[MAXPLAYERS + 1];
 RagdollMode g_PendingRagdollMode[MAXPLAYERS + 1];
 float g_fPendingRagdollDir[MAXPLAYERS + 1][3];
 
-bool g_bSfxMuted[MAXPLAYERS + 1];
-float g_fNextSfxTime[MAXPLAYERS + 1];
 float g_fNextPadBounce[MAXPLAYERS + 1];
 
 bool g_bIsAfk[MAXPLAYERS + 1];
@@ -170,7 +103,7 @@ public Plugin myinfo =
 {
 	name = "Fun Extras Pack",
 	author = "Monkedas Server",
-	description = "Homing projectiles, Multi-Jump, Pro Killstreaks, Yeet Ragdolls, Jump Pads, and Stock TF2 Soundboard",
+	description = "Homing projectiles, Multi-Jump, Pro Killstreaks, Yeet Ragdolls, Jump Pads, and Floating AFK",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -178,6 +111,8 @@ public Plugin myinfo =
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
 	MarkNativeAsOptional("Build_RegisterEntityOwner");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
+	MarkNativeAsOptional("Core_IsGodMode");
 	return APLRes_Success;
 }
 
@@ -195,17 +130,12 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_jumppad", Command_JumpPad, "Spawn a booster jump pad");
 	RegConsoleCmd("sm_pad", Command_JumpPad, "Spawn a booster jump pad");
 	RegConsoleCmd("sm_clearpads", Command_ClearPads, "Remove your spawned jump pads");
-	RegConsoleCmd("sm_sfx", Command_Soundboard, "Open the Stock TF2 Soundboard");
-	RegConsoleCmd("sm_vo", Command_Soundboard, "Open the Stock TF2 Soundboard");
-	RegConsoleCmd("sm_soundboard", Command_Soundboard, "Open the Stock TF2 Soundboard");
-	RegConsoleCmd("sm_mutesfx", Command_MuteSfx, "Mute/unmute soundboard audio for yourself");
 	RegConsoleCmd("sm_afk", Command_Afk, "Toggle floating AFK status above your head: /afk [reason]");
 
 	// Cookies
 	g_hCookieMultiJump = RegClientCookie("fun_multijump", "Saved Multi-Jump count", CookieAccess_Public);
 	g_hCookieKS = RegClientCookie("fun_ks_prefs", "Saved Pro Killstreak sheen:effect:tier", CookieAccess_Public);
 	g_hCookieRagdoll = RegClientCookie("fun_ragdoll_mode", "Saved Yeet Ragdoll mode", CookieAccess_Public);
-	g_hCookieSfxMute = RegClientCookie("fun_sfx_mute", "Saved Soundboard mute toggle", CookieAccess_Public);
 
 	// Events
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
@@ -254,11 +184,6 @@ public void OnMapStart()
 	PrecacheSound(MULTIJUMP_SOUND, true);
 	g_iBeamSprite = PrecacheModel("materials/sprites/laser.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
-
-	for (int i = 0; i < MAX_SFX_ITEMS; i++)
-	{
-		PrecacheSound(g_sSfxPaths[i], true);
-	}
 
 	if (g_aHomingProjectiles != null)
 		g_aHomingProjectiles.Clear();
@@ -374,8 +299,6 @@ void ResetClientState(int client)
 	g_iKsTier[client] = 0;
 	g_RagdollMode[client] = Ragdoll_Normal;
 	g_PendingRagdollMode[client] = Ragdoll_Normal;
-	g_bSfxMuted[client] = false;
-	g_fNextSfxTime[client] = 0.0;
 	g_fNextPadBounce[client] = 0.0;
 	g_bIsAfk[client] = false;
 	g_sAfkReason[client][0] = '\0';
@@ -428,13 +351,6 @@ void LoadClientCookies(int client)
 		if (rm < 0 || rm > view_as<int>(Ragdoll_MoonGravity))
 			rm = 0;
 		g_RagdollMode[client] = view_as<RagdollMode>(rm);
-	}
-
-	if (g_hCookieSfxMute != null)
-	{
-		val[0] = '\0';
-		GetClientCookie(client, g_hCookieSfxMute, val, sizeof(val));
-		g_bSfxMuted[client] = (StringToInt(val) == 1);
 	}
 }
 
@@ -666,7 +582,7 @@ public void OnGameFrame()
 		if (speed > 2600.0)
 			speed = 2600.0;
 
-		int target = FindHomingTarget(projPos, entry.ownerTeam, 1800.0);
+		int target = FindHomingTarget(ent, projPos, entry.ownerTeam, 1800.0);
 		if (target <= 0)
 			continue;
 
@@ -698,11 +614,14 @@ public void OnGameFrame()
 	}
 }
 
-int FindHomingTarget(const float origin[3], int ownerTeam, float maxDist)
+int FindHomingTarget(int projEnt, const float origin[3], int ownerTeam, float maxDist)
 {
 	int best = -1;
 	float bestDistSq = maxDist * maxDist;
 	float targetPos[3];
+	bool hasCore = LibraryExists("server_core");
+	bool hasFriendly = hasCore && (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available);
+	bool hasGod = hasCore && (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available);
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -712,6 +631,14 @@ int FindHomingTarget(const float origin[3], int ownerTeam, float maxDist)
 		if (team < 2 || team == ownerTeam)
 			continue;
 		if (TF2_IsPlayerInCondition(i, TFCond_Cloaked) || TF2_IsPlayerInCondition(i, TFCond_Ubercharged))
+			continue;
+		if (g_bIsAfk[i] || GetEntProp(i, Prop_Data, "m_takedamage") == 0)
+			continue;
+		if (hasFriendly && Core_IsFriendlyMode(i))
+			continue;
+		if (hasGod && Core_IsGodMode(i))
+			continue;
+		if (!Dim_IsSameDimension(i, projEnt))
 			continue;
 
 		GetClientAbsOrigin(i, targetPos);
@@ -778,8 +705,15 @@ public Action Command_MultiJump(int client, int args)
 void DisplayMultiJumpMenu(int client)
 {
 	Menu menu = new Menu(Handler_MultiJumpMenu);
-	menu.SetTitle("Multi-Jump (Extra Air Jumps)\nCurrent: %s",
-		g_iMultiJumpMax[client] == -1 ? "Unlimited" : (g_iMultiJumpMax[client] == 0 ? "Off" : (g_iMultiJumpMax[client] == 1 ? "1 Extra" : "Active")));
+	char curLabel[32];
+	if (g_iMultiJumpMax[client] == -1)
+		strcopy(curLabel, sizeof(curLabel), "Unlimited");
+	else if (g_iMultiJumpMax[client] == 0)
+		strcopy(curLabel, sizeof(curLabel), "Off");
+	else
+		FormatEx(curLabel, sizeof(curLabel), "+%d Extra", g_iMultiJumpMax[client]);
+
+	menu.SetTitle("Multi-Jump (Extra Air Jumps)\nCurrent: %s", curLabel);
 
 	menu.AddItem("0", g_iMultiJumpMax[client] == 0 ? "[X] Off" : "Off");
 	menu.AddItem("2", g_iMultiJumpMax[client] == 2 ? "[X] 2 Extra Jumps" : "2 Extra Jumps");
@@ -1353,16 +1287,26 @@ public Action Timer_JumpPadTick(Handle timer)
 				finalVel[2] = g_JumpPads[i].launchVel[2];
 
 				TeleportEntity(c, NULL_VECTOR, NULL_VECTOR, finalVel);
-				EmitSoundToAll(JUMPPAD_SOUND, ent, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85);
 
-				if (g_iBeamSprite != -1 && g_iHaloSprite != -1)
+				int dimClients[MAXPLAYERS];
+				int dimCount = 0;
+				for (int p = 1; p <= MaxClients; p++)
 				{
-					int color[4] = { 0, 220, 255, 220 };
-					float ringPos[3];
-					ringPos = g_JumpPads[i].origin;
-					ringPos[2] += 8.0;
-					TE_SetupBeamRingPoint(ringPos, 16.0, 96.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.35, 6.0, 0.0, color, 10, 0);
-					TE_SendToAll();
+					if (IsClientInGame(p) && !IsFakeClient(p) && Dim_IsSameDimension(p, ent))
+						dimClients[dimCount++] = p;
+				}
+				if (dimCount > 0)
+				{
+					EmitSound(dimClients, dimCount, JUMPPAD_SOUND, ent, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85);
+					if (g_iBeamSprite != -1 && g_iHaloSprite != -1)
+					{
+						int color[4] = { 0, 220, 255, 220 };
+						float ringPos[3];
+						ringPos = g_JumpPads[i].origin;
+						ringPos[2] += 8.0;
+						TE_SetupBeamRingPoint(ringPos, 16.0, 96.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.35, 6.0, 0.0, color, 10, 0);
+						TE_Send(dimClients, dimCount);
+					}
 				}
 			}
 		}
@@ -1372,129 +1316,7 @@ public Action Timer_JumpPadTick(Handle timer)
 }
 
 // =========================================================================
-// 6. Stock TF2 Soundboard (!vo / !sfx / !mutesfx)
-// =========================================================================
-
-public Action Command_MuteSfx(int client, int args)
-{
-	if (client <= 0 || !IsClientInGame(client))
-		return Plugin_Handled;
-
-	g_bSfxMuted[client] = !g_bSfxMuted[client];
-	if (g_hCookieSfxMute != null && AreClientCookiesCached(client))
-		SetClientCookie(client, g_hCookieSfxMute, g_bSfxMuted[client] ? "1" : "0");
-
-	PrintToChat(client, "%s Soundboard audio is now %s for you.", FUN_TAG, g_bSfxMuted[client] ? "\x07FF5555MUTED\x01" : "\x0700FF66UNMUTED\x01");
-	return Plugin_Handled;
-}
-
-public Action Command_Soundboard(int client, int args)
-{
-	if (client <= 0 || !IsClientInGame(client))
-		return Plugin_Handled;
-
-	DisplaySoundboardCategories(client);
-	return Plugin_Handled;
-}
-
-void DisplaySoundboardCategories(int client)
-{
-	Menu menu = new Menu(Handler_SfxCategory);
-	menu.SetTitle("TF2 Soundboard (!mutesfx to mute)\nAudio for you: %s", g_bSfxMuted[client] ? "Muted" : "Unmuted");
-	menu.AddItem("boss", "Bosses & Announcer");
-	menu.AddItem("class", "Class Classics");
-	menu.AddItem("meme", "Chaos & Memes");
-	menu.AddItem("mute", g_bSfxMuted[client] ? "Unmute Soundboard" : "Mute Soundboard");
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_SfxCategory(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End) { delete menu; return 0; }
-	if (action == MenuAction_Select)
-	{
-		char info[16];
-		menu.GetItem(item, info, sizeof(info));
-
-		if (StrEqual(info, "mute"))
-		{
-			Command_MuteSfx(client, 0);
-			DisplaySoundboardCategories(client);
-			return 0;
-		}
-
-		DisplaySoundboardList(client, info);
-	}
-	return 0;
-}
-
-void DisplaySoundboardList(int client, const char[] category)
-{
-	Menu menu = new Menu(Handler_SfxPlay);
-	menu.SetTitle("TF2 Soundboard:");
-	menu.ExitBackButton = true;
-
-	char idx[8];
-	for (int i = 0; i < MAX_SFX_ITEMS; i++)
-	{
-		if (StrEqual(g_sSfxCategory[i], category))
-		{
-			IntToString(i, idx, sizeof(idx));
-			menu.AddItem(idx, g_sSfxNames[i]);
-		}
-	}
-
-	menu.Display(client, MENU_TIME_FOREVER);
-}
-
-public int Handler_SfxPlay(Menu menu, MenuAction action, int client, int item)
-{
-	if (action == MenuAction_End) { delete menu; return 0; }
-	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
-	{
-		DisplaySoundboardCategories(client);
-		return 0;
-	}
-	if (action == MenuAction_Select)
-	{
-		if (!IsClientInGame(client))
-			return 0;
-
-		bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
-		float now = GetGameTime();
-		if (!isAdmin && now < g_fNextSfxTime[client])
-		{
-			PrintToChat(client, "%s Soundboard cooldown: %.1fs remaining.", FUN_TAG, g_fNextSfxTime[client] - now);
-			return 0;
-		}
-
-		char info[8];
-		menu.GetItem(item, info, sizeof(info));
-		int sfxIdx = StringToInt(info);
-		if (sfxIdx < 0 || sfxIdx >= MAX_SFX_ITEMS)
-			return 0;
-
-		if (!isAdmin)
-		{
-			float cd = IsVipOrAdmin(client) ? 1.5 : 4.0;
-			g_fNextSfxTime[client] = now + cd;
-		}
-
-		for (int i = 1; i <= MaxClients; i++)
-		{
-			if (!IsClientInGame(i) || IsFakeClient(i) || g_bSfxMuted[i] || !Dim_IsSameDimension(i, client))
-				continue;
-			// Non-positional playback so all players in the same dimension hear /vo clearly regardless of distance
-			EmitSoundToClient(i, g_sSfxPaths[sfxIdx], SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.85);
-		}
-
-		DisplaySoundboardList(client, g_sSfxCategory[sfxIdx]);
-	}
-	return 0;
-}
-
-// =========================================================================
-// 7. Floating AFK Status (!afk [reason])
+// 6. Floating AFK Status (!afk [reason])
 // =========================================================================
 
 public Action Command_Afk(int client, int args)
@@ -1565,7 +1387,7 @@ void ShowAfkAnnotation(int client)
 	int bitfield = 0;
 	for (int i = 1; i <= MaxClients && i < 32; i++)
 	{
-		if (IsClientInGame(i) && !IsFakeClient(i))
+		if (IsClientInGame(i) && !IsFakeClient(i) && Dim_IsSameDimension(i, client))
 			bitfield |= (1 << i);
 	}
 	if (bitfield == 0)
