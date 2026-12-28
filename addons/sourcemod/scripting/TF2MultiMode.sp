@@ -49,6 +49,7 @@ char g_sPendingMap[PLATFORM_MAX_PATH] = "";
 bool g_bVoteInProgress = false;
 bool g_bVoteCompletedThisMap = false;
 bool g_bRtvChangePending = false;
+bool g_bManualChangePending = false;
 bool g_bBossEventPending = false;
 bool g_bRtvVoted[MAXPLAYERS + 1];
 int g_iRtvVotes = 0;
@@ -132,6 +133,7 @@ public void OnMapStart()
 	g_bVoteInProgress = false;
 	g_bVoteCompletedThisMap = false;
 	g_bRtvChangePending = false;
+	g_bManualChangePending = false;
 	g_bBossEventPending = false;
 	g_iExtendsUsed = 0;
 	g_iStage1WinningMode = -1;
@@ -445,6 +447,8 @@ public Action Command_Modes(int client, int args)
 		return Plugin_Handled;
 
 	bool isAdmin = CheckCommandAccess(client, "sm_setmode", ADMFLAG_ROOT);
+	int humans = CountHumanPlayers();
+	bool canFreeSwitch = isAdmin || (humans <= 2);
 
 	Menu menu = new Menu(MenuHandler_ModesInfo);
 	char curName[64];
@@ -452,6 +456,10 @@ public Action Command_Modes(int client, int args)
 	if (isAdmin)
 	{
 		menu.SetTitle("Server Gamemodes (Click to Switch)\nActive: %s\n ", curName);
+	}
+	else if (canFreeSwitch)
+	{
+		menu.SetTitle("Server Gamemodes (Free Switch — %d Player%s Online)\nActive: %s\n ", humans, (humans == 1) ? "" : "s", curName);
 	}
 	else
 	{
@@ -465,9 +473,18 @@ public Action Command_Modes(int client, int args)
 		if (!mode.enabled)
 			continue;
 
+		bool blockedMinPlayers = (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers);
 		char line[160];
-		Format(line, sizeof(line), "%s (%d maps)%s", mode.name, mode.mapNames.Length, StrEqual(mode.id, g_sActiveMode, false) ? " [ACTIVE]" : "");
-		int style = (mode.mapNames.Length > 0) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED;
+		if (blockedMinPlayers)
+		{
+			Format(line, sizeof(line), "%s (%d maps) [Needs %d+ Players]", mode.name, mode.mapNames.Length, mode.minPlayers);
+		}
+		else
+		{
+			Format(line, sizeof(line), "%s (%d maps)%s", mode.name, mode.mapNames.Length, StrEqual(mode.id, g_sActiveMode, false) ? " [ACTIVE]" : "");
+		}
+
+		int style = (mode.mapNames.Length > 0 && !blockedMinPlayers) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED;
 		menu.AddItem(mode.id, line, style);
 	}
 
@@ -494,7 +511,16 @@ public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int p
 			return 0;
 		}
 
-		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
+		bool isAdmin = CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT);
+		int humans = CountHumanPlayers();
+		if (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 requires at least \x03%d players\x01 (currently %d online).", mode.name, mode.minPlayers, humans);
+			return 0;
+		}
+
+		bool canFreeSwitch = isAdmin || (humans <= 2);
+		if (!canFreeSwitch)
 		{
 			if (mode.description[0] != '\0')
 				PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01: %s", mode.name, mode.description);
@@ -527,8 +553,19 @@ public int MenuHandler_AdminSelectMap(Menu menu, MenuAction action, int param1, 
 {
 	if (action == MenuAction_Select)
 	{
-		if (!CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT))
+		bool isAdmin = CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT);
+		int humans = CountHumanPlayers();
+		if (!isAdmin && humans > 2)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 More than 2 players are online — use \x03!rtv\x01 to vote for a map change!");
 			return 0;
+		}
+
+		if (g_bManualChangePending)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 A map change is already in progress!");
+			return 0;
+		}
 
 		char info[PLATFORM_MAX_PATH + 72];
 		menu.GetItem(param2, info, sizeof(info));
@@ -548,13 +585,27 @@ public int MenuHandler_AdminSelectMap(Menu menu, MenuAction action, int param1, 
 		GamemodeInfo mode;
 		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
 
+		if (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 requires at least \x03%d players\x01 (currently %d online).", mode.name, mode.minPlayers, humans);
+			return 0;
+		}
+
+		g_bManualChangePending = true;
 		strcopy(g_sPendingMode, sizeof(g_sPendingMode), mode.id);
 		strcopy(g_sPendingMap, sizeof(g_sPendingMap), mapName);
 		SaveStateFile();
 		SetNextMap(mapName);
 
-		ShowActivity2(param1, "[MultiMode] ", "switched mode to %s (%s) — changing in 5s.", mode.name, mapName);
-		PrintToChatAll("\x04[MultiMode]\x01 Switching to \x03%s\x01 on \x03%s\x01 in \x035 seconds\x01!", mode.name, mapName);
+		if (isAdmin)
+		{
+			ShowActivity2(param1, "[MultiMode] ", "switched mode to %s (%s) — changing in 5s.", mode.name, mapName);
+			PrintToChatAll("\x04[MultiMode]\x01 Switching to \x03%s\x01 on \x03%s\x01 in \x035 seconds\x01!", mode.name, mapName);
+		}
+		else
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 switched mode to \x03%s\x01 on \x03%s\x01 — changing in \x035 seconds\x01!", param1, mode.name, mapName);
+		}
 		PrintCenterTextAll("Changing to %s (%s) in 5 seconds!", mode.name, mapName);
 		CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
