@@ -4107,6 +4107,59 @@ public Action Command_TPA(int client, int args)
 	return Plugin_Handled;
 }
 
+bool IsPosInOrNearTeamSpawn(const float pos[3], int team)
+{
+	int room = -1;
+	float origin[3], mins[3], maxs[3];
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+	{
+		if (!IsValidEntity(room))
+			continue;
+		int roomTeam = GetEntProp(room, Prop_Data, "m_iTeamNum");
+		if (team > 1 && roomTeam > 1 && roomTeam != team)
+			continue;
+
+		GetEntPropVector(room, Prop_Data, "m_vecAbsOrigin", origin);
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+
+		if (pos[0] >= origin[0] + mins[0] - 180.0 && pos[0] <= origin[0] + maxs[0] + 180.0 &&
+			pos[1] >= origin[1] + mins[1] - 180.0 && pos[1] <= origin[1] + maxs[1] + 180.0 &&
+			pos[2] >= origin[2] + mins[2] - 96.0  && pos[2] <= origin[2] + maxs[2] + 96.0)
+		{
+			return true;
+		}
+	}
+
+	int sp = -1;
+	float spPos[3];
+	while ((sp = FindEntityByClassname(sp, "info_player_teamspawn")) != -1)
+	{
+		if (!IsValidEntity(sp))
+			continue;
+		int spTeam = GetEntProp(sp, Prop_Data, "m_iTeamNum");
+		if (team > 1 && spTeam > 1 && spTeam != team)
+			continue;
+
+		GetEntPropVector(sp, Prop_Data, "m_vecAbsOrigin", spPos);
+		if (GetVectorDistance(pos, spPos) <= 320.0)
+			return true;
+	}
+
+	return false;
+}
+
+public Action Timer_RestoreTPACollision(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
+	{
+		if (GetEntProp(client, Prop_Data, "m_CollisionGroup") == 2)
+			SetEntProp(client, Prop_Data, "m_CollisionGroup", 5); // COLLISION_GROUP_PLAYER
+	}
+	return Plugin_Stop;
+}
+
 public Action Command_TPAccept(int client, int args)
 {
 	if (!IsValidHumanOrBot(client))
@@ -4120,10 +4173,9 @@ public Action Command_TPAccept(int client, int args)
 		return Plugin_Handled;
 	}
 
-	g_iTpaRequesterUserId[client] = 0;
-
 	if (!IsPlayerAlive(client) || !IsPlayerAlive(requester))
 	{
+		g_iTpaRequesterUserId[client] = 0;
 		PrintToChat(client, "%s Both players must be alive to complete the teleport.", CORE_TAG);
 		return Plugin_Handled;
 	}
@@ -4131,6 +4183,18 @@ public Action Command_TPAccept(int client, int args)
 	float pos[3], ang[3];
 	GetClientAbsOrigin(client, pos);
 	GetClientAbsAngles(client, ang);
+
+	// Disallow teleporting an opposing-team player into/near your spawn room (keep request pending so they can step outside!)
+	if (GetClientTeam(client) != GetClientTeam(requester))
+	{
+		if (GetGameTime() <= g_fInOwnSpawnUntil[client] || IsPosInOrNearTeamSpawn(pos, GetClientTeam(client)))
+		{
+			PrintToChat(client, "%s You are too close to your spawn to accept a teleport from the opposing team! Head outside into an open area first, then type \x03!tpaccept\x01 again.", CORE_TAG);
+			return Plugin_Handled;
+		}
+	}
+
+	g_iTpaRequesterUserId[client] = 0;
 	pos[2] += 10.0;
 
 	// Sync requester into target's dimension if they are in different dimensions
@@ -4141,6 +4205,18 @@ public Action Command_TPAccept(int client, int args)
 		{
 			Dim_SetClientDimension(requester, targetDim, false);
 		}
+	}
+
+	// Brief no-player-collision window (1.5s) so players on opposing teams don't get stuck inside each other
+	if (GetEntProp(requester, Prop_Data, "m_CollisionGroup") == 5)
+	{
+		SetEntProp(requester, Prop_Data, "m_CollisionGroup", 2); // COLLISION_GROUP_DEBRIS_TRIGGER (collides with world, not players)
+		CreateTimer(1.5, Timer_RestoreTPACollision, GetClientUserId(requester), TIMER_FLAG_NO_MAPCHANGE);
+	}
+	if (GetEntProp(client, Prop_Data, "m_CollisionGroup") == 5)
+	{
+		SetEntProp(client, Prop_Data, "m_CollisionGroup", 2);
+		CreateTimer(1.5, Timer_RestoreTPACollision, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 	}
 
 	TeleportEntity(requester, pos, ang, view_as<float>({0.0, 0.0, 0.0}));
