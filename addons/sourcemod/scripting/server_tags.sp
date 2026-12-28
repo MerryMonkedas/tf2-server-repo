@@ -683,22 +683,35 @@ void GetTagDisplayModeLabel(TagDisplayMode mode, char[] out, int maxlen)
 void DisplayMainMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Main);
-	char tagModeLabel[48];
-	GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
+	bool canCustom = CanUseCustomTag(client);
 
-	menu.SetTitle("Name, Chat & Tag Styles\nName: %s | Chat: %s\nTag Mode: %s\n ",
-		g_NameStyle[client].name, g_ChatStyle[client].name, tagModeLabel);
+	if (canCustom)
+	{
+		char tagModeLabel[48];
+		GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
+		menu.SetTitle("Name, Chat & Tag Styles\nName: %s | Chat: %s\nTag Mode: %s\n ",
+			g_NameStyle[client].name, g_ChatStyle[client].name, tagModeLabel);
+	}
+	else
+	{
+		menu.SetTitle("Name & Chat Styles\nName: %s | Chat: %s\n ",
+			g_NameStyle[client].name, g_ChatStyle[client].name);
+	}
 
 	menu.AddItem("name_picker", "Name Color... (/namecolour)");
 	menu.AddItem("chat_picker", "Chat Text Color... (/chatcolour)");
-	menu.AddItem("tag_picker", CanUseCustomTag(client) ? "Personal Tag Color... (/tagcolour)" : "Personal Tag Color (VIP+ Only)", CanUseCustomTag(client) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
-	menu.AddItem("tag_menu", "Personal Tag & Staff Policy...");
+	if (canCustom)
+	{
+		menu.AddItem("tag_picker", "Personal Tag Color... (/tagcolour)");
+		menu.AddItem("tag_menu", "Personal Tag Settings...");
+	}
 	menu.AddItem("footprints", "Halloween Footprints... (/footprints)");
 	menu.AddItem("trails", "Player Trail... (/trail)");
 	menu.AddItem("swatches", "Print Color Swatches in Chat");
 	menu.AddItem("preview", "Send Live Chat Preview");
 	menu.AddItem("reset_all", "Reset All to Default");
 
+	menu.ExitBackButton = true;
 	menu.Display(client, 30);
 }
 
@@ -761,6 +774,11 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 			DisplayMainMenu(param1);
 		}
 	}
+	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(param1))
+			FakeClientCommand(param1, "sm_hub");
+	}
 	else if (action == MenuAction_End)
 	{
 		delete menu;
@@ -770,28 +788,33 @@ public int MenuHandler_Main(Menu menu, MenuAction action, int param1, int param2
 
 void DisplayTagMenu(int client)
 {
+	bool canCustom = CanUseCustomTag(client);
+	if (!canCustom)
+	{
+		PrintToChat(client, "%s Personal chat tags are a \x07FFD700VIP\x01 cosmetic perk.", TAGS_PREFIX);
+		DisplayMainMenu(client);
+		return;
+	}
+
 	Menu menu = new Menu(MenuHandler_TagMenu);
 	menu.ExitBackButton = true;
 
-	bool canCustom = CanUseCustomTag(client);
 	char tagModeLabel[48], currentTag[32];
 	GetTagDisplayModeLabel(g_iTagDisplayMode[client], tagModeLabel, sizeof(tagModeLabel));
-	FormatEx(currentTag, sizeof(currentTag), "%s", (canCustom && g_sCustomTag[client][0] != '\0') ? g_sCustomTag[client] : "(none)");
+	FormatEx(currentTag, sizeof(currentTag), "%s", (g_sCustomTag[client][0] != '\0') ? g_sCustomTag[client] : "(none)");
 
-	menu.SetTitle("Personal Tag & Staff Policy\nCustom Tag: [%s] (#%s)\nDisplay Mode: %s\n ",
+	menu.SetTitle("Personal Tag Settings\nCustom Tag: [%s] (#%s)\nDisplay Mode: %s\n ",
 		currentTag, g_sCustomTagHex[client], tagModeLabel);
 
-	char roleLine[64], vipLine[64], modeLine[64];
+	char vipLine[64], modeLine[64];
 	FormatEx(modeLine, sizeof(modeLine), "Cycle Display Mode: %s", tagModeLabel);
-	FormatEx(roleLine, sizeof(roleLine), "Show Gamemode/Role Tag: %s", g_bShowRoleTag[client] ? "ON" : "OFF");
-	FormatEx(vipLine, sizeof(vipLine), "Show VIP/Staff Flag: %s", g_bShowVipTag[client] ? "ON" : "OFF");
+	FormatEx(vipLine, sizeof(vipLine), "Show VIP/Staff Badge: %s", g_bShowVipTag[client] ? "ON" : "OFF");
 
 	menu.AddItem("cycle_mode", modeLine);
-	menu.AddItem("tag_color", canCustom ? "Change Personal Tag Color..." : "Personal Tag Color (VIP+ Only)", canCustom ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
-	menu.AddItem("toggle_role", roleLine);
+	menu.AddItem("tag_color", "Change Personal Tag Color...");
 	menu.AddItem("toggle_vip", vipLine);
-	menu.AddItem("how_to", canCustom ? "How to set tag (!tag <text>)" : "Custom tags require VIP or above");
-	menu.AddItem("clear_tag", "Clear Personal Tag", canCustom ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("how_to", "How to set tag (!tag <text>)");
+	menu.AddItem("clear_tag", "Clear Personal Tag");
 
 	menu.Display(client, 30);
 }
