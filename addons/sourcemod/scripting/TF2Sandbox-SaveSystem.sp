@@ -28,6 +28,7 @@
 #include <clientprefs>
 
 #undef REQUIRE_PLUGIN
+#tryinclude <forge_economy>
 #include <server_discord>
 #define REQUIRE_PLUGIN
 

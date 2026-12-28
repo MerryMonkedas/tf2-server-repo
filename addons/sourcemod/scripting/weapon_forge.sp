@@ -16,6 +16,7 @@
 #include <dimensions>
 #include <tf2attributes>
 #tryinclude <tf_econ_data>
+#tryinclude <forge_economy>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.0.0"
@@ -2499,6 +2500,13 @@ public void SQL_OnPublishRecipe(Database db, DBResultSet results, const char[] e
 	if (client > 0 && IsClientInGame(client))
 	{
 		PrintToChatAll("%s \x03%N\x01 published a new weapon recipe: \x03%s\x01! Type \x03!forge\x01 to try it.", FORGE_TAG, client, recipeName);
+		#if defined _forge_economy_included
+		if (LibraryExists("forge_economy"))
+		{
+			Forge_AddCredits(client, 100, "Published Forge Recipe");
+			Forge_AddXP(client, 75);
+		}
+		#endif
 	}
 }
 

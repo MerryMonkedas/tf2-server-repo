@@ -629,6 +629,14 @@ public void SQL_OnBlueprintPublished(Database db, DBResultSet results, const cha
 	int bpId = results.InsertId;
 	Build_PrintToAll("\x04%s\x01 published a new Community Blueprint: \x04%s\x01 (#%d, %d props)! Type \x04!bp\x01 to browse & load!", authorName, title, bpId, props);
 
+	#if defined _forge_economy_included
+	if (client > 0 && IsClientInGame(client) && LibraryExists("forge_economy"))
+	{
+		Forge_AddCredits(client, 100, "Published Community Blueprint");
+		Forge_AddXP(client, 75);
+	}
+	#endif
+
 	#if defined _server_discord_included
 	if (LibraryExists("server_discord") && GetFeatureStatus(FeatureType_Native, "Discord_SendBlueprint") == FeatureStatus_Available)
 	{

@@ -2710,6 +2710,9 @@ static HelpCmdEntry g_HelpCommands[] =
 {
 	// Regular Player Commands (one command per line; true aliases grouped)
 	{ "regular", "!hub / !menu",         "Open The Forge Hub — every feature & tool in one menu!",        "!hub / !menu",              "!hub",                    "sm_hub" },
+	{ "regular", "!profile / !rank",     "View your Level, XP, Credits, Title, Quote & Playtime.",        "!profile [player]",         "!profile",                "sm_profile" },
+	{ "regular", "!titles / !quote",     "Equip free Level Titles (!titles) & set hover quote (!quote).", "!titles / !quote <text>",   "!titles",                 "sm_titles" },
+	{ "regular", "!top / !grouptag",     "View Top 10 Leaderboard (!top) or toggle [FORGE] Steam tag.",   "!top / !grouptag",          "!top",                    "sm_top" },
 	{ "regular", "!welcome",             "Open the New Player Quick-Start Welcome guide.",                "!welcome",                  "!welcome",                "sm_welcome" },
 	{ "regular", "!style / !colors",     "Open your Name, Chat, Tag, Trail & Footprint style menu.",      "!style",                    "!style",                  "sm_style" },
 	{ "regular", "!trail / !trails",     "Equip a colored player trail behind your feet.",                "!trail",                    "!trail",                  "sm_trail" },
@@ -4144,7 +4147,11 @@ void DisplayHubCategoryMenu(int client, const char[] cat)
 	}
 	else if (StrEqual(cat, "cosmetics"))
 	{
-		menu.SetTitle("The Forge — Style, Pets & Cosmetics\n ");
+		menu.SetTitle("The Forge — Profile, Pets & Cosmetics\n ");
+		menu.AddItem("sm_profile",     "My Profile, Level & Credits (!profile)");
+		menu.AddItem("sm_titles",      "Level-Unlocked Titles (!titles)");
+		menu.AddItem("sm_top",         "Top 10 Leaderboard (!top)");
+		menu.AddItem("sm_grouptag",    "Toggle [FORGE] Steam Group Tag (!grouptag)");
 		menu.AddItem("sm_pet",         "Pet Companions (!pet)");
 		menu.AddItem("sm_style",       "Name, Chat & Tag Style (!style)");
 		menu.AddItem("sm_trail",       "Player Trails (!trail)");

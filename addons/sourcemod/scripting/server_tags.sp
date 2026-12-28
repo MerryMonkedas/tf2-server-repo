@@ -13,6 +13,7 @@
 #tryinclude <ccprocessor>
 #tryinclude <tf2attributes>
 #tryinclude <dimensions>
+#tryinclude <forge_economy>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0.4.4"
@@ -1079,21 +1080,34 @@ void SendLivePreview(int client, const char[] sampleMessage)
 void GetVipTagForClient(int client, char[] out, int maxlen)
 {
 	out[0] = '\0';
-	if (!g_bShowVipTag[client] || client <= 0 || client > MaxClients || !IsClientInGame(client))
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return;
 
-	AdminId admin = GetUserAdmin(client);
-	if (admin == INVALID_ADMIN_ID)
-		return;
+	if (g_bShowVipTag[client])
+	{
+		AdminId admin = GetUserAdmin(client);
+		if (admin != INVALID_ADMIN_ID)
+		{
+			if (GetAdminFlag(admin, Admin_Root) || GetAdminFlag(admin, Admin_Ban))
+			{
+				strcopy(out, maxlen, "\x07FF5C33[STAFF]\x01");
+			}
+			else if (GetAdminFlag(admin, Admin_Reservation) || GetAdminFlag(admin, Admin_Custom1))
+			{
+				strcopy(out, maxlen, "\x07FFD700[VIP]\x01");
+			}
+		}
+	}
 
-	if (GetAdminFlag(admin, Admin_Root) || GetAdminFlag(admin, Admin_Ban))
+	#if defined _forge_economy_included
+	if (LibraryExists("forge_economy") && Forge_IsGroupTagEnabled(client))
 	{
-		strcopy(out, maxlen, "\x07FF5C33[STAFF]\x01");
+		if (out[0] != '\0')
+			StrCat(out, maxlen, " \x07FFAA00[FORGE]\x01");
+		else
+			strcopy(out, maxlen, "\x07FFAA00[FORGE]\x01");
 	}
-	else if (GetAdminFlag(admin, Admin_Reservation) || GetAdminFlag(admin, Admin_Custom1))
-	{
-		strcopy(out, maxlen, "\x07FFD700[VIP]\x01");
-	}
+	#endif
 }
 
 bool IsVisualCosmeticBlockedMode()

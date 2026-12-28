@@ -1,0 +1,985 @@
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <sdktools>
+#include <tf2>
+#include <tf2_stocks>
+#include <forge_economy>
+
+#undef REQUIRE_EXTENSIONS
+#tryinclude <SteamWorks>
+#define REQUIRE_EXTENSIONS
+
+#undef REQUIRE_PLUGIN
+#tryinclude <server_core>
+#tryinclude <dimensions>
+#define REQUIRE_PLUGIN
+
+#define PLUGIN_VERSION "1.0.0"
+#define FORGE_TAG "\x07FFAA00[The Forge]\x01"
+#define SOUND_LEVELUP "misc/achievement_earned.wav"
+
+#define QUOTE_UNLOCK_LEVEL 5
+
+enum struct TitleUnlock
+{
+	int reqLevel;
+	char label[32];
+}
+
+static TitleUnlock g_Titles[] =
+{
+	{ 1,   "Newcomer" },
+	{ 3,   "Tinkerer" },
+	{ 5,   "Scrap Builder" },
+	{ 10,  "Prop Architect" },
+	{ 15,  "Weapon Smith" },
+	{ 20,  "Chaos Regular" },
+	{ 30,  "Dimension Walker" },
+	{ 40,  "Master Engineer" },
+	{ 50,  "Australium Legend" },
+	{ 75,  "Unusual Veteran" },
+	{ 100, "Lord of The Forge" }
+};
+
+// ConVars
+ConVar g_cvSteamGroupId = null;
+ConVar g_cvCreditsPerMin = null;
+ConVar g_cvXPPerMin = null;
+ConVar g_cvDailyCredits = null;
+ConVar g_cvDailyXP = null;
+ConVar g_cvHoverEnabled = null;
+
+// Database & HUD
+Database g_hDB = null;
+Handle g_hHoverHud = null;
+Handle g_hPlaytimeTimer = null;
+Handle g_hHoverTimer = null;
+
+// Per-client profile state
+bool g_bLoaded[MAXPLAYERS + 1];
+int g_iCredits[MAXPLAYERS + 1];
+int g_iXP[MAXPLAYERS + 1];
+int g_iLevel[MAXPLAYERS + 1];
+int g_iPlaytimeMins[MAXPLAYERS + 1];
+int g_iLastDaily[MAXPLAYERS + 1];
+char g_sTitle[MAXPLAYERS + 1][32];
+char g_sQuote[MAXPLAYERS + 1][64];
+bool g_bInSteamGroup[MAXPLAYERS + 1];
+bool g_bGroupTagEnabled[MAXPLAYERS + 1];
+bool g_bHoverHudEnabled[MAXPLAYERS + 1];
+
+// Anti-farm throttles
+float g_fLastBuildReward[MAXPLAYERS + 1];
+float g_fLastKillVictim[MAXPLAYERS + 1][MAXPLAYERS + 1];
+
+public Plugin myinfo =
+{
+	name = "The Forge — Credits, XP, Profiles & Steam Group",
+	author = "The Forge Community",
+	description = "Dual Credits & XP progression, level-unlocked titles, target hover-card profiles, custom quotes, and SteamWorks [FORGE] group tag",
+	version = PLUGIN_VERSION,
+	url = ""
+};
+
+// =========================================================================
+// Natives & Lifecycle
+// =========================================================================
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	CreateNative("Forge_GetCredits", Native_GetCredits);
+	CreateNative("Forge_AddCredits", Native_AddCredits);
+	CreateNative("Forge_SpendCredits", Native_SpendCredits);
+	CreateNative("Forge_GetXP", Native_GetXP);
+	CreateNative("Forge_AddXP", Native_AddXP);
+	CreateNative("Forge_GetLevel", Native_GetLevel);
+	CreateNative("Forge_HasSteamGroup", Native_HasSteamGroup);
+	CreateNative("Forge_IsGroupTagEnabled", Native_IsGroupTagEnabled);
+	CreateNative("Forge_GetTitle", Native_GetTitle);
+
+	RegPluginLibrary("forge_economy");
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	LoadTranslations("common.phrases");
+
+	g_cvSteamGroupId  = CreateConVar("sm_forge_steamgroup_id", "0", "32-bit Steam Group Account ID for optional [FORGE] tag check (0 = disabled)", FCVAR_NOTIFY, true, 0.0);
+	g_cvCreditsPerMin = CreateConVar("sm_forge_credits_per_min", "10", "Credits earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
+	g_cvXPPerMin      = CreateConVar("sm_forge_xp_per_min", "15", "XP earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
+	g_cvDailyCredits  = CreateConVar("sm_forge_daily_credits", "150", "Daily first-join bonus Credits", FCVAR_NONE, true, 0.0, true, 5000.0);
+	g_cvDailyXP       = CreateConVar("sm_forge_daily_xp", "100", "Daily first-join bonus XP", FCVAR_NONE, true, 0.0, true, 5000.0);
+	g_cvHoverEnabled  = CreateConVar("sm_forge_hover_hud", "1", "Enable target profile hover-card HUD (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+
+	RegConsoleCmd("sm_profile", Command_Profile, "View your Forge profile, Level, XP, Credits, and Quote: !profile [player]");
+	RegConsoleCmd("sm_rank", Command_Profile, "View your Forge profile and Level: !rank [player]");
+	RegConsoleCmd("sm_level", Command_Profile, "View your Forge Level and XP progress");
+	RegConsoleCmd("sm_credits", Command_Profile, "View your Forge Credits balance");
+	RegConsoleCmd("sm_quote", Command_Quote, "Set your personal profile hover-card quote (Lv 5+): !quote <text|clear>");
+	RegConsoleCmd("sm_titles", Command_Titles, "Choose a level-unlocked title for your profile");
+	RegConsoleCmd("sm_title", Command_Titles, "Choose a level-unlocked title for your profile");
+	RegConsoleCmd("sm_top", Command_Leaderboard, "View the Top 10 Forge players by Level & Credits");
+	RegConsoleCmd("sm_leaderboard", Command_Leaderboard, "View the Top 10 Forge players by Level & Credits");
+	RegConsoleCmd("sm_grouptag", Command_GroupTag, "Toggle your optional [FORGE] Steam Group tag");
+	RegConsoleCmd("sm_profilehud", Command_ToggleHoverHud, "Toggle seeing player profile hover-cards when aiming at players");
+
+	RegAdminCmd("sm_givecredits", Command_AdminGiveCredits, ADMFLAG_ROOT, "Give Credits to target(s): sm_givecredits <target> <amount>");
+	RegAdminCmd("sm_givexp", Command_AdminGiveXP, ADMFLAG_ROOT, "Give XP to target(s): sm_givexp <target> <amount>");
+
+	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
+	HookEvent("teamplay_round_win", Event_RoundWin, EventHookMode_Post);
+	AddCommandListener(Listener_SandboxBuild, "sm_spawnprop");
+	AddCommandListener(Listener_SandboxBuild, "sm_build");
+
+	g_hHoverHud = CreateHudSynchronizer();
+
+	for (int i = 1; i <= MAXPLAYERS; i++)
+		ResetClientState(i);
+
+	InitDatabase();
+}
+
+public void OnMapStart()
+{
+	PrecacheSound(SOUND_LEVELUP, true);
+
+	delete g_hPlaytimeTimer;
+	delete g_hHoverTimer;
+	g_hPlaytimeTimer = CreateTimer(60.0, Timer_PlaytimeReward, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hHoverTimer    = CreateTimer(0.20, Timer_UpdateHoverHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public void OnMapEnd()
+{
+	g_hPlaytimeTimer = null;
+	g_hHoverTimer = null;
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && g_bLoaded[i])
+			SaveClientProfile(i);
+	}
+	delete g_hHoverHud;
+	delete g_hDB;
+}
+
+void ResetClientState(int client)
+{
+	g_bLoaded[client] = false;
+	g_iCredits[client] = 0;
+	g_iXP[client] = 0;
+	g_iLevel[client] = 1;
+	g_iPlaytimeMins[client] = 0;
+	g_iLastDaily[client] = 0;
+	strcopy(g_sTitle[client], sizeof(g_sTitle[]), "Newcomer");
+	g_sQuote[client][0] = '\0';
+	g_bInSteamGroup[client] = false;
+	g_bGroupTagEnabled[client] = true;
+	g_bHoverHudEnabled[client] = true;
+	g_fLastBuildReward[client] = 0.0;
+	for (int j = 0; j <= MAXPLAYERS; j++)
+		g_fLastKillVictim[client][j] = 0.0;
+}
+
+public void OnClientPutInServer(int client)
+{
+	ResetClientState(client);
+}
+
+public void OnClientPostAdminCheck(int client)
+{
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	LoadClientProfile(client);
+	CheckClientSteamGroup(client);
+}
+
+public void OnClientDisconnect(int client)
+{
+	if (client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bLoaded[client])
+		SaveClientProfile(client);
+	ResetClientState(client);
+}
+
+// =========================================================================
+// SteamWorks Group Check
+// =========================================================================
+
+void CheckClientSteamGroup(int client)
+{
+	int groupId = (g_cvSteamGroupId != null) ? g_cvSteamGroupId.IntValue : 0;
+	if (groupId <= 0 || client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	#if defined _SteamWorks_Included
+	if (GetFeatureStatus(FeatureType_Native, "SteamWorks_GetUserGroupStatus") == FeatureStatus_Available)
+	{
+		SteamWorks_GetUserGroupStatus(client, groupId);
+	}
+	#endif
+}
+
+#if defined _SteamWorks_Included
+public int SteamWorks_OnClientGroupStatus(int authid, int groupAccountID, bool isMember, bool isOfficer)
+{
+	int targetGroup = (g_cvSteamGroupId != null) ? g_cvSteamGroupId.IntValue : 0;
+	if (targetGroup <= 0 || groupAccountID != targetGroup)
+		return 0;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+
+		if (GetSteamAccountID(i) == authid)
+		{
+			g_bInSteamGroup[i] = (isMember || isOfficer);
+			break;
+		}
+	}
+	return 0;
+}
+#endif
+
+// =========================================================================
+// Progression Math, Tiers & Rewards
+// =========================================================================
+
+int GetXPRequiredForNextLevel(int level)
+{
+	if (level < 1) level = 1;
+	return 100 + (level - 1) * 50;
+}
+
+void GetRankTierName(int level, char[] out, int maxlen)
+{
+	if (level >= 100)      strcopy(out, maxlen, "Forge Master");
+	else if (level >= 75)  strcopy(out, maxlen, "Unusual");
+	else if (level >= 50)  strcopy(out, maxlen, "Australium");
+	else if (level >= 35)  strcopy(out, maxlen, "Platinum");
+	else if (level >= 20)  strcopy(out, maxlen, "Gold");
+	else if (level >= 10)  strcopy(out, maxlen, "Silver");
+	else if (level >= 5)   strcopy(out, maxlen, "Bronze");
+	else                   strcopy(out, maxlen, "Scrap");
+}
+
+void GetRankTierColor(int level, int &r, int &g, int &b)
+{
+	if (level >= 100)      { r = 255; g = 110; b = 30;  } // Fiery Forge Master
+	else if (level >= 75)  { r = 185; g = 110; b = 255; } // Unusual Purple
+	else if (level >= 50)  { r = 255; g = 215; b = 40;  } // Australium Gold
+	else if (level >= 35)  { r = 90;  g = 225; b = 255; } // Platinum Cyan
+	else if (level >= 20)  { r = 255; g = 195; b = 60;  } // Gold
+	else if (level >= 10)  { r = 200; g = 215; b = 230; } // Silver
+	else if (level >= 5)   { r = 225; g = 145; b = 75;  } // Bronze
+	else                   { r = 185; g = 185; b = 185; } // Scrap
+}
+
+void AwardCreditsInternal(int client, int amount, const char[] reason = "", bool silent = false)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client) || amount == 0)
+		return;
+
+	g_iCredits[client] += amount;
+	if (g_iCredits[client] < 0)
+		g_iCredits[client] = 0;
+
+	if (!silent && reason[0] != '\0' && amount > 0)
+	{
+		PrintToChat(client, "%s +\x07FFD700%d Credits\x01 (%s) — Balance: \x07FFD700%d\x01", FORGE_TAG, amount, reason, g_iCredits[client]);
+	}
+}
+
+void AwardXPInternal(int client, int amount, const char[] reason = "", bool silent = false)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client) || amount <= 0)
+		return;
+
+	g_iXP[client] += amount;
+	int oldLevel = g_iLevel[client];
+
+	while (g_iXP[client] >= GetXPRequiredForNextLevel(g_iLevel[client]))
+	{
+		g_iXP[client] -= GetXPRequiredForNextLevel(g_iLevel[client]);
+		g_iLevel[client]++;
+	}
+
+	if (g_iLevel[client] > oldLevel)
+	{
+		char tier[32];
+		GetRankTierName(g_iLevel[client], tier, sizeof(tier));
+		PrintToChatAll("%s \x03%N\x01 leveled up to \x07FFD700Level %d (%s)\x01!", FORGE_TAG, client, g_iLevel[client], tier);
+		EmitSoundToClient(client, SOUND_LEVELUP, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.75, 100);
+
+		if (oldLevel < QUOTE_UNLOCK_LEVEL && g_iLevel[client] >= QUOTE_UNLOCK_LEVEL)
+		{
+			PrintToChat(client, "%s You unlocked \x03Custom Profile Quotes\x01! Type \x03!quote <your message>\x01 to set yours.", FORGE_TAG);
+		}
+
+		// Notify newly unlocked titles
+		for (int i = 0; i < sizeof(g_Titles); i++)
+		{
+			if (g_Titles[i].reqLevel > oldLevel && g_Titles[i].reqLevel <= g_iLevel[client])
+			{
+				PrintToChat(client, "%s New Title unlocked: \x0733CCFF%s\x01! Type \x03!titles\x01 to equip it.", FORGE_TAG, g_Titles[i].label);
+			}
+		}
+
+		SaveClientProfile(client);
+	}
+	else if (!silent && reason[0] != '\0')
+	{
+		PrintToChat(client, "%s +\x0755EEFF%d XP\x01 (%s)", FORGE_TAG, amount, reason);
+	}
+}
+
+// =========================================================================
+// Passive & Activity Reward Hooks
+// =========================================================================
+
+public Action Timer_PlaytimeReward(Handle timer)
+{
+	int cpm = (g_cvCreditsPerMin != null) ? g_cvCreditsPerMin.IntValue : 10;
+	int xpm = (g_cvXPPerMin != null) ? g_cvXPPerMin.IntValue : 15;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || !g_bLoaded[i])
+			continue;
+
+		int team = GetClientTeam(i);
+		if (team < 2)
+			continue;
+
+		g_iPlaytimeMins[i]++;
+		AwardCreditsInternal(i, cpm, "", true);
+		AwardXPInternal(i, xpm, "", true);
+
+		if (g_iPlaytimeMins[i] % 3 == 0)
+			SaveClientProfile(i);
+	}
+	return Plugin_Continue;
+}
+
+public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
+{
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	int attacker = GetClientOfUserId(event.GetInt("attacker"));
+
+	if (attacker <= 0 || attacker > MaxClients || victim <= 0 || victim > MaxClients)
+		return;
+	if (attacker == victim || !IsClientInGame(attacker) || IsFakeClient(attacker) || !IsClientInGame(victim) || IsFakeClient(victim))
+		return;
+	if (!g_bLoaded[attacker])
+		return;
+
+	float now = GetGameTime();
+	if (now < g_fLastKillVictim[attacker][victim] + 10.0)
+		return;
+	g_fLastKillVictim[attacker][victim] = now;
+
+	AwardCreditsInternal(attacker, 5, "", true);
+	AwardXPInternal(attacker, 10, "", true);
+}
+
+public void Event_RoundWin(Event event, const char[] name, bool dontBroadcast)
+{
+	int winTeam = event.GetInt("team");
+	if (winTeam < 2)
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || !g_bLoaded[i])
+			continue;
+		if (GetClientTeam(i) == winTeam)
+		{
+			AwardCreditsInternal(i, 25, "Round Win", false);
+			AwardXPInternal(i, 30, "", true);
+		}
+	}
+}
+
+public Action Listener_SandboxBuild(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client) || !g_bLoaded[client])
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	if (now < g_fLastBuildReward[client] + 20.0)
+		return Plugin_Continue;
+
+	g_fLastBuildReward[client] = now;
+	AwardCreditsInternal(client, 8, "", true);
+	AwardXPInternal(client, 12, "", true);
+	return Plugin_Continue;
+}
+
+// =========================================================================
+// Target Profile Hover-Card HUD (Dimension & Spy Safe!)
+// =========================================================================
+
+public Action Timer_UpdateHoverHud(Handle timer)
+{
+	if (g_cvHoverEnabled == null || !g_cvHoverEnabled.BoolValue || g_hHoverHud == null)
+		return Plugin_Continue;
+
+	bool hasDim = LibraryExists("dimensions");
+	float eyePos[3], targetPos[3];
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || !g_bHoverHudEnabled[i])
+			continue;
+
+		int target = GetClientAimTarget(i, true);
+		if (target <= 0 || target > MaxClients || target == i || !IsClientInGame(target) || !IsPlayerAlive(target))
+			continue;
+
+		// Never leak players across Sandbox dimensions
+		#if defined _dimensions_included
+		if (hasDim && !Dim_IsSameDimension(i, target))
+			continue;
+		#endif
+
+		// Never give away cloaked or disguised enemy Spies
+		if (GetClientTeam(i) != GetClientTeam(target))
+		{
+			if (TF2_IsPlayerInCondition(target, TFCond_Cloaked) || TF2_IsPlayerInCondition(target, TFCond_Disguised))
+				continue;
+		}
+
+		GetClientEyePosition(i, eyePos);
+		GetClientAbsOrigin(target, targetPos);
+		if (GetVectorDistance(eyePos, targetPos) > 1200.0)
+			continue;
+
+		char tName[MAX_NAME_LENGTH], tier[32], hudText[256];
+		GetClientName(target, tName, sizeof(tName));
+		int lvl = (g_iLevel[target] > 0) ? g_iLevel[target] : 1;
+		GetRankTierName(lvl, tier, sizeof(tier));
+
+		char titlePart[48];
+		if (g_sTitle[target][0] != '\0')
+			FormatEx(titlePart, sizeof(titlePart), " %s", g_sTitle[target]);
+		else
+			titlePart[0] = '\0';
+
+		if (g_sQuote[target][0] != '\0')
+		{
+			FormatEx(hudText, sizeof(hudText), "%s\nLevel %d %s%s\n\"%s\"", tName, lvl, tier, titlePart, g_sQuote[target]);
+		}
+		else
+		{
+			FormatEx(hudText, sizeof(hudText), "%s\nLevel %d %s%s", tName, lvl, tier, titlePart);
+		}
+
+		int r, g, b;
+		GetRankTierColor(lvl, r, g, b);
+		SetHudTextParams(-1.0, 0.56, 0.30, r, g, b, 230, 0, 0.0, 0.05, 0.10);
+		ShowSyncHudText(i, g_hHoverHud, "%s", hudText);
+	}
+	return Plugin_Continue;
+}
+
+// =========================================================================
+// Player & Admin Commands
+// =========================================================================
+
+public Action Command_Profile(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	int target = client;
+	if (args >= 1)
+	{
+		char arg[64];
+		GetCmdArg(1, arg, sizeof(arg));
+		int found = FindTarget(client, arg, true, false);
+		if (found != -1)
+			target = found;
+	}
+
+	char tier[32];
+	GetRankTierName(g_iLevel[target], tier, sizeof(tier));
+	int reqXP = GetXPRequiredForNextLevel(g_iLevel[target]);
+
+	Panel panel = new Panel();
+	char line[128];
+	FormatEx(line, sizeof(line), "The Forge Profile — %N", target);
+	panel.SetTitle(line);
+	panel.DrawText(" ");
+	FormatEx(line, sizeof(line), "Level: %d (%s)", g_iLevel[target], tier);
+	panel.DrawText(line);
+	FormatEx(line, sizeof(line), "XP: %d / %d", g_iXP[target], reqXP);
+	panel.DrawText(line);
+	FormatEx(line, sizeof(line), "Credits: %d", g_iCredits[target]);
+	panel.DrawText(line);
+	FormatEx(line, sizeof(line), "Title: %s", g_sTitle[target][0] != '\0' ? g_sTitle[target] : "None");
+	panel.DrawText(line);
+	FormatEx(line, sizeof(line), "Quote: %s", g_sQuote[target][0] != '\0' ? g_sQuote[target] : "(none — use !quote)");
+	panel.DrawText(line);
+	FormatEx(line, sizeof(line), "Playtime: %dh %dm", g_iPlaytimeMins[target] / 60, g_iPlaytimeMins[target] % 60);
+	panel.DrawText(line);
+	if (g_bInSteamGroup[target])
+		FormatEx(line, sizeof(line), "Steam Group [FORGE]: Member (%s)", g_bGroupTagEnabled[target] ? "Tag ON" : "Tag OFF");
+	else
+		strcopy(line, sizeof(line), "Steam Group [FORGE]: Not joined (!steam)");
+	panel.DrawText(line);
+	panel.DrawText(" ");
+	panel.DrawItem("Close");
+	panel.Send(client, Handler_ProfilePanel, 25);
+	delete panel;
+	return Plugin_Handled;
+}
+
+public int Handler_ProfilePanel(Menu menu, MenuAction action, int param1, int param2)
+{
+	return 0;
+}
+
+public Action Command_Quote(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	bool canQuote = (g_iLevel[client] >= QUOTE_UNLOCK_LEVEL
+		|| CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true)
+		|| CheckCommandAccess(client, "sm_vip", ADMFLAG_RESERVATION, true));
+
+	if (!canQuote)
+	{
+		PrintToChat(client, "%s Custom quotes unlock at \x07FFD700Level %d\x01 (you are Level %d).", FORGE_TAG, QUOTE_UNLOCK_LEVEL, g_iLevel[client]);
+		return Plugin_Handled;
+	}
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!quote <your message|clear>\x01 (max 48 chars). Current: \"%s\"", FORGE_TAG, g_sQuote[client]);
+		return Plugin_Handled;
+	}
+
+	char raw[128];
+	GetCmdArgString(raw, sizeof(raw));
+	TrimString(raw);
+	StripQuotes(raw);
+
+	if (StrEqual(raw, "clear", false) || StrEqual(raw, "off", false) || StrEqual(raw, "none", false))
+	{
+		g_sQuote[client][0] = '\0';
+		SaveClientProfile(client);
+		PrintToChat(client, "%s Cleared your profile quote.", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	ReplaceString(raw, sizeof(raw), "\n", " ");
+	ReplaceString(raw, sizeof(raw), "\r", " ");
+	ReplaceString(raw, sizeof(raw), "\"", "'");
+	if (strlen(raw) > 48)
+		raw[48] = '\0';
+
+	strcopy(g_sQuote[client], sizeof(g_sQuote[]), raw);
+	SaveClientProfile(client);
+	PrintToChat(client, "%s Profile quote set to: \x07FFD700\"%s\"\x01", FORGE_TAG, g_sQuote[client]);
+	return Plugin_Handled;
+}
+
+public Action Command_Titles(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	Menu menu = new Menu(Handler_TitlesMenu);
+	menu.SetTitle("The Forge — Level Titles (Your Level: %d)\nEquipped: %s", g_iLevel[client], g_sTitle[client]);
+
+	menu.AddItem("", StrEqual(g_sTitle[client], "") ? "[X] None" : "None (Hide Title)");
+
+	char line[64];
+	for (int i = 0; i < sizeof(g_Titles); i++)
+	{
+		bool unlocked = (g_iLevel[client] >= g_Titles[i].reqLevel);
+		bool equipped = StrEqual(g_sTitle[client], g_Titles[i].label, false);
+		if (equipped)
+			FormatEx(line, sizeof(line), "[X] %s (Lv %d)", g_Titles[i].label, g_Titles[i].reqLevel);
+		else if (unlocked)
+			FormatEx(line, sizeof(line), "%s (Lv %d)", g_Titles[i].label, g_Titles[i].reqLevel);
+		else
+			FormatEx(line, sizeof(line), "[Locked - Lv %d] %s", g_Titles[i].reqLevel, g_Titles[i].label);
+
+		menu.AddItem(g_Titles[i].label, line, unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	}
+
+	menu.ExitButton = true;
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int Handler_TitlesMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char title[32];
+	menu.GetItem(item, title, sizeof(title));
+	strcopy(g_sTitle[client], sizeof(g_sTitle[]), title);
+	SaveClientProfile(client);
+	PrintToChat(client, "%s Equipped title: \x0733CCFF%s\x01", FORGE_TAG, title[0] != '\0' ? title : "None");
+	return 0;
+}
+
+public Action Command_GroupTag(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!g_bInSteamGroup[client])
+	{
+		PrintToChat(client, "%s Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag!", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	g_bGroupTagEnabled[client] = !g_bGroupTagEnabled[client];
+	SaveClientProfile(client);
+	PrintToChat(client, "%s Steam Group \x07FFAA00[FORGE]\x01 tag is now \x03%s\x01.", FORGE_TAG, g_bGroupTagEnabled[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_ToggleHoverHud(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	g_bHoverHudEnabled[client] = !g_bHoverHudEnabled[client];
+	PrintToChat(client, "%s Player profile hover-cards are now \x03%s\x01.", FORGE_TAG, g_bHoverHudEnabled[client] ? "ENABLED" : "DISABLED");
+	return Plugin_Handled;
+}
+
+public Action Command_Leaderboard(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (g_hDB == null)
+	{
+		PrintToChat(client, "%s Leaderboard is unavailable right now.", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	g_hDB.Query(SQL_OnLeaderboard,
+		"SELECT name, level, credits FROM forge_profiles ORDER BY level DESC, xp DESC, credits DESC LIMIT 10;",
+		GetClientUserId(client));
+	return Plugin_Handled;
+}
+
+public void SQL_OnLeaderboard(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || error[0] != '\0' || results == null)
+		return;
+
+	Panel panel = new Panel();
+	panel.SetTitle("The Forge — Top 10 Players");
+	panel.DrawText(" ");
+
+	int rank = 0;
+	char pName[48], line[96];
+	while (results.FetchRow())
+	{
+		rank++;
+		results.FetchString(0, pName, sizeof(pName));
+		int lvl = results.FetchInt(1);
+		int cr = results.FetchInt(2);
+		FormatEx(line, sizeof(line), "#%d %s — Lv %d (%d cr)", rank, pName, lvl, cr);
+		panel.DrawText(line);
+	}
+
+	if (rank == 0)
+		panel.DrawText("No profiles recorded yet.");
+
+	panel.DrawText(" ");
+	panel.DrawItem("Close");
+	panel.Send(client, Handler_ProfilePanel, 25);
+	delete panel;
+}
+
+public Action Command_AdminGiveCredits(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[The Forge] Usage: sm_givecredits <target> <amount>");
+		return Plugin_Handled;
+	}
+
+	char targetArg[64], amtArg[16];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+	GetCmdArg(2, amtArg, sizeof(amtArg));
+	int amt = StringToInt(amtArg);
+
+	char targetName[MAX_TARGET_LENGTH];
+	int targets[MAXPLAYERS];
+	bool tnIsMl;
+	int count = ProcessTargetString(targetArg, client, targets, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, sizeof(targetName), tnIsMl);
+	if (count <= 0)
+	{
+		ReplyToTargetError(client, count);
+		return Plugin_Handled;
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		AwardCreditsInternal(targets[i], amt, "Admin Grant", false);
+		SaveClientProfile(targets[i]);
+	}
+	ReplyToCommand(client, "[The Forge] Granted %d Credits to %s.", amt, targetName);
+	return Plugin_Handled;
+}
+
+public Action Command_AdminGiveXP(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[The Forge] Usage: sm_givexp <target> <amount>");
+		return Plugin_Handled;
+	}
+
+	char targetArg[64], amtArg[16];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+	GetCmdArg(2, amtArg, sizeof(amtArg));
+	int amt = StringToInt(amtArg);
+
+	char targetName[MAX_TARGET_LENGTH];
+	int targets[MAXPLAYERS];
+	bool tnIsMl;
+	int count = ProcessTargetString(targetArg, client, targets, MAXPLAYERS, COMMAND_FILTER_CONNECTED, targetName, sizeof(targetName), tnIsMl);
+	if (count <= 0)
+	{
+		ReplyToTargetError(client, count);
+		return Plugin_Handled;
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		AwardXPInternal(targets[i], amt, "Admin Grant", false);
+		SaveClientProfile(targets[i]);
+	}
+	ReplyToCommand(client, "[The Forge] Granted %d XP to %s.", amt, targetName);
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// SQLite Persistence
+// =========================================================================
+
+void InitDatabase()
+{
+	Database.Connect(SQL_OnConnect, "storage-local");
+}
+
+public void SQL_OnConnect(Database db, const char[] error, any data)
+{
+	if (db == null)
+	{
+		LogError("[ForgeEconomy] SQLite connect failed: %s", error);
+		return;
+	}
+
+	g_hDB = db;
+	g_hDB.Query(SQL_OnGeneric,
+		"CREATE TABLE IF NOT EXISTS forge_profiles ("
+		... "steamid TEXT PRIMARY KEY, "
+		... "name TEXT DEFAULT '', "
+		... "credits INTEGER DEFAULT 0, "
+		... "xp INTEGER DEFAULT 0, "
+		... "level INTEGER DEFAULT 1, "
+		... "title TEXT DEFAULT 'Newcomer', "
+		... "quote TEXT DEFAULT '', "
+		... "group_tag INTEGER DEFAULT 1, "
+		... "playtime_mins INTEGER DEFAULT 0, "
+		... "last_daily INTEGER DEFAULT 0"
+		... ");");
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsClientAuthorized(i) && !IsFakeClient(i))
+		{
+			LoadClientProfile(i);
+			CheckClientSteamGroup(i);
+		}
+	}
+}
+
+public void SQL_OnGeneric(Database db, DBResultSet results, const char[] error, any data)
+{
+	if (error[0] != '\0')
+		LogError("[ForgeEconomy] SQL error: %s", error);
+}
+
+void LoadClientProfile(int client)
+{
+	if (g_hDB == null || client <= 0 || client > MaxClients || IsFakeClient(client) || !IsClientAuthorized(client))
+		return;
+
+	char steamId[32], escSteam[64];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	char query[256];
+	FormatEx(query, sizeof(query),
+		"SELECT credits, xp, level, title, quote, group_tag, playtime_mins, last_daily FROM forge_profiles WHERE steamid = '%s';",
+		escSteam);
+	g_hDB.Query(SQL_OnLoadProfile, query, GetClientUserId(client));
+}
+
+public void SQL_OnLoadProfile(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || error[0] != '\0' || results == null)
+		return;
+
+	g_bLoaded[client] = true;
+	if (results.FetchRow())
+	{
+		g_iCredits[client] = results.FetchInt(0);
+		g_iXP[client] = results.FetchInt(1);
+		g_iLevel[client] = results.FetchInt(2);
+		if (g_iLevel[client] < 1) g_iLevel[client] = 1;
+		results.FetchString(3, g_sTitle[client], sizeof(g_sTitle[]));
+		results.FetchString(4, g_sQuote[client], sizeof(g_sQuote[]));
+		g_bGroupTagEnabled[client] = (results.FetchInt(5) != 0);
+		g_iPlaytimeMins[client] = results.FetchInt(6);
+		g_iLastDaily[client] = results.FetchInt(7);
+	}
+
+	// Daily first-join bonus (every 20 hours)
+	int nowTs = GetTime();
+	if (nowTs - g_iLastDaily[client] >= 72000)
+	{
+		g_iLastDaily[client] = nowTs;
+		int dc = (g_cvDailyCredits != null) ? g_cvDailyCredits.IntValue : 150;
+		int dx = (g_cvDailyXP != null) ? g_cvDailyXP.IntValue : 100;
+		if (dc > 0) AwardCreditsInternal(client, dc, "Daily Login Bonus", false);
+		if (dx > 0) AwardXPInternal(client, dx, "", true);
+		SaveClientProfile(client);
+	}
+}
+
+void SaveClientProfile(int client)
+{
+	if (g_hDB == null || client <= 0 || client > MaxClients || IsFakeClient(client) || !IsClientAuthorized(client) || !g_bLoaded[client])
+		return;
+
+	char steamId[32], name[MAX_NAME_LENGTH];
+	if (!GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		return;
+	GetClientName(client, name, sizeof(name));
+
+	char escSteam[64], escName[128], escTitle[64], escQuote[128];
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+	g_hDB.Escape(name, escName, sizeof(escName));
+	g_hDB.Escape(g_sTitle[client], escTitle, sizeof(escTitle));
+	g_hDB.Escape(g_sQuote[client], escQuote, sizeof(escQuote));
+
+	char query[768];
+	FormatEx(query, sizeof(query),
+		"INSERT OR REPLACE INTO forge_profiles (steamid, name, credits, xp, level, title, quote, group_tag, playtime_mins, last_daily) "
+		... "VALUES ('%s', '%s', %d, %d, %d, '%s', '%s', %d, %d, %d);",
+		escSteam, escName, g_iCredits[client], g_iXP[client], g_iLevel[client],
+		escTitle, escQuote, g_bGroupTagEnabled[client] ? 1 : 0, g_iPlaytimeMins[client], g_iLastDaily[client]);
+	g_hDB.Query(SQL_OnGeneric, query);
+}
+
+// =========================================================================
+// Native Implementations
+// =========================================================================
+
+public int Native_GetCredits(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return (client > 0 && client <= MaxClients) ? g_iCredits[client] : 0;
+}
+
+public int Native_AddCredits(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int amt = GetNativeCell(2);
+	char reason[64];
+	GetNativeString(3, reason, sizeof(reason));
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !g_bLoaded[client])
+		return false;
+	AwardCreditsInternal(client, amt, reason, (reason[0] == '\0'));
+	SaveClientProfile(client);
+	return true;
+}
+
+public int Native_SpendCredits(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int amt = GetNativeCell(2);
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !g_bLoaded[client] || amt < 0 || g_iCredits[client] < amt)
+		return false;
+	g_iCredits[client] -= amt;
+	SaveClientProfile(client);
+	return true;
+}
+
+public int Native_GetXP(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return (client > 0 && client <= MaxClients) ? g_iXP[client] : 0;
+}
+
+public int Native_AddXP(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int amt = GetNativeCell(2);
+	char reason[64];
+	GetNativeString(3, reason, sizeof(reason));
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !g_bLoaded[client])
+		return false;
+	AwardXPInternal(client, amt, reason, (reason[0] == '\0'));
+	SaveClientProfile(client);
+	return true;
+}
+
+public int Native_GetLevel(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return (client > 0 && client <= MaxClients && g_iLevel[client] > 0) ? g_iLevel[client] : 1;
+}
+
+public int Native_HasSteamGroup(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return (client > 0 && client <= MaxClients && g_bInSteamGroup[client]);
+}
+
+public int Native_IsGroupTagEnabled(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	return (client > 0 && client <= MaxClients && g_bInSteamGroup[client] && g_bGroupTagEnabled[client]);
+}
+
+public int Native_GetTitle(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int maxlen = GetNativeCell(3);
+	if (client > 0 && client <= MaxClients)
+		SetNativeString(2, g_sTitle[client], maxlen);
+	else
+		SetNativeString(2, "", maxlen);
+	return 1;
+}
