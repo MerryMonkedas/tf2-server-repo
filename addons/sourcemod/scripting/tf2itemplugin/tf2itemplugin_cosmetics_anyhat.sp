@@ -426,12 +426,25 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex, int origDef = -1)
 
 	g_iAnyHatDef[client][cls][slot] = defIndex;
 	g_inventories[client][cls][slot].itemDefIndex = defIndex;
+	// Auto-enable active changes so Unusuals & Paint are immediately unlocked on newly equipped hats!
+	g_inventories[client][cls][slot].isActiveOverride = true;
 	AnyHat_SaveClassCookie(client, cls);
+	if (g_bCosmeticPrefsLoaded[client])
+		TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
 	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 
 	char hatName[64];
 	TF2Econ_GetItemName(defIndex, hatName, sizeof(hatName));
-	CPrintToChat(client, "%s Equipped \x03%s\x01 in Hat Slot %d!", PLUGIN_CHATTAG, hatName, slot + 1);
+	CPrintToChat(client, "%s Equipped \x03%s\x01 in Hat Slot %d! Click it in \x03/hats\x01 to add Unusuals or Paint.", PLUGIN_CHATTAG, hatName, slot + 1);
+	CreateTimer(0.15, Timer_ReopenHatsMenu, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_ReopenHatsMenu(Handle timer, int userId)
+{
+	int client = GetClientOfUserId(userId);
+	if (client > 0 && IsClientInGame(client) && IsPlayerAlive(client))
+		TF2ItemPlugin_Menus_MainMenu(client);
+	return Plugin_Stop;
 }
 
 // =========================================================================

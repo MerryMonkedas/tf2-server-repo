@@ -89,7 +89,7 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 		case MenuAction_Select:
 		{
 			// Obtain the selected cosmetic.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// First handle Any-Hat Equipper slot selections.
@@ -97,6 +97,20 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 			{
 				int hatSlot = StringToInt(option[7]);
 				AnyHat_DisplayPickerMenu(client, hatSlot);
+				return 0;
+			}
+
+			// Handle deterministic slot_<slot>_<entity> selections.
+			if (StrContains(option, "slot_") == 0)
+			{
+				char parts[3][16];
+				if (ExplodeString(option, "_", parts, 3, sizeof(parts[])) == 3)
+				{
+					int resolvedSlot = StringToInt(parts[1]);
+					int cosmetic = StringToInt(parts[2]);
+					if (TF2ItemPlugin_Menus_ValidateMenuAction(client, resolvedSlot, cosmetic))
+						TF2ItemPlugin_Menus_CosmeticMenu(client, resolvedSlot, cosmetic);
+				}
 				return 0;
 			}
 

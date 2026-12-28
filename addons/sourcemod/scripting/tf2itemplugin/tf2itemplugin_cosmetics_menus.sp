@@ -47,43 +47,87 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	// Set the title of the menu.
 	mainMenu.SetTitle("Cosmetics / %s", className);
 
-	// Begin iterating over the user's `tf_wearable` entities (up to 3 slots).
-	int cosmetic = -1, cosmeticAmount = 0;
-	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1 && cosmeticAmount < 3)
-	{
-		// Is this cosmetic from this user?
-		int owner = GetEntPropEnt(cosmetic, Prop_Send, "m_hOwnerEntity");
+	// Build a deterministic 3-slot map so players with 0, 1, 2, or 3 cosmetics never hit slot index mismatches!
+	int slotEnt[MAX_COSMETICS] = { -1, -1, -1 };
 
-		// Skip if its not their cosmetic.
-		if (owner != client)
+	// Pass 1: Place active AnyHat-spawned wearables into their exact slots
+	for (int s = 0; s < MAX_COSMETICS; s++)
+	{
+		int ref = g_iAnyHatEntRef[client][s];
+		if (ref != 0 && ref != INVALID_ENT_REFERENCE)
+		{
+			int ent = EntRefToEntIndex(ref);
+			if (ent > MaxClients && IsValidEntity(ent) && GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") == client)
+				slotEnt[s] = ent;
+		}
+	}
+
+	// Pass 2: Map remaining client-owned tf_wearables into matching or free slots
+	int cosmetic = -1;
+	while ((cosmetic = FindEntityByClassname(cosmetic, "tf_wearable")) != -1)
+	{
+		if (GetEntPropEnt(cosmetic, Prop_Send, "m_hOwnerEntity") != client)
 			continue;
 
-		// Obtain the item definition index for this cosmetic.
 		int itemDefIndex = GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex");
-
-		// Ignore wearable weapons (Gunboats, Shields, etc).
 		if (TF2ItemPlugin_IsCosmeticWearableWeapon(itemDefIndex))
 			continue;
 
-		// Obtain the cosmetic's name.
-		char cosmeticName[64], cosmeticEntityIdStr[24];
-		TF2Econ_GetItemName(itemDefIndex, cosmeticName, sizeof(cosmeticName));
-		IntToString(cosmetic, cosmeticEntityIdStr, sizeof(cosmeticEntityIdStr));
+		bool alreadyMapped = false;
+		for (int s = 0; s < MAX_COSMETICS; s++)
+		{
+			if (slotEnt[s] == cosmetic)
+			{
+				alreadyMapped = true;
+				break;
+			}
+		}
+		if (alreadyMapped)
+			continue;
 
-		// Add the item to the menu.
-		mainMenu.AddItem(cosmeticEntityIdStr, cosmeticName);
-
-		// Increment the cosmetic amount found.
-		cosmeticAmount++;
+		int targetSlot = -1;
+		for (int s = 0; s < MAX_COSMETICS; s++)
+		{
+			if (slotEnt[s] == -1 && (g_iAnyHatDef[client][class][s] == itemDefIndex || g_inventories[client][class][s].itemDefIndex == itemDefIndex))
+			{
+				targetSlot = s;
+				break;
+			}
+		}
+		if (targetSlot == -1)
+		{
+			for (int s = 0; s < MAX_COSMETICS; s++)
+			{
+				if (slotEnt[s] == -1)
+				{
+					targetSlot = s;
+					break;
+				}
+			}
+		}
+		if (targetSlot != -1)
+			slotEnt[targetSlot] = cosmetic;
 	}
 
-	// Fill any remaining empty slots (up to 3) so players without hats can still equip any hat!
-	for (int s = cosmeticAmount; s < 3; s++)
+	// Render all 3 slots cleanly in order (0, 1, 2)
+	for (int s = 0; s < MAX_COSMETICS; s++)
 	{
-		char emptyKey[16], emptyLabel[64];
-		FormatEx(emptyKey, sizeof(emptyKey), "anyhat_%d", s);
-		FormatEx(emptyLabel, sizeof(emptyLabel), "Slot %d: [Empty — Equip a Hat]", s + 1);
-		mainMenu.AddItem(emptyKey, emptyLabel);
+		if (slotEnt[s] != -1)
+		{
+			int itemDefIndex = GetEntProp(slotEnt[s], Prop_Send, "m_iItemDefinitionIndex");
+			char cosmeticName[64], slotKey[24], slotLabel[80];
+			TF2Econ_GetItemName(itemDefIndex, cosmeticName, sizeof(cosmeticName));
+			FormatEx(slotKey, sizeof(slotKey), "slot_%d_%d", s, slotEnt[s]);
+			FormatEx(slotLabel, sizeof(slotLabel), "Slot %d: %s", s + 1, cosmeticName);
+			mainMenu.AddItem(slotKey, slotLabel);
+		}
+		else
+		{
+			char emptyKey[16], emptyLabel[64];
+			FormatEx(emptyKey, sizeof(emptyKey), "anyhat_%d", s);
+			FormatEx(emptyLabel, sizeof(emptyLabel), "Slot %d: [Empty — Equip a Hat]", s + 1);
+			mainMenu.AddItem(emptyKey, emptyLabel);
+		}
 	}
 
 	// Add some information about the usage for cosmetics.
