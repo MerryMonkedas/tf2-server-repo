@@ -191,7 +191,6 @@ jobs:
             dist/plugins/bowling.smx
             dist/plugins/deathrun.smx
             dist/plugins/dodgeball.smx
-            dist/plugins/JailbreakFromScratch*.smx
             dist/plugins/microtf2.smx
             dist/plugins/smashbros.smx
             dist/plugins/tfdb_*.smx
