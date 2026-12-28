@@ -3179,7 +3179,7 @@ public Action Timer_ServerAdverts(Handle timer)
 		case 3:
 			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag (\x03!grouptag\x01)!");
 		case 4:
-			PrintTipToChatAll("\x0733CCFF[Profiles]\x01 Check your Level & Rank with \x03!profile\x01, equip free Level Titles with \x03!titles\x01, and unlock custom hover quotes (\x03!quote\x01) at Level 5!");
+			PrintTipToChatAll("\x0733CCFF[Profiles]\x01 Check your Level & Rank with \x03!profile\x01, equip free Level Titles with \x03!titles\x01, and unlock custom hover quotes (\x03!quote\x01) at Level 20!");
 		case 5:
 			PrintGamemodeTip();
 		case 6:

@@ -20,7 +20,7 @@
 #define FORGE_TAG "\x07FFAA00[The Forge]\x01"
 #define SOUND_LEVELUP "misc/achievement_earned.wav"
 
-#define QUOTE_UNLOCK_LEVEL 5
+#define QUOTE_UNLOCK_LEVEL 20
 
 enum struct TitleUnlock
 {
@@ -138,7 +138,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_rank", Command_Profile, "View your Forge profile and Level: !rank [player]");
 	RegConsoleCmd("sm_level", Command_Profile, "View your Forge Level and XP progress");
 	RegConsoleCmd("sm_credits", Command_Profile, "View your Forge Credits balance");
-	RegConsoleCmd("sm_quote", Command_Quote, "Set your personal profile hover-card quote (Lv 5+): !quote <text|clear>");
+	RegConsoleCmd("sm_quote", Command_Quote, "Set your personal profile hover-card quote (Lv 20+): !quote <text|clear>");
 	RegConsoleCmd("sm_titles", Command_Titles, "Choose a level-unlocked title for your profile");
 	RegConsoleCmd("sm_title", Command_Titles, "Choose a level-unlocked title for your profile");
 	RegConsoleCmd("sm_top", Command_Leaderboard, "View the Top 10 Forge players by Level & Credits");
