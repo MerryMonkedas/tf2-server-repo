@@ -46,7 +46,7 @@ bool g_bExtraStuff = true;
 bool g_bMvMCash = false;
 bool g_bFriendlyInfiniteAmmo = true;
 bool g_bNonAdminAmmoOnly = true;
-int  g_iNonAdminProjLimit = 8;
+int  g_iNonAdminProjLimit = 24;
 
 ArrayList g_hDisabledWeapons = null;
 
@@ -102,7 +102,7 @@ public void OnPluginStart()
 	g_cvMvM = CreateConVar("sm_aia_mvmcash", "0", "Whether to refill a player's MvM cash", 0, true, 0.0, true, 1.0);
 	g_cvFriendlyInfiniteAmmo = CreateConVar("sm_aia_friendly", "1", "Automatically give safe ammo-only infinite ammo to Friendly Mode players (0 = disabled, 1 = enabled)", 0, true, 0.0, true, 1.0);
 	g_cvNonAdminAmmoOnly = CreateConVar("sm_aia_nonadmin_ammoonly", "1", "Force non-admin Low-Pop/Friendly AIA to reserve-ammo-only (must reload clip to prevent firespeed crash spam)", 0, true, 0.0, true, 1.0);
-	g_cvNonAdminProjLimit = CreateConVar("sm_aia_nonadmin_proj_limit", "8", "Max projectiles per second for non-admin AIA users (0 = unlimited)", 0, true, 0.0, true, 60.0);
+	g_cvNonAdminProjLimit = CreateConVar("sm_aia_nonadmin_proj_limit", "24", "Max projectiles per second for non-admin AIA users (0 = unlimited)", 0, true, 0.0, true, 60.0);
 
 	g_hDisabledWeapons = new ArrayList();
 
