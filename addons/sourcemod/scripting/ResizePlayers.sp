@@ -132,7 +132,7 @@ public void OnPluginStart()
 	hNotify.AddChangeHook(ConVarNotifyChanged);
 	g_iNotify = hNotify.IntValue;
 
-	ConVar hMenuItems = CreateConVar("sm_resize_menuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 5.0, Colossal (5.0x)", "Resize menu's items.");
+	ConVar hMenuItems = CreateConVar("sm_resize_menuitems", "0.2, Tiny (0.2x); 0.5, Small (0.5x); 0.75, Shorter (0.75x); 1.0, Regular (Reset); 1.5, Large (1.5x); 2.5, Giant (2.5x); 3.2, Colossal (3.2x)", "Resize menu's items.");
 	hMenuItems.AddChangeHook(ConVarMenuItemsChanged);
 	hMenuItems.GetString(g_szMenuItems[ResizeType_Generic], sizeof(g_szMenuItems[]));
 
