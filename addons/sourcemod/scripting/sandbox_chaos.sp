@@ -141,6 +141,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Core_GetActiveMode");
 	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
+	MarkNativeAsOptional("Core_IsGodMode");
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_SetEntityDimension");
 	MarkNativeAsOptional("Atmosphere_SetDimTemp");
@@ -332,6 +334,22 @@ int GetClientDimSafe(int client)
 	if (!LibraryExists("dimensions") || client <= 0 || client > MaxClients)
 		return 1;
 	return Dim_GetClientDimension(client);
+}
+
+bool IsClientProtectedFromChaos(int client)
+{
+	if (GetEntProp(client, Prop_Data, "m_takedamage") == 0)
+		return true;
+
+	if (LibraryExists("server_core"))
+	{
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(client))
+			return true;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(client))
+			return true;
+	}
+
+	return false;
 }
 
 bool IsClientInDim(int client, int dim)
@@ -958,15 +976,14 @@ public Action Timer_ChaosTick(Handle timer)
 
 		if (g_iActiveMutator == MUTATOR_LAVA)
 		{
-			if (!g_bInSpawnRoom[i])
+			if (!g_bInSpawnRoom[i] && !IsClientProtectedFromChaos(i))
 			{
 				float pPos[3];
 				GetClientAbsOrigin(i, pPos);
 				if (pPos[2] <= g_fLavaCurrentZ)
 				{
 					TF2_IgnitePlayer(i, i, 2.5);
-					if (GetEntProp(i, Prop_Data, "m_takedamage") != 0)
-						SDKHooks_TakeDamage(i, 0, 0, 12.0, DMG_BURN);
+					SDKHooks_TakeDamage(i, 0, 0, 12.0, DMG_BURN);
 				}
 			}
 		}
@@ -1074,9 +1091,18 @@ void TriggerJumpShockwave(int jumper)
 
 	if (g_iBeamSprite != -1 && g_iHaloSprite != -1)
 	{
-		int col[4] = { 255, 190, 50, 220 };
-		TE_SetupBeamRingPoint(jPos, 12.0, 240.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.35, 10.0, 0.0, col, 10, 0);
-		TE_SendToAll();
+		int clients[MAXPLAYERS + 1], cnt = 0;
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && IsClientInDim(i, g_iChaosDim))
+				clients[cnt++] = i;
+		}
+		if (cnt > 0)
+		{
+			int col[4] = { 255, 190, 50, 220 };
+			TE_SetupBeamRingPoint(jPos, 12.0, 240.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.35, 10.0, 0.0, col, 10, 0);
+			TE_Send(clients, cnt);
+		}
 	}
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -1114,7 +1140,7 @@ void PickNewPotatoHolder(int dim)
 	int pool[MAXPLAYERS + 1], count = 0;
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsPlayerAlive(i) && IsClientInDim(i, dim))
+		if (IsClientInGame(i) && IsPlayerAlive(i) && IsClientInDim(i, dim) && !IsClientProtectedFromChaos(i))
 			pool[count++] = i;
 	}
 	if (count == 0)
@@ -1133,8 +1159,10 @@ void PickNewPotatoHolder(int dim)
 void TickHotPotato(float now)
 {
 	int holder = (g_iPotatoUserId != 0) ? GetClientOfUserId(g_iPotatoUserId) : 0;
-	if (holder <= 0 || !IsClientInGame(holder) || !IsPlayerAlive(holder) || !IsClientInDim(holder, g_iChaosDim))
+	if (holder <= 0 || !IsClientInGame(holder) || !IsPlayerAlive(holder) || !IsClientInDim(holder, g_iChaosDim) || IsClientProtectedFromChaos(holder))
 	{
+		if (holder > 0 && IsClientInGame(holder))
+			SetEntProp(holder, Prop_Send, "m_bGlowEnabled", 0);
 		PickNewPotatoHolder(g_iChaosDim);
 		return;
 	}
@@ -1190,7 +1218,7 @@ void DoPositionSwaps()
 	int count = 0;
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsPlayerAlive(i) && IsClientInDim(i, g_iChaosDim))
+		if (IsClientInGame(i) && IsPlayerAlive(i) && IsClientInDim(i, g_iChaosDim) && !g_bInSpawnRoom[i])
 			pool[count++] = i;
 	}
 
@@ -1343,7 +1371,7 @@ void DetonateMeteor(int rock, int dim)
 	float pPos[3], push[3];
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (!IsClientInGame(i) || !IsPlayerAlive(i) || !IsClientInDim(i, dim) || g_bInSpawnRoom[i])
+		if (!IsClientInGame(i) || !IsPlayerAlive(i) || !IsClientInDim(i, dim) || g_bInSpawnRoom[i] || IsClientProtectedFromChaos(i))
 			continue;
 
 		GetClientAbsOrigin(i, pPos);
@@ -1359,8 +1387,7 @@ void DetonateMeteor(int rock, int dim)
 
 		float dmg = 95.0 * (1.0 - (dist / 360.0));
 		if (dmg < 35.0) dmg = 35.0;
-		if (GetEntProp(i, Prop_Data, "m_takedamage") != 0)
-			SDKHooks_TakeDamage(i, 0, 0, dmg, DMG_BLAST | DMG_BURN);
+		SDKHooks_TakeDamage(i, 0, 0, dmg, DMG_BLAST | DMG_BURN);
 		TF2_IgnitePlayer(i, i, 3.0);
 	}
 }
