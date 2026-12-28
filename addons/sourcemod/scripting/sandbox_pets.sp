@@ -55,6 +55,8 @@ float g_fPetPhase[MAXPLAYERS + 1];
 float g_fLastPetFrame = 0.0;
 char g_sUnlocked[MAXPLAYERS + 1][256];  // comma-separated pet IDs (for future shop mode)
 bool g_bLoadedDB[MAXPLAYERS + 1];
+int g_iActivePetOwners = 0;
+bool g_bPetsAllowedCached = true;
 
 // =========================================================================
 // Plugin Info & Natives (Shop-Ready)
@@ -116,6 +118,7 @@ public void OnPluginStart()
 
 	g_cvEnabled  = CreateConVar("sm_pets_enabled",   "1", "Enable knee-high cosmetic pets (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvFreeMode = CreateConVar("sm_pets_free_mode", "1", "Allow all players to use all pets for free (1=free preview, 0=require unlock/purchase)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvEnabled.AddChangeHook(OnPetsEnabledChanged);
 
 	RegConsoleCmd("sm_pet",  Command_PetMenu, "Open the Pet Companion menu");
 	RegConsoleCmd("sm_pets", Command_PetMenu, "Open the Pet Companion menu");
@@ -155,6 +158,38 @@ public void OnMapStart()
 		g_fPetNextTrace[i] = 0.0;
 	}
 	g_fLastPetFrame = GetGameTime();
+	RefreshPetsAllowed();
+}
+
+void RefreshPetsAllowed()
+{
+	g_bPetsAllowedCached = ArePetsAllowedNow();
+	if (!g_bPetsAllowedCached)
+	{
+		for (int i = 1; i <= MaxClients; i++)
+			DestroyClientPet(i);
+	}
+}
+
+void RecountActivePetOwners()
+{
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (g_iEquippedIdx[i] >= 0)
+			count++;
+	}
+	g_iActivePetOwners = count;
+}
+
+public void OnPetsEnabledChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	RefreshPetsAllowed();
+}
+
+public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
+{
+	RefreshPetsAllowed();
 }
 
 public void OnClientPutInServer(int client)
@@ -181,6 +216,7 @@ public void OnClientDisconnect(int client)
 	g_iEquippedIdx[client] = -1;
 	g_sUnlocked[client][0] = '\0';
 	g_bLoadedDB[client] = false;
+	RecountActivePetOwners();
 }
 
 // =========================================================================
@@ -410,7 +446,7 @@ float NormalizeAngleDelta(float delta)
 
 public void OnGameFrame()
 {
-	if (!ArePetsAllowedNow())
+	if (g_iActivePetOwners <= 0 || !g_bPetsAllowedCached)
 		return;
 
 	float now = GetGameTime();
@@ -642,6 +678,7 @@ public int Handler_PetMenu(Menu menu, MenuAction action, int client, int item)
 	if (StrEqual(info, "none"))
 	{
 		g_iEquippedIdx[client] = -1;
+		RecountActivePetOwners();
 		DestroyClientPet(client);
 		SaveClientPetData(client);
 		PrintToChat(client, "%s Dismissed your pet companion.", PET_TAG);
@@ -661,6 +698,7 @@ public int Handler_PetMenu(Menu menu, MenuAction action, int client, int item)
 	}
 
 	g_iEquippedIdx[client] = idx;
+	RecountActivePetOwners();
 	SaveClientPetData(client);
 	if (IsPlayerAlive(client))
 		SpawnClientPet(client);
@@ -821,6 +859,7 @@ public void SQL_OnLoadPetData(Database db, DBResultSet results, const char[] err
 	if (idx != -1 && ClientOwnsPet(client, idx))
 	{
 		g_iEquippedIdx[client] = idx;
+		RecountActivePetOwners();
 		if (IsPlayerAlive(client))
 			SpawnClientPet(client);
 	}
