@@ -59,6 +59,16 @@ enum RagdollMode
 	Ragdoll_MoonGravity
 }
 
+enum KillEffectType
+{
+	KillFX_Off = 0,
+	KillFX_CombineDissolve,
+	KillFX_HeavyDissolve,
+	KillFX_CoreDissolve,
+	KillFX_GoldStatue,
+	KillFX_IceStatue
+}
+
 // =========================================================================
 // Globals
 // =========================================================================
@@ -69,6 +79,7 @@ ConVar g_cvEnabled;
 Cookie g_hCookieMultiJump = null;
 Cookie g_hCookieKS = null;
 Cookie g_hCookieRagdoll = null;
+Cookie g_hCookieKillEffect = null;
 
 // Per-client state
 bool g_bHoming[MAXPLAYERS + 1];
@@ -81,6 +92,9 @@ int g_iKsTier[MAXPLAYERS + 1];       // 0..999 killstreak count
 RagdollMode g_RagdollMode[MAXPLAYERS + 1];
 RagdollMode g_PendingRagdollMode[MAXPLAYERS + 1];
 float g_fPendingRagdollDir[MAXPLAYERS + 1][3];
+
+KillEffectType g_KillEffect[MAXPLAYERS + 1];
+float g_fNextAirstrike[MAXPLAYERS + 1];
 
 float g_fNextPadBounce[MAXPLAYERS + 1];
 
@@ -103,7 +117,7 @@ public Plugin myinfo =
 {
 	name = "Fun Extras Pack",
 	author = "Monkedas Server",
-	description = "Homing projectiles, Multi-Jump, Pro Killstreaks, Yeet Ragdolls, Jump Pads, and Floating AFK",
+	description = "Homing projectiles, Multi-Jump, Pro Killstreaks, Yeet Ragdolls, Jump Pads, Kill Effects, Airstrike, and Floating AFK",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -131,11 +145,15 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_pad", Command_JumpPad, "Spawn a booster jump pad");
 	RegConsoleCmd("sm_clearpads", Command_ClearPads, "Remove your spawned jump pads");
 	RegConsoleCmd("sm_afk", Command_Afk, "Toggle floating AFK status above your head: /afk [reason]");
+	RegConsoleCmd("sm_killeffect", Command_KillEffect, "Choose your Sci-Fi / Statue ragdoll kill effect");
+	RegConsoleCmd("sm_dissolve", Command_KillEffect, "Choose your Sci-Fi / Statue ragdoll kill effect");
+	RegConsoleCmd("sm_airstrike", Command_Airstrike, "Call in a Tactical Airstrike Beacon (VIP/Admin/Low-Pop)");
 
 	// Cookies
 	g_hCookieMultiJump = RegClientCookie("fun_multijump", "Saved Multi-Jump count", CookieAccess_Public);
 	g_hCookieKS = RegClientCookie("fun_ks_prefs", "Saved Pro Killstreak sheen:effect:tier", CookieAccess_Public);
 	g_hCookieRagdoll = RegClientCookie("fun_ragdoll_mode", "Saved Yeet Ragdoll mode", CookieAccess_Public);
+	g_hCookieKillEffect = RegClientCookie("sm_l4d2_killeffect", "Preferred ragdoll kill effect (0-5)", CookieAccess_Public);
 
 	// Events
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
@@ -151,7 +169,7 @@ public void OnPluginStart()
 		ResetClientState(i);
 		if (IsClientInGame(i))
 		{
-			SDKHook(i, SDKHook_OnTakeDamage, Hook_AfkOnTakeDamage);
+			SDKHook(i, SDKHook_OnTakeDamage, Hook_FunOnTakeDamage);
 			if (!IsFakeClient(i) && AreClientCookiesCached(i))
 			{
 				LoadClientCookies(i);
@@ -182,8 +200,14 @@ public void OnMapStart()
 	PrecacheModel(JUMPPAD_MODEL, true);
 	PrecacheSound(JUMPPAD_SOUND, true);
 	PrecacheSound(MULTIJUMP_SOUND, true);
+	PrecacheSound("ambient/energy/zap1.wav", true);
+	PrecacheSound("ambient/explosions/explode_1.wav", true);
+	PrecacheSound("ambient/alarms/klaxon1.wav", true);
 	g_iBeamSprite = PrecacheModel("materials/sprites/laser.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+
+	for (int i = 1; i <= MAXPLAYERS; i++)
+		g_fNextAirstrike[i] = 0.0;
 
 	if (g_aHomingProjectiles != null)
 		g_aHomingProjectiles.Clear();
@@ -208,7 +232,7 @@ public void OnMapEnd()
 
 public void OnClientPutInServer(int client)
 {
-	SDKHook(client, SDKHook_OnTakeDamage, Hook_AfkOnTakeDamage);
+	SDKHook(client, SDKHook_OnTakeDamage, Hook_FunOnTakeDamage);
 }
 
 public void OnClientCookiesCached(int client)
@@ -299,6 +323,8 @@ void ResetClientState(int client)
 	g_iKsTier[client] = 0;
 	g_RagdollMode[client] = Ragdoll_Normal;
 	g_PendingRagdollMode[client] = Ragdoll_Normal;
+	g_KillEffect[client] = KillFX_Off;
+	g_fNextAirstrike[client] = 0.0;
 	g_fNextPadBounce[client] = 0.0;
 	g_bIsAfk[client] = false;
 	g_sAfkReason[client][0] = '\0';
@@ -351,6 +377,16 @@ void LoadClientCookies(int client)
 		if (rm < 0 || rm > view_as<int>(Ragdoll_MoonGravity))
 			rm = 0;
 		g_RagdollMode[client] = view_as<RagdollMode>(rm);
+	}
+
+	if (g_hCookieKillEffect != null)
+	{
+		val[0] = '\0';
+		GetClientCookie(client, g_hCookieKillEffect, val, sizeof(val));
+		int fx = StringToInt(val);
+		if (fx < 0 || fx > view_as<int>(KillFX_IceStatue))
+			fx = 0;
+		g_KillEffect[client] = view_as<KillEffectType>(fx);
 	}
 }
 
@@ -895,6 +931,27 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 	if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim))
 		return;
+
+	// Trigger Sci-Fi / Statue Kill Effect if attacker has one enabled
+	if (g_cvEnabled.BoolValue && attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
+	{
+		KillEffectType fx = g_KillEffect[attacker];
+		if (fx != KillFX_Off)
+		{
+			float deathPos[3];
+			GetClientAbsOrigin(victim, deathPos);
+
+			DataPack pack = new DataPack();
+			pack.WriteCell(event.GetInt("userid"));
+			pack.WriteCell(view_as<int>(fx));
+			pack.WriteCell(GetClientTeam(victim));
+			pack.WriteCell(view_as<int>(TF2_GetPlayerClass(victim)));
+			pack.WriteFloat(deathPos[0]);
+			pack.WriteFloat(deathPos[1]);
+			pack.WriteFloat(deathPos[2]);
+			RequestFrame(Frame_ApplyKillEffectRagdoll, pack);
+		}
+	}
 
 	RagdollMode mode = Ragdoll_Normal;
 	if (attacker > 0 && attacker <= MaxClients && attacker != victim && g_RagdollMode[attacker] != Ragdoll_Normal)
@@ -1446,21 +1503,465 @@ public Action Timer_RefreshAfkAnnotations(Handle timer)
 	return Plugin_Continue;
 }
 
-public Action Hook_AfkOnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
+public Action Hook_FunOnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
 {
-	if (!g_cvEnabled.BoolValue || !IsSandboxOrLowPop())
+	if (!g_cvEnabled.BoolValue)
 		return Plugin_Continue;
 
-	// In Sandbox/Trade/Low-Pop, AFK players cannot take or deal damage (prevents spawn-farming & godmode abuse)
-	if (victim > 0 && victim <= MaxClients && g_bIsAfk[victim])
+	// 1. In Sandbox/Trade/Low-Pop, AFK players cannot take or deal damage (prevents spawn-farming & godmode abuse)
+	if (IsSandboxOrLowPop())
 	{
-		damage = 0.0;
-		return Plugin_Handled;
+		if (victim > 0 && victim <= MaxClients && g_bIsAfk[victim])
+		{
+			damage = 0.0;
+			return Plugin_Handled;
+		}
+		if (attacker > 0 && attacker <= MaxClients && g_bIsAfk[attacker])
+		{
+			damage = 0.0;
+			return Plugin_Handled;
+		}
 	}
-	if (attacker > 0 && attacker <= MaxClients && g_bIsAfk[attacker])
+
+	// 2. Prevent gibbing on lethal blast hits when attacker has a Kill Effect active so ragdoll/statue spawns cleanly
+	if (attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker) && IsClientInGame(victim))
 	{
-		damage = 0.0;
-		return Plugin_Handled;
+		if (g_KillEffect[attacker] != KillFX_Off && (damage * 3.2) >= float(GetClientHealth(victim)))
+		{
+			if (damagetype & (DMG_BLAST | DMG_ALWAYSGIB))
+			{
+				damagetype &= ~(DMG_BLAST | DMG_ALWAYSGIB);
+				damagetype |= DMG_GENERIC;
+				return Plugin_Changed;
+			}
+		}
 	}
+
 	return Plugin_Continue;
+}
+
+// =========================================================================
+// 7. Sci-Fi & Statue Kill Effects (!killeffect / !dissolve)
+// =========================================================================
+
+public Action Command_KillEffect(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!g_cvEnabled.BoolValue)
+	{
+		PrintToChat(client, "%s Kill Effects are currently disabled.", FUN_TAG);
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(Handler_KillEffectMenu);
+	menu.SetTitle("Kill Effects (Current: %s)", GetKillEffectName(g_KillEffect[client]));
+	menu.AddItem("0", "Off (Default Ragdoll)");
+	menu.AddItem("1", "Combine Energy Dissolve");
+	menu.AddItem("2", "Heavy Lightning Dissolve");
+	menu.AddItem("3", "Core Vortex Dissolve");
+	menu.AddItem("4", "Golden Statue (Saxxy)");
+	menu.AddItem("5", "Ice Statue (Spy-cicle)");
+	menu.Display(client, 20);
+	return Plugin_Handled;
+}
+
+public int Handler_KillEffectMenu(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
+	if (action == MenuAction_Select)
+	{
+		char info[8];
+		menu.GetItem(param2, info, sizeof(info));
+		int fx = StringToInt(info);
+		if (fx < 0 || fx > view_as<int>(KillFX_IceStatue))
+			fx = 0;
+
+		g_KillEffect[param1] = view_as<KillEffectType>(fx);
+		if (g_hCookieKillEffect != null && AreClientCookiesCached(param1))
+			SetClientCookie(param1, g_hCookieKillEffect, info);
+
+		PrintToChat(param1, "%s Kill Effect set to \x03%s\x01.", FUN_TAG, GetKillEffectName(g_KillEffect[param1]));
+	}
+	return 0;
+}
+
+char[] GetKillEffectName(KillEffectType fx)
+{
+	char name[32];
+	switch (fx)
+	{
+		case KillFX_CombineDissolve: strcopy(name, sizeof(name), "Combine Dissolve");
+		case KillFX_HeavyDissolve:   strcopy(name, sizeof(name), "Heavy Lightning");
+		case KillFX_CoreDissolve:    strcopy(name, sizeof(name), "Core Vortex");
+		case KillFX_GoldStatue:      strcopy(name, sizeof(name), "Golden Statue");
+		case KillFX_IceStatue:       strcopy(name, sizeof(name), "Ice Statue");
+		default:                     strcopy(name, sizeof(name), "Off");
+	}
+	return name;
+}
+
+void EmitRingInDim(int refClient, const float origin[3], float startR, float endR, int r, int g, int b, float life = 0.6)
+{
+	if (g_iBeamSprite == -1 || g_iHaloSprite == -1)
+		return;
+
+	int clients[MAXPLAYERS];
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (refClient > 0 && IsClientInGame(refClient) && !Dim_IsSameDimension(i, refClient))
+			continue;
+		clients[count++] = i;
+	}
+	if (count <= 0)
+		return;
+
+	float pos[3];
+	pos[0] = origin[0];
+	pos[1] = origin[1];
+	pos[2] = origin[2] + 16.0;
+
+	int color[4];
+	color[0] = r; color[1] = g; color[2] = b; color[3] = 220;
+	TE_SetupBeamRingPoint(pos, startR, endR, g_iBeamSprite, g_iHaloSprite, 0, 15, life, 6.0, 0.0, color, 8, 0);
+	TE_Send(clients, count);
+}
+
+public void Frame_ApplyKillEffectRagdoll(DataPack pack)
+{
+	pack.Reset();
+	int victimUserId = pack.ReadCell();
+	KillEffectType fx = view_as<KillEffectType>(pack.ReadCell());
+	int team = pack.ReadCell();
+	int cls = pack.ReadCell();
+	float deathPos[3];
+	deathPos[0] = pack.ReadFloat();
+	deathPos[1] = pack.ReadFloat();
+	deathPos[2] = pack.ReadFloat();
+	delete pack;
+
+	int victim = GetClientOfUserId(victimUserId);
+	if (victim <= 0 || !IsClientInGame(victim))
+		return;
+
+	int oldRag = GetEntPropEnt(victim, Prop_Send, "m_hRagdoll");
+	if (oldRag > MaxClients && IsValidEntity(oldRag))
+	{
+		AcceptEntityInput(oldRag, "Kill");
+	}
+
+	int ragdoll = CreateEntityByName("tf_ragdoll");
+	if (ragdoll == -1)
+		return;
+
+	SetEntPropVector(ragdoll, Prop_Send, "m_vecRagdollOrigin", deathPos);
+	SetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex", victim);
+	SetEntProp(ragdoll, Prop_Send, "m_iTeam", team);
+	SetEntProp(ragdoll, Prop_Send, "m_iClass", cls);
+	SetEntProp(ragdoll, Prop_Send, "m_bGib", 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bBurning", 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bGoldRagdoll", (fx == KillFX_GoldStatue) ? 1 : 0);
+	SetEntProp(ragdoll, Prop_Send, "m_bIceRagdoll", (fx == KillFX_IceStatue) ? 1 : 0);
+	DispatchSpawn(ragdoll);
+	ActivateEntity(ragdoll);
+
+	if (fx == KillFX_CombineDissolve || fx == KillFX_HeavyDissolve || fx == KillFX_CoreDissolve)
+	{
+		ApplyDissolverToRagdoll(victim, ragdoll, fx, deathPos);
+	}
+	else
+	{
+		if (fx == KillFX_GoldStatue)
+			EmitRingInDim(victim, deathPos, 10.0, 90.0, 255, 215, 40, 0.5);
+		else
+			EmitRingInDim(victim, deathPos, 10.0, 90.0, 120, 220, 255, 0.5);
+	}
+}
+
+void ApplyDissolverToRagdoll(int victim, int ragdoll, KillEffectType fx, const float rPos[3])
+{
+	if (ragdoll <= MaxClients || !IsValidEntity(ragdoll))
+		return;
+
+	EmitRingInDim(victim, rPos, 10.0, 95.0, 80, 210, 255, 0.5);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && Dim_IsSameDimension(i, victim))
+			EmitSoundToClient(i, "ambient/energy/zap1.wav", ragdoll, SNDCHAN_AUTO, 80);
+	}
+
+	int dissolver = CreateEntityByName("env_entity_dissolver");
+	if (dissolver == -1)
+		return;
+
+	char dType[4];
+	if (fx == KillFX_CombineDissolve)      strcopy(dType, sizeof(dType), "0");
+	else if (fx == KillFX_HeavyDissolve)   strcopy(dType, sizeof(dType), "1");
+	else                                   strcopy(dType, sizeof(dType), "3");
+
+	char targetName[32];
+	FormatEx(targetName, sizeof(targetName), "fun_rag_%d", ragdoll);
+	DispatchKeyValue(ragdoll, "targetname", targetName);
+
+	DispatchKeyValue(dissolver, "dissolvetype", dType);
+	DispatchKeyValue(dissolver, "magnitude", "15");
+	DispatchKeyValue(dissolver, "target", targetName);
+	DispatchSpawn(dissolver);
+	AcceptEntityInput(dissolver, "Dissolve");
+	AcceptEntityInput(dissolver, "Kill");
+}
+
+// =========================================================================
+// 8. Tactical Airstrike Beacon (!airstrike)
+// =========================================================================
+
+bool IsPointNearSpawnRoom(const float pos[3])
+{
+	const float SPAWN_PAD = 180.0;
+	const float SPAWN_PT_RADIUS = 320.0;
+
+	int room = -1;
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+	{
+		float mins[3], maxs[3], origin[3];
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+		GetEntPropVector(room, Prop_Send, "m_vecOrigin", origin);
+
+		if (pos[0] >= origin[0] + mins[0] - SPAWN_PAD && pos[0] <= origin[0] + maxs[0] + SPAWN_PAD
+			&& pos[1] >= origin[1] + mins[1] - SPAWN_PAD && pos[1] <= origin[1] + maxs[1] + SPAWN_PAD
+			&& pos[2] >= origin[2] + mins[2] - SPAWN_PAD && pos[2] <= origin[2] + maxs[2] + SPAWN_PAD)
+		{
+			return true;
+		}
+	}
+
+	int spawn = -1;
+	while ((spawn = FindEntityByClassname(spawn, "info_player_teamspawn")) != -1)
+	{
+		if (GetEntProp(spawn, Prop_Data, "m_bDisabled"))
+			continue;
+
+		float sPos[3];
+		GetEntPropVector(spawn, Prop_Send, "m_vecOrigin", sPos);
+		if (GetVectorDistance(pos, sPos) <= SPAWN_PT_RADIUS)
+			return true;
+	}
+
+	return false;
+}
+
+public Action Command_Airstrike(int client, int args)
+{
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Handled;
+
+	if (!AreGameplayToysAllowed())
+	{
+		PrintToChat(client, "%s Airstrikes are disabled in this gamemode.", FUN_TAG);
+		return Plugin_Handled;
+	}
+
+	bool isLowPop = (LibraryExists("server_core") && Core_IsLowPopActive());
+	if (!IsVipOrAdmin(client) && !isLowPop)
+	{
+		PrintToChat(client, "%s !airstrike is restricted to VIP/Admin (or low-pop Sandbox/Trade).", FUN_TAG);
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextAirstrike[client] && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		PrintToChat(client, "%s Airstrike on cooldown (%.0fs remaining).", FUN_TAG, g_fNextAirstrike[client] - now);
+		return Plugin_Handled;
+	}
+
+	float eyePos[3], eyeAng[3], targetPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+	TR_TraceRayFilter(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_IgnoreClient, client);
+	if (!TR_DidHit())
+	{
+		PrintToChat(client, "%s Look at a valid ground location to mark the airstrike.", FUN_TAG);
+		return Plugin_Handled;
+	}
+	TR_GetEndPosition(targetPos);
+	if (GetVectorDistance(eyePos, targetPos) > 1600.0)
+	{
+		float dir[3];
+		MakeVectorFromPoints(eyePos, targetPos, dir);
+		NormalizeVector(dir, dir);
+		ScaleVector(dir, 1600.0);
+		AddVectors(eyePos, dir, targetPos);
+	}
+
+	if (IsPointNearSpawnRoom(targetPos))
+	{
+		PrintToChat(client, "%s You cannot call an Airstrike inside or near a spawn room.", FUN_TAG);
+		return Plugin_Handled;
+	}
+
+	float fwd[3];
+	eyeAng[0] = 0.0;
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	NormalizeVector(fwd, fwd);
+
+	g_fNextAirstrike[client] = now + 55.0;
+
+	// Dimension-isolated beacon laser, klaxon warning, and chat alert
+	float skyPos[3];
+	skyPos[0] = targetPos[0];
+	skyPos[1] = targetPos[1];
+	skyPos[2] = targetPos[2] + 600.0;
+
+	int dimClients[MAXPLAYERS];
+	int dimCount = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && Dim_IsSameDimension(i, client))
+		{
+			dimClients[dimCount++] = i;
+			PrintToChat(i, "%s \x07FF3333AIRSTRIKE INCOMING!\x01 Called in by \x03%N\x01 — take cover!", FUN_TAG, client);
+			EmitSoundToClient(i, "ambient/alarms/klaxon1.wav", SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 1.0, SNDPITCH_NORMAL, -1, targetPos);
+		}
+	}
+
+	if (g_iBeamSprite != -1 && g_iHaloSprite != -1 && dimCount > 0)
+	{
+		int color[4] = { 255, 40, 40, 255 };
+		if (GetClientTeam(client) == 3)
+		{
+			color[0] = 40; color[1] = 140; color[2] = 255;
+		}
+		TE_SetupBeamPoints(targetPos, skyPos, g_iBeamSprite, g_iHaloSprite, 0, 15, 2.8, 12.0, 12.0, 1, 0.0, color, 10);
+		TE_Send(dimClients, dimCount);
+	}
+
+	DataPack pack = new DataPack();
+	pack.WriteCell(GetClientUserId(client));
+	pack.WriteCell(GetClientTeam(client));
+	pack.WriteCell(0);
+	pack.WriteFloat(targetPos[0]);
+	pack.WriteFloat(targetPos[1]);
+	pack.WriteFloat(targetPos[2]);
+	pack.WriteFloat(fwd[0]);
+	pack.WriteFloat(fwd[1]);
+
+	CreateTimer(2.8, Timer_AirstrikeBarrage, pack, TIMER_FLAG_NO_MAPCHANGE);
+	return Plugin_Handled;
+}
+
+public Action Timer_AirstrikeBarrage(Handle timer, DataPack pack)
+{
+	pack.Reset();
+	int userId = pack.ReadCell();
+	int team = pack.ReadCell();
+	int step = pack.ReadCell();
+	float basePos[3], fwd[3];
+	basePos[0] = pack.ReadFloat();
+	basePos[1] = pack.ReadFloat();
+	basePos[2] = pack.ReadFloat();
+	fwd[0] = pack.ReadFloat();
+	fwd[1] = pack.ReadFloat();
+	fwd[2] = 0.0;
+	delete pack;
+
+	if (!AreGameplayToysAllowed())
+		return Plugin_Stop;
+
+	int attacker = GetClientOfUserId(userId);
+	if (attacker <= 0 || !IsClientInGame(attacker))
+		attacker = 0;
+
+	float offset = -240.0 + (float(step) * 80.0);
+	float strikePos[3];
+	strikePos[0] = basePos[0] + (fwd[0] * offset) + GetRandomFloat(-35.0, 35.0);
+	strikePos[1] = basePos[1] + (fwd[1] * offset) + GetRandomFloat(-35.0, 35.0);
+	strikePos[2] = basePos[2] + 12.0;
+
+	EmitRingInDim(attacker, strikePos, 15.0, 210.0, 255, 130, 30, 0.55);
+	for (int s = 1; s <= MaxClients; s++)
+	{
+		if (IsClientInGame(s) && !IsFakeClient(s) && (attacker == 0 || Dim_IsSameDimension(s, attacker)))
+		{
+			EmitSoundToClient(s, "ambient/explosions/explode_1.wav", SOUND_FROM_WORLD, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 1.0, SNDPITCH_NORMAL, -1, strikePos);
+		}
+	}
+
+	int explosion = CreateEntityByName("env_explosion");
+	if (explosion != -1)
+	{
+		DispatchKeyValueVector(explosion, "origin", strikePos);
+		DispatchKeyValue(explosion, "iMagnitude", "0");
+		DispatchKeyValue(explosion, "iRadiusOverride", "180");
+		DispatchSpawn(explosion);
+		AcceptEntityInput(explosion, "Explode");
+		AcceptEntityInput(explosion, "Kill");
+	}
+
+	bool hasCore = LibraryExists("server_core");
+	bool hasFriendly = hasCore && (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available);
+	bool hasGod = hasCore && (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available);
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+		if (attacker > 0 && !Dim_IsSameDimension(i, attacker))
+			continue;
+		if (i != attacker && GetClientTeam(i) == team)
+			continue;
+		if (g_bIsAfk[i] || GetEntProp(i, Prop_Data, "m_takedamage") == 0 || TF2_IsPlayerInCondition(i, TFCond_Ubercharged))
+			continue;
+		if (hasFriendly && Core_IsFriendlyMode(i))
+			continue;
+		if (hasGod && Core_IsGodMode(i))
+			continue;
+
+		float pPos[3];
+		GetClientAbsOrigin(i, pPos);
+		if (i != attacker && IsPointNearSpawnRoom(pPos))
+			continue;
+
+		float dist = GetVectorDistance(strikePos, pPos);
+		if (dist <= 190.0)
+		{
+			float dmg = 195.0 * (1.0 - (dist / 240.0));
+			if (dmg < 45.0)
+				dmg = 45.0;
+			SDKHooks_TakeDamage(i, attacker, attacker, dmg, DMG_BLAST);
+
+			float push[3];
+			MakeVectorFromPoints(strikePos, pPos, push);
+			NormalizeVector(push, push);
+			ScaleVector(push, 360.0);
+			push[2] = 260.0;
+			TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
+		}
+	}
+
+	if (step < 6)
+	{
+		DataPack nextPack = new DataPack();
+		nextPack.WriteCell(userId);
+		nextPack.WriteCell(team);
+		nextPack.WriteCell(step + 1);
+		nextPack.WriteFloat(basePos[0]);
+		nextPack.WriteFloat(basePos[1]);
+		nextPack.WriteFloat(basePos[2]);
+		nextPack.WriteFloat(fwd[0]);
+		nextPack.WriteFloat(fwd[1]);
+		CreateTimer(0.2, Timer_AirstrikeBarrage, nextPack, TIMER_FLAG_NO_MAPCHANGE);
+	}
+
+	return Plugin_Stop;
 }
