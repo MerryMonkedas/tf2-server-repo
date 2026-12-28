@@ -62,17 +62,21 @@ static ShopTitleDef g_ShopTitles[] =
 
 // ConVars
 ConVar g_cvSteamGroupId = null;
+ConVar g_cvSteamGroupUrl = null;
 ConVar g_cvCreditsPerMin = null;
 ConVar g_cvXPPerMin = null;
 ConVar g_cvDailyCredits = null;
 ConVar g_cvDailyXP = null;
 ConVar g_cvHoverEnabled = null;
 
-// Database & HUD
+// Database, HUD & Steam Group Cache
 Database g_hDB = null;
 Handle g_hHoverHud = null;
 Handle g_hPlaytimeTimer = null;
 Handle g_hHoverTimer = null;
+StringMap g_hSteamGroupMembers = null;
+float g_fLastGroupFetch = 0.0;
+bool g_bGroupFetchInFlight = false;
 
 // Per-client profile state
 bool g_bLoaded[MAXPLAYERS + 1];
@@ -128,6 +132,7 @@ public void OnPluginStart()
 	LoadTranslations("common.phrases");
 
 	g_cvSteamGroupId  = CreateConVar("sm_forge_steamgroup_id", "44128933", "32-bit Steam Group Account ID for optional [FORGE] tag check (0 = disabled)", FCVAR_NOTIFY, true, 0.0);
+	g_cvSteamGroupUrl = CreateConVar("sm_forge_steamgroup_url", "MonkedasMultiMode", "Steam Group vanity URL slug for reliable XML member list verification (empty = disable XML check)", FCVAR_NOTIFY);
 	g_cvCreditsPerMin = CreateConVar("sm_forge_credits_per_min", "10", "Credits earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
 	g_cvXPPerMin      = CreateConVar("sm_forge_xp_per_min", "5", "XP earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
 	g_cvDailyCredits  = CreateConVar("sm_forge_daily_credits", "150", "Daily first-join bonus Credits", FCVAR_NONE, true, 0.0, true, 5000.0);
@@ -157,11 +162,13 @@ public void OnPluginStart()
 	AddCommandListener(Listener_SandboxBuild, "sm_build");
 
 	g_hHoverHud = CreateHudSynchronizer();
+	g_hSteamGroupMembers = new StringMap();
 
 	for (int i = 1; i <= MAXPLAYERS; i++)
 		ResetClientState(i);
 
 	InitDatabase();
+	FetchSteamGroupMembers(true);
 }
 
 public void OnMapStart()
@@ -172,6 +179,7 @@ public void OnMapStart()
 	delete g_hHoverTimer;
 	g_hPlaytimeTimer = CreateTimer(60.0, Timer_PlaytimeReward, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	g_hHoverTimer    = CreateTimer(0.20, Timer_UpdateHoverHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	FetchSteamGroupMembers(false);
 }
 
 public void OnMapEnd()
@@ -189,6 +197,7 @@ public void OnPluginEnd()
 	}
 	for (int i = 1; i <= MAXPLAYERS; i++)
 		delete g_hUnlocks[i];
+	delete g_hSteamGroupMembers;
 	delete g_hHoverHud;
 	delete g_hDB;
 }
@@ -235,13 +244,146 @@ public void OnClientDisconnect(int client)
 }
 
 // =========================================================================
-// SteamWorks Group Check
+// SteamWorks Group Check (XML Member List + Legacy API Fallback)
 // =========================================================================
+
+void FetchSteamGroupMembers(bool force)
+{
+	if (g_bGroupFetchInFlight || g_cvSteamGroupUrl == null)
+		return;
+
+	char slug[64];
+	g_cvSteamGroupUrl.GetString(slug, sizeof(slug));
+	TrimString(slug);
+	if (slug[0] == '\0')
+		return;
+
+	float now = GetEngineTime();
+	float minInterval = force ? 30.0 : 600.0;
+	if (g_fLastGroupFetch > 0.0 && (now - g_fLastGroupFetch) < minInterval)
+		return;
+
+	#if defined _SteamWorks_Included
+	if (GetFeatureStatus(FeatureType_Native, "SteamWorks_CreateHTTPRequest") != FeatureStatus_Available)
+		return;
+
+	char url[192];
+	FormatEx(url, sizeof(url), "https://steamcommunity.com/groups/%s/memberslistxml/?xml=1", slug);
+
+	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
+	if (req == null)
+		return;
+
+	g_bGroupFetchInFlight = true;
+	g_fLastGroupFetch = now;
+	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 10);
+	SteamWorks_SetHTTPCallbacks(req, HTTP_OnSteamGroupMembers);
+	if (!SteamWorks_SendHTTPRequest(req))
+	{
+		delete req;
+		g_bGroupFetchInFlight = false;
+	}
+	#endif
+}
+
+#if defined _SteamWorks_Included
+public void HTTP_OnSteamGroupMembers(Handle hRequest, bool bFailure, bool bRequestSuccessful, EHTTPStatusCode eStatusCode)
+{
+	g_bGroupFetchInFlight = false;
+
+	if (bFailure || !bRequestSuccessful || eStatusCode != k_EHTTPStatusCode200OK)
+	{
+		delete hRequest;
+		return;
+	}
+
+	int bodySize = 0;
+	if (!SteamWorks_GetHTTPResponseBodySize(hRequest, bodySize) || bodySize <= 0 || bodySize > 524288)
+	{
+		delete hRequest;
+		return;
+	}
+
+	char[] body = new char[bodySize + 1];
+	if (!SteamWorks_GetHTTPResponseBodyData(hRequest, body, bodySize + 1))
+	{
+		delete hRequest;
+		return;
+	}
+	delete hRequest;
+
+	if (g_hSteamGroupMembers == null)
+		g_hSteamGroupMembers = new StringMap();
+
+	int membersStart = StrContains(body, "<members>", false);
+	if (membersStart == -1)
+		return;
+
+	g_hSteamGroupMembers.Clear();
+
+	int pos = membersStart;
+	char steam64[32];
+	while (pos < bodySize)
+	{
+		int openRel = StrContains(body[pos], "<steamID64>", false);
+		if (openRel == -1)
+			break;
+
+		int valStart = pos + openRel + 11; // strlen("<steamID64>")
+		int closeRel = StrContains(body[valStart], "</steamID64>", false);
+		if (closeRel == -1)
+			break;
+
+		if (closeRel > 0 && closeRel < sizeof(steam64))
+		{
+			strcopy(steam64, closeRel + 1, body[valStart]);
+			TrimString(steam64);
+			if (steam64[0] != '\0')
+				g_hSteamGroupMembers.SetValue(steam64, 1);
+		}
+		pos = valStart + closeRel + 12; // strlen("</steamID64>")
+	}
+
+	// Immediately update all connected players against the fresh member list
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && IsClientAuthorized(i))
+		{
+			if (GetClientAuthId(i, AuthId_SteamID64, steam64, sizeof(steam64)))
+			{
+				int dummy;
+				if (g_hSteamGroupMembers.GetValue(steam64, dummy))
+					g_bInSteamGroup[i] = true;
+			}
+		}
+	}
+}
+#endif
 
 void CheckClientSteamGroup(int client)
 {
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	// 1. Instant O(1) lookup against cached Steam Group XML member list
+	char steam64[32];
+	if (g_hSteamGroupMembers != null && IsClientAuthorized(client)
+		&& GetClientAuthId(client, AuthId_SteamID64, steam64, sizeof(steam64)))
+	{
+		int dummy;
+		if (g_hSteamGroupMembers.GetValue(steam64, dummy))
+		{
+			g_bInSteamGroup[client] = true;
+			return;
+		}
+	}
+
+	// Ensure XML list is fetched / refreshed if stale
+	FetchSteamGroupMembers(false);
+
+	// 2. Fallback to legacy SteamWorks GameServer API
 	int groupId = (g_cvSteamGroupId != null) ? g_cvSteamGroupId.IntValue : 0;
-	if (groupId <= 0 || client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+	if (groupId <= 0)
 		return;
 
 	#if defined _SteamWorks_Included
@@ -266,7 +408,8 @@ public int SteamWorks_OnClientGroupStatus(int authid, int groupAccountID, bool i
 
 		if (GetSteamAccountID(i) == authid)
 		{
-			g_bInSteamGroup[i] = (isMember || isOfficer);
+			if (isMember || isOfficer)
+				g_bInSteamGroup[i] = true;
 			break;
 		}
 	}
@@ -700,8 +843,11 @@ public Action Command_GroupTag(int client, int args)
 		return Plugin_Handled;
 
 	if (!g_bInSteamGroup[client])
-	{
 		CheckClientSteamGroup(client);
+
+	if (!g_bInSteamGroup[client])
+	{
+		FetchSteamGroupMembers(true);
 		PrintToChat(client, "%s Checking Steam Group membership... Join via \x03!steam\x01 to unlock the optional \x07FFAA00[FORGE]\x01 tag (try \x03!grouptag\x01 again in a few seconds if you just joined)!", FORGE_TAG);
 		return Plugin_Handled;
 	}
