@@ -11,6 +11,7 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
+#tryinclude <forge_economy>
 #define REQUIRE_PLUGIN
 
 // Optional TF2Sandbox native so spawned Jump Pads can be moved with the Physics Gun
@@ -1544,6 +1545,17 @@ public Action Hook_FunOnTakeDamage(int victim, int &attacker, int &inflictor, fl
 // 7. Sci-Fi & Statue Kill Effects (!killeffect / !dissolve)
 // =========================================================================
 
+int GetKillEffectPrice(int fx)
+{
+	switch (fx)
+	{
+		case 1, 2, 3: return 250;
+		case 4:       return 500; // Golden Statue (Saxxy)
+		case 5:       return 400; // Ice Statue (Spy-cicle)
+	}
+	return 0;
+}
+
 public Action Command_KillEffect(int client, int args)
 {
 	if (client <= 0 || !IsClientInGame(client))
@@ -1556,13 +1568,50 @@ public Action Command_KillEffect(int client, int args)
 	}
 
 	Menu menu = new Menu(Handler_KillEffectMenu);
+	#if defined _forge_economy_included
+	bool hasEcon = LibraryExists("forge_economy");
+	if (hasEcon)
+		menu.SetTitle("Kill Effects (Credits: %d)\nCurrent: %s", Forge_GetCredits(client), GetKillEffectName(g_KillEffect[client]));
+	else
+		menu.SetTitle("Kill Effects (Current: %s)", GetKillEffectName(g_KillEffect[client]));
+	#else
 	menu.SetTitle("Kill Effects (Current: %s)", GetKillEffectName(g_KillEffect[client]));
-	menu.AddItem("0", "Off (Default Ragdoll)");
-	menu.AddItem("1", "Combine Energy Dissolve");
-	menu.AddItem("2", "Heavy Lightning Dissolve");
-	menu.AddItem("3", "Core Vortex Dissolve");
-	menu.AddItem("4", "Golden Statue (Saxxy)");
-	menu.AddItem("5", "Ice Statue (Spy-cicle)");
+	#endif
+
+	static const char labels[6][32] = {
+		"Off (Default Ragdoll)",
+		"Combine Energy Dissolve",
+		"Heavy Lightning Dissolve",
+		"Core Vortex Dissolve",
+		"Golden Statue (Saxxy)",
+		"Ice Statue (Spy-cicle)"
+	};
+
+	char idStr[4], line[64];
+	for (int i = 0; i < 6; i++)
+	{
+		IntToString(i, idStr, sizeof(idStr));
+		bool equipped = (view_as<int>(g_KillEffect[client]) == i);
+		#if defined _forge_economy_included
+		bool owned = true;
+		int price = GetKillEffectPrice(i);
+		if (hasEcon && price > 0)
+		{
+			char uKey[16];
+			FormatEx(uKey, sizeof(uKey), "kfx_%d", i);
+			owned = Forge_HasUnlock(client, uKey);
+		}
+		if (equipped)
+			FormatEx(line, sizeof(line), "[X] %s", labels[i]);
+		else if (owned)
+			strcopy(line, sizeof(line), labels[i]);
+		else
+			FormatEx(line, sizeof(line), "[Buy - %d cr] %s", price, labels[i]);
+		#else
+		FormatEx(line, sizeof(line), "%s%s", equipped ? "[X] " : "", labels[i]);
+		#endif
+		menu.AddItem(idStr, line);
+	}
 	menu.Display(client, 20);
 	return Plugin_Handled;
 }
@@ -1582,6 +1631,23 @@ public int Handler_KillEffectMenu(Menu menu, MenuAction action, int param1, int 
 		int fx = StringToInt(info);
 		if (fx < 0 || fx > view_as<int>(KillFX_IceStatue))
 			fx = 0;
+
+		#if defined _forge_economy_included
+		int price = GetKillEffectPrice(fx);
+		if (price > 0 && LibraryExists("forge_economy"))
+		{
+			char uKey[16];
+			FormatEx(uKey, sizeof(uKey), "kfx_%d", fx);
+			if (!Forge_HasUnlock(param1, uKey))
+			{
+				if (!Forge_BuyUnlock(param1, uKey, price, GetKillEffectName(view_as<KillEffectType>(fx))))
+				{
+					Command_KillEffect(param1, 0);
+					return 0;
+				}
+			}
+		}
+		#endif
 
 		g_KillEffect[param1] = view_as<KillEffectType>(fx);
 		if (g_hCookieKillEffect != null && AreClientCookiesCached(param1))

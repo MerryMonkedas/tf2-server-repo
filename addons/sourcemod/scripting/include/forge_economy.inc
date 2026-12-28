@@ -15,6 +15,9 @@ native bool Forge_HasSteamGroup(int client);
 native bool Forge_IsGroupTagEnabled(int client);
 native void Forge_GetTitle(int client, char[] buffer, int maxlen);
 
+native bool Forge_HasUnlock(int client, const char[] itemKey);
+native bool Forge_BuyUnlock(int client, const char[] itemKey, int cost, const char[] displayName);
+
 public SharedPlugin __pl_forge_economy =
 {
 	name = "forge_economy",
@@ -38,5 +41,7 @@ public void __pl_forge_economy_SetNTVOptional()
 	MarkNativeAsOptional("Forge_HasSteamGroup");
 	MarkNativeAsOptional("Forge_IsGroupTagEnabled");
 	MarkNativeAsOptional("Forge_GetTitle");
+	MarkNativeAsOptional("Forge_HasUnlock");
+	MarkNativeAsOptional("Forge_BuyUnlock");
 }
 #endif

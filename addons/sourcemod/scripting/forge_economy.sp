@@ -43,6 +43,23 @@ static TitleUnlock g_Titles[] =
 	{ 100, "Lord of The Forge" }
 };
 
+enum struct ShopTitleDef
+{
+	char key[24];
+	char label[32];
+	int price;
+}
+
+static ShopTitleDef g_ShopTitles[] =
+{
+	{ "title_spender",   "Big Spender",      300 },
+	{ "title_hoarder",   "Prop Hoarder",     350 },
+	{ "title_chaos",     "Chaos Architect",  450 },
+	{ "title_cookies",   "Cookie Enjoyer",   500 },
+	{ "title_golden",    "Golden Forger",    750 },
+	{ "title_architect", "The Architect",   1200 }
+};
+
 // ConVars
 ConVar g_cvSteamGroupId = null;
 ConVar g_cvCreditsPerMin = null;
@@ -69,6 +86,7 @@ char g_sQuote[MAXPLAYERS + 1][64];
 bool g_bInSteamGroup[MAXPLAYERS + 1];
 bool g_bGroupTagEnabled[MAXPLAYERS + 1];
 bool g_bHoverHudEnabled[MAXPLAYERS + 1];
+StringMap g_hUnlocks[MAXPLAYERS + 1];
 
 // Anti-farm throttles
 float g_fLastBuildReward[MAXPLAYERS + 1];
@@ -98,6 +116,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Forge_HasSteamGroup", Native_HasSteamGroup);
 	CreateNative("Forge_IsGroupTagEnabled", Native_IsGroupTagEnabled);
 	CreateNative("Forge_GetTitle", Native_GetTitle);
+	CreateNative("Forge_HasUnlock", Native_HasUnlock);
+	CreateNative("Forge_BuyUnlock", Native_BuyUnlock);
 
 	RegPluginLibrary("forge_economy");
 	return APLRes_Success;
@@ -125,6 +145,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_leaderboard", Command_Leaderboard, "View the Top 10 Forge players by Level & Credits");
 	RegConsoleCmd("sm_grouptag", Command_GroupTag, "Toggle your optional [FORGE] Steam Group tag");
 	RegConsoleCmd("sm_profilehud", Command_ToggleHoverHud, "Toggle seeing player profile hover-cards when aiming at players");
+	RegConsoleCmd("sm_shop", Command_ShopMenu, "Open The Forge Cosmetic Shop (!shop)");
+	RegConsoleCmd("sm_store", Command_ShopMenu, "Open The Forge Cosmetic Shop (!store)");
 
 	RegAdminCmd("sm_givecredits", Command_AdminGiveCredits, ADMFLAG_ROOT, "Give Credits to target(s): sm_givecredits <target> <amount>");
 	RegAdminCmd("sm_givexp", Command_AdminGiveXP, ADMFLAG_ROOT, "Give XP to target(s): sm_givexp <target> <amount>");
@@ -165,6 +187,8 @@ public void OnPluginEnd()
 		if (IsClientInGame(i) && !IsFakeClient(i) && g_bLoaded[i])
 			SaveClientProfile(i);
 	}
+	for (int i = 1; i <= MAXPLAYERS; i++)
+		delete g_hUnlocks[i];
 	delete g_hHoverHud;
 	delete g_hDB;
 }
@@ -182,6 +206,8 @@ void ResetClientState(int client)
 	g_bInSteamGroup[client] = false;
 	g_bGroupTagEnabled[client] = true;
 	g_bHoverHudEnabled[client] = true;
+	delete g_hUnlocks[client];
+	g_hUnlocks[client] = new StringMap();
 	g_fLastBuildReward[client] = 0.0;
 	for (int j = 0; j <= MAXPLAYERS; j++)
 		g_fLastKillVictim[client][j] = 0.0;
@@ -617,6 +643,17 @@ public Action Command_Titles(int client, int args)
 		menu.AddItem(g_Titles[i].label, line, unlocked ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	}
 
+	// Also show any owned Shop Titles so they can be equipped here
+	for (int i = 0; i < sizeof(g_ShopTitles); i++)
+	{
+		if (!ClientHasUnlockInternal(client, g_ShopTitles[i].key))
+			continue;
+
+		bool equipped = StrEqual(g_sTitle[client], g_ShopTitles[i].label, false);
+		FormatEx(line, sizeof(line), "%s%s [Shop]", equipped ? "[X] " : "", g_ShopTitles[i].label);
+		menu.AddItem(g_ShopTitles[i].label, line);
+	}
+
 	menu.ExitButton = true;
 	menu.Display(client, 30);
 	return Plugin_Handled;
@@ -811,6 +848,13 @@ public void SQL_OnConnect(Database db, const char[] error, any data)
 		... "last_daily INTEGER DEFAULT 0"
 		... ");");
 
+	g_hDB.Query(SQL_OnGeneric,
+		"CREATE TABLE IF NOT EXISTS forge_unlocks ("
+		... "steamid TEXT NOT NULL, "
+		... "item_key TEXT NOT NULL, "
+		... "PRIMARY KEY(steamid, item_key)"
+		... ");");
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (IsClientInGame(i) && IsClientAuthorized(i) && !IsFakeClient(i))
@@ -842,6 +886,28 @@ void LoadClientProfile(int client)
 		"SELECT credits, xp, level, title, quote, group_tag, playtime_mins, last_daily FROM forge_profiles WHERE steamid = '%s';",
 		escSteam);
 	g_hDB.Query(SQL_OnLoadProfile, query, GetClientUserId(client));
+
+	char uQuery[256];
+	FormatEx(uQuery, sizeof(uQuery), "SELECT item_key FROM forge_unlocks WHERE steamid = '%s';", escSteam);
+	g_hDB.Query(SQL_OnLoadUnlocks, uQuery, GetClientUserId(client));
+}
+
+public void SQL_OnLoadUnlocks(Database db, DBResultSet results, const char[] error, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || error[0] != '\0' || results == null)
+		return;
+
+	if (g_hUnlocks[client] == null)
+		g_hUnlocks[client] = new StringMap();
+	g_hUnlocks[client].Clear();
+
+	char key[64];
+	while (results.FetchRow())
+	{
+		results.FetchString(0, key, sizeof(key));
+		g_hUnlocks[client].SetValue(key, 1);
+	}
 }
 
 public void SQL_OnLoadProfile(Database db, DBResultSet results, const char[] error, int userid)
@@ -982,4 +1048,208 @@ public int Native_GetTitle(Handle plugin, int numParams)
 	else
 		SetNativeString(2, "", maxlen);
 	return 1;
+}
+
+// =========================================================================
+// Shared Cosmetic Unlock Store & Unified !shop Menu
+// =========================================================================
+
+bool ClientHasUnlockInternal(int client, const char[] itemKey)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return false;
+
+	if (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+		return true;
+
+	int dummy;
+	return (g_hUnlocks[client] != null && g_hUnlocks[client].GetValue(itemKey, dummy));
+}
+
+int GetEffectiveCosmeticPrice(int client, int basePrice)
+{
+	if (basePrice <= 0)
+		return 0;
+	// Cosmetic-only VIP perk: 20% credit discount in !shop
+	if (CheckCommandAccess(client, "sm_vip", ADMFLAG_RESERVATION, true))
+		return RoundToFloor(float(basePrice) * 0.8);
+	return basePrice;
+}
+
+bool ClientBuyUnlockInternal(int client, const char[] itemKey, int baseCost, const char[] displayName)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return false;
+
+	if (ClientHasUnlockInternal(client, itemKey))
+		return true;
+
+	int cost = GetEffectiveCosmeticPrice(client, baseCost);
+	if (g_iCredits[client] < cost)
+	{
+		PrintToChat(client, "%s Not enough Credits for \x03%s\x01! Need \x07FFD700%d\x01 (you have \x07FFD700%d\x01).",
+			FORGE_TAG, displayName, cost, g_iCredits[client]);
+		return false;
+	}
+
+	g_iCredits[client] -= cost;
+	if (g_hUnlocks[client] == null)
+		g_hUnlocks[client] = new StringMap();
+	g_hUnlocks[client].SetValue(itemKey, 1);
+
+	SaveClientProfile(client);
+	if (g_hDB != null && IsClientAuthorized(client))
+	{
+		char steamId[32], escSteam[64], escKey[128], query[256];
+		if (GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId)))
+		{
+			g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+			g_hDB.Escape(itemKey, escKey, sizeof(escKey));
+			FormatEx(query, sizeof(query), "INSERT OR IGNORE INTO forge_unlocks (steamid, item_key) VALUES ('%s', '%s');", escSteam, escKey);
+			g_hDB.Query(SQL_OnGeneric, query);
+		}
+	}
+
+	EmitSoundToClient(client, SOUND_LEVELUP, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.55, 115);
+	PrintToChat(client, "%s Purchased \x0733CCFF%s\x01 for \x07FFD700%d Credits\x01! (Balance: \x07FFD700%d\x01)",
+		FORGE_TAG, displayName, cost, g_iCredits[client]);
+	return true;
+}
+
+public int Native_HasUnlock(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	char itemKey[64];
+	GetNativeString(2, itemKey, sizeof(itemKey));
+	return ClientHasUnlockInternal(client, itemKey);
+}
+
+public int Native_BuyUnlock(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	char itemKey[64], displayName[64];
+	GetNativeString(2, itemKey, sizeof(itemKey));
+	int cost = GetNativeCell(3);
+	GetNativeString(4, displayName, sizeof(displayName));
+	return ClientBuyUnlockInternal(client, itemKey, cost, displayName);
+}
+
+public Action Command_ShopMenu(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	DisplayShopMainMenu(client);
+	return Plugin_Handled;
+}
+
+void DisplayShopMainMenu(int client)
+{
+	Menu menu = new Menu(Handler_ShopMain);
+	menu.SetTitle("The Forge Cosmetic Shop (!shop)\nYour Credits: %d | Level: %d\n ", g_iCredits[client], g_iLevel[client]);
+
+	menu.AddItem("pets",       "Pet Companions (!pet)");
+	menu.AddItem("trails",     "Premium Player Trails (!trail)");
+	menu.AddItem("footprints", "Halloween Footprints (!footprints)");
+	menu.AddItem("killeffect", "Ragdoll Kill Effects (!killeffect)");
+	menu.AddItem("titles",     "Exclusive Shop Titles");
+	menu.AddItem("free_titles","Free Level-Unlocked Titles (!titles)");
+
+	menu.ExitButton = true;
+	menu.Display(client, 45);
+}
+
+public int Handler_ShopMain(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char info[24];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "pets"))
+		FakeClientCommand(client, "sm_pet");
+	else if (StrEqual(info, "trails"))
+		FakeClientCommand(client, "sm_trail");
+	else if (StrEqual(info, "footprints"))
+		FakeClientCommand(client, "sm_footprints");
+	else if (StrEqual(info, "killeffect"))
+		FakeClientCommand(client, "sm_killeffect");
+	else if (StrEqual(info, "titles"))
+		DisplayShopTitlesMenu(client);
+	else if (StrEqual(info, "free_titles"))
+		Command_Titles(client, 0);
+
+	return 0;
+}
+
+void DisplayShopTitlesMenu(int client)
+{
+	Menu menu = new Menu(Handler_ShopTitles);
+	menu.SetTitle("Exclusive Shop Titles\nYour Credits: %d\n ", g_iCredits[client]);
+
+	char line[96];
+	for (int i = 0; i < sizeof(g_ShopTitles); i++)
+	{
+		bool owned = ClientHasUnlockInternal(client, g_ShopTitles[i].key);
+		bool equipped = StrEqual(g_sTitle[client], g_ShopTitles[i].label, false);
+		int price = GetEffectiveCosmeticPrice(client, g_ShopTitles[i].price);
+		if (equipped)
+			FormatEx(line, sizeof(line), "[X] %s (Equipped)", g_ShopTitles[i].label);
+		else if (owned)
+			FormatEx(line, sizeof(line), "%s (Owned — Equip)", g_ShopTitles[i].label);
+		else
+			FormatEx(line, sizeof(line), "[Buy - %d cr] %s", price, g_ShopTitles[i].label);
+
+		char idxStr[8];
+		IntToString(i, idxStr, sizeof(idxStr));
+		menu.AddItem(idxStr, line);
+	}
+
+	menu.ExitBackButton = true;
+	menu.ExitButton = true;
+	menu.Display(client, 45);
+}
+
+public int Handler_ShopTitles(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			DisplayShopMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char idxStr[8];
+	menu.GetItem(item, idxStr, sizeof(idxStr));
+	int idx = StringToInt(idxStr);
+	if (idx < 0 || idx >= sizeof(g_ShopTitles))
+		return 0;
+
+	if (!ClientHasUnlockInternal(client, g_ShopTitles[idx].key))
+	{
+		if (!ClientBuyUnlockInternal(client, g_ShopTitles[idx].key, g_ShopTitles[idx].price, g_ShopTitles[idx].label))
+		{
+			DisplayShopTitlesMenu(client);
+			return 0;
+		}
+	}
+
+	strcopy(g_sTitle[client], sizeof(g_sTitle[]), g_ShopTitles[idx].label);
+	SaveClientProfile(client);
+	PrintToChat(client, "%s Equipped Shop Title: \x0733CCFF%s\x01!", FORGE_TAG, g_ShopTitles[idx].label);
+	DisplayShopTitlesMenu(client);
+	return 0;
 }

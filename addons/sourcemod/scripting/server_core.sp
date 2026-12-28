@@ -2710,6 +2710,7 @@ static HelpCmdEntry g_HelpCommands[] =
 {
 	// Regular Player Commands (one command per line; true aliases grouped)
 	{ "regular", "!hub / !menu",         "Open The Forge Hub — every feature & tool in one menu!",        "!hub / !menu",              "!hub",                    "sm_hub" },
+	{ "regular", "!shop / !store",       "Spend Forge Credits on Pets, Trails, Footprints & Titles!",     "!shop",                     "!shop",                   "sm_shop" },
 	{ "regular", "!profile / !rank",     "View your Level, XP, Credits, Title, Quote & Playtime.",        "!profile [player]",         "!profile",                "sm_profile" },
 	{ "regular", "!titles / !quote",     "Equip free Level Titles (!titles) & set hover quote (!quote).", "!titles / !quote <text>",   "!titles",                 "sm_titles" },
 	{ "regular", "!top / !grouptag",     "View Top 10 Leaderboard (!top) or toggle [FORGE] Steam tag.",   "!top / !grouptag",          "!top",                    "sm_top" },
@@ -4147,7 +4148,8 @@ void DisplayHubCategoryMenu(int client, const char[] cat)
 	}
 	else if (StrEqual(cat, "cosmetics"))
 	{
-		menu.SetTitle("The Forge — Profile, Pets & Cosmetics\n ");
+		menu.SetTitle("The Forge — Shop, Profile & Cosmetics\n ");
+		menu.AddItem("sm_shop",        "The Forge Cosmetic Shop (!shop)");
 		menu.AddItem("sm_profile",     "My Profile, Level & Credits (!profile)");
 		menu.AddItem("sm_titles",      "Level-Unlocked Titles (!titles)");
 		menu.AddItem("sm_top",         "Top 10 Leaderboard (!top)");

@@ -10,6 +10,7 @@
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
+#tryinclude <forge_economy>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.0.0"
@@ -117,7 +118,7 @@ public void OnPluginStart()
 	InitPetCatalog();
 
 	g_cvEnabled  = CreateConVar("sm_pets_enabled",   "1", "Enable knee-high cosmetic pets (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	g_cvFreeMode = CreateConVar("sm_pets_free_mode", "1", "Allow all players to use all pets for free (1=free preview, 0=require unlock/purchase)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvFreeMode = CreateConVar("sm_pets_free_mode", "0", "Allow all players to use all pets for free (1=free preview, 0=purchase with Forge Credits)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvEnabled.AddChangeHook(OnPetsEnabledChanged);
 
 	RegConsoleCmd("sm_pet",  Command_PetMenu, "Open the Pet Companion menu");
@@ -636,10 +637,19 @@ void ShowPetMenu(int client, int firstItem = 0)
 	Menu menu = new Menu(Handler_PetMenu);
 
 	int eq = g_iEquippedIdx[client];
+	#if defined _forge_economy_included
+	bool hasEcon = LibraryExists("forge_economy");
+	int credits = hasEcon ? Forge_GetCredits(client) : 0;
+	if (eq >= 0 && eq < PET_COUNT)
+		menu.SetTitle("Pet Companions (Credits: %d)\nActive Pet: %s", credits, g_Pets[eq].name);
+	else
+		menu.SetTitle("Pet Companions (Credits: %d)\nActive Pet: None", credits);
+	#else
 	if (eq >= 0 && eq < PET_COUNT)
 		menu.SetTitle("Pet Companions\nActive Pet: %s", g_Pets[eq].name);
 	else
 		menu.SetTitle("Pet Companions\nActive Pet: None");
+	#endif
 
 	menu.AddItem("none", (eq == -1) ? "[X] None (Dismiss Pet)" : "Dismiss Current Pet");
 
@@ -653,9 +663,9 @@ void ShowPetMenu(int client, int firstItem = 0)
 		else if (owned || freeMode)
 			Format(line, sizeof(line), "%s", g_Pets[i].name);
 		else
-			Format(line, sizeof(line), "[Locked - %d pts] %s", g_Pets[i].price, g_Pets[i].name);
+			Format(line, sizeof(line), "[Buy - %d cr] %s", g_Pets[i].price, g_Pets[i].name);
 
-		menu.AddItem(g_Pets[i].id, line, (owned || freeMode) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+		menu.AddItem(g_Pets[i].id, line);
 	}
 
 	menu.ExitButton = true;
@@ -692,9 +702,29 @@ public int Handler_PetMenu(Menu menu, MenuAction action, int client, int item)
 
 	if (!ClientOwnsPet(client, idx))
 	{
+		#if defined _forge_economy_included
+		if (LibraryExists("forge_economy"))
+		{
+			char uKey[32];
+			FormatEx(uKey, sizeof(uKey), "pet_%s", g_Pets[idx].id);
+			if (!Forge_BuyUnlock(client, uKey, g_Pets[idx].price, g_Pets[idx].name))
+			{
+				ShowPetMenu(client, menu.Selection);
+				return 0;
+			}
+			GrantPetUnlock(client, g_Pets[idx].id);
+		}
+		else
+		{
+			PrintToChat(client, "%s You haven't unlocked \x03%s\x01 yet!", PET_TAG, g_Pets[idx].name);
+			ShowPetMenu(client, menu.Selection);
+			return 0;
+		}
+		#else
 		PrintToChat(client, "%s You haven't unlocked \x03%s\x01 yet!", PET_TAG, g_Pets[idx].name);
 		ShowPetMenu(client, menu.Selection);
 		return 0;
+		#endif
 	}
 
 	g_iEquippedIdx[client] = idx;

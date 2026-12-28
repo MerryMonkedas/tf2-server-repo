@@ -1299,13 +1299,39 @@ public Action Command_TrailsMenu(int client, int args)
 void DisplayFootprintsMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Footprints);
+	#if defined _forge_economy_included
+	bool hasEcon = LibraryExists("forge_economy");
+	if (hasEcon)
+		menu.SetTitle("Halloween Footprints (Credits: %d)", Forge_GetCredits(client));
+	else
+		menu.SetTitle("Halloween Footprints");
+	#else
 	menu.SetTitle("Halloween Footprints");
+	#endif
 	menu.ExitBackButton = true;
 	for (int i = 0; i < sizeof(g_Footprints); i++)
 	{
-		char idStr[16];
+		char idStr[16], line[64];
 		IntToString(g_Footprints[i].id, idStr, sizeof(idStr));
-		menu.AddItem(idStr, g_Footprints[i].label);
+		bool equipped = (g_iFootprintId[client] == g_Footprints[i].id);
+		#if defined _forge_economy_included
+		bool owned = true;
+		if (hasEcon && g_Footprints[i].id > 0)
+		{
+			char uKey[32];
+			FormatEx(uKey, sizeof(uKey), "fp_%d", g_Footprints[i].id);
+			owned = Forge_HasUnlock(client, uKey);
+		}
+		if (equipped)
+			FormatEx(line, sizeof(line), "[X] %s", g_Footprints[i].label);
+		else if (owned)
+			strcopy(line, sizeof(line), g_Footprints[i].label);
+		else
+			FormatEx(line, sizeof(line), "[Buy - 200 cr] %s", g_Footprints[i].label);
+		#else
+		FormatEx(line, sizeof(line), "%s%s", equipped ? "[X] " : "", g_Footprints[i].label);
+		#endif
+		menu.AddItem(idStr, line);
 	}
 	menu.Display(client, 30);
 }
@@ -1314,12 +1340,42 @@ public int MenuHandler_Footprints(Menu menu, MenuAction action, int param1, int 
 {
 	if (action == MenuAction_Select)
 	{
-		char info[16], label[32];
-		menu.GetItem(param2, info, sizeof(info), _, label, sizeof(label));
-		g_iFootprintId[param1] = StringToInt(info);
+		char info[16];
+		menu.GetItem(param2, info, sizeof(info));
+		int fpId = StringToInt(info);
+
+		char fpLabel[32] = "Off";
+		for (int i = 0; i < sizeof(g_Footprints); i++)
+		{
+			if (g_Footprints[i].id == fpId)
+			{
+				strcopy(fpLabel, sizeof(fpLabel), g_Footprints[i].label);
+				break;
+			}
+		}
+
+		#if defined _forge_economy_included
+		if (fpId > 0 && LibraryExists("forge_economy"))
+		{
+			char uKey[32];
+			FormatEx(uKey, sizeof(uKey), "fp_%d", fpId);
+			if (!Forge_HasUnlock(param1, uKey))
+			{
+				char buyName[64];
+				FormatEx(buyName, sizeof(buyName), "%s Footprints", fpLabel);
+				if (!Forge_BuyUnlock(param1, uKey, 200, buyName))
+				{
+					DisplayFootprintsMenu(param1);
+					return 0;
+				}
+			}
+		}
+		#endif
+
+		g_iFootprintId[param1] = fpId;
 		SaveClientStyleCookies(param1);
 		ApplyClientFootprint(param1);
-		PrintToChat(param1, "%s Footprints set to \x03%s\x01.", TAGS_PREFIX, label);
+		PrintToChat(param1, "%s Footprints set to \x03%s\x01.", TAGS_PREFIX, fpLabel);
 		DisplayFootprintsMenu(param1);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
@@ -1336,13 +1392,39 @@ public int MenuHandler_Footprints(Menu menu, MenuAction action, int param1, int 
 void DisplayTrailsMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_Trails);
+	#if defined _forge_economy_included
+	bool hasEcon = LibraryExists("forge_economy");
+	if (hasEcon)
+		menu.SetTitle("Player Trails (Credits: %d)", Forge_GetCredits(client));
+	else
+		menu.SetTitle("Player Trail");
+	#else
 	menu.SetTitle("Player Trail");
+	#endif
 	menu.ExitBackButton = true;
 	for (int i = 0; i < sizeof(g_Trails); i++)
 	{
-		char idStr[8];
+		char idStr[8], line[64];
 		IntToString(i, idStr, sizeof(idStr));
-		menu.AddItem(idStr, g_Trails[i].label);
+		bool equipped = (g_iTrailId[client] == i);
+		#if defined _forge_economy_included
+		bool owned = true;
+		if (hasEcon && i >= 2) // 0=Off and 1=Team Color are free for everyone!
+		{
+			char uKey[32];
+			FormatEx(uKey, sizeof(uKey), "trail_%d", i);
+			owned = Forge_HasUnlock(client, uKey);
+		}
+		if (equipped)
+			FormatEx(line, sizeof(line), "[X] %s", g_Trails[i].label);
+		else if (owned)
+			strcopy(line, sizeof(line), g_Trails[i].label);
+		else
+			FormatEx(line, sizeof(line), "[Buy - 150 cr] %s", g_Trails[i].label);
+		#else
+		FormatEx(line, sizeof(line), "%s%s", equipped ? "[X] " : "", g_Trails[i].label);
+		#endif
+		menu.AddItem(idStr, line);
 	}
 	menu.Display(client, 30);
 }
@@ -1351,12 +1433,34 @@ public int MenuHandler_Trails(Menu menu, MenuAction action, int param1, int para
 {
 	if (action == MenuAction_Select)
 	{
-		char info[8], label[24];
-		menu.GetItem(param2, info, sizeof(info), _, label, sizeof(label));
-		g_iTrailId[param1] = StringToInt(info);
+		char info[8];
+		menu.GetItem(param2, info, sizeof(info));
+		int tid = StringToInt(info);
+		if (tid < 0 || tid >= sizeof(g_Trails))
+			return 0;
+
+		#if defined _forge_economy_included
+		if (tid >= 2 && LibraryExists("forge_economy"))
+		{
+			char uKey[32];
+			FormatEx(uKey, sizeof(uKey), "trail_%d", tid);
+			if (!Forge_HasUnlock(param1, uKey))
+			{
+				char buyName[64];
+				FormatEx(buyName, sizeof(buyName), "%s Trail", g_Trails[tid].label);
+				if (!Forge_BuyUnlock(param1, uKey, 150, buyName))
+				{
+					DisplayTrailsMenu(param1);
+					return 0;
+				}
+			}
+		}
+		#endif
+
+		g_iTrailId[param1] = tid;
 		SaveClientStyleCookies(param1);
 		ApplyClientTrail(param1);
-		PrintToChat(param1, "%s Player trail set to \x03%s\x01.", TAGS_PREFIX, label);
+		PrintToChat(param1, "%s Player trail set to \x03%s\x01.", TAGS_PREFIX, g_Trails[tid].label);
 		DisplayTrailsMenu(param1);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
