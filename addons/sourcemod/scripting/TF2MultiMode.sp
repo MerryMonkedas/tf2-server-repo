@@ -1092,6 +1092,13 @@ public Action Timer_CheckEndMapVote(Handle timer)
 
 public void Event_RoundWin(Event event, const char[] name, bool dontBroadcast)
 {
+	// Deduplicate arena_win_panel + teamplay_round_win firing together on Arena/PropHunt/VSH/Dodgeball
+	static float s_fLastRoundWinTime = -10.0;
+	float now = GetGameTime();
+	if (now - s_fLastRoundWinTime < 1.0 && now >= s_fLastRoundWinTime)
+		return;
+	s_fLastRoundWinTime = now;
+
 	g_iRoundsPlayed++;
 
 	if (g_bRtvChangePending && g_sPendingMap[0] != '\0' && IsMapValid(g_sPendingMap))
@@ -1178,6 +1185,7 @@ void StartGamemodeVote()
 	if (IsVoteInProgress())
 	{
 		delete candidates;
+		g_bRtvChangePending = false;
 		return;
 	}
 
@@ -1362,6 +1370,7 @@ void StartMapVoteForMode(int modeIdx)
 	if (IsVoteInProgress())
 	{
 		delete mapIndices;
+		g_bRtvChangePending = false;
 		return;
 	}
 

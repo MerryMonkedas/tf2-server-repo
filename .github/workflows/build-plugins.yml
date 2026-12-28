@@ -203,7 +203,7 @@ jobs:
             fi
           done
 
-          # Move conflicting stock/SQL/map plugins into disabled/
+          # Move conflicting stock/SQL/map/dev plugins into disabled/
           disabled_files=(
             dist/plugins/admin-sql-prefetch.smx
             dist/plugins/admin-sql-threaded.smx
@@ -211,6 +211,7 @@ jobs:
             dist/plugins/nominations.smx
             dist/plugins/randomcycle.smx
             dist/plugins/rockthevote.smx
+            dist/plugins/sm_dev_cmds.smx
             dist/plugins/sql-admin-manager.smx
           )
           for f in "${disabled_files[@]}"; do
@@ -218,11 +219,6 @@ jobs:
               mv -f "$f" dist/plugins/disabled/
             fi
           done
-
-          # Move tf2items_manager.smx into optional after compilation
-          if [ -f "dist/plugins/tf2items_manager.smx" ]; then
-            mv -f dist/plugins/tf2items_manager.smx dist/plugins/optional/
-          fi
 
       - name: Upload compiled artifact
         if: steps.changes.outputs.sp_count != '0'

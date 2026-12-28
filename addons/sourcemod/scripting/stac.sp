@@ -375,7 +375,7 @@ void ApplySafeStacModeProfile()
         StrEqual(mode, "deathrun", false) ||
         StrEqual(mode, "dodgeball", false) ||
         StrEqual(mode, "prophunt", false) ||
-        StrEqual(mode, "jailbreak", false)
+        StrEqual(mode, "zi", false)
     );
 
     // WarioWare & Bowling legitimately toggle sv_cheats / host_timescale for microgames & pin bots

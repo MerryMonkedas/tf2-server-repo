@@ -6,7 +6,12 @@
 #include <tf2>
 #include <tf2_stocks>
 
-#define PLUGIN_VERSION "1.0.0"
+#undef REQUIRE_PLUGIN
+#include <server_core>
+#include <dimensions>
+#define REQUIRE_PLUGIN
+
+#define PLUGIN_VERSION "1.1.0"
 #define STUCK_TAG "\x0733CCFF[Unstuck]\x01"
 
 float g_fNextStuckTime[MAXPLAYERS + 1];
@@ -38,7 +43,33 @@ public void OnClientDisconnect(int client)
 
 public bool TraceFilter_Stuck(int entity, int contentsMask, int client)
 {
-	return (entity != client);
+	if (entity == client)
+		return false;
+
+	if (entity > 0 && LibraryExists("dimensions"))
+	{
+		if (!Dim_IsSameDimension(client, entity))
+			return false;
+	}
+	return true;
+}
+
+static bool IsCompetitiveUnstuckMode()
+{
+	if (!LibraryExists("server_core"))
+		return false;
+
+	char mode[32];
+	Core_GetActiveMode(mode, sizeof(mode));
+	return (StrEqual(mode, "deathrun", false)
+		|| StrEqual(mode, "prophunt", false)
+		|| StrEqual(mode, "vsh", false)
+		|| StrEqual(mode, "dodgeball", false)
+		|| StrEqual(mode, "microtf2", false)
+		|| StrEqual(mode, "zi", false)
+		|| StrEqual(mode, "smashbros", false)
+		|| StrEqual(mode, "bowling", false)
+		|| StrEqual(mode, "surf", false));
 }
 
 static void GetScaledPlayerHull(int client, float mins[3], float maxs[3])
@@ -111,8 +142,10 @@ public Action Command_Stuck(int client, int args)
 	g_fNextStuckTime[client] = now + 3.0;
 
 	// Search expanding rings around the player for the nearest unobstructed open spot
-	static const float radii[] = { 28.0, 56.0, 96.0, 144.0, 200.0, 260.0 };
-	static const float zOffsets[] = { 8.0, 36.0, 72.0, -24.0, 112.0 };
+	bool restrictedMode = IsCompetitiveUnstuckMode();
+	static const float radii[] = { 28.0, 64.0, 128.0, 200.0 };
+	static const float zOffsets[] = { 8.0, 40.0, -24.0 };
+	int maxRadii = restrictedMode ? 2 : sizeof(radii);
 	float testPos[3];
 
 	// First try straight up slightly (handles floor/doorstep clipping)
@@ -131,7 +164,7 @@ public Action Command_Stuck(int client, int args)
 	}
 
 	// Expanding horizontal + vertical ring search
-	for (int r = 0; r < sizeof(radii); r++)
+	for (int r = 0; r < maxRadii; r++)
 	{
 		for (int z = 0; z < sizeof(zOffsets); z++)
 		{
@@ -153,12 +186,20 @@ public Action Command_Stuck(int client, int args)
 		}
 	}
 
-	// Fallback: completely boxed in — teleport safely to team spawn
+	if (restrictedMode)
+	{
+		PrintToChat(client, "%s Could not nudge you free in this gamemode.", STUCK_TAG);
+		return Plugin_Handled;
+	}
+
+	// Fallback: completely boxed in — teleport safely to active team spawn
 	int team = GetClientTeam(client);
 	int spawn = -1;
 	while ((spawn = FindEntityByClassname(spawn, "info_player_teamspawn")) != -1)
 	{
 		if (GetEntProp(spawn, Prop_Data, "m_iTeamNum") != team)
+			continue;
+		if (HasEntProp(spawn, Prop_Data, "m_bDisabled") && GetEntProp(spawn, Prop_Data, "m_bDisabled") != 0)
 			continue;
 
 		float sPos[3], sAng[3];

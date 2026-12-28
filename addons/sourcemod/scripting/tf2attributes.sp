@@ -642,6 +642,9 @@ public void OnPluginStart() {
 }
 
 public void OnPluginEnd() {
+	if (!g_bPluginReady) {
+		return;
+	}
 	/**
 	 * We don't need to do remove-on-entities on map end since their runtime lists will be gone,
 	 * but we do need to remove them when the plugin is unloaded / reloaded, since we manage
@@ -655,6 +658,9 @@ public void OnPluginEnd() {
  * Free up all attribute values that we allocated ourselves.
  */
 public void OnMapEnd() {
+	if (!g_bPluginReady) {
+		return;
+	}
 	DestroyManagedAllocatedValues();
 
 	// because attribute injection's a thing now, we invalidate our internal mappings
@@ -1554,22 +1560,22 @@ static void RemoveNonNetworkedRuntimeAttributesOnEntities() {
 			continue;
 		}
 
-		// hold attribute defs pointing to heaped attributes so we don't mutate the runtime
-		// attribute list while we iterate over it - according to the CUtlVector docs the list
-		// can be realloc'd when an element is removed
-
-		// the runtime attribute list can be any size, the current limit of 20 is on networked
-		ArrayList heapedAttribDefs = new ArrayList();
-
 		int iNumAttribs = LoadFromAddress(pAttributeList + g_CAttributeList.m_Attributes_m_Size, NumberType_Int32);
 		if (!iNumAttribs) {
 			continue;
 		}
 
 		Address pAttribListData = LoadAddressFromAddress(pAttributeList + g_CAttributeList.m_Attributes);
+		if (pAttribListData == Address_Null) {
+			continue;
+		}
 
-		// we know there are attributes; make sure our contiguous memory is valid
-		AssertValidAddress(pAttribListData);
+		// hold attribute defs pointing to heaped attributes so we don't mutate the runtime
+		// attribute list while we iterate over it - according to the CUtlVector docs the list
+		// can be realloc'd when an element is removed
+
+		// the runtime attribute list can be any size, the current limit of 20 is on networked
+		ArrayList heapedAttribDefs = new ArrayList();
 
 		for (int i = 0; i < iNumAttribs; i++) {
 			Address pAttributeEntry = pAttribListData + view_as<Address>(i * g_CEconItemAttribute.iSizeOf);
@@ -1582,7 +1588,7 @@ static void RemoveNonNetworkedRuntimeAttributesOnEntities() {
 			}
 
 			Address pDefType = LoadAddressFromAddress(pAttrDef + g_CEconItemAttributeDefinition.m_pAttrType);
-			if (IsNetworkedRuntimeAttribute(pDefType)) {
+			if (pDefType == Address_Null || IsNetworkedRuntimeAttribute(pDefType)) {
 				continue;
 			}
 
@@ -1597,21 +1603,28 @@ static void RemoveNonNetworkedRuntimeAttributesOnEntities() {
 			}
 		}
 
+		bool removedAny = false;
 		while (heapedAttribDefs.Length) {
 			int attrdef = heapedAttribDefs.Get(0);
 			heapedAttribDefs.Erase(0);
 
 			Address pAttribDef = GetAttributeDefinitionByID(attrdef);
+			if (pAttribDef == Address_Null) {
+				continue;
+			}
 
 			PrintToServer("[tf2attributes] "
 					... "Removing heap-allocated attribute index %d from entity %d",
 					attrdef, entity);
 
 			SDKCall(hSDKRemoveAttribute, pAttributeList, pAttribDef);
+			removedAny = true;
 		}
 		delete heapedAttribDefs;
 
-		ClearAttributeCache(entity);
+		if (removedAny && GetEntityAddress(entity) != Address_Null) {
+			ClearAttributeCache(entity);
+		}
 	}
 }
 

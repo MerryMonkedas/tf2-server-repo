@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <clientprefs>
 #include <tf2_stocks>
 #include <server_styles>
@@ -11,6 +12,7 @@
 #tryinclude <server_core>
 #tryinclude <ccprocessor>
 #tryinclude <tf2attributes>
+#tryinclude <dimensions>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0.4.4"
@@ -1098,7 +1100,16 @@ bool IsVisualCosmeticBlockedMode()
 {
 	char mode[64];
 	ResolveCurrentModeName(mode, sizeof(mode));
-	return (StrEqual(mode, "prophunt", false) || StrEqual(mode, "deathrun", false) || StrEqual(mode, "boss", false));
+	return (StrEqual(mode, "prophunt", false)
+		|| StrEqual(mode, "deathrun", false)
+		|| StrEqual(mode, "boss", false)
+		|| StrEqual(mode, "vsh", false)
+		|| StrEqual(mode, "dodgeball", false)
+		|| StrEqual(mode, "microtf2", false)
+		|| StrEqual(mode, "zi", false)
+		|| StrEqual(mode, "smashbros", false)
+		|| StrEqual(mode, "bowling", false)
+		|| StrEqual(mode, "surf", false));
 }
 
 void ApplyClientFootprint(int client)
@@ -1190,7 +1201,38 @@ void ApplyClientTrail(int client)
 	SetVariantString("!activator");
 	AcceptEntityInput(ent, "SetParent", client);
 
+	#if defined _dimensions_included
+	if (LibraryExists("dimensions"))
+		Dim_TagEntityToClient(ent, client);
+	#endif
+
+	SDKHook(ent, SDKHook_SetTransmit, Hook_TrailSetTransmit);
 	g_iTrailEntRef[client] = EntIndexToEntRef(ent);
+}
+
+public Action Hook_TrailSetTransmit(int entity, int client)
+{
+	int owner = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
+	if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+	{
+		// Hide trail when Spy is cloaked or disguised so it never gives them away
+		if (TF2_IsPlayerInCondition(owner, TFCond_Cloaked) || TF2_IsPlayerInCondition(owner, TFCond_Disguised))
+		{
+			if (client != owner)
+				return Plugin_Handled;
+		}
+		#if defined _dimensions_included
+		if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, owner))
+			return Plugin_Handled;
+		#endif
+	}
+	return Plugin_Continue;
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 1; i <= MaxClients; i++)
+		DestroyClientTrail(i);
 }
 
 public void Event_StylePlayerSpawn(Event event, const char[] name, bool dontBroadcast)

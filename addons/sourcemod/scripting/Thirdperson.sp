@@ -1,3 +1,6 @@
+#pragma semicolon 1
+#pragma newdecls required
+
 #include <sourcemod>
 #include <sdktools>
 #include <sdkhooks>
@@ -197,22 +200,35 @@ void ForceFirstPerson(int client)
 
 void ApplyView(int client)
 {
-    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
         return;
 
     bool tp = g_cvEnabled.BoolValue && g_bThirdPerson[client];
-    SetVariantInt(tp ? 1 : 0);
-    AcceptEntityInput(client, "SetForcedTauntCam");
-    SetEntProp(client, Prop_Send, "m_bDrawViewmodel", tp ? 0 : 1);
+    int desired = tp ? 1 : 0;
+    if (GetEntProp(client, Prop_Send, "m_nForceTauntCam") != desired)
+    {
+        SetVariantInt(desired);
+        AcceptEntityInput(client, "SetForcedTauntCam");
+    }
+    int drawVm = tp ? 0 : 1;
+    if (GetEntProp(client, Prop_Send, "m_bDrawViewmodel") != drawVm)
+    {
+        SetEntProp(client, Prop_Send, "m_bDrawViewmodel", drawVm);
+    }
 }
 
 public void OnPostThink(int client)
 {
-    if (!g_cvEnabled.BoolValue || !IsClientInGame(client))
+    if (!g_cvEnabled.BoolValue || !g_bThirdPerson[client] || !IsClientInGame(client) || !IsPlayerAlive(client))
         return;
 
-    if (g_bThirdPerson[client])
+    if (GetEntProp(client, Prop_Send, "m_nForceTauntCam") != 1)
     {
-        ApplyView(client);
+        SetVariantInt(1);
+        AcceptEntityInput(client, "SetForcedTauntCam");
+    }
+    if (GetEntProp(client, Prop_Send, "m_bDrawViewmodel") != 0)
+    {
+        SetEntProp(client, Prop_Send, "m_bDrawViewmodel", 0);
     }
 }
