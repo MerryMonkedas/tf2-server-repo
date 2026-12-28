@@ -1,0 +1,106 @@
+name: Discord Bug Tester Role Sync
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Grant Bug Tester role for Fixed bug reports
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          GUILD_ID: "1584492416432349338"
+          FORUM_ID: "1586907177233158194"
+          FIXED_TAG_ID: "1586907177233158197"
+          BUG_TESTER_ROLE_ID: "1586636707594379405"
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+
+          token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
+          if not token:
+              print("ERROR: DISCORD_BOT_TOKEN secret is empty or missing.")
+              sys.exit(1)
+
+          guild_id = os.environ["GUILD_ID"]
+          forum_id = os.environ["FORUM_ID"]
+          fixed_tag = os.environ["FIXED_TAG_ID"]
+          role_id = os.environ["BUG_TESTER_ROLE_ID"]
+          api = "https://discord.com/api/v10"
+
+          def call(method, path, body=None):
+              time.sleep(0.35)
+              headers = {
+                  "Authorization": f"Bot {token}",
+                  "User-Agent": "MonkedasBugTesterSync/1.0",
+              }
+              data = None
+              if body is not None:
+                  headers["Content-Type"] = "application/json"
+                  data = json.dumps(body).encode("utf-8")
+              req = urllib.request.Request(f"{api}{path}", data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  raw = resp.read()
+                  return json.loads(raw.decode("utf-8")) if raw else None
+
+          threads = {}
+
+          # 1. Active guild threads inside #bug-reports
+          active = call("GET", f"/guilds/{guild_id}/threads/active") or {}
+          for th in active.get("threads", []):
+              if th.get("parent_id") == forum_id:
+                  threads[th["id"]] = th
+
+          # 2. Archived public threads inside #bug-reports (in case staff closes after tagging Fixed)
+          try:
+              archived = call("GET", f"/channels/{forum_id}/threads/archived/public?limit=50") or {}
+              for th in archived.get("threads", []):
+                  threads[th["id"]] = th
+          except urllib.error.HTTPError as e:
+              print(f"Note: could not fetch archived threads ({e.code})")
+
+          fixed_threads = [
+              th for th in threads.values()
+              if fixed_tag in (th.get("applied_tags") or [])
+          ]
+          print(f"Found {len(threads)} bug report thread(s), {len(fixed_threads)} tagged Fixed.")
+
+          granted = 0
+          checked_owners = set()
+          for th in fixed_threads:
+              owner_id = th.get("owner_id")
+              if not owner_id or owner_id in checked_owners:
+                  continue
+              checked_owners.add(owner_id)
+
+              try:
+                  member = call("GET", f"/guilds/{guild_id}/members/{owner_id}")
+              except urllib.error.HTTPError as e:
+                  print(f"  Skipping user {owner_id} (HTTP {e.code} - may have left server)")
+                  continue
+
+              if role_id in (member.get("roles") or []):
+                  continue
+
+              call("PUT", f"/guilds/{guild_id}/members/{owner_id}/roles/{role_id}")
+              granted += 1
+              print(f"  Granted Bug Tester role to user {owner_id} (thread: {th.get('name')})")
+
+              # Post thank-you reply if thread is not archived/locked
+              meta = th.get("thread_metadata") or {}
+              if not meta.get("archived", False) and not meta.get("locked", False):
+                  try:
+                      call("POST", f"/channels/{th['id']}/messages", {
+                          "content": f"Thanks for reporting this bug, <@{owner_id}>! You've been awarded the **Bug Tester** role."
+                      })
+                  except urllib.error.HTTPError as e:
+                      print(f"  Could not post thank-you in thread {th['id']} (HTTP {e.code})")
+
+          print(f"Sync complete. Newly granted Bug Tester role to {granted} member(s).")
+          PY
