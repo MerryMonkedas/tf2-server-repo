@@ -552,8 +552,10 @@ public int MenuHandler_AdminSelectMap(Menu menu, MenuAction action, int param1, 
 		SaveStateFile();
 		SetNextMap(mapName);
 
-		ShowActivity2(param1, "[MultiMode] ", "switched mode to %s (%s).", mode.name, mapName);
-		ForceChangeLevel(mapName, "Admin !mode menu");
+		ShowActivity2(param1, "[MultiMode] ", "switched mode to %s (%s) — changing in 5s.", mode.name, mapName);
+		PrintToChatAll("\x04[MultiMode]\x01 Switching to \x03%s\x01 on \x03%s\x01 in \x035 seconds\x01!", mode.name, mapName);
+		PrintCenterTextAll("Changing to %s (%s) in 5 seconds!", mode.name, mapName);
+		CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
@@ -756,8 +758,10 @@ public Action Command_SetMode(int client, int args)
 	SaveStateFile();
 	SetNextMap(mapArg);
 
-	ShowActivity2(client, "[MultiMode] ", "switched mode to %s (%s).", mode.name, mapArg);
-	ForceChangeLevel(mapArg, "Admin sm_setmode");
+	ShowActivity2(client, "[MultiMode] ", "switched mode to %s (%s) — changing in 5s.", mode.name, mapArg);
+	PrintToChatAll("\x04[MultiMode]\x01 Switching to \x03%s\x01 on \x03%s\x01 in \x035 seconds\x01!", mode.name, mapArg);
+	PrintCenterTextAll("Changing to %s (%s) in 5 seconds!", mode.name, mapArg);
+	CreateTimer(5.0, Timer_ExecutePendingLevelChange, _, TIMER_FLAG_NO_MAPCHANGE);
 	return Plugin_Handled;
 }
 
