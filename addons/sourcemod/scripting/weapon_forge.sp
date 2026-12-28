@@ -121,7 +121,9 @@ float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
 float g_fNextAmmoGain[MAXPLAYERS + 1];
 float g_fNextAbility[MAXPLAYERS + 1];
+float g_fLastAbilityProj[MAXPLAYERS + 1];
 float g_fNextMeleeProj[MAXPLAYERS + 1];
+float g_fNextHitscanShot[MAXPLAYERS + 1];
 int g_iLastButtons[MAXPLAYERS + 1];
 float g_fNextOnHit[MAXPLAYERS + 1][MAXPLAYERS + 1];
 float g_fForgeKillTimes[MAXPLAYERS + 1][20];
@@ -226,6 +228,7 @@ public void OnMapStart()
 	PrecacheSound("weapons/grenade_launcher_shoot.wav", true);
 	PrecacheSound("weapons/cleaver_throw.wav", true);
 	PrecacheSound("weapons/flaregun_shoot.wav", true);
+	PrecacheSound("weapons/shotgun_shoot.wav", true);
 
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
@@ -236,7 +239,9 @@ public void OnMapStart()
 		g_fNextLifesteal[i] = 0.0;
 		g_fNextAmmoGain[i] = 0.0;
 		g_fNextAbility[i] = 0.0;
+		g_fLastAbilityProj[i] = 0.0;
 		g_fNextMeleeProj[i] = 0.0;
+		g_fNextHitscanShot[i] = 0.0;
 		g_iLastButtons[i] = 0;
 		g_iForgeKillCount[i] = 0;
 		g_fForgeTimeoutUntil[i] = 0.0;
@@ -265,7 +270,9 @@ public void OnClientPutInServer(int client)
 	g_fNextLifesteal[client] = 0.0;
 	g_fNextAmmoGain[client] = 0.0;
 	g_fNextAbility[client] = 0.0;
+	g_fLastAbilityProj[client] = 0.0;
 	g_fNextMeleeProj[client] = 0.0;
+	g_fNextHitscanShot[client] = 0.0;
 	g_iLastButtons[client] = 0;
 	g_iForgeKillCount[client] = 0;
 	g_fForgeTimeoutUntil[client] = 0.0;
@@ -485,6 +492,29 @@ void StripAllClientForges(int client)
 	}
 }
 
+bool IsNativeProjectileWeapon(int weapon, int slot)
+{
+	if (slot == 2)
+		return true;
+	if (weapon <= MaxClients || !IsValidEntity(weapon))
+		return false;
+
+	char cls[64];
+	GetEntityClassname(weapon, cls, sizeof(cls));
+	return (StrContains(cls, "rocketlauncher", false) != -1
+		|| StrContains(cls, "grenadelauncher", false) != -1
+		|| StrContains(cls, "pipebomblauncher", false) != -1
+		|| StrContains(cls, "cannon", false) != -1
+		|| StrContains(cls, "flaregun", false) != -1
+		|| StrContains(cls, "crossbow", false) != -1
+		|| StrContains(cls, "compound_bow", false) != -1
+		|| StrContains(cls, "syringegun", false) != -1
+		|| StrContains(cls, "particle_cannon", false) != -1
+		|| StrContains(cls, "drg_pomson", false) != -1
+		|| StrContains(cls, "raygun", false) != -1
+		|| StrContains(cls, "shotgun_building_rescue", false) != -1);
+}
+
 void ApplyForgeToSlot(int client, int slot)
 {
 	if (slot < 0 || slot >= MAX_SLOTS)
@@ -513,7 +543,9 @@ void ApplyForgeToSlot(int client, int slot)
 		return;
 	}
 
-	if (r.projType > 0)
+	// For projType == 1 (Bullets) on native projectile/melee weapons, we fire synthetic hitscan volleys
+	// in TF2_CalcIsAttackCritical and suppress the native projectile so launchers never break or go silent!
+	if (r.projType >= 2 || (r.projType == 1 && !IsNativeProjectileWeapon(wep, slot)))
 		TF2Attrib_SetByName(wep, "override projectile type", float(r.projType));
 
 	if (r.dmgMult != 1.0)
@@ -765,6 +797,7 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 	}
 	else if (ab == Ability_ThrowGrenade || ab == Ability_CleaverThrow || ab == Ability_Fireball)
 	{
+		g_fLastAbilityProj[client] = now;
 		char cls[32];
 		float speed = 1200.0;
 		float upArc = 160.0;
@@ -893,6 +926,14 @@ public void Frame_OnProjectileSpawned(int entRef)
 
 	ForgeRecipe r;
 	r = g_ClientForge[owner][slot];
+
+	// If this weapon is overridden to Bullets (Hitscan), suppress its native projectile (but keep MOUSE3 ability projectiles!)
+	if (r.projType == 1)
+	{
+		if (GetGameTime() > g_fLastAbilityProj[owner] + 0.15)
+			AcceptEntityInput(entity, "Kill");
+		return;
+	}
 
 	// Track homing projectile if enabled on this forged slot (VIP+ only)
 	if (r.homing && IsVipOrAdmin(owner) && g_aHomingProjs != null)
@@ -1096,7 +1137,17 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 	}
 
 	int projType = g_ClientForge[attacker][slot].projType;
-	if (projType >= 2 && inflictor > MaxClients && IsValidEntity(inflictor))
+	if (projType == 1 && (damagetype & DMG_BULLET) != 0)
+	{
+		float baseFloor = (g_ClientForge[attacker][slot].pelletsMult > 1.05) ? 16.0 : 45.0;
+		float targetMin = baseFloor * g_ClientForge[attacker][slot].dmgMult;
+		if (damage < targetMin)
+		{
+			damage = targetMin;
+			changed = true;
+		}
+	}
+	else if (projType >= 2 && inflictor > MaxClients && IsValidEntity(inflictor))
 	{
 		char cls[32];
 		GetEntityClassname(inflictor, cls, sizeof(cls));
@@ -1138,26 +1189,140 @@ int ResolveDamageSlot(int attacker, int weapon)
 	return GetActiveWeaponSlot(attacker);
 }
 
+void FireForgeHitscanVolley(int client, ForgeRecipe r)
+{
+	float eyePos[3], eyeAng[3], fwd[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	NormalizeVector(fwd, fwd);
+
+	int pellets = RoundToNearest(r.pelletsMult);
+	if (pellets < 1) pellets = 1;
+	if (pellets > 12) pellets = 12;
+
+	float spreadDeg = 0.0;
+	if (r.spreadMult > 0.05)
+	{
+		spreadDeg = (pellets > 1 ? 3.2 : 1.2) * r.spreadMult;
+		if (spreadDeg > 18.0) spreadDeg = 18.0;
+	}
+
+	float baseDmg = (pellets > 1) ? 20.0 : 55.0;
+	int team = GetClientTeam(client);
+	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
+
+	float startPos[3];
+	startPos[0] = eyePos[0] + fwd[0] * 18.0;
+	startPos[1] = eyePos[1] + fwd[1] * 18.0;
+	startPos[2] = eyePos[2] + fwd[2] * 18.0 - 4.0;
+
+	int col[4] = { 255, 225, 110, 210 };
+	EmitSoundToAll("weapons/shotgun_shoot.wav", client, SNDCHAN_WEAPON, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75);
+
+	for (int p = 0; p < pellets; p++)
+	{
+		float shotAng[3];
+		shotAng[0] = eyeAng[0] + GetRandomFloat(-spreadDeg, spreadDeg);
+		shotAng[1] = eyeAng[1] + GetRandomFloat(-spreadDeg, spreadDeg);
+		shotAng[2] = 0.0;
+
+		Handle tr = TR_TraceRayFilterEx(eyePos, shotAng, MASK_SHOT, RayType_Infinite, TraceFilter_ExcludeSelf, client);
+		float endPos[3], normal[3];
+		int hitEnt = -1;
+		if (TR_DidHit(tr))
+		{
+			TR_GetEndPosition(endPos, tr);
+			TR_GetPlaneNormal(tr, normal);
+			hitEnt = TR_GetEntityIndex(tr);
+		}
+		else
+		{
+			float sFwd[3];
+			GetAngleVectors(shotAng, sFwd, NULL_VECTOR, NULL_VECTOR);
+			endPos[0] = eyePos[0] + sFwd[0] * 4096.0;
+			endPos[1] = eyePos[1] + sFwd[1] * 4096.0;
+			endPos[2] = eyePos[2] + sFwd[2] * 4096.0;
+		}
+		delete tr;
+
+		if (g_iBeamSprite != -1 && p < 6)
+		{
+			TE_SetupBeamPoints(startPos, endPos, g_iBeamSprite, 0, 0, 0, 0.08, 1.3, 0.4, 0, 0.0, col, 0);
+			TE_SendToAll();
+		}
+
+		if (hitEnt > 0 && hitEnt <= MaxClients && IsClientInGame(hitEnt) && IsPlayerAlive(hitEnt) && GetClientTeam(hitEnt) != team)
+		{
+			if (!hasDim || Dim_IsSameDimension(client, hitEnt))
+			{
+				float finalDmg = baseDmg * r.dmgMult;
+				if (!r.noFalloff)
+				{
+					float dist = GetVectorDistance(eyePos, endPos);
+					if (dist > 512.0)
+					{
+						float falloff = 1.0 - ((dist - 512.0) / 1536.0) * 0.45;
+						if (falloff < 0.55) falloff = 0.55;
+						finalDmg *= falloff;
+					}
+				}
+				SDKHooks_TakeDamage(hitEnt, client, client, finalDmg, DMG_BULLET);
+			}
+		}
+		else if (hitEnt == 0 && p < 3)
+		{
+			TE_SetupSparks(endPos, normal, 1, 1);
+			TE_SendToAll();
+		}
+	}
+}
+
 public Action TF2_CalcIsAttackCritical(int client, int weapon, char[] weaponname, bool &result)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return Plugin_Continue;
 
-	if (weapon <= MaxClients || GetPlayerWeaponSlot(client, 2) != weapon)
+	if (weapon <= MaxClients || !IsValidEntity(weapon))
 		return Plugin_Continue;
 
-	if (!g_ClientForge[client][2].active || g_ClientForge[client][2].projType < 2)
+	int slot = -1;
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (GetPlayerWeaponSlot(client, s) == weapon)
+		{
+			slot = s;
+			break;
+		}
+	}
+	if (slot == -1 || !g_ClientForge[client][slot].active)
 		return Plugin_Continue;
 
 	if (!IsForgeAllowed(client, false))
 		return Plugin_Continue;
 
 	float now = GetGameTime();
-	if (now < g_fNextMeleeProj[client])
-		return Plugin_Continue;
-	g_fNextMeleeProj[client] = now + 0.08;
 
-	FireMeleeOverrideProjectile(client, g_ClientForge[client][2]);
+	// 1. Projectile/Melee weapon overridden to Bullets (Hitscan): fire crisp hitscan volley!
+	if (g_ClientForge[client][slot].projType == 1 && IsNativeProjectileWeapon(weapon, slot))
+	{
+		if (now >= g_fNextHitscanShot[client])
+		{
+			g_fNextHitscanShot[client] = now + 0.04;
+			FireForgeHitscanVolley(client, g_ClientForge[client][slot]);
+		}
+		return Plugin_Continue;
+	}
+
+	// 2. Melee weapon overridden to a projectile: launch the chosen projectile on swing!
+	if (slot == 2 && g_ClientForge[client][2].projType >= 2)
+	{
+		if (now >= g_fNextMeleeProj[client])
+		{
+			g_fNextMeleeProj[client] = now + 0.08;
+			FireMeleeOverrideProjectile(client, g_ClientForge[client][2]);
+		}
+	}
 	return Plugin_Continue;
 }
 
