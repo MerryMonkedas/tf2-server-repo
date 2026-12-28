@@ -2753,9 +2753,13 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	r.meleeRange = results.FetchFloat(18);
 	if (r.meleeRange < 0.5)
 		r.meleeRange = 1.0;
-	int specDef = results.FetchInt(19);
-	results.FetchString(20, specCls, sizeof(specCls));
-	results.FetchString(21, specWepName, sizeof(specWepName));
+	int specDef = (results.FieldCount > 19 && !results.IsFieldNull(19)) ? results.FetchInt(19) : -1;
+	specCls[0] = '\0';
+	specWepName[0] = '\0';
+	if (results.FieldCount > 20 && !results.IsFieldNull(20))
+		results.FetchString(20, specCls, sizeof(specCls));
+	if (results.FieldCount > 21 && !results.IsFieldNull(21))
+		results.FetchString(21, specWepName, sizeof(specWepName));
 
 	g_PendingChoice[client].valid = true;
 	g_PendingChoice[client].recipeId = id;
@@ -2916,9 +2920,9 @@ public int Handler_ManageRecipeAction(Menu menu, MenuAction action, int client, 
 		if (!IsForgeAllowed(client, true))
 			return 0;
 
-		char query[384];
+		char query[448];
 		Format(query, sizeof(query),
-			"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, spec_defindex, spec_classname, spec_wepname "
+			"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname "
 			... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 		DataPack dp = new DataPack();
