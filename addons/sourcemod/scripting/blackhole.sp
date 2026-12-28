@@ -75,8 +75,11 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Core_GetActiveMode");
 	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
+	MarkNativeAsOptional("Core_IsGodMode");
 	MarkNativeAsOptional("Dim_TagEntityToClient");
 	MarkNativeAsOptional("Dim_IsSameDimension");
+	MarkNativeAsOptional("Dim_GetEntityDimension");
 	MarkNativeAsOptional("Overlay_RestorePersonal");
 	return APLRes_Success;
 }
@@ -190,6 +193,12 @@ public Action Command_BlackHole(int client, int args)
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return Plugin_Handled;
 
+	if (!CheckCommandAccess(client, "sm_blackhole_vip", ADMFLAG_RESERVATION))
+	{
+		PrintToChat(client, "%s Black Hole Launcher is restricted to \x03VIP+\x01 members.", BH_TAG);
+		return Plugin_Handled;
+	}
+
 	if (!IsBlackHoleAllowed(client, true))
 		return Plugin_Handled;
 
@@ -251,6 +260,12 @@ public Action Command_BlackHole(int client, int args)
 	}
 	delete tr;
 
+	if (IsPointNearSpawnRoom(targetPos))
+	{
+		PrintToChat(client, "%s You cannot deploy a Black Hole inside or near a spawn room.", BH_TAG);
+		return Plugin_Handled;
+	}
+
 	SpawnBlackHole(slot, client, targetPos);
 
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC);
@@ -284,8 +299,13 @@ void SpawnBlackHole(int slot, int client, const float pos[3])
 
 	int vortex = SpawnParticleAt(pos, "eyeboss_vortex_blue", client);
 
-	EmitSoundToAll(BH_SOUND_OPEN, core, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9);
-	EmitSoundToAll(BH_SOUND_HUM, core, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.7);
+	int dimClients[MAXPLAYERS];
+	int dimCount = GetSameDimensionClients(core, dimClients);
+	if (dimCount > 0)
+	{
+		EmitSound(dimClients, dimCount, BH_SOUND_OPEN, core, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9);
+		EmitSound(dimClients, dimCount, BH_SOUND_HUM, core, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.7);
+	}
 
 	float now = GetGameTime();
 	g_BlackHoles[slot].active = true;
@@ -360,26 +380,33 @@ public Action Timer_BlackHoleTick(Handle timer)
 		ang[0] += 14.0;
 		TeleportEntity(core, NULL_VECTOR, ang, NULL_VECTOR);
 
-		// Pulsing purple accretion rings
+		// Pulsing purple accretion rings (same dimension only)
 		if (now >= g_BlackHoles[i].nextRingAt && g_iBeamSprite != -1 && g_iHaloSprite != -1)
 		{
 			g_BlackHoles[i].nextRingAt = now + 0.35;
-			int ringColor[4] = { 165, 40, 255, 220 };
-			TE_SetupBeamRingPoint(bhPos, 320.0, 20.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.4, 10.0, 0.0, ringColor, 10, 0);
-			TE_SendToAll();
+			int dimClients[MAXPLAYERS];
+			int dimCount = GetSameDimensionClients(core, dimClients);
+			if (dimCount > 0)
+			{
+				int ringColor[4] = { 165, 40, 255, 220 };
+				TE_SetupBeamRingPoint(bhPos, 320.0, 20.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.4, 10.0, 0.0, ringColor, 10, 0);
+				TE_Send(dimClients, dimCount);
+			}
 		}
 
 		bool doVoidDmg = (now >= g_BlackHoles[i].nextVoidDmgAt);
 		if (doVoidDmg)
 			g_BlackHoles[i].nextVoidDmgAt = now + 0.35;
 
-		// 1. Pull players in same dimension
+		// 1. Pull players in same dimension (skip Friendly/Godmode players)
 		float pPos[3], delta[3], curVel[3];
 		for (int c = 1; c <= MaxClients; c++)
 		{
 			if (!IsClientInGame(c) || !IsPlayerAlive(c))
 				continue;
 			if (hasDim && !Dim_IsSameDimension(c, core))
+				continue;
+			if (IsClientProtectedFromBlackHole(c))
 				continue;
 
 			GetClientAbsOrigin(c, pPos);
@@ -508,37 +535,108 @@ void ClearVoidOverlay(int client)
 		SetVoidOverlay(client, "");
 }
 
-bool IsEntityInSameDimAsCore(int ent, int core)
+bool IsClientProtectedFromBlackHole(int client)
 {
-	if (!LibraryExists("dimensions") || core == INVALID_ENT_REFERENCE || !IsValidEntity(core))
+	if (GetEntProp(client, Prop_Data, "m_takedamage") == 0)
 		return true;
 
-	int coreDim = Dim_GetEntityDimension(core);
-	if (coreDim <= 0)
-		return true;
+	if (LibraryExists("server_core"))
+	{
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(client))
+			return true;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(client))
+			return true;
+	}
 
-	int entDim = Dim_GetEntityDimension(ent);
-	if (entDim <= 0)
-		return true;
-
-	return (entDim == coreDim);
+	return false;
 }
 
-void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
+bool IsPointNearSpawnRoom(const float pos[3])
 {
-	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
-	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
+	const float SPAWN_PAD = 220.0;
+	const float SPAWN_PT_RADIUS = 360.0;
 
-	char cls[48];
-	float entPos[3], delta[3], pullVel[3], spin[3];
-
-	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	int room = -1;
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
 	{
-		if (ent == core || !IsValidEntity(ent))
+		float mins[3], maxs[3], origin[3];
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+		GetEntPropVector(room, Prop_Send, "m_vecOrigin", origin);
+
+		if (pos[0] >= origin[0] + mins[0] - SPAWN_PAD && pos[0] <= origin[0] + maxs[0] + SPAWN_PAD
+			&& pos[1] >= origin[1] + mins[1] - SPAWN_PAD && pos[1] <= origin[1] + maxs[1] + SPAWN_PAD
+			&& pos[2] >= origin[2] + mins[2] - SPAWN_PAD && pos[2] <= origin[2] + maxs[2] + SPAWN_PAD)
+		{
+			return true;
+		}
+	}
+
+	int spawn = -1;
+	while ((spawn = FindEntityByClassname(spawn, "info_player_teamspawn")) != -1)
+	{
+		if (GetEntProp(spawn, Prop_Data, "m_bDisabled"))
 			continue;
 
-		GetEntityClassname(ent, cls, sizeof(cls));
-		if (StrContains(cls, "prop_physics", false) != 0 && StrContains(cls, "prop_vehicle", false) != 0)
+		float sPos[3];
+		GetEntPropVector(spawn, Prop_Send, "m_vecOrigin", sPos);
+		if (GetVectorDistance(pos, sPos) <= SPAWN_PT_RADIUS)
+			return true;
+	}
+
+	return false;
+}
+
+int GetSameDimensionClients(int core, int clients[MAXPLAYERS])
+{
+	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available
+		&& core != INVALID_ENT_REFERENCE && IsValidEntity(core));
+
+	int count = 0;
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsClientInGame(c) || IsFakeClient(c))
+			continue;
+		if (hasDim && !Dim_IsSameDimension(c, core))
+			continue;
+		clients[count++] = c;
+	}
+	return count;
+}
+
+void SendClientShake(int client, float amplitude, float frequency, float duration)
+{
+	Handle msg = StartMessageOne("Shake", client, USERMSG_RELIABLE);
+	if (msg != null)
+	{
+		BfWriteByte(msg, 0); // SHAKE_START
+		BfWriteFloat(msg, amplitude);
+		BfWriteFloat(msg, frequency);
+		BfWriteFloat(msg, duration);
+		EndMessage();
+	}
+}
+
+bool IsEntityInSameDimAsCore(int ent, int core)
+{
+	if (!LibraryExists("dimensions")
+		|| GetFeatureStatus(FeatureType_Native, "Dim_GetEntityDimension") != FeatureStatus_Available
+		|| core == INVALID_ENT_REFERENCE || !IsValidEntity(core))
+	{
+		return true;
+	}
+
+	return (Dim_GetEntityDimension(ent) == Dim_GetEntityDimension(core));
+}
+
+void PullPhysicsPropsByClass(const char[] pattern, const float bhPos[3], int core, float radius, bool hasVPhys, bool hasSetVel)
+{
+	float entPos[3], delta[3], pullVel[3], spin[3];
+	int ent = -1;
+
+	while ((ent = FindEntityByClassname(ent, pattern)) != -1)
+	{
+		if (ent == core || !IsValidEntity(ent))
 			continue;
 
 		if (!IsEntityInSameDimAsCore(ent, core))
@@ -579,23 +677,23 @@ void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
 	}
 }
 
-void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
+void PullPhysicsPropsInward(const float bhPos[3], int core, float radius)
 {
 	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
 	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
 
-	TriggerPhysImpulse(bhPos, 650.0, radius);
+	PullPhysicsPropsByClass("prop_physics*", bhPos, core, radius, hasVPhys, hasSetVel);
+	PullPhysicsPropsByClass("prop_vehicle*", bhPos, core, radius, hasVPhys, hasSetVel);
+}
 
-	char cls[48];
+void FlingPhysicsPropsByClass(const char[] pattern, const float bhPos[3], int core, float radius, bool hasVPhys, bool hasSetVel)
+{
 	float entPos[3], push[3], spin[3];
+	int ent = -1;
 
-	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	while ((ent = FindEntityByClassname(ent, pattern)) != -1)
 	{
 		if (ent == core || !IsValidEntity(ent))
-			continue;
-
-		GetEntityClassname(ent, cls, sizeof(cls));
-		if (StrContains(cls, "prop_physics", false) != 0 && StrContains(cls, "prop_vehicle", false) != 0)
 			continue;
 
 		if (!IsEntityInSameDimAsCore(ent, core))
@@ -636,23 +734,13 @@ void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 	}
 }
 
-void TriggerPhysImpulse(const float pos[3], float magnitude, float radius)
+void FlingPhysicsPropsOutward(const float bhPos[3], int core, float radius)
 {
-	int exp = CreateEntityByName("env_physexplosion");
-	if (exp == -1)
-		return;
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available);
+	bool hasSetVel = (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available);
 
-	char magStr[24], radStr[24];
-	FloatToString(magnitude, magStr, sizeof(magStr));
-	FloatToString(radius, radStr, sizeof(radStr));
-
-	DispatchKeyValue(exp, "magnitude", magStr);
-	DispatchKeyValue(exp, "radius", radStr);
-	DispatchKeyValue(exp, "spawnflags", "1"); // No damage, physics force only
-	DispatchSpawn(exp);
-	TeleportEntity(exp, pos, NULL_VECTOR, NULL_VECTOR);
-	AcceptEntityInput(exp, "Explode");
-	AcceptEntityInput(exp, "Kill");
+	FlingPhysicsPropsByClass("prop_physics*", bhPos, core, radius, hasVPhys, hasSetVel);
+	FlingPhysicsPropsByClass("prop_vehicle*", bhPos, core, radius, hasVPhys, hasSetVel);
 }
 
 void DestroyBlackHole(int slot, bool supernova)
@@ -665,41 +753,33 @@ void DestroyBlackHole(int slot, bool supernova)
 
 	if (supernova)
 	{
-		// Outward shockwave flinging sucked-in physics props & vehicles
+		// Outward shockwave flinging sucked-in physics props & vehicles (dimension-isolated)
 		FlingPhysicsPropsOutward(pos, core, BH_PULL_RADIUS);
+
+		int dimClients[MAXPLAYERS];
+		int dimCount = GetSameDimensionClients(core, dimClients);
 
 		if (core != INVALID_ENT_REFERENCE && IsValidEntity(core))
 		{
 			StopSound(core, SNDCHAN_AUTO, BH_SOUND_HUM);
-			EmitSoundToAll(BH_SOUND_COLLAPSE, core, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9);
+			if (dimCount > 0)
+			{
+				EmitSound(dimClients, dimCount, BH_SOUND_COLLAPSE, core, SNDCHAN_AUTO, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9);
+			}
 		}
 
-		if (g_iBeamSprite != -1 && g_iHaloSprite != -1)
+		if (g_iBeamSprite != -1 && g_iHaloSprite != -1 && dimCount > 0)
 		{
 			int burstColor[4] = { 210, 120, 255, 255 };
 			TE_SetupBeamRingPoint(pos, 24.0, 950.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.6, 22.0, 0.0, burstColor, 10, 0);
-			TE_SendToAll();
+			TE_Send(dimClients, dimCount);
 		}
 
 		int burst = SpawnParticleAt(pos, "cinefx_goldrush", owner);
 		if (burst != -1)
 			CreateTimer(3.0, Timer_KillEntRef, EntIndexToEntRef(burst), TIMER_FLAG_NO_MAPCHANGE);
 
-		// Screen shake nearby players
-		int shake = CreateEntityByName("env_shake");
-		if (shake != -1)
-		{
-			DispatchKeyValue(shake, "amplitude", "12");
-			DispatchKeyValue(shake, "radius", "1200");
-			DispatchKeyValue(shake, "duration", "1.5");
-			DispatchKeyValue(shake, "frequency", "40");
-			DispatchSpawn(shake);
-			TeleportEntity(shake, pos, NULL_VECTOR, NULL_VECTOR);
-			AcceptEntityInput(shake, "StartShake");
-			CreateTimer(2.0, Timer_KillEntRef, EntIndexToEntRef(shake), TIMER_FLAG_NO_MAPCHANGE);
-		}
-
-		// Launch & damage nearby players outward on supernova collapse
+		// Dimension-isolated screen shake & supernova blast for nearby players
 		bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
 		int inflictor = (core != INVALID_ENT_REFERENCE && IsValidEntity(core)) ? core : 0;
 		float pPos[3], push[3];
@@ -709,10 +789,20 @@ void DestroyBlackHole(int slot, bool supernova)
 				continue;
 			if (hasDim && core != INVALID_ENT_REFERENCE && IsValidEntity(core) && !Dim_IsSameDimension(c, core))
 				continue;
+			if (IsClientProtectedFromBlackHole(c))
+				continue;
 
 			GetClientAbsOrigin(c, pPos);
 			pPos[2] += 36.0;
 			float dist = GetVectorDistance(pPos, pos);
+
+			if (dist <= 1200.0 && !IsFakeClient(c))
+			{
+				float amp = 12.0 * (1.0 - (dist / 1200.0));
+				if (amp > 1.0)
+					SendClientShake(c, amp, 40.0, 1.5);
+			}
+
 			if (dist > 520.0)
 				continue;
 
