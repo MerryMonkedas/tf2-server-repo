@@ -150,6 +150,14 @@ public void OnAllPluginsLoaded()
 
 public void OnPluginEnd()
 {
+	RemoveServerTag("warioware");
+	RemoveServerTag("wario ware");
+	RemoveServerTag("microtf2");
+	RemoveServerTag("minigames");
+	RemoveServerTag("mini games");
+	RemoveServerTag("microgames");
+	RemoveServerTag("micro games");
+
 	if (g_bIsPluginEnabled)
 	{
 		ResetConVars();
