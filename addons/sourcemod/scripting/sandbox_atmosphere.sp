@@ -4,6 +4,8 @@
 #include <sourcemod>
 #include <sdktools>
 #include <sdkhooks>
+#include <tf2>
+#include <tf2_stocks>
 
 #undef REQUIRE_PLUGIN
 #include <server_core>
@@ -104,6 +106,7 @@ StringMap g_smDimTempUntil = null;
 
 Handle g_hSyncTimer = null;
 Handle g_hFlashTimer = null;
+int g_iActiveFlashlights = 0;
 
 // =========================================================================
 // Plugin Info & Lifecycle
@@ -198,6 +201,7 @@ public void OnMapStart()
 		g_iFlashlightRef[i] = INVALID_ENT_REFERENCE;
 		g_bFlashlightOn[i] = false;
 	}
+	g_iActiveFlashlights = 0;
 
 	delete g_hSyncTimer;
 	delete g_hFlashTimer;
@@ -222,10 +226,14 @@ public void OnClientPutInServer(int client)
 
 public void OnClientDisconnect(int client)
 {
+	if (g_bFlashlightOn[client])
+	{
+		g_bFlashlightOn[client] = false;
+		if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
+	}
 	KillFlashlight(client);
 	g_iPersonalPreset[client] = -1;
 	g_iAppliedPreset[client] = PRESET_CLEAR;
-	g_bFlashlightOn[client] = false;
 
 	// Clear private dimension preset if this client hosted one
 	char key[16];
@@ -279,9 +287,13 @@ public void Frame_SyncClientFog(int userid)
 	ApplyClientFog(client, desired);
 	g_iAppliedPreset[client] = desired;
 
-	if (desired == PRESET_BLACKOUT && IsPlayerAlive(client))
+	if (desired == PRESET_BLACKOUT && IsPlayerAlive(client) && IsFlashlightAllowed())
 	{
-		g_bFlashlightOn[client] = true;
+		if (!g_bFlashlightOn[client])
+		{
+			g_bFlashlightOn[client] = true;
+			g_iActiveFlashlights++;
+		}
 		EnsureFlashlight(client);
 	}
 }
@@ -465,9 +477,10 @@ void SyncAllClientsNow()
 			ApplyClientFog(i, desired);
 			g_iAppliedPreset[i] = desired;
 
-			if (desired == PRESET_BLACKOUT && IsPlayerAlive(i) && !g_bFlashlightOn[i])
+			if (desired == PRESET_BLACKOUT && IsPlayerAlive(i) && !g_bFlashlightOn[i] && IsFlashlightAllowed())
 			{
 				g_bFlashlightOn[i] = true;
+				g_iActiveFlashlights++;
 				EnsureFlashlight(i);
 			}
 			else if (desired != PRESET_BLACKOUT && g_bFlashlightOn[i])
@@ -530,16 +543,42 @@ void KillFlashlight(int client)
 	g_iFlashlightRef[client] = INVALID_ENT_REFERENCE;
 }
 
+bool IsFlashlightAllowed()
+{
+	if (!LibraryExists("server_core"))
+		return true;
+
+	char mode[32];
+	Core_GetActiveMode(mode, sizeof(mode));
+
+	return !(StrEqual(mode, "deathrun", false)
+		|| StrEqual(mode, "prophunt", false)
+		|| StrEqual(mode, "vsh", false)
+		|| StrEqual(mode, "dodgeball", false)
+		|| StrEqual(mode, "microtf2", false)
+		|| StrEqual(mode, "zi", false)
+		|| StrEqual(mode, "smashbros", false)
+		|| StrEqual(mode, "bowling", false)
+		|| StrEqual(mode, "surf", false));
+}
+
 public Action Timer_UpdateFlashlights(Handle timer)
 {
+	if (g_iActiveFlashlights <= 0)
+		return Plugin_Continue;
+
 	float eyePos[3], eyeAng[3], fwd[3], targetPos[3], lightPos[3];
+	int counted = 0;
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!g_bFlashlightOn[i])
 			continue;
 
-		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+		counted++;
+		if (!IsClientInGame(i) || !IsPlayerAlive(i)
+			|| TF2_IsPlayerInCondition(i, TFCond_Cloaked)
+			|| TF2_IsPlayerInCondition(i, TFCond_Disguised))
 		{
 			KillFlashlight(i);
 			continue;
@@ -583,6 +622,7 @@ public Action Timer_UpdateFlashlights(Handle timer)
 		TeleportEntity(light, lightPos, eyeAng, NULL_VECTOR);
 	}
 
+	g_iActiveFlashlights = counted;
 	return Plugin_Continue;
 }
 
@@ -595,6 +635,12 @@ public Action Command_Flashlight(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
 		return Plugin_Handled;
 
+	if (!IsFlashlightAllowed())
+	{
+		PrintToChat(client, "%s Flashlight is disabled in this gamemode.", ATMO_TAG);
+		return Plugin_Handled;
+	}
+
 	if (!IsPlayerAlive(client))
 	{
 		PrintToChat(client, "%s You must be alive to use your flashlight.", ATMO_TAG);
@@ -604,11 +650,13 @@ public Action Command_Flashlight(int client, int args)
 	g_bFlashlightOn[client] = !g_bFlashlightOn[client];
 	if (g_bFlashlightOn[client])
 	{
+		g_iActiveFlashlights++;
 		EnsureFlashlight(client);
 		PrintToChat(client, "%s Flashlight \x0755FF55ON\x01.", ATMO_TAG);
 	}
 	else
 	{
+		if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
 		KillFlashlight(client);
 		PrintToChat(client, "%s Flashlight \x07FF5555OFF\x01.", ATMO_TAG);
 	}
@@ -739,9 +787,13 @@ public int Handler_AtmosphereMenu(Menu menu, MenuAction action, int client, int 
 		ApplyClientFog(client, preset);
 		g_iAppliedPreset[client] = preset;
 
-		if (preset == PRESET_BLACKOUT && IsPlayerAlive(client))
+		if (preset == PRESET_BLACKOUT && IsPlayerAlive(client) && IsFlashlightAllowed())
 		{
-			g_bFlashlightOn[client] = true;
+			if (!g_bFlashlightOn[client])
+			{
+				g_bFlashlightOn[client] = true;
+				g_iActiveFlashlights++;
+			}
 			EnsureFlashlight(client);
 			PrintToChat(client, "%s Enabled \x07FFCC00%s\x01 (auto-enabled \x07FFCC00!flashlight\x01)!", ATMO_TAG, g_sPresetNames[preset]);
 		}
