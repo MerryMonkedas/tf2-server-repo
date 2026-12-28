@@ -58,6 +58,7 @@ jobs:
             # All synced support/config/vscript files
             find addons/sourcemod/data/microtf2 -maxdepth 1 -type f 2>/dev/null >> /tmp/sync_files.txt || true
             for f in \
+              addons/sourcemod/data/entity_guard.cfg \
               addons/sourcemod/gamedata/microtf2.txt \
               addons/sourcemod/gamedata/dimensions.txt \
               addons/sourcemod/translations/microtf2.phrases.txt \
@@ -105,6 +106,7 @@ jobs:
                   fi
                   ;;
                 addons/sourcemod/data/microtf2/*|\
+                addons/sourcemod/data/entity_guard.cfg|\
                 addons/sourcemod/gamedata/microtf2.txt|\
                 addons/sourcemod/gamedata/dimensions.txt|\
                 addons/sourcemod/translations/microtf2.phrases.txt|\
