@@ -67,6 +67,7 @@ PuntedPropEntry g_PuntedProps[MAX_PUNTED_TRACK];
 Handle g_hHudSync = null;
 Handle g_hTickTimer = null;
 Handle g_hSdkEquipWearable = null;
+int g_iActiveHeldCount = 0;
 int g_iModelVM = -1;
 int g_iModelWM = -1;
 int g_iBeamSprite = -1;
@@ -89,6 +90,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
 	MarkNativeAsOptional("Core_GetActiveMode");
 	MarkNativeAsOptional("Core_IsLowPopActive");
+	MarkNativeAsOptional("Core_IsFriendlyMode");
+	MarkNativeAsOptional("Core_IsGodMode");
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_GetEntityDimension");
 	MarkNativeAsOptional("Dim_SetEntityDimension");
@@ -208,6 +211,7 @@ void ResetClient(int client)
 
 void ResetAllState()
 {
+	g_iActiveHeldCount = 0;
 	for (int i = 1; i <= MAXPLAYERS; i++)
 		ResetClient(i);
 	for (int p = 0; p < MAX_PUNTED_TRACK; p++)
@@ -256,6 +260,65 @@ bool IsClientInDim(int client, int dim)
 	if (!LibraryExists("dimensions") || dim <= 0)
 		return true;
 	return (Dim_GetClientDimension(client) == dim);
+}
+
+bool IsClientInSpawnRoom(int client)
+{
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+	pos[2] += 36.0;
+
+	const float SPAWN_PAD = 64.0;
+	const float SPAWN_PT_RADIUS = 260.0;
+
+	int room = -1;
+	while ((room = FindEntityByClassname(room, "func_respawnroom")) != -1)
+	{
+		float mins[3], maxs[3], origin[3];
+		GetEntPropVector(room, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(room, Prop_Send, "m_vecMaxs", maxs);
+		GetEntPropVector(room, Prop_Send, "m_vecOrigin", origin);
+
+		if (pos[0] >= origin[0] + mins[0] - SPAWN_PAD && pos[0] <= origin[0] + maxs[0] + SPAWN_PAD
+			&& pos[1] >= origin[1] + mins[1] - SPAWN_PAD && pos[1] <= origin[1] + maxs[1] + SPAWN_PAD
+			&& pos[2] >= origin[2] + mins[2] - SPAWN_PAD && pos[2] <= origin[2] + maxs[2] + SPAWN_PAD)
+		{
+			return true;
+		}
+	}
+
+	int spawn = -1;
+	while ((spawn = FindEntityByClassname(spawn, "info_player_teamspawn")) != -1)
+	{
+		if (GetEntProp(spawn, Prop_Data, "m_bDisabled"))
+			continue;
+
+		float sPos[3];
+		GetEntPropVector(spawn, Prop_Send, "m_vecOrigin", sPos);
+		if (GetVectorDistance(pos, sPos) <= SPAWN_PT_RADIUS)
+			return true;
+	}
+
+	return false;
+}
+
+bool IsClientProtectedFromGravGun(int client)
+{
+	if (GetEntProp(client, Prop_Data, "m_takedamage") == 0)
+		return true;
+
+	if (LibraryExists("server_core"))
+	{
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(client))
+			return true;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(client))
+			return true;
+	}
+
+	if (IsClientInSpawnRoom(client))
+		return true;
+
+	return false;
 }
 
 float ClampFloat(float v, float lo, float hi)
@@ -513,7 +576,8 @@ void TryGrabOrDrop(int client)
 	char cls[64];
 	float entPos[3], toEnt[3];
 
-	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	int ent = -1;
+	while ((ent = FindEntityByClassname(ent, "tf_projectile_*")) != -1)
 	{
 		if (!IsValidEntity(ent))
 			continue;
@@ -538,6 +602,7 @@ void TryGrabOrDrop(int client)
 	if (bestProj != -1)
 	{
 		g_iHeldEntRef[client] = EntIndexToEntRef(bestProj);
+		g_iActiveHeldCount++;
 		g_bHeldIsProjectile[client] = true;
 		strcopy(g_sHeldLabel[client], sizeof(g_sHeldLabel[]), "Caught Projectile");
 		EmitSoundToDim(GetClientDimSafe(client), SOUND_PICKUP, client, 0.85, 110);
@@ -580,6 +645,7 @@ void TryGrabOrDrop(int client)
 
 	AcceptEntityInput(target, "Wake");
 	g_iHeldEntRef[client] = tgtRef;
+	g_iActiveHeldCount++;
 	g_bHeldIsProjectile[client] = false;
 	strcopy(g_sHeldLabel[client], sizeof(g_sHeldLabel[]), "Physics Prop");
 	EmitSoundToDim(GetClientDimSafe(client), SOUND_PICKUP, client, 0.85, 100);
@@ -588,6 +654,8 @@ void TryGrabOrDrop(int client)
 void ReleaseHeldEntity(int client, bool playSound)
 {
 	int ent = EntRefToEntIndex(g_iHeldEntRef[client]);
+	if (g_iHeldEntRef[client] != INVALID_ENT_REFERENCE && g_iActiveHeldCount > 0)
+		g_iActiveHeldCount--;
 	g_iHeldEntRef[client] = INVALID_ENT_REFERENCE;
 	g_bHeldIsProjectile[client] = false;
 	g_sHeldLabel[client][0] = '\0';
@@ -619,6 +687,7 @@ void TryPunt(int client)
 	if (held != INVALID_ENT_REFERENCE && held > MaxClients && IsValidEntity(held))
 	{
 		bool isProj = g_bHeldIsProjectile[client];
+		if (g_iActiveHeldCount > 0) g_iActiveHeldCount--;
 		g_iHeldEntRef[client] = INVALID_ENT_REFERENCE;
 		g_bHeldIsProjectile[client] = false;
 		g_sHeldLabel[client][0] = '\0';
@@ -661,50 +730,55 @@ void TryPunt(int client)
 
 	// Case B: Direct zero-point shockwave punt in a 360 HU cone in front of you!
 	bool hitAnything = false;
+	static const char puntPatterns[][] = { "tf_projectile_*", "prop_physics*", "prop_vehicle*" };
 	char cls[64];
 	float entPos[3], toEnt[3], launchVel[3];
 
-	for (int ent = MaxClients + 1; ent < 2048; ent++)
+	for (int pat = 0; pat < sizeof(puntPatterns); pat++)
 	{
-		if (!IsValidEntity(ent) || !IsEntInClientDim(client, ent))
-			continue;
-
-		GetEntityClassname(ent, cls, sizeof(cls));
-		bool isProj = IsGrabbableProjectile(cls);
-		bool isProp = (!isProj && IsGrabbableProp(ent, cls));
-		if (!isProj && !isProp)
-			continue;
-
-		GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", entPos);
-		if (GetVectorDistance(eyePos, entPos) > 360.0)
-			continue;
-
-		SubtractVectors(entPos, eyePos, toEnt);
-		NormalizeVector(toEnt, toEnt);
-		if (GetVectorDotProduct(fwd, toEnt) < 0.65)
-			continue;
-
-		hitAnything = true;
-		if (isProj)
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, puntPatterns[pat])) != -1)
 		{
-			int team = GetClientTeam(client);
-			if (HasEntProp(ent, Prop_Send, "m_iTeamNum"))
-				SetEntProp(ent, Prop_Send, "m_iTeamNum", team);
-			if (HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
-				SetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity", client);
-			launchVel[0] = fwd[0] * 1850.0;
-			launchVel[1] = fwd[1] * 1850.0;
-			launchVel[2] = fwd[2] * 1850.0;
-			TeleportEntity(ent, NULL_VECTOR, eyeAng, launchVel);
-		}
-		else
-		{
-			AcceptEntityInput(ent, "Wake");
-			launchVel[0] = fwd[0] * (puntSpeed * 0.92);
-			launchVel[1] = fwd[1] * (puntSpeed * 0.92);
-			launchVel[2] = fwd[2] * (puntSpeed * 0.92) + 210.0;
-			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
-			TrackLethalPuntedProp(ent, client, dim);
+			if (!IsValidEntity(ent) || !IsEntInClientDim(client, ent))
+				continue;
+
+			GetEntityClassname(ent, cls, sizeof(cls));
+			bool isProj = (pat == 0 && IsGrabbableProjectile(cls));
+			bool isProp = (pat > 0 && IsGrabbableProp(ent, cls));
+			if (!isProj && !isProp)
+				continue;
+
+			GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", entPos);
+			if (GetVectorDistance(eyePos, entPos) > 360.0)
+				continue;
+
+			SubtractVectors(entPos, eyePos, toEnt);
+			NormalizeVector(toEnt, toEnt);
+			if (GetVectorDotProduct(fwd, toEnt) < 0.65)
+				continue;
+
+			hitAnything = true;
+			if (isProj)
+			{
+				int team = GetClientTeam(client);
+				if (HasEntProp(ent, Prop_Send, "m_iTeamNum"))
+					SetEntProp(ent, Prop_Send, "m_iTeamNum", team);
+				if (HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
+					SetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity", client);
+				launchVel[0] = fwd[0] * 1850.0;
+				launchVel[1] = fwd[1] * 1850.0;
+				launchVel[2] = fwd[2] * 1850.0;
+				TeleportEntity(ent, NULL_VECTOR, eyeAng, launchVel);
+			}
+			else
+			{
+				AcceptEntityInput(ent, "Wake");
+				launchVel[0] = fwd[0] * (puntSpeed * 0.92);
+				launchVel[1] = fwd[1] * (puntSpeed * 0.92);
+				launchVel[2] = fwd[2] * (puntSpeed * 0.92) + 210.0;
+				TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
+				TrackLethalPuntedProp(ent, client, dim);
+			}
 		}
 	}
 
@@ -714,7 +788,7 @@ void TryPunt(int client)
 	{
 		if (i == client || !IsClientInGame(i) || !IsPlayerAlive(i) || !IsClientInDim(i, dim))
 			continue;
-		if (GetClientTeam(i) == myTeam)
+		if (GetClientTeam(i) == myTeam || IsClientProtectedFromGravGun(i))
 			continue;
 
 		GetClientAbsOrigin(i, entPos);
@@ -816,6 +890,8 @@ public Action Hook_PuntedPropTouch(int prop, int other)
 		return Plugin_Continue;
 	if (owner > 0 && IsClientInGame(owner) && GetClientTeam(other) == GetClientTeam(owner))
 		return Plugin_Continue;
+	if (IsClientProtectedFromGravGun(other))
+		return Plugin_Continue;
 
 	float vel[3];
 	GetEntPropVector(prop, Prop_Data, "m_vecAbsVelocity", vel);
@@ -824,8 +900,7 @@ public Action Hook_PuntedPropTouch(int prop, int other)
 		return Plugin_Continue;
 
 	float dmg = ClampFloat((spd - 250.0) * 0.085, 35.0, 145.0);
-	if (GetEntProp(other, Prop_Data, "m_takedamage") != 0)
-		SDKHooks_TakeDamage(other, prop, (owner > 0) ? owner : 0, dmg, DMG_CRUSH);
+	SDKHooks_TakeDamage(other, prop, (owner > 0) ? owner : 0, dmg, DMG_CRUSH);
 
 	float push[3];
 	NormalizeVector(vel, push);
@@ -869,10 +944,11 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 public void OnGameFrame()
 {
-	if (!AreGravGunAllowed())
+	if (g_iActiveHeldCount <= 0 || !AreGravGunAllowed())
 		return;
 
 	float eyePos[3], eyeAng[3], fwd[3], holdPos[3], entPos[3], err[3], moveVel[3];
+	int stillHeld = 0;
 
 	for (int c = 1; c <= MaxClients; c++)
 	{
@@ -893,6 +969,7 @@ public void OnGameFrame()
 			g_sHeldLabel[c][0] = '\0';
 			continue;
 		}
+		stillHeld++;
 
 		GetClientEyePosition(c, eyePos);
 		GetClientEyeAngles(c, eyeAng);
@@ -925,6 +1002,7 @@ public void OnGameFrame()
 			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, moveVel);
 		}
 	}
+	g_iActiveHeldCount = stillHeld;
 }
 
 public Action Timer_GravGunTick(Handle timer)
