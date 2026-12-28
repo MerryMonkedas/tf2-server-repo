@@ -260,7 +260,7 @@ void SweepMapScriptEntities(bool logCount)
 
 	for (int ent = MaxClients + 1; ent < 2048; ent++)
 	{
-		if (g_bDimTagged[ent] && g_bDamageHooked[ent])
+		if (g_bDimTagged[ent])
 			continue;
 		if (!IsValidEntity(ent) || !HasEntProp(ent, Prop_Data, "m_iName"))
 			continue;
@@ -271,7 +271,7 @@ void SweepMapScriptEntities(bool logCount)
 
 		TryHookShootableMapEntity(ent, tname);
 
-		if (hasDim && !g_bDimTagged[ent])
+		if (hasDim)
 		{
 			GetEntityClassname(ent, cls, sizeof(cls));
 			// Only hook SetTransmit on visible networked props/beams (never invisible info_target/controllers)
@@ -280,8 +280,8 @@ void SweepMapScriptEntities(bool logCount)
 				Dim_SetEntityDimension(ent, 1);
 				newlyTagged++;
 			}
-			g_bDimTagged[ent] = true;
 		}
+		g_bDimTagged[ent] = true;
 	}
 
 	if (logCount && newlyTagged > 0)
@@ -477,14 +477,20 @@ public Action Command_ReloadMapScript(int client, int args)
 	}
 
 	// Clean up previous ms_* entities before re-running
-	char tname[64];
+	char tname[64], cls[48];
 	for (int ent = MaxClients + 1; ent < 2048; ent++)
 	{
 		if (!IsValidEntity(ent) || !HasEntProp(ent, Prop_Data, "m_iName"))
 			continue;
 		GetEntPropString(ent, Prop_Data, "m_iName", tname, sizeof(tname));
 		if (StrContains(tname, "ms_", false) == 0)
+		{
+			// Disable active viewcontrol cameras before killing so riders don't get stuck
+			GetEntityClassname(ent, cls, sizeof(cls));
+			if (StrEqual(cls, "point_viewcontrol", false))
+				AcceptEntityInput(ent, "Disable");
 			AcceptEntityInput(ent, "Kill");
+		}
 	}
 
 	LoadCurrentMapScript(true);
