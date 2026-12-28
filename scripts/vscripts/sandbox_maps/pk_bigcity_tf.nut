@@ -1517,11 +1517,22 @@ if (ctrl != null && ctrl.IsValid())
 
     scope.BigCityThink <- function()
     {
-        // Sleep cleanly while server is empty / hibernating so VScript does zero background work
-        if (Entities.FindByClassname(null, "player") == null)
+        // Fast O(MaxClients) human check — sleeps 5s when empty/hibernating (ignores SourceTV/bots)
+        local hasHuman = false;
+        local maxP = MaxClients().tointeger();
+        for (local idx = 1; idx <= maxP; idx++)
+        {
+            local pl = PlayerInstanceFromIndex(idx);
+            if (pl != null && pl.IsValid() && !IsPlayerABot(pl))
+            {
+                hasHuman = true;
+                break;
+            }
+        }
+        if (!hasHuman)
         {
             lastThinkTime = Time();
-            return 2.0;
+            return 5.0;
         }
 
         local now = Time();
