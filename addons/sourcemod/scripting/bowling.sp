@@ -20,6 +20,11 @@
 
 #define SOUND_ROLL 	"bowling/roll.wav"
 #define SOUND_HIT 	"bowling/hit.wav"
+#define SOUND_ROLL_FALLBACK "weapons/loose_cannon_shoot.wav"
+#define SOUND_HIT_FALLBACK  "weapons/loose_cannon_ball_impact.wav"
+
+char g_sActiveRollSound[PLATFORM_MAX_PATH] = SOUND_ROLL_FALLBACK;
+char g_sActiveHitSound[PLATFORM_MAX_PATH] = SOUND_HIT_FALLBACK;
 
 #define SOUND_TELEPORT_PLAYING	"weapons/teleporter_receive.wav"
 #define SOUND_TELEPORT_EXIT		"weapons/teleporter_send.wav"
@@ -182,7 +187,10 @@ public void OnPluginStart()
 	g_hHud_Bowls = CreateHudSynchronizer();
 	g_hHud_Frame = CreateHudSynchronizer();
 	g_hHud_Notifications = CreateHudSynchronizer();
-	
+}
+
+void LoadBowlingMapConfig()
+{
 	static char sMapConfigPath[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, sMapConfigPath, sizeof(sMapConfigPath), "configs/bowling/maps.cfg");
 	
@@ -322,13 +330,10 @@ public void OnPluginStart()
 		KvGoBack(hMapsConfig);
 		KvRewind(hMapsConfig);
 	}
-	
 	else
 		LogError("No configs were found for this map.");
 
 	CloseHandle(hMapsConfig);
-	Bowl_ConnectPins();
-	PrecacheServer();
 }
 
 public void OnPluginEnd()
@@ -381,6 +386,10 @@ public void OnMapStart()
 	
 	g_iAlpha = 255;
 	g_iAlpha_Add = false;
+
+	LoadBowlingMapConfig();
+	PrecacheServer();
+	Bowl_ConnectPins();
 	
 	CreateTimer(0.7, Timer_RightPanel, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 	CreateTimer(0.9, Timer_PulsePins, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
@@ -473,7 +482,7 @@ public Action Event_PlayerDeathPost(Event hEvent, const char[] sEventName, bool 
 		{
 			g_iScore[iAttacker]++;
 			
-			EmitSoundToAll(SOUND_HIT, iClient);
+			EmitSoundToAll(g_sActiveHitSound, iClient);
 			switch (GetRandomInt(1, 3))
 			{
 				case 1: EmitSoundToAll(SOUND_CHEER1, iClient), EmitSoundToAll(SOUND_CHEER1, iClient), EmitSoundToAll(SOUND_CHEER1, iClient);
@@ -534,7 +543,7 @@ public Action NormalSoundHook(int iClients[MAXPLAYERS], int &iNumClients, char s
 			
 		if (iOwner >= 1 && iOwner <= MaxClients && (g_iParty[iOwner] == 1 || g_iParty[iOwner] == 2))
 		{
-			strcopy(sSound, sizeof(sSound), SOUND_ROLL);
+			strcopy(sSound, sizeof(sSound), g_sActiveRollSound);
 			return Plugin_Changed;
 		}
 	}
@@ -624,14 +633,30 @@ public Action Command_Teleport(int iClient, int iArgs)
 		return Plugin_Handled;
 	}
 
-	GetClientName(iPlayer, sName, sizeof(sName));
-	
+	float flEyePos[3], flEyeAng[3];
+	GetClientEyePosition(iClient, flEyePos);
+	GetClientEyeAngles(iClient, flEyeAng);
+	TR_TraceRayFilter(flEyePos, flEyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_NoClients);
+	if (TR_DidHit())
+	{
+		TR_GetEndPosition(flPlayerOrigin);
+	}
+	else
+	{
+		GetClientAbsOrigin(iClient, flPlayerOrigin);
+	}
+
 	flTeleportOrigin[0] = flPlayerOrigin[0];
 	flTeleportOrigin[1] = flPlayerOrigin[1];
-	flTeleportOrigin[2] = (flPlayerOrigin[2] + 4);
+	flTeleportOrigin[2] = (flPlayerOrigin[2] + 4.0);
 
 	TeleportEntity(iPlayer, flTeleportOrigin, NULL_VECTOR, NULL_VECTOR);
 	return Plugin_Handled;
+}
+
+public bool TraceFilter_NoClients(int entity, int contentsMask)
+{
+	return (entity == 0 || entity > MaxClients);
 }
 
 public Action Timer_RightPanel(Handle hTimer)
@@ -773,10 +798,11 @@ public Action Timer_WaitingForPlayers_Party1(Handle hTimer)
     {
 		if (g_iPlayers_Party1 >= 1)
 		{
+			bool bTimedOutOrFull = (g_iRemaining_Party1 == 0 || g_iPlayers_Party1 == g_iMaxPlayers);
 			g_iRemaining_Party1 = 10;
 			CreateTimer(1.0, Timer_Countdown_Party1, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 			
-			if (g_iRemaining_Party1 == 0 || g_iPlayers_Party1 == g_iMaxPlayers)
+			if (bTimedOutOrFull)
 				PrintToChat_LaneAnnounce(1, "\x07FFFFFFThe match will begin in 10 seconds..");
 			else if (g_iReady_Party1 == g_iPlayers_Party1)
 				PrintToChat_LaneAnnounce(1, "\x07CCCCCCEveryone in the lane is ready. The match will begin in 10 seconds..");
@@ -837,10 +863,11 @@ public Action Timer_WaitingForPlayers_Party2(Handle hTimer)
     {
 		if (g_iPlayers_Party2 >= 1)
 		{
+			bool bTimedOutOrFull = (g_iRemaining_Party2 == 0 || g_iPlayers_Party2 == g_iMaxPlayers);
 			g_iRemaining_Party2 = 10;
 			CreateTimer(1.0, Timer_Countdown_Party2, _, TIMER_REPEAT|TIMER_FLAG_NO_MAPCHANGE);
 			
-			if (g_iRemaining_Party2 == 0 || g_iPlayers_Party2 == g_iMaxPlayers)
+			if (bTimedOutOrFull)
 				PrintToChat_LaneAnnounce(2, "\x07FFFFFFThe match will begin in 10 seconds..");
 			else if (g_iReady_Party2 == g_iPlayers_Party2)
 				PrintToChat_LaneAnnounce(2, "\x07CCCCCCEveryone in the lane is ready. The match will begin in 10 seconds..");
@@ -1143,9 +1170,23 @@ public void OnGameFrame()
 	}
 	
 	if (g_iAlpha_Add)
+	{
 		g_iAlpha++;
+		if (g_iAlpha >= 255)
+		{
+			g_iAlpha = 255;
+			g_iAlpha_Add = false;
+		}
+	}
 	else
+	{
 		g_iAlpha--;
+		if (g_iAlpha <= 160)
+		{
+			g_iAlpha = 160;
+			g_iAlpha_Add = true;
+		}
+	}
 		
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -1877,7 +1918,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int highestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > highestScore)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > highestScore)
 		{
 			highestScore = g_iScore[z];
 			highestScoreClient = z;
@@ -1888,7 +1929,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int secondHighestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > secondHighestScore && z != highestScoreClient)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > secondHighestScore && z != highestScoreClient)
 		{
 			secondHighestScore = g_iScore[z];
 			secondHighestScoreClient = z;
@@ -1899,7 +1940,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int thirdHighestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > thirdHighestScore && z != highestScoreClient && z != secondHighestScoreClient)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > thirdHighestScore && z != highestScoreClient && z != secondHighestScoreClient)
 		{
 			thirdHighestScore = g_iScore[z];
 			thirdHighestScoreClient = z;
@@ -1910,7 +1951,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int fourthHighestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > fourthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > fourthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient)
 		{
 			fourthHighestScore = g_iScore[z];
 			fourthHighestScoreClient = z;
@@ -1921,7 +1962,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int fifthHighestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > fifthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > fifthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient)
 		{
 			fifthHighestScore = g_iScore[z];
 			fifthHighestScoreClient = z;
@@ -1932,7 +1973,7 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 	int sixthHighestScoreClient = -1;
 	for (int z = 1; z <= MaxClients; z++)
 	{
-		if (IsValidClient(z) && IsPlayerAlive(z) && g_iParty[z] == iLane && g_iScore[z] > sixthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient && z != fifthHighestScoreClient)
+		if (IsValidClient(z) && !IsFakeClient(z) && g_iParty[z] == iLane && g_iScore[z] > sixthHighestScore && z != highestScoreClient && z != secondHighestScoreClient && z != thirdHighestScoreClient && z != fourthHighestScoreClient && z != fifthHighestScoreClient)
 		{
 			sixthHighestScore = g_iScore[z];
 			sixthHighestScoreClient = z;
@@ -1996,7 +2037,6 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 			g_iScore[iClient] = 0;
 			g_iStrikes[iClient] = 0;
 			
-			char sName[MAX_NAME_LENGTH];
 			int iParticle = CreateEntityByName("info_particle_system");
 			if (IsValidEntity(iParticle))
 			{
@@ -2005,19 +2045,14 @@ public Action Bowl_EndSession(Handle hTimer, int iLane)
 				flPosition[2] += 25.0;
 				
 				TeleportEntity(iParticle, flPosition, NULL_VECTOR, NULL_VECTOR);
-				GetEntPropString(iClient, Prop_Data, "m_iName", sName, sizeof(sName));
-				
-				DispatchKeyValue(iParticle, "targetname", "confetti_endmatch");
-				DispatchKeyValue(iParticle, "parentname", sName);
 				DispatchKeyValue(iParticle, "effect_name", "bday_confetti");
 				DispatchSpawn(iParticle);
-				SetVariantString(sName);
-				
-				AcceptEntityInput(iParticle, "SetParent", iParticle, iParticle, 0);
+				SetVariantString("!activator");
+				AcceptEntityInput(iParticle, "SetParent", iClient, iParticle, 0);
 				ActivateEntity(iParticle);
 				AcceptEntityInput(iParticle, "start");
 				
-				CreateTimer(3.0, Timer_DeleteParticles, iParticle, TIMER_FLAG_NO_MAPCHANGE);
+				CreateTimer(3.0, Timer_DeleteParticles, EntIndexToEntRef(iParticle), TIMER_FLAG_NO_MAPCHANGE);
 			}
 			
 			else
@@ -2348,8 +2383,6 @@ stock bool Bowl_CheckPins(int iLane)
 
 stock void Bowl_TeleportParticle(int iClient, bool bIn)
 {
-	char sName[MAX_NAME_LENGTH];
-	
 	int iParticle = CreateEntityByName("info_particle_system");
 	if (IsValidEntity(iParticle))
 	{
@@ -2358,19 +2391,14 @@ stock void Bowl_TeleportParticle(int iClient, bool bIn)
 		flPosition[2] += 25.0;
 		
 		TeleportEntity(iParticle, flPosition, NULL_VECTOR, NULL_VECTOR);
-		GetEntPropString(iClient, Prop_Data, "m_iName", sName, sizeof(sName));
-		
-		DispatchKeyValue(iParticle, "targetname", "player_teleported");
-		DispatchKeyValue(iParticle, "parentname", sName);
 		DispatchKeyValue(iParticle, "effect_name", (bIn) ? "teleportedin_blue" : "teleported_blue");
 		DispatchSpawn(iParticle);
-		SetVariantString(sName);
-		
-		AcceptEntityInput(iParticle, "SetParent", iParticle, iParticle, 0);
+		SetVariantString("!activator");
+		AcceptEntityInput(iParticle, "SetParent", iClient, iParticle, 0);
 		ActivateEntity(iParticle);
 		AcceptEntityInput(iParticle, "start");
 		
-		CreateTimer(3.0, Timer_DeleteParticles, iParticle, TIMER_FLAG_NO_MAPCHANGE);
+		CreateTimer(3.0, Timer_DeleteParticles, EntIndexToEntRef(iParticle), TIMER_FLAG_NO_MAPCHANGE);
 	}
 	
 	else
@@ -2380,15 +2408,30 @@ stock void Bowl_TeleportParticle(int iClient, bool bIn)
 stock void PrecacheServer()
 {
 	char sFormat[PLATFORM_MAX_PATH];
-	
+
 	Format(sFormat, sizeof(sFormat), "sound/%s", SOUND_ROLL);
-	AddFileToDownloadsTable(sFormat);
-	
+	if (FileExists(sFormat, true))
+	{
+		AddFileToDownloadsTable(sFormat);
+		strcopy(g_sActiveRollSound, sizeof(g_sActiveRollSound), SOUND_ROLL);
+	}
+	else
+	{
+		strcopy(g_sActiveRollSound, sizeof(g_sActiveRollSound), SOUND_ROLL_FALLBACK);
+	}
+	PrecacheSound(g_sActiveRollSound, true);
+
 	Format(sFormat, sizeof(sFormat), "sound/%s", SOUND_HIT);
-	AddFileToDownloadsTable(sFormat);
-	
-	PrecacheSound(SOUND_HIT, true);
-	PrecacheSound(SOUND_ROLL, true);
+	if (FileExists(sFormat, true))
+	{
+		AddFileToDownloadsTable(sFormat);
+		strcopy(g_sActiveHitSound, sizeof(g_sActiveHitSound), SOUND_HIT);
+	}
+	else
+	{
+		strcopy(g_sActiveHitSound, sizeof(g_sActiveHitSound), SOUND_HIT_FALLBACK);
+	}
+	PrecacheSound(g_sActiveHitSound, true);
 	
 	PrecacheSound(SOUND_TELEPORT_PLAYING, true);
 	PrecacheSound(SOUND_TELEPORT_EXIT, true);
@@ -2442,9 +2485,10 @@ stock bool IsFlagSet(int iClient, int iFlag)
 	return false;
 }
 
-public Action Timer_DeleteParticles(Handle hTimer, int iParticle)
+public Action Timer_DeleteParticles(Handle hTimer, int iEntRef)
 {
-	if (iParticle > 0 && IsValidEntity(iParticle))
+	int iParticle = EntRefToEntIndex(iEntRef);
+	if (iParticle != INVALID_ENT_REFERENCE && iParticle > 0 && IsValidEntity(iParticle))
 	{
 		char sClassname[64];
 		GetEntityClassname(iParticle, sClassname, sizeof(sClassname));
