@@ -127,11 +127,11 @@ public void OnPluginStart()
 {
 	LoadTranslations("common.phrases");
 
-	g_cvSteamGroupId  = CreateConVar("sm_forge_steamgroup_id", "0", "32-bit Steam Group Account ID for optional [FORGE] tag check (0 = disabled)", FCVAR_NOTIFY, true, 0.0);
+	g_cvSteamGroupId  = CreateConVar("sm_forge_steamgroup_id", "44128933", "32-bit Steam Group Account ID for optional [FORGE] tag check (0 = disabled)", FCVAR_NOTIFY, true, 0.0);
 	g_cvCreditsPerMin = CreateConVar("sm_forge_credits_per_min", "10", "Credits earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
 	g_cvXPPerMin      = CreateConVar("sm_forge_xp_per_min", "15", "XP earned per active minute played", FCVAR_NONE, true, 0.0, true, 500.0);
 	g_cvDailyCredits  = CreateConVar("sm_forge_daily_credits", "150", "Daily first-join bonus Credits", FCVAR_NONE, true, 0.0, true, 5000.0);
-	g_cvDailyXP       = CreateConVar("sm_forge_daily_xp", "100", "Daily first-join bonus XP", FCVAR_NONE, true, 0.0, true, 5000.0);
+	g_cvDailyXP       = CreateConVar("sm_forge_daily_xp", "50", "Daily first-join bonus XP", FCVAR_NONE, true, 0.0, true, 5000.0);
 	g_cvHoverEnabled  = CreateConVar("sm_forge_hover_hud", "1", "Enable target profile hover-card HUD (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 
 	RegConsoleCmd("sm_profile", Command_Profile, "View your Forge profile, Level, XP, Credits, and Quote: !profile [player]");
@@ -342,7 +342,7 @@ void AwardXPInternal(int client, int amount, const char[] reason = "", bool sile
 		char tier[32];
 		GetRankTierName(g_iLevel[client], tier, sizeof(tier));
 		PrintToChatAll("%s \x03%N\x01 leveled up to \x07FFD700Level %d (%s)\x01!", FORGE_TAG, client, g_iLevel[client], tier);
-		EmitSoundToClient(client, SOUND_LEVELUP, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.75, 100);
+		EmitSoundToClient(client, SOUND_LEVELUP, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.45, 100);
 
 		if (oldLevel < QUOTE_UNLOCK_LEVEL && g_iLevel[client] >= QUOTE_UNLOCK_LEVEL)
 		{
@@ -551,7 +551,15 @@ public Action Command_Profile(int client, int args)
 	panel.DrawText(line);
 	FormatEx(line, sizeof(line), "Title: %s", g_sTitle[target][0] != '\0' ? g_sTitle[target] : "None");
 	panel.DrawText(line);
-	FormatEx(line, sizeof(line), "Quote: %s", g_sQuote[target][0] != '\0' ? g_sQuote[target] : "(none — use !quote)");
+	bool targetCanQuote = (g_iLevel[target] >= QUOTE_UNLOCK_LEVEL
+		|| CheckCommandAccess(target, "sm_admin", ADMFLAG_GENERIC, true)
+		|| CheckCommandAccess(target, "sm_vip", ADMFLAG_RESERVATION, true));
+	if (g_sQuote[target][0] != '\0')
+		FormatEx(line, sizeof(line), "Quote: \"%s\"", g_sQuote[target]);
+	else if (targetCanQuote)
+		strcopy(line, sizeof(line), "Quote: (none — use !quote)");
+	else
+		FormatEx(line, sizeof(line), "Quote: Unlocks at Level %d", QUOTE_UNLOCK_LEVEL);
 	panel.DrawText(line);
 	FormatEx(line, sizeof(line), "Playtime: %dh %dm", g_iPlaytimeMins[target] / 60, g_iPlaytimeMins[target] % 60);
 	panel.DrawText(line);
@@ -684,7 +692,8 @@ public Action Command_GroupTag(int client, int args)
 
 	if (!g_bInSteamGroup[client])
 	{
-		PrintToChat(client, "%s Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag!", FORGE_TAG);
+		CheckClientSteamGroup(client);
+		PrintToChat(client, "%s Checking Steam Group membership... Join via \x03!steam\x01 to unlock the optional \x07FFAA00[FORGE]\x01 tag (try \x03!grouptag\x01 again in a few seconds if you just joined)!", FORGE_TAG);
 		return Plugin_Handled;
 	}
 
