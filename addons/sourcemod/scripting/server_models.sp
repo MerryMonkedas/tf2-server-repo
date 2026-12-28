@@ -3,9 +3,11 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <tf2_stocks>
 
 #undef REQUIRE_PLUGIN
 #tryinclude <server_core>
+#tryinclude <tf_econ_data>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "1.1.0"
@@ -154,13 +156,13 @@ bool IsModeAllowedForModels()
 	return !(StrEqual(mode, "deathrun", false)
 		|| StrEqual(mode, "prophunt", false)
 		|| StrEqual(mode, "dodgeball", false)
-		|| StrEqual(mode, "jailbreak", false)
 		|| StrEqual(mode, "vsh", false)
 		|| StrEqual(mode, "boss", false)
 		|| StrEqual(mode, "microtf2", false)
 		|| StrEqual(mode, "zi", false)
 		|| StrEqual(mode, "smashbros", false)
-		|| StrEqual(mode, "bowling", false));
+		|| StrEqual(mode, "bowling", false)
+		|| StrEqual(mode, "surf", false));
 }
 
 bool CanUseModels(int client)
@@ -174,22 +176,6 @@ bool CanUseModels(int client)
 		return false;
 	}
 
-	if (CheckCommandAccess(client, "sm_model", 0))
-	{
-		ConVar cvSbox = FindConVar("sbox_enable");
-		if (cvSbox != null && cvSbox.IntValue == 2)
-			return true;
-
-		if (CheckCommandAccess(client, "sm_sbox_admin", ADMFLAG_GENERIC))
-			return true;
-
-		#if defined _server_core_included
-		if (g_bHasServerCore && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available && Core_IsLowPopActive())
-			return true;
-		#endif
-	}
-
-	// Allow in trade/x10/default modes as well when not restricted
 	return true;
 }
 
@@ -214,11 +200,20 @@ bool ModelNeedsCosmeticsHidden(const char[] modelPath)
 	);
 }
 
-bool IsWearableWeaponDefIndex(int defIndex)
+bool IsWearableWeaponDefIndex(int defIndex, int client)
 {
+	#if defined __tf_econ_data_included
+	if (LibraryExists("tf_econ_data") && client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		int slot = TF2Econ_GetItemLoadoutSlot(defIndex, TF2_GetPlayerClass(client));
+		if (slot >= 0 && slot <= 2)
+			return true;
+	}
+	#endif
+
 	switch (defIndex)
 	{
-		case 133, 444, 405, 608, 231, 642:
+		case 57, 133, 231, 405, 444, 608, 642, 1101:
 			return true;
 	}
 	return false;
@@ -233,7 +228,7 @@ void SetClientCosmeticsHidden(int client, bool hide)
 			continue;
 
 		int defIndex = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
-		if (IsWearableWeaponDefIndex(defIndex))
+		if (IsWearableWeaponDefIndex(defIndex, client))
 			continue;
 
 		int fx = GetEntProp(ent, Prop_Send, "m_fEffects");
@@ -241,6 +236,18 @@ void SetClientCosmeticsHidden(int client, bool hide)
 			SetEntProp(ent, Prop_Send, "m_fEffects", fx | EF_NODRAW);
 		else
 			SetEntProp(ent, Prop_Send, "m_fEffects", fx & ~EF_NODRAW);
+	}
+}
+
+public void OnPluginEnd()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsPlayerAlive(i) && g_sClientModel[i][0] != '\0')
+		{
+			g_sClientModel[i][0] = '\0';
+			ApplyClientModel(i, "");
+		}
 	}
 }
 

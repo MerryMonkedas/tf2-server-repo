@@ -7,12 +7,47 @@
  *
  * @noreturn
  */
+void TF2ItemPlugin_FallbackUnusualsFromEconData()
+{
+	if (!LibraryExists("tf_econ_data"))
+		return;
+
+	ArrayList list = TF2Econ_GetParticleAttributeList(ParticleSet_CosmeticUnusualEffects);
+	if (list == null)
+		return;
+
+	for (int i = 0; i < MAX_UNUSUAL_EFFECTS; i++)
+		delete g_unusualEffects[i];
+
+	int outIdx = 0;
+	char sysName[128];
+	for (int i = 0; i < list.Length && outIdx < MAX_UNUSUAL_EFFECTS; i++)
+	{
+		int id = list.Get(i);
+		if (id <= 0 || (id >= 700 && id <= 799) || id >= 2000)
+			continue;
+
+		if (!TF2Econ_GetParticleAttributeSystemName(id, sysName, sizeof(sysName)))
+			FormatEx(sysName, sizeof(sysName), "Unusual #%d", id);
+
+		g_unusualEffects[outIdx] = new StringMap();
+		g_unusualEffects[outIdx].SetValue("id", id);
+		g_unusualEffects[outIdx].SetString("name", sysName);
+		outIdx++;
+	}
+	delete list;
+	LogMessage("Unusual fallback loaded %d cosmetic effects directly from tf_econ_data.", outIdx);
+}
+
 void TF2ItemPlugin_RequestUnusualEffectsData(const char[] url)
 {
 	// Create a new request handle.
 	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
 	if (req == null)
+	{
+		TF2ItemPlugin_FallbackUnusualsFromEconData();
 		return;
+	}
 
 	// Configure the request.
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
@@ -23,7 +58,8 @@ void TF2ItemPlugin_RequestUnusualEffectsData(const char[] url)
 	if (!sent)
 	{
 		delete req;
-		LogMessage("Unusual effects data request failed.");
+		LogMessage("Unusual effects data request failed — falling back to tf_econ_data.");
+		TF2ItemPlugin_FallbackUnusualsFromEconData();
 		return;
 	}
 	SteamWorks_PrioritizeHTTPRequest(req);
@@ -36,8 +72,9 @@ public void TF2ItemPlugin_RequestUnusualEffectsData_Callback(Handle hRequest, bo
 {
 	if (bFailure || !bRequestSuccessful)
 	{
-		LogMessage("Unusual effects data request failed with status code %d", eStatusCode);
+		LogMessage("Unusual effects data request failed with status code %d — falling back to tf_econ_data.", eStatusCode);
 		delete hRequest;
+		TF2ItemPlugin_FallbackUnusualsFromEconData();
 		return;
 	}
 

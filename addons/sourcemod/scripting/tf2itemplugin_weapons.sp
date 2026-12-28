@@ -138,10 +138,14 @@ public void OnMapStart()
 {
     TF2ItemPlugin_AttachSpawnRoomHooks();
 
-    char url[512];
-    g_cvar_weapons_paintKitsUrl.GetString(url, sizeof(url));
-    LogMessage("Requesting paint kit data from %s", url);
-    TF2ItemPlugin_RequestPaintKitData(url);
+    // Only fetch War Paint data once per server session (avoid re-fetching & rebuilding StringMaps every map)
+    if (g_paintKits[0] == null)
+    {
+        char url[512];
+        g_cvar_weapons_paintKitsUrl.GetString(url, sizeof(url));
+        LogMessage("Requesting paint kit data from %s", url);
+        TF2ItemPlugin_RequestPaintKitData(url);
+    }
 }
 
 public void OnAllPluginsLoaded()

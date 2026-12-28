@@ -239,13 +239,15 @@ public void OnMapStart()
     // Attach hooks to the spawn room entities.
     TF2ItemPlugin_AttachSpawnRoomHooks();
 
-    // Setup an HTTP request to obtain latest Unusual effects information.
-    char url[512];
-    g_cvar_cosmetics_unusualEffectsURL.GetString(url, sizeof(url));
+    // Only fetch Unusual effects once per server session (avoid re-fetching & rebuilding StringMaps every map)
+    if (g_unusualEffects[0] == null)
+    {
+        char url[512];
+        g_cvar_cosmetics_unusualEffectsURL.GetString(url, sizeof(url));
 
-    LogMessage("Requesting Unusual effects information from %s", url);
-
-    TF2ItemPlugin_RequestUnusualEffectsData(url);
+        LogMessage("Requesting Unusual effects information from %s", url);
+        TF2ItemPlugin_RequestUnusualEffectsData(url);
+    }
 }
 
 public Action CMD_TF2ItemPlugin_CosmeticManager(int client, int args)

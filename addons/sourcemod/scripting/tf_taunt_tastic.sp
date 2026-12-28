@@ -706,10 +706,9 @@ void ParseItemSchema()
                 iClassBits += (1 << iClassNum);
                 g_hClassTaunts[iClassNum].PushArray(tItem, sizeof(tItem));
 			}
-
-            g_hTauntList.PushArray(tItem, sizeof(tItem));
 		}
 		while (kv.GotoNextKey(false));
+        g_hTauntList.PushArray(tItem, sizeof(tItem));
         kv.GoBack();
         kv.GoBack();
 
@@ -744,7 +743,7 @@ void ParseItemSchema()
         tUnusual.sName = "Attrib_Particle";
         StrCat(tUnusual.sName, sizeof(tUnusual.sName), tUnusual.sID);
         if (!g_hTranslations.GetString(tUnusual.sName, tUnusual.sName, sizeof(tUnusual.sName)))
-            SetFailState("Failed to find translation for '%s'");
+            SetFailState("Failed to find translation for '%s'", tUnusual.sName);
 
         if (StrContains(tUnusual.sEffect, "teamcolor_red") != -1)
             StrCat(tUnusual.sName, sizeof(tUnusual.sName), " (Red)");

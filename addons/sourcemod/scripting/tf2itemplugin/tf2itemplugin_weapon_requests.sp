@@ -7,12 +7,45 @@
  *
  * @noreturn
  */
+void TF2ItemPlugin_FallbackPaintKitsFromEconData()
+{
+	if (!LibraryExists("tf_econ_data"))
+		return;
+
+	ArrayList list = TF2Econ_GetPaintKitDefinitionList();
+	if (list == null)
+		return;
+
+	for (int i = 0; i < MAX_PAINTS; i++)
+		delete g_paintKits[i];
+
+	int outIdx = 0;
+	char label[64];
+	for (int i = 0; i < list.Length && outIdx < MAX_PAINTS; i++)
+	{
+		int id = list.Get(i);
+		if (id <= 0)
+			continue;
+
+		FormatEx(label, sizeof(label), "War Paint #%d", id);
+		g_paintKits[outIdx] = new StringMap();
+		g_paintKits[outIdx].SetValue("id", id);
+		g_paintKits[outIdx].SetString("name", label);
+		outIdx++;
+	}
+	delete list;
+	LogMessage("Paint kit fallback loaded %d War Paints directly from tf_econ_data.", outIdx);
+}
+
 void TF2ItemPlugin_RequestPaintKitData(const char[] url)
 {
 	// Create a new request handle.
 	Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
 	if (req == null)
+	{
+		TF2ItemPlugin_FallbackPaintKitsFromEconData();
 		return;
+	}
 
 	// Configure the request.
 	SteamWorks_SetHTTPRequestNetworkActivityTimeout(req, 15);
@@ -23,7 +56,8 @@ void TF2ItemPlugin_RequestPaintKitData(const char[] url)
 	if (!sent)
 	{
 		delete req;
-		LogMessage("Paint kit data request failed.");
+		LogMessage("Paint kit data request failed — falling back to tf_econ_data.");
+		TF2ItemPlugin_FallbackPaintKitsFromEconData();
 		return;
 	}
 	SteamWorks_PrioritizeHTTPRequest(req);
@@ -36,8 +70,9 @@ public void TF2ItemPlugin_RequestPaintKitData_Callback(Handle hRequest, bool bFa
 {
 	if (bFailure || !bRequestSuccessful)
 	{
-		LogMessage("Paint kit data request failed with status code %d", eStatusCode);
+		LogMessage("Paint kit data request failed with status code %d — falling back to tf_econ_data.", eStatusCode);
 		delete hRequest;
+		TF2ItemPlugin_FallbackPaintKitsFromEconData();
 		return;
 	}
 
