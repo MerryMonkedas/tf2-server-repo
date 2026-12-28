@@ -293,23 +293,24 @@ public void HTTP_OnSteamGroupMembers(Handle hRequest, bool bFailure, bool bReque
 
 	if (bFailure || !bRequestSuccessful || eStatusCode != k_EHTTPStatusCode200OK)
 	{
+		LogError("[ForgeEconomy] Steam Group XML fetch failed (failure=%d, ok=%d, HTTP %d).",
+			bFailure ? 1 : 0, bRequestSuccessful ? 1 : 0, view_as<int>(eStatusCode));
 		delete hRequest;
 		return;
 	}
 
 	int bodySize = 0;
-	if (!SteamWorks_GetHTTPResponseBodySize(hRequest, bodySize) || bodySize <= 0 || bodySize > 524288)
+	SteamWorks_GetHTTPResponseBodySize(hRequest, bodySize);
+	if (bodySize <= 0 || bodySize > 524288)
 	{
+		LogError("[ForgeEconomy] Steam Group XML invalid bodySize=%d.", bodySize);
 		delete hRequest;
 		return;
 	}
 
 	char[] body = new char[bodySize + 1];
-	if (!SteamWorks_GetHTTPResponseBodyData(hRequest, body, bodySize + 1))
-	{
-		delete hRequest;
-		return;
-	}
+	SteamWorks_GetHTTPResponseBodyData(hRequest, body, bodySize);
+	body[bodySize] = '\0';
 	delete hRequest;
 
 	if (g_hSteamGroupMembers == null)
@@ -317,11 +318,15 @@ public void HTTP_OnSteamGroupMembers(Handle hRequest, bool bFailure, bool bReque
 
 	int membersStart = StrContains(body, "<members>", false);
 	if (membersStart == -1)
+	{
+		LogError("[ForgeEconomy] Steam Group XML response missing <members> block (size=%d).", bodySize);
 		return;
+	}
 
 	g_hSteamGroupMembers.Clear();
 
 	int pos = membersStart;
+	int parsedCount = 0;
 	char steam64[32];
 	while (pos < bodySize)
 	{
@@ -339,10 +344,15 @@ public void HTTP_OnSteamGroupMembers(Handle hRequest, bool bFailure, bool bReque
 			strcopy(steam64, closeRel + 1, body[valStart]);
 			TrimString(steam64);
 			if (steam64[0] != '\0')
+			{
 				g_hSteamGroupMembers.SetValue(steam64, 1);
+				parsedCount++;
+			}
 		}
 		pos = valStart + closeRel + 12; // strlen("</steamID64>")
 	}
+
+	LogMessage("[ForgeEconomy] Synced %d Steam Group members.", parsedCount);
 
 	// Immediately update all connected players against the fresh member list
 	for (int i = 1; i <= MaxClients; i++)
