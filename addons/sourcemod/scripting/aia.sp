@@ -1,34 +1,82 @@
 #pragma semicolon 1
+#pragma newdecls required
 
+#include <sourcemod>
 #include <sdktools>
 #include <tf2_stocks>
 #include <sdkhooks>
 
 #undef REQUIRE_PLUGIN
-//#include <friendly>   	//Give friendly players infinite ammo!
 #tryinclude <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "0x01"
+#define PLUGIN_VERSION "2.0.0"
+#define AIA_TICK_INTERVAL 0.1
 
-public Plugin:myinfo = 
+bool g_bLateLoad = false;
+bool g_bIsMvM = false;
+bool g_bWaitingForPlayers = false;
+bool g_bInfiniteAmmoToggle = false;
+
+// Cached ConVar handles & values
+ConVar g_cvAllInfiniteAmmo;
+ConVar g_cvAdminOnly;
+ConVar g_cvBots;
+ConVar g_cvRoundWin;
+ConVar g_cvWaitingForPlayers;
+ConVar g_cvChat;
+ConVar g_cvLog;
+ConVar g_cvAmmoOnly;
+ConVar g_cvExtraStuff;
+ConVar g_cvDisabledWeapons;
+ConVar g_cvMvM;
+ConVar g_cvFriendlyInfiniteAmmo;
+ConVar g_cvNonAdminAmmoOnly;
+ConVar g_cvNonAdminProjLimit;
+
+bool g_bAllInfiniteAmmo = false;
+int  g_iAdminOnly = 1;
+bool g_bBots = true;
+bool g_bRoundWin = false;
+bool g_bWaitingForPlayersCvar = false;
+bool g_bChat = true;
+bool g_bLog = true;
+bool g_bAmmoOnly = false;
+bool g_bExtraStuff = true;
+bool g_bMvMCash = false;
+bool g_bFriendlyInfiniteAmmo = true;
+bool g_bNonAdminAmmoOnly = true;
+int  g_iNonAdminProjLimit = 8;
+
+ArrayList g_hDisabledWeapons = null;
+
+// Per-client state
+bool  g_bInfiniteAmmo[MAXPLAYERS + 1];
+bool  g_bFlipAmmoOnly[MAXPLAYERS + 1];
+bool  g_bWasFriendly[MAXPLAYERS + 1];
+int   g_iClientWeapons[MAXPLAYERS + 1][3]; // EntRefs
+int   g_iClientSentryRef[MAXPLAYERS + 1];  // EntRef
+int   g_iClientSpellbookRef[MAXPLAYERS + 1]; // EntRef
+float g_fNextTick[MAXPLAYERS + 1];
+
+// Per-client non-admin projectile flood limiter (1-second sliding window)
+float g_fProjWindowStart[MAXPLAYERS + 1];
+int   g_iProjWindowCount[MAXPLAYERS + 1];
+float g_fLastProjWarn[MAXPLAYERS + 1];
+
+public Plugin myinfo =
 {
 	name = "Advanced Infinite Ammo",
-	author = "Tylerst & Chdata",
-	
-	description = "Infinite usage for just about everything",
-	
+	author = "Tylerst, Chdata & Monkedas",
+	description = "Modernized infinite ammo/meters with Friendly Mode, Low-Pop safety, and War Paint support",
 	version = PLUGIN_VERSION,
 	url = "https://forums.alliedmods.net/showthread.php?t=190562"
-}
+};
 
-new bool:g_bLateLoad = false;
-//new bool:g_bIsFriendlyRunning;
-
-public APLRes:AskPluginLoad2(Handle:myself, bool:late, String:error[], err_max)
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
-	if(late) g_bLateLoad = true;
-	if(GetEngineVersion() != Engine_TF2)
+	g_bLateLoad = late;
+	if (GetEngineVersion() != Engine_TF2)
 	{
 		Format(error, err_max, "This plugin only works for Team Fortress 2");
 		return APLRes_Failure;
@@ -36,86 +84,49 @@ public APLRes:AskPluginLoad2(Handle:myself, bool:late, String:error[], err_max)
 	return APLRes_Success;
 }
 
-/*public OnAllPluginsLoaded()
+public void OnPluginStart()
 {
-    g_bIsFriendlyRunning = LibraryExists("[TF2] Friendly Mode");
-}
-
-public OnLibraryAdded(const String:name[])
-{
-    if (StrEqual(name, "[TF2] Friendly Mode"))
-    {
-        g_bIsFriendlyRunning = true;
-    }
-}
-
-public OnLibraryRemoved(const String:name[])
-{
-    if (StrEqual(name, "[TF2] Friendly Mode"))
-    {
-        g_bIsFriendlyRunning = false;
-    }
-}*/
-
-new bool:g_bFriendlyInfiniteAmmo = true;
-new Handle:g_cvFriendlyInfiniteAmmo = INVALID_HANDLE;
-
-new bool:g_bFlipAmmoOnly[MAXPLAYERS + 1] = {false, ...};
-
-new bool:g_bInfiniteAmmo[MAXPLAYERS+1] = {false, ...};
-new g_iClientWeapons[MAXPLAYERS+1][3];
-new bool:g_bInfiniteAmmoToggle = false;
-new bool:g_bWaitingForPlayers;
-
-new Handle:g_hAllInfiniteAmmo = INVALID_HANDLE;
-new Handle:g_hRoundWin = INVALID_HANDLE;
-new Handle:g_hWaitingForPlayers = INVALID_HANDLE;
-new Handle:g_hAdminOnly = INVALID_HANDLE;
-new Handle:g_hBots = INVALID_HANDLE;
-new Handle:g_hChat = INVALID_HANDLE;
-new Handle:g_hLog = INVALID_HANDLE;
-new Handle:g_hAmmoOnly = INVALID_HANDLE;
-new Handle:g_hExtraStuff = INVALID_HANDLE;
-new Handle:g_hDisabledWeapons = INVALID_HANDLE;
-new Handle:g_hMvM = INVALID_HANDLE;
-
-
-public OnPluginStart()
-{
-	CreateConVar("sm_aia_version", PLUGIN_VERSION, "Advanced Infinite Ammo", 0|FCVAR_SPONLY|FCVAR_REPLICATED|FCVAR_NOTIFY|FCVAR_DONTRECORD);
+	CreateConVar("sm_aia_version", PLUGIN_VERSION, "Advanced Infinite Ammo", FCVAR_SPONLY | FCVAR_REPLICATED | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	LoadTranslations("common.phrases");
 
-	g_hAllInfiniteAmmo = CreateConVar("sm_aia_all", "0", "Advanced Infinite Ammo for everyone", 0, true, 0.0, true, 1.0);
-	g_hAdminOnly = CreateConVar("sm_aia_adminonly", "0", "Advanced Infinite Ammo will work for admins only, 1 = Completely Admin Only, 2 = Admin Only but the commands will work on non-admins", 0, true, 0.0, true, 2.0);
-	g_hBots = CreateConVar("sm_aia_bots", "1", "Advanced Infinite Ammo will work for bots", 0, true, 0.0, true, 1.0);
-	g_hRoundWin = CreateConVar("sm_aia_roundwin", "1", "Advanced Infinite Ammo for everyone on round win", 0, true, 0.0, true, 1.0);
-	g_hWaitingForPlayers = CreateConVar("sm_aia_waitingforplayers", "1", "Advanced Infinite Ammo for everyone during waiting for players phase", 0, true, 0.0, true, 1.0);
-	g_hChat = CreateConVar("sm_aia_chat", "1", "Show Advanced Infinite Ammo changes in chat - 1 = Show chat to everyone - 0 = Show chat to only the person activating the command", 0, true, 0.0, true, 1.0);
-	g_hLog = CreateConVar("sm_aia_log", "1", "Log Advanced Infinite Ammo commands", 0, true, 0.0, true, 1.0);
-	g_hAmmoOnly = CreateConVar("sm_aia_ammoonly", "0", "Sets how to give ammo, 0 = Infinite Clip and Ammo(default behavior), 1 = Infinite Ammo but must still reload clip", 0, true, 0.0, true, 1.0);
-	g_hExtraStuff = CreateConVar("sm_aia_extrastuff", "1", "Whether to add non-ammo related things such as infinite Ubercharge, shield charge, rage, bonk, etc", 0, true, 0.0, true, 1.0);
-	g_hDisabledWeapons = CreateConVar("sm_aia_disabledweapons", "", "Weapons indexes to not give infinite ammo, separated by semicolons");
-	g_hMvM = CreateConVar("sm_aia_mvmcash", "0", "Whether to set a players cash or not for MvM", 0, true, 0.0, true, 1.0);
+	g_cvAllInfiniteAmmo = CreateConVar("sm_aia_all", "0", "Advanced Infinite Ammo for everyone", 0, true, 0.0, true, 1.0);
+	g_cvAdminOnly = CreateConVar("sm_aia_adminonly", "1", "0 = Everyone, 1 = Admin Only (plus Low-Pop/Friendly self-safe mode), 2 = Admin Only for globals but commands work on non-admins", 0, true, 0.0, true, 2.0);
+	g_cvBots = CreateConVar("sm_aia_bots", "1", "Advanced Infinite Ammo will work for bots", 0, true, 0.0, true, 1.0);
+	g_cvRoundWin = CreateConVar("sm_aia_roundwin", "0", "Advanced Infinite Ammo for everyone on round win", 0, true, 0.0, true, 1.0);
+	g_cvWaitingForPlayers = CreateConVar("sm_aia_waitingforplayers", "0", "Advanced Infinite Ammo for everyone during waiting for players phase", 0, true, 0.0, true, 1.0);
+	g_cvChat = CreateConVar("sm_aia_chat", "1", "Show Advanced Infinite Ammo changes in chat (1 = all, 0 = activator only)", 0, true, 0.0, true, 1.0);
+	g_cvLog = CreateConVar("sm_aia_log", "1", "Log Advanced Infinite Ammo commands", 0, true, 0.0, true, 1.0);
+	g_cvAmmoOnly = CreateConVar("sm_aia_ammoonly", "0", "0 = Infinite Clip and Ammo, 1 = Infinite Reserve Ammo only (must still reload)", 0, true, 0.0, true, 1.0);
+	g_cvExtraStuff = CreateConVar("sm_aia_extrastuff", "1", "Give infinite non-ammo meters (uber, shield charge, rage, bonk, cloak, etc.)", 0, true, 0.0, true, 1.0);
+	g_cvDisabledWeapons = CreateConVar("sm_aia_disabledweapons", "", "Weapon item definition indexes to exclude, separated by semicolons");
+	g_cvMvM = CreateConVar("sm_aia_mvmcash", "0", "Whether to refill a player's MvM cash", 0, true, 0.0, true, 1.0);
+	g_cvFriendlyInfiniteAmmo = CreateConVar("sm_aia_friendly", "1", "Automatically give safe ammo-only infinite ammo to Friendly Mode players (0 = disabled, 1 = enabled)", 0, true, 0.0, true, 1.0);
+	g_cvNonAdminAmmoOnly = CreateConVar("sm_aia_nonadmin_ammoonly", "1", "Force non-admin Low-Pop/Friendly AIA to reserve-ammo-only (must reload clip to prevent firespeed crash spam)", 0, true, 0.0, true, 1.0);
+	g_cvNonAdminProjLimit = CreateConVar("sm_aia_nonadmin_proj_limit", "8", "Max projectiles per second for non-admin AIA users (0 = unlimited)", 0, true, 0.0, true, 60.0);
 
-	g_cvFriendlyInfiniteAmmo = CreateConVar("sm_aia_friendly", "1", "Automatically give infinite ammo for friendly players. 0 = disabled | 1 = enabled", 0, true, 0.0, true, 1.0);
-	g_bFriendlyInfiniteAmmo = true;
+	g_hDisabledWeapons = new ArrayList();
 
-	HookConVarChange(g_cvFriendlyInfiniteAmmo, CvarChange_Friendly);
-	HookConVarChange(g_hAllInfiniteAmmo, CvarChange_AllInfiniteAmmo);
-	HookConVarChange(g_hAdminOnly, CvarChange_AdminOnly);
-	HookConVarChange(g_hBots, CvarChange_Bots);
-	HookConVarChange(g_hAmmoOnly, CvarChange_AmmoOnly);
-	HookConVarChange(g_hExtraStuff, CvarChange_ExtraStuff);
-	HookConVarChange(g_hWaitingForPlayers, CvarChange_WaitingForPlayers);
-	HookConVarChange(g_hDisabledWeapons, CvarChange_DisabledWeapons);
-	HookConVarChange(g_hMvM, CvarChange_MvMCash);
+	g_cvAllInfiniteAmmo.AddChangeHook(CvarChange_AllInfiniteAmmo);
+	g_cvAdminOnly.AddChangeHook(CvarChange_AdminOnly);
+	g_cvBots.AddChangeHook(CvarChange_Bots);
+	g_cvRoundWin.AddChangeHook(CvarChange_Cache);
+	g_cvWaitingForPlayers.AddChangeHook(CvarChange_WaitingForPlayers);
+	g_cvChat.AddChangeHook(CvarChange_Cache);
+	g_cvLog.AddChangeHook(CvarChange_Cache);
+	g_cvAmmoOnly.AddChangeHook(CvarChange_ResetAll);
+	g_cvExtraStuff.AddChangeHook(CvarChange_ResetAll);
+	g_cvDisabledWeapons.AddChangeHook(CvarChange_DisabledWeapons);
+	g_cvMvM.AddChangeHook(CvarChange_ResetAll);
+	g_cvFriendlyInfiniteAmmo.AddChangeHook(CvarChange_Cache);
+	g_cvNonAdminAmmoOnly.AddChangeHook(CvarChange_Cache);
+	g_cvNonAdminProjLimit.AddChangeHook(CvarChange_Cache);
 
-	RegConsoleCmd("sm_aia", Command_SetAIA, "Give Advanced Infinite Ammo to the target(s) - Usage: sm_aia \"target\" \"1/0\"");
-	RegAdminCmd("sm_aia2", Command_SetAIATimed, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time - Usage: sm_aia2 \"target\" \"time(in seconds)\"");
-	RegAdminCmd("sm_aia3", Command_SetAIAAlternate, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s), but works opposite to your sm_aia_ammoonly cvar - Usage: sm_aia3 \"target\" \"1/0\"");
-	RegAdminCmd("sm_aia4", Command_SetAIATimedAlternate, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time, but works opposite to your sm_aia_ammoonly cvar - Usage: sm_aia4 \"target\" \"time(in seconds)\"");
-	RegAdminCmd("sm_advanced_infinite_ammo", Command_SetAIA, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) - Usage: sm_advanced_infinite_ammo \"target\" \"1/0\"");
-	RegAdminCmd("sm_advanced_infinite_ammo_timed", Command_SetAIATimed, ADMFLAG_SLAY, "Give Advanced Infinite Ammo to the target(s) for a limited time - Usage: sm_advanced_infinite_ammo_timed \"target\" \"time(in seconds)\"");
+	RegConsoleCmd("sm_aia", Command_SetAIA, "Give Advanced Infinite Ammo - Usage: sm_aia [target] [1/0]");
+	RegAdminCmd("sm_aia2", Command_SetAIATimed, ADMFLAG_SLAY, "Give timed Advanced Infinite Ammo - Usage: sm_aia2 <target> <seconds>");
+	RegAdminCmd("sm_aia3", Command_SetAIAAlternate, ADMFLAG_SLAY, "Give alternate-mode Advanced Infinite Ammo - Usage: sm_aia3 <target> [1/0]");
+	RegAdminCmd("sm_aia4", Command_SetAIATimedAlternate, ADMFLAG_SLAY, "Give timed alternate-mode Advanced Infinite Ammo - Usage: sm_aia4 <target> <seconds>");
+	RegAdminCmd("sm_advanced_infinite_ammo", Command_SetAIA, ADMFLAG_SLAY, "Give Advanced Infinite Ammo - Usage: sm_advanced_infinite_ammo <target> [1/0]");
+	RegAdminCmd("sm_advanced_infinite_ammo_timed", Command_SetAIATimed, ADMFLAG_SLAY, "Give timed Advanced Infinite Ammo - Usage: sm_advanced_infinite_ammo_timed <target> <seconds>");
 	RegConsoleCmd("sm_aiame", Command_SetAIASelf, "Toggle Advanced Infinite Ammo on yourself (admins or low-pop)");
 	RegConsoleCmd("sm_ammo", Command_SetAIASelf, "Toggle Advanced Infinite Ammo on yourself (admins or low-pop)");
 
@@ -123,22 +134,25 @@ public OnPluginStart()
 	HookEvent("teamplay_round_win", Event_RoundEnd, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_ArenaRoundStart, EventHookMode_PostNoCopy);
 	HookEvent("mvm_begin_wave", Event_MVMWaveStart, EventHookMode_PostNoCopy);
+	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
+	HookEvent("player_builtobject", Event_PlayerBuiltObject, EventHookMode_Post);
 
-	if(g_bLateLoad)
+	for (int i = 1; i <= MaxClients; i++)
 	{
-		for(new client = 1; client <= MaxClients; client++)
+		ResetClientState(i);
+	}
+
+	if (g_bLateLoad)
+	{
+		RefreshMapState();
+		for (int client = 1; client <= MaxClients; client++)
 		{
-			g_bFlipAmmoOnly[client] = false;
-			if(IsValidClient(client, false)) 
+			if (IsValidClient(client, false))
 			{
-				SDKHook(client, SDKHook_PreThink, SDKHooks_OnPreThink);
-				SDKHook(client, SDKHook_WeaponEquipPost, SDKHooks_OnWeaponEquipPost);
-				SDKHook(client, SDKHook_OnTakeDamage, SDKHooks_OnTakeDamage);
-				if(IsPlayerAlive(client))
+				HookClient(client);
+				if (IsPlayerAlive(client))
 				{
-					g_iClientWeapons[client][0] = GetPlayerWeaponSlot(client, TFWeaponSlot_Primary);
-					g_iClientWeapons[client][1] = GetPlayerWeaponSlot(client, TFWeaponSlot_Secondary);
-					g_iClientWeapons[client][2] = GetPlayerWeaponSlot(client, TFWeaponSlot_Melee);
+					CacheClientWeapons(client);
 				}
 			}
 		}
@@ -147,248 +161,354 @@ public OnPluginStart()
 	AutoExecConfig(true, "AdvancedInfiniteAmmo");
 }
 
-public TF2Friendly_OnEnableFriendly_Post(client)
+public void OnMapStart()
 {
-	g_bInfiniteAmmo[client] = g_bFriendlyInfiniteAmmo ? true : false;
+	RefreshMapState();
 }
 
-public TF2Friendly_OnDisableFriendly_Post(client)
+public void OnConfigsExecuted()
 {
-	g_bInfiniteAmmo[client] = false;
-	g_bFlipAmmoOnly[client] = false;
-}
+	CacheConVars();
+	RebuildDisabledWeaponsList();
 
-public OnClientPostAdminCheck(client)
-{
-	g_bFlipAmmoOnly[client] = false;
-	if(GetConVarBool(g_hAllInfiniteAmmo))
+	if (g_bLateLoad && g_bAllInfiniteAmmo)
 	{
-		switch(GetConVarInt(g_hAdminOnly))
-		{
-			case 1,2:
-			{
-				if(CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC)) g_bInfiniteAmmo[client] = true;
-				else g_bInfiniteAmmo[client] = false;
-			}
-			default:
-			{
-				 g_bInfiniteAmmo[client] = true;
-			}
-		}
-	}
-	else g_bInfiniteAmmo[client] = false;
-}
-
-public OnClientDisconnect(client)
-{
-	g_bFlipAmmoOnly[client] = false;
-	g_bInfiniteAmmo[client] = false;
-}
-
-public OnConfigsExecuted()
-{
-	g_bFriendlyInfiniteAmmo = GetConVarBool(g_cvFriendlyInfiniteAmmo);
-
-	if(g_bLateLoad && GetConVarBool(g_hAllInfiniteAmmo))
-	{
-		new iAdminOnly = GetConVarInt(g_hAdminOnly);
-		for(new client = 1; client <= MaxClients; client++)
-		{
-			if(IsValidClient(client, false))
-			{
-				switch(iAdminOnly)
-				{
-					case 1,2:
-					{
-						if(CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC)) g_bInfiniteAmmo[client] = true;
-						else g_bInfiniteAmmo[client] = false;
-					}
-					default:
-					{
-						g_bInfiniteAmmo[client] = true;
-					}
-				}
-			}
-		}
-		if(iAdminOnly == 1 || iAdminOnly == 2) PrintToChatAll("[SM] Advanced Infinite Ammo for admins enabled");
-		else PrintToChatAll("[SM] Advanced Infinite Ammo for everyone enabled");
+		ApplyGlobalInfiniteAmmo();
 	}
 }
 
-public OnPluginEnd()
+public void OnPluginEnd()
 {
-	for(new client = 1; client <= MaxClients; client++)
+	for (int client = 1; client <= MaxClients; client++)
 	{
-		if(IsValidClient(client))
+		if (IsValidClient(client) && (g_bInfiniteAmmo[client] || g_bWasFriendly[client] || g_bInfiniteAmmoToggle))
 		{
 			ResetAmmo(client);
 		}
 	}
+}
+
+public void OnClientPutInServer(int client)
+{
+	ResetClientState(client);
+	if (IsValidClient(client, false))
+	{
+		HookClient(client);
+	}
+}
+
+public void OnClientPostAdminCheck(int client)
+{
+	g_bFlipAmmoOnly[client] = false;
+	if (g_bAllInfiniteAmmo)
+	{
+		if (g_iAdminOnly == 1 || g_iAdminOnly == 2)
+		{
+			g_bInfiniteAmmo[client] = IsAIAAdmin(client);
+		}
+		else
+		{
+			g_bInfiniteAmmo[client] = true;
+		}
+	}
+	else
+	{
+		g_bInfiniteAmmo[client] = false;
+	}
+}
+
+public void OnClientDisconnect(int client)
+{
+	ResetClientState(client);
+}
+
+void ResetClientState(int client)
+{
+	g_bInfiniteAmmo[client] = false;
+	g_bFlipAmmoOnly[client] = false;
+	g_bWasFriendly[client] = false;
+	g_iClientWeapons[client][0] = INVALID_ENT_REFERENCE;
+	g_iClientWeapons[client][1] = INVALID_ENT_REFERENCE;
+	g_iClientWeapons[client][2] = INVALID_ENT_REFERENCE;
+	g_iClientSentryRef[client] = INVALID_ENT_REFERENCE;
+	g_iClientSpellbookRef[client] = INVALID_ENT_REFERENCE;
+	g_fNextTick[client] = 0.0;
+	g_fProjWindowStart[client] = 0.0;
+	g_iProjWindowCount[client] = 0;
+	g_fLastProjWarn[client] = 0.0;
+}
+
+void HookClient(int client)
+{
+	SDKHook(client, SDKHook_PreThink, SDKHooks_OnPreThink);
+	SDKHook(client, SDKHook_WeaponEquipPost, SDKHooks_OnWeaponEquipPost);
+	SDKHook(client, SDKHook_OnTakeDamage, SDKHooks_OnTakeDamage);
+}
+
+void RefreshMapState()
+{
+	int ent = FindEntityByClassname(-1, "tf_logic_mann_vs_machine");
+	g_bIsMvM = (ent > MaxClients && IsValidEntity(ent));
+	g_bWaitingForPlayers = false;
+	g_bInfiniteAmmoToggle = false;
+}
+
+void CacheConVars()
+{
+	g_bAllInfiniteAmmo = g_cvAllInfiniteAmmo.BoolValue;
+	g_iAdminOnly = g_cvAdminOnly.IntValue;
+	g_bBots = g_cvBots.BoolValue;
+	g_bRoundWin = g_cvRoundWin.BoolValue;
+	g_bWaitingForPlayersCvar = g_cvWaitingForPlayers.BoolValue;
+	g_bChat = g_cvChat.BoolValue;
+	g_bLog = g_cvLog.BoolValue;
+	g_bAmmoOnly = g_cvAmmoOnly.BoolValue;
+	g_bExtraStuff = g_cvExtraStuff.BoolValue;
+	g_bMvMCash = g_cvMvM.BoolValue;
+	g_bFriendlyInfiniteAmmo = g_cvFriendlyInfiniteAmmo.BoolValue;
+	g_bNonAdminAmmoOnly = g_cvNonAdminAmmoOnly.BoolValue;
+	g_iNonAdminProjLimit = g_cvNonAdminProjLimit.IntValue;
+}
+
+void RebuildDisabledWeaponsList()
+{
+	g_hDisabledWeapons.Clear();
+
+	char buffer[1024];
+	g_cvDisabledWeapons.GetString(buffer, sizeof(buffer));
+	TrimString(buffer);
+	if (buffer[0] == '\0')
+		return;
+
+	char parts[128][12];
+	int count = ExplodeString(buffer, ";", parts, sizeof(parts), sizeof(parts[]));
+	for (int i = 0; i < count; i++)
+	{
+		TrimString(parts[i]);
+		if (parts[i][0] != '\0')
+		{
+			g_hDisabledWeapons.Push(StringToInt(parts[i]));
+		}
+	}
+}
+
+void ApplyGlobalInfiniteAmmo()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsValidClient(client, false))
+		{
+			if (g_iAdminOnly == 1 || g_iAdminOnly == 2)
+			{
+				g_bInfiniteAmmo[client] = IsAIAAdmin(client);
+			}
+			else
+			{
+				g_bInfiniteAmmo[client] = true;
+			}
+		}
+	}
+
+	if (g_iAdminOnly == 1 || g_iAdminOnly == 2)
+		PrintToChatAll("[SM] Advanced Infinite Ammo for admins enabled");
+	else
+		PrintToChatAll("[SM] Advanced Infinite Ammo for everyone enabled");
 }
 
 ////////////////
 //Cvar Changes//
 ////////////////
 
-
-
-public CvarChange_Friendly(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+public void CvarChange_Cache(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	g_bFriendlyInfiniteAmmo = GetConVarBool(g_cvFriendlyInfiniteAmmo);
+	CacheConVars();
 }
-public CvarChange_MvMCash(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+
+public void CvarChange_ResetAll(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	for(new client = 1; client <= MaxClients; client++)
+	CacheConVars();
+	for (int client = 1; client <= MaxClients; client++)
 	{
-		ResetAmmo(client);
+		if (IsValidClient(client) && (g_bInfiniteAmmo[client] || g_bWasFriendly[client] || g_bInfiniteAmmoToggle))
+		{
+			ResetAmmo(client);
+		}
 	}
 }
 
-public CvarChange_AllInfiniteAmmo(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+public void CvarChange_DisabledWeapons(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	new iNewValue = StringToInt(strNewValue);
-
-	if(iNewValue)
+	RebuildDisabledWeaponsList();
+	for (int client = 1; client <= MaxClients; client++)
 	{
-		new iAdminOnly = GetConVarInt(g_hAdminOnly);
-		for(new client = 1; client <= MaxClients; client++)
+		if (IsValidClient(client) && (g_bInfiniteAmmo[client] || g_bWasFriendly[client] || g_bInfiniteAmmoToggle))
 		{
-			if(IsValidClient(client, false))
-			{
-				switch(iAdminOnly)
-				{
-					case 1,2:
-					{
-						if(CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC)) g_bInfiniteAmmo[client] = true;
-						else g_bInfiniteAmmo[client] = false;						
-					}
-					default:
-					{
-						g_bInfiniteAmmo[client] = true;						
-					}
-				}
-			}
+			ResetAmmo(client);
 		}
-		if(iAdminOnly == 1 || iAdminOnly == 2) PrintToChatAll("[SM] Advanced Infinite Ammo for admins enabled");
-		else PrintToChatAll("[SM] Advanced Infinite Ammo for everyone enabled");
+	}
+}
+
+public void CvarChange_AllInfiniteAmmo(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	CacheConVars();
+	if (g_bAllInfiniteAmmo)
+	{
+		ApplyGlobalInfiniteAmmo();
 	}
 	else
 	{
-		for(new client = 1; client <= MaxClients; client++)
-
+		for (int client = 1; client <= MaxClients; client++)
 		{
 			g_bInfiniteAmmo[client] = false;
-			ResetAmmo(client);
-			
+			if (IsValidClient(client))
+			{
+				ResetAmmo(client);
+			}
 		}
 		PrintToChatAll("[SM] Advanced Infinite Ammo for everyone disabled");
 	}
 }
 
-public CvarChange_AdminOnly(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+public void CvarChange_AdminOnly(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	new iNewValue = StringToInt(strNewValue);
+	CacheConVars();
+	if (!g_bAllInfiniteAmmo)
+		return;
 
-	if(!iNewValue)
+	if (g_iAdminOnly == 0)
 	{
-		if(GetConVarBool(g_hAllInfiniteAmmo))
+		for (int client = 1; client <= MaxClients; client++)
 		{
-			for(new client = 1; client <= MaxClients; client++)
-
-			{
+			if (IsValidClient(client, false))
 				g_bInfiniteAmmo[client] = true;
-			}
 		}
 	}
 	else
 	{
-		if(GetConVarBool(g_hAllInfiniteAmmo))
+		for (int client = 1; client <= MaxClients; client++)
 		{
-			for(new client = 1; client <= MaxClients; client++)
+			if (IsValidClient(client, false) && !IsAIAAdmin(client))
 			{
-				if(!CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC)) g_bInfiniteAmmo[client] = false;
+				g_bInfiniteAmmo[client] = false;
 				ResetAmmo(client);
 			}
 		}
 	}
 }
 
-public CvarChange_Bots(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+public void CvarChange_Bots(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	new iNewValue = StringToInt(strNewValue);
-
-	if(iNewValue)
+	CacheConVars();
+	for (int client = 1; client <= MaxClients; client++)
 	{
-		for(new client = 1; client <= MaxClients; client++)
+		if (!IsClientInGame(client) || !IsFakeClient(client))
+			continue;
 
+		if (g_bBots)
 		{
-			if(IsClientInGame(client) && IsFakeClient(client) && GetConVarBool(g_hAllInfiniteAmmo)) g_bInfiniteAmmo[client] = true;
+			if (g_bAllInfiniteAmmo)
+				g_bInfiniteAmmo[client] = true;
 		}
-	}
-	else
-	{
-		for(new client = 1; client <= MaxClients; client++)
-
+		else
 		{
-			if(IsClientInGame(client) && IsFakeClient(client))
+			g_bInfiniteAmmo[client] = false;
+			if (IsPlayerAlive(client))
 			{
-				g_bInfiniteAmmo[client] = false;
-				if(IsPlayerAlive(client))
-				{
-					SetRevengeCrits(client, 1);
-					SetDecapitations(client, 0);
-					new iClientHealth = GetClientHealth(client);
-					TF2_RegeneratePlayer(client);
-					SetEntityHealth(client, iClientHealth);
-				}			
+				ResetAmmo(client);
 			}
 		}
 	}
 }
 
-public CvarChange_AmmoOnly(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+public void CvarChange_WaitingForPlayers(ConVar convar, const char[] oldValue, const char[] newValue)
 {
-	for(new client = 1; client <= MaxClients; client++)
+	CacheConVars();
+	if (!g_bWaitingForPlayersCvar)
 	{
-		ResetAmmo(client);
-	}
-}
-
-public CvarChange_ExtraStuff(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
-{
-	for(new client = 1; client <= MaxClients; client++)
-	{
-		ResetAmmo(client);
-	}
-}
-
-public CvarChange_WaitingForPlayers(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
-{
-	new iNewValue = StringToInt(strNewValue);
-
-	if(!iNewValue)
-	{
-		if(g_bWaitingForPlayers && !GetConVarBool(g_hAllInfiniteAmmo))
+		if (g_bWaitingForPlayers && !g_bAllInfiniteAmmo)
 		{
 			g_bInfiniteAmmoToggle = false;
-			for(new client = 1; client <= MaxClients; client++)
-
+			for (int client = 1; client <= MaxClients; client++)
 			{
-				ResetAmmo(client);			
+				if (IsValidClient(client))
+					ResetAmmo(client);
 			}
-		} 
+		}
 	}
-	else
+	else if (g_bWaitingForPlayers && !g_bAllInfiniteAmmo)
 	{
-		if(g_bWaitingForPlayers && !GetConVarBool(g_hAllInfiniteAmmo)) g_bInfiniteAmmoToggle = true;
-	}	
+		g_bInfiniteAmmoToggle = true;
+	}
 }
 
-public CvarChange_DisabledWeapons(Handle:Cvar, const String:strOldValue[], const String:strNewValue[])
+//////////////////////////
+//ServerCore Integration//
+//////////////////////////
+
+bool IsLowPopActiveSafe()
 {
-	for(new client = 1; client <= MaxClients; client++)
+	#if defined _server_core_included
+	if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available)
 	{
-		ResetAmmo(client);
+		return Core_IsLowPopActive();
+	}
+	#endif
+	return false;
+}
+
+bool IsClientFriendlySafe(int client)
+{
+	#if defined _server_core_included
+	if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available)
+	{
+		return Core_IsFriendlyMode(client);
+	}
+	#endif
+	return false;
+}
+
+bool IsAIAAdmin(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return false;
+	return CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_SLAY);
+}
+
+public void Core_OnLowPopChanged(bool active)
+{
+	if (active)
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !IsAIAAdmin(i))
+		{
+			g_bFlipAmmoOnly[i] = false;
+			g_bInfiniteAmmo[i] = false;
+			if (!IsClientFriendlySafe(i))
+			{
+				ResetAmmo(i);
+			}
+		}
+	}
+}
+
+public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
+{
+	if (IsLowPopActiveSafe())
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !IsAIAAdmin(i))
+		{
+			g_bFlipAmmoOnly[i] = false;
+			g_bInfiniteAmmo[i] = false;
+			if (!IsClientFriendlySafe(i))
+			{
+				ResetAmmo(i);
+			}
+		}
 	}
 }
 
@@ -396,38 +516,17 @@ public CvarChange_DisabledWeapons(Handle:Cvar, const String:strOldValue[], const
 //Commands//
 ////////////
 
-public void Core_OnLowPopChanged(bool active)
-{
-	if (active)
-		return;
-
-	for (new i = 1; i <= MaxClients; i++)
-	{
-		if (IsClientInGame(i) && g_bInfiniteAmmo[i] && !CheckCommandAccess(i, "sm_aia_adminflag", ADMFLAG_SLAY, true))
-		{
-			g_bFlipAmmoOnly[i] = false;
-			g_bInfiniteAmmo[i] = false;
-			ResetAmmo(i);
-		}
-	}
-}
-
-public Action:Command_SetAIASelf(client, args)
+public Action Command_SetAIASelf(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	new bool:allowed = CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_SLAY);
-	#if defined _server_core_included
-	if (!allowed && LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsLowPopActive") == FeatureStatus_Available && Core_IsLowPopActive())
-	{
-		allowed = true;
-	}
-	#endif
+	bool isAdmin = IsAIAAdmin(client);
+	bool allowed = isAdmin || IsLowPopActiveSafe();
 
 	if (!allowed)
 	{
-		ReplyToCommand(client, "[SM] Self infinite ammo is only available to admins or in low-pop Sandbox/Trade.");
+		ReplyToCommand(client, "[SM] Self infinite ammo is only available to admins, Friendly Mode players, or in low-pop Sandbox/Trade.");
 		return Plugin_Handled;
 	}
 
@@ -436,415 +535,274 @@ public Action:Command_SetAIASelf(client, args)
 		g_bFlipAmmoOnly[client] = false;
 		g_bInfiniteAmmo[client] = false;
 		ResetAmmo(client);
-		ReplyToCommand(client, "[SM] Advanced Infinite Ammo disabled.");
+		ReplyToCommand(client, "[SM] Infinite Ammo disabled.");
 	}
 	else
 	{
 		g_bFlipAmmoOnly[client] = false;
 		g_bInfiniteAmmo[client] = true;
-		ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled.");
+		if (!isAdmin && g_bNonAdminAmmoOnly)
+		{
+			ReplyToCommand(client, "[SM] Infinite Reserve Ammo enabled (reloading still required in low-pop).");
+		}
+		else
+		{
+			ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled.");
+		}
 	}
 	return Plugin_Handled;
 }
 
-public Action:Command_SetAIA(client, args)
+public Action Command_SetAIA(int client, int args)
 {
 	if (args == 0)
 	{
 		return Command_SetAIASelf(client, args);
 	}
 
-	if (client > 0 && !CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_SLAY))
+	if (client > 0 && !IsAIAAdmin(client))
 	{
 		ReplyToCommand(client, "[SM] You do not have access to this command.");
 		return Plugin_Handled;
 	}
 
-	switch(args)
-	{
-		case 0:
-		{
-			if (client <= 0 || client > MaxClients || !IsClientInGame(client))
-			{
-				ReplyToCommand(client, "[SM] Usage: sm_aia <target> [1/0]");
-				return Plugin_Handled;
-			}
-			if(g_bInfiniteAmmo[client])
-			{
-				g_bFlipAmmoOnly[client] = false;
-				g_bInfiniteAmmo[client] = false;
-				ResetAmmo(client);
-				if(GetConVarBool(g_hLog)) LogAction(client, client, "\"%L\" Disabled Advanced Infinite Ammo for  \"%L\"", client, client);		
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N disabled", client);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N disabled", client);
-				
-			}
-			else
-			{
-				g_bFlipAmmoOnly[client] = false;
-				g_bInfiniteAmmo[client] = true;
-				if(GetConVarBool(g_hLog)) LogAction(client, client, "\"%L\" Enabled Advanced Infinite Ammo for  \"%L\"", client, client);
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N enabled", client);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N enabled", client);
-			}			
-		}
-		case 1:
-		{
-			new bool:bLogging = GetConVarBool(g_hLog);
-			new String:strTarget[MAX_TARGET_LENGTH], String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
-			GetCmdArg(1, strTarget, sizeof(strTarget));
-			if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED|COMMAND_FILTER_NO_MULTI, target_name, sizeof(target_name), tn_is_ml)) <= 0)
-			{
-				ReplyToTargetError(client, target_count);
-				return Plugin_Handled;
-			}
-
-			if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
-			{
-				ReplyToCommand(client, "[SM] You do not have access to targeting others");
-				return Plugin_Handled;
-			}
-
-			decl bool:bEnabled;
-
-			for(new i = 0; i < target_count; i++)
-			{
-				g_bInfiniteAmmo[target_list[i]] = !g_bInfiniteAmmo[target_list[i]];
-				g_bFlipAmmoOnly[target_list[i]] = false;
-				bEnabled = g_bInfiniteAmmo[target_list[i]];
-				if (!bEnabled)
-				{
-					ResetAmmo(target_list[i]);
-				}
-				if(bLogging) LogAction(client, target_list[i], "\"%L\" %sabled Advanced Infinite Ammo for  \"%L\"", client, g_bInfiniteAmmo[target_list[i]]?"en":"dis", target_list[i]);
-			}
-
-			// if (target_count > 1) // Multiple people are having their status changed
-			// {
-			// 	if(GetConVarBool(g_hChat)) ShowActivity(client, "[SM] ","Advanced Infinite Ammo for %s has been toggled", target_name);
-			// 	ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s has been toggled", target_name);
-			// }
-			// else
-			// {
-			if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s %sabled", target_name, bEnabled?"en":"dis");
-			else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s %sabled", target_name, bEnabled?"en":"dis");
-			// }
-		}
-		case 2:
-		{
-			new String:strTarget[MAX_TARGET_LENGTH], String:strOnOff[2], bool:bOnOff, String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
-			GetCmdArg(1, strTarget, sizeof(strTarget));
-			if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED, target_name, sizeof(target_name), tn_is_ml)) <= 0)
-			{
-				ReplyToTargetError(client, target_count);
-				return Plugin_Handled;
-			}
-
-			if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
-			{
-				ReplyToCommand(client, "[SM] You do not have access to targeting others");
-				return Plugin_Handled;
-			}
-
-			GetCmdArg(2, strOnOff, sizeof(strOnOff));
-			bOnOff = bool:StringToInt(strOnOff);
-			new bool:bLogging = GetConVarBool(g_hLog);
-			if(bOnOff)
-			{
-				for(new i = 0; i < target_count; i++)
-				{
-					g_bFlipAmmoOnly[target_list[i]] = false;
-					g_bInfiniteAmmo[target_list[i]] = true;
-					if(bLogging) LogAction(client, target_list[i], "\"%L\" enabled Advanced Infinite Ammo for  \"%L\"", client, target_list[i]);
-				}
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s enabled", target_name);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s enabled", target_name);
-			}
-			else 
-			{
-				for(new i = 0; i < target_count; i++)
-				{
-					g_bFlipAmmoOnly[target_list[i]] = false;
-					g_bInfiniteAmmo[target_list[i]] = false;
-					ResetAmmo(target_list[i]);
-					if(bLogging) LogAction(client, target_list[i], "\"%L\" disabled Advanced Infinite Ammo for  \"%L\"", client, target_list[i]);
-				}
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s disabled", target_name);	
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s disabled", target_name);			
-			}
-		}
-		default:
-		{
-			ReplyToCommand(client, "[SM] Usage: sm_aia \"target\" \"1/0\"");
-		}
-	}
-
-	return Plugin_Handled;
+	return HandleAdminAIACommand(client, args, false);
 }
 
-public Action:Command_SetAIATimed(client, args)
+public Action Command_SetAIAAlternate(int client, int args)
 {
-	if(args != 2)
+	if (args == 0)
 	{
-		ReplyToCommand(client, "[SM] Usage: sm_aia2 \"target\" \"time(in seconds)\"");
+		if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		{
+			ReplyToCommand(client, "[SM] Usage: sm_aia3 <target> [1/0]");
+			return Plugin_Handled;
+		}
+		if (g_bInfiniteAmmo[client])
+		{
+			g_bFlipAmmoOnly[client] = false;
+			g_bInfiniteAmmo[client] = false;
+			ResetAmmo(client);
+			if (g_bLog) LogAction(client, client, "\"%L\" Disabled Advanced Infinite Ammo for \"%L\"", client, client);
+			if (g_bChat) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N disabled", client);
+			else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N disabled", client);
+		}
+		else
+		{
+			g_bFlipAmmoOnly[client] = true;
+			g_bInfiniteAmmo[client] = true;
+			if (g_bLog) LogAction(client, client, "\"%L\" Enabled Advanced Infinite Ammo (alt) for \"%L\"", client, client);
+			if (g_bChat) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N enabled", client);
+			else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N enabled", client);
+		}
 		return Plugin_Handled;
 	}
 
-	new String:strTarget[MAX_TARGET_LENGTH], String:strTime[8], Float:time, String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
+	return HandleAdminAIACommand(client, args, true);
+}
+
+Action HandleAdminAIACommand(int client, int args, bool alternate)
+{
+	if (args != 1 && args != 2)
+	{
+		ReplyToCommand(client, "[SM] Usage: %s <target> [1/0]", alternate ? "sm_aia3" : "sm_aia");
+		return Plugin_Handled;
+	}
+
+	char strTarget[MAX_TARGET_LENGTH], target_name[MAX_TARGET_LENGTH];
+	int target_list[MAXPLAYERS];
+	bool tn_is_ml;
 	GetCmdArg(1, strTarget, sizeof(strTarget));
-	if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED, target_name, sizeof(target_name), tn_is_ml)) <= 0)
+
+	int filter = COMMAND_FILTER_CONNECTED | (args == 1 ? COMMAND_FILTER_NO_MULTI : 0);
+	int target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, filter, target_name, sizeof(target_name), tn_is_ml);
+	if (target_count <= 0)
 	{
 		ReplyToTargetError(client, target_count);
 		return Plugin_Handled;
 	}
 
-	if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
+	if (client > 0 && (target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
 	{
-		ReplyToCommand(client, "[SM] You do not have access to targeting others");
+		ReplyToCommand(client, "[SM] You do not have access to targeting others.");
+		return Plugin_Handled;
+	}
+
+	bool bEnable = false;
+	if (args == 2)
+	{
+		char strOnOff[4];
+		GetCmdArg(2, strOnOff, sizeof(strOnOff));
+		bEnable = (StringToInt(strOnOff) != 0);
+	}
+
+	for (int i = 0; i < target_count; i++)
+	{
+		int target = target_list[i];
+		bool nextState = (args == 1) ? !g_bInfiniteAmmo[target] : bEnable;
+		g_bInfiniteAmmo[target] = nextState;
+		g_bFlipAmmoOnly[target] = (alternate && nextState);
+		bEnable = nextState;
+
+		if (!nextState)
+		{
+			ResetAmmo(target);
+		}
+		if (g_bLog)
+		{
+			LogAction(client, target, "\"%L\" %sabled Advanced Infinite Ammo for \"%L\"", client, nextState ? "en" : "dis", target);
+		}
+	}
+
+	if (g_bChat) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s %sabled", target_name, bEnable ? "en" : "dis");
+	else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s %sabled", target_name, bEnable ? "en" : "dis");
+
+	return Plugin_Handled;
+}
+
+public Action Command_SetAIATimed(int client, int args)
+{
+	return HandleAdminAIATimedCommand(client, args, false);
+}
+
+public Action Command_SetAIATimedAlternate(int client, int args)
+{
+	return HandleAdminAIATimedCommand(client, args, true);
+}
+
+Action HandleAdminAIATimedCommand(int client, int args, bool alternate)
+{
+	if (args != 2)
+	{
+		ReplyToCommand(client, "[SM] Usage: %s <target> <seconds>", alternate ? "sm_aia4" : "sm_aia2");
+		return Plugin_Handled;
+	}
+
+	char strTarget[MAX_TARGET_LENGTH], strTime[16], target_name[MAX_TARGET_LENGTH];
+	int target_list[MAXPLAYERS];
+	bool tn_is_ml;
+
+	GetCmdArg(1, strTarget, sizeof(strTarget));
+	int target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED, target_name, sizeof(target_name), tn_is_ml);
+	if (target_count <= 0)
+	{
+		ReplyToTargetError(client, target_count);
+		return Plugin_Handled;
+	}
+
+	if (client > 0 && (target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
+	{
+		ReplyToCommand(client, "[SM] You do not have access to targeting others.");
 		return Plugin_Handled;
 	}
 
 	GetCmdArg(2, strTime, sizeof(strTime));
-	time = StringToFloat(strTime);
-
-	new bool:bLogging = GetConVarBool(g_hLog);
-	if (time <= 0.0)
+	float duration = StringToFloat(strTime);
+	if (duration <= 0.0)
 	{
 		ReplyToCommand(client, "[SM] Duration must be greater than 0.");
 		return Plugin_Handled;
 	}
-	for(new i=0;i<target_count;i++)
-	{
-		g_bFlipAmmoOnly[target_list[i]] = false;
-		g_bInfiniteAmmo[target_list[i]] = true;
-		CreateTimer(time, Timer_RemoveAIA, GetClientUserId(target_list[i]), TIMER_FLAG_NO_MAPCHANGE);
-		if(bLogging) LogAction(client, target_list[i], "\"%L\" Advanced Infinite Ammo enabled for \"%L\" for %f Seconds", client, target_list[i], time); 
-	}
-	if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo enabled for %s for %-.2f seconds", target_name, time);
-	else ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled for %s for %-.2f seconds", target_name, time);
 
-	return Plugin_Handled;	
+	for (int i = 0; i < target_count; i++)
+	{
+		int target = target_list[i];
+		g_bFlipAmmoOnly[target] = alternate;
+		g_bInfiniteAmmo[target] = true;
+		CreateTimer(duration, Timer_RemoveAIA, GetClientUserId(target), TIMER_FLAG_NO_MAPCHANGE);
+		if (g_bLog)
+		{
+			LogAction(client, target, "\"%L\" enabled Advanced Infinite Ammo for \"%L\" for %.2f seconds", client, target, duration);
+		}
+	}
+
+	if (g_bChat) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo enabled for %s for %.2f seconds", target_name, duration);
+	else ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled for %s for %.2f seconds", target_name, duration);
+
+	return Plugin_Handled;
 }
 
-public Action:Timer_RemoveAIA(Handle:timer, any:userid)
+public Action Timer_RemoveAIA(Handle timer, int userid)
 {
-	new client = GetClientOfUserId(userid);
+	int client = GetClientOfUserId(userid);
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Stop;
+
 	g_bFlipAmmoOnly[client] = false;
 	g_bInfiniteAmmo[client] = false;
-	ResetAmmo(client);
+	if (!IsClientFriendlySafe(client))
+	{
+		ResetAmmo(client);
+	}
 	return Plugin_Stop;
-}
-
-public Action:Command_SetAIAAlternate(client, args)
-{
-	switch(args)
-	{
-		case 0:
-		{
-			if (client <= 0 || client > MaxClients || !IsClientInGame(client))
-			{
-				ReplyToCommand(client, "[SM] Usage: sm_aia2 <target> [1/0]");
-				return Plugin_Handled;
-			}
-			if(g_bInfiniteAmmo[client])
-			{
-				g_bFlipAmmoOnly[client] = false;
-				g_bInfiniteAmmo[client] = false;
-				ResetAmmo(client);
-				if(GetConVarBool(g_hLog)) LogAction(client, client, "\"%L\" Disabled Advanced Infinite Ammo for  \"%L\"", client, client);		
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N disabled", client);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N disabled", client);
-				
-			}
-			else
-			{
-				g_bFlipAmmoOnly[client] = true;
-				g_bInfiniteAmmo[client] = true;
-				if(GetConVarBool(g_hLog)) LogAction(client, client, "\"%L\" Enabled Advanced Infinite Ammo for  \"%L\"", client, client);
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %N enabled", client);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %N enabled", client);
-			}			
-		}
-		case 1:
-		{
-			new bool:bLogging = GetConVarBool(g_hLog);
-			new String:strTarget[MAX_TARGET_LENGTH], String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
-			GetCmdArg(1, strTarget, sizeof(strTarget));
-			if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED|COMMAND_FILTER_NO_MULTI, target_name, sizeof(target_name), tn_is_ml)) <= 0)
-			{
-				ReplyToTargetError(client, target_count);
-				return Plugin_Handled;
-			}
-
-			if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
-			{
-				ReplyToCommand(client, "[SM] You do not have access to targeting others");
-				return Plugin_Handled;
-			}
-
-			decl bool:bEnabled;
-			for(new i = 0; i < target_count; i++)
-			{
-				g_bInfiniteAmmo[target_list[i]] = !g_bInfiniteAmmo[target_list[i]];
-				g_bFlipAmmoOnly[target_list[i]] = g_bInfiniteAmmo[target_list[i]];
-				bEnabled = g_bInfiniteAmmo[target_list[i]];
-				if (!bEnabled)
-				{
-					ResetAmmo(target_list[i]);
-				}
-				if(bLogging) LogAction(client, target_list[i], "\"%L\" %sabled Advanced Infinite Ammo for  \"%L\"", client, g_bInfiniteAmmo[target_list[i]]?"en":"dis", target_list[i]);
-			}
-
-			// if (target_count > 1) // Multiple people are having their status changed
-			// {
-			// 	if(GetConVarBool(g_hChat)) ShowActivity(client, "[SM] ","Advanced Infinite Ammo for %s has been toggled", target_name);
-			// 	ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s has been toggled", target_name);
-			// }
-			// else
-			// {
-			if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s %sabled", target_name, bEnabled?"en":"dis");
-			else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s %sabled", target_name, bEnabled?"en":"dis");
-			// }
-		}
-		case 2:
-		{
-			new String:strTarget[MAX_TARGET_LENGTH], String:strOnOff[2], bool:bOnOff, String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
-			GetCmdArg(1, strTarget, sizeof(strTarget));
-			if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED, target_name, sizeof(target_name), tn_is_ml)) <= 0)
-			{
-				ReplyToTargetError(client, target_count);
-				return Plugin_Handled;
-			}
-
-			if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
-			{
-				ReplyToCommand(client, "[SM] You do not have access to targeting others");
-				return Plugin_Handled;
-			}
-
-			GetCmdArg(2, strOnOff, sizeof(strOnOff));
-			bOnOff = bool:StringToInt(strOnOff);
-			new bool:bLogging = GetConVarBool(g_hLog);
-			if(bOnOff)
-			{
-				for(new i = 0; i < target_count; i++)
-				{
-					g_bFlipAmmoOnly[target_list[i]] = true;
-					g_bInfiniteAmmo[target_list[i]] = true;
-					if(bLogging) LogAction(client, target_list[i], "\"%L\" enabled Advanced Infinite Ammo for  \"%L\"", client, target_list[i]);
-				}
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s enabled", target_name);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s enabled", target_name);
-			}
-			else 
-			{
-				for(new i = 0; i < target_count; i++)
-				{
-					g_bFlipAmmoOnly[target_list[i]] = false;
-					g_bInfiniteAmmo[target_list[i]] = false;
-					ResetAmmo(target_list[i]);
-					if(bLogging) LogAction(client, target_list[i], "\"%L\" disabled Advanced Infinite Ammo for  \"%L\"", client, target_list[i]);
-				}
-				if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo for %s disabled", target_name);
-				else ReplyToCommand(client, "[SM] Advanced Infinite Ammo for %s disabled", target_name);
-			}
-		}
-		default:
-		{
-			ReplyToCommand(client, "[SM] Usage: sm_aia3 \"target\" \"1/0\"");
-		}
-	}
-
-	return Plugin_Handled;
-}
-
-public Action:Command_SetAIATimedAlternate(client, args)
-{
-	if(args != 2)
-	{
-		ReplyToCommand(client, "[SM] Usage: sm_aia4 \"target\" \"time(in seconds)\"");
-		return Plugin_Handled;
-	}
-
-	new String:strTarget[MAX_TARGET_LENGTH], String:strTime[8], Float:time, String:target_name[MAX_TARGET_LENGTH],target_list[MAXPLAYERS], target_count, bool:tn_is_ml;
-	GetCmdArg(1, strTarget, sizeof(strTarget));
-	if((target_count = ProcessTargetString(strTarget, client, target_list, MAXPLAYERS, COMMAND_FILTER_CONNECTED, target_name, sizeof(target_name), tn_is_ml)) <= 0)
-	{
-		ReplyToTargetError(client, target_count);
-		return Plugin_Handled;
-	}
-
-	if((target_count > 1 || target_list[0] != client) && !CheckCommandAccess(client, "sm_aia_targetflag", ADMFLAG_SLAY))
-	{
-		ReplyToCommand(client, "[SM] You do not have access to targeting others");
-		return Plugin_Handled;
-	}
-
-	GetCmdArg(2, strTime, sizeof(strTime));
-	time = StringToFloat(strTime);
-
-	new bool:bLogging = GetConVarBool(g_hLog);
-	if (time <= 0.0)
-	{
-		ReplyToCommand(client, "[SM] Duration must be greater than 0.");
-		return Plugin_Handled;
-	}
-	for(new i=0;i<target_count;i++)
-	{
-		g_bFlipAmmoOnly[target_list[i]] = true;
-		g_bInfiniteAmmo[target_list[i]] = true;
-		CreateTimer(time, Timer_RemoveAIA, GetClientUserId(target_list[i]), TIMER_FLAG_NO_MAPCHANGE);
-		if(bLogging) LogAction(client, target_list[i], "\"%L\" Advanced Infinite Ammo enabled for \"%L\" for %f Seconds", client, target_list[i], time); 
-	}
-	if(GetConVarBool(g_hChat)) ShowActivity2(client, "[SM] ", "Advanced Infinite Ammo enabled for %s for %-.2f seconds", target_name, time);
-	else ReplyToCommand(client, "[SM] Advanced Infinite Ammo enabled for %s for %-.2f seconds", target_name, time);
-
-	return Plugin_Handled;	
 }
 
 //////////
 //Events//
 //////////
 
-public Event_RoundStart(Handle:event, const String:name[], bool:dontBroadcast)
-{	
-	if(g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
+public void Event_RoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
 	{
 		g_bInfiniteAmmoToggle = false;
-		if(GetConVarBool(g_hChat)) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
+		if (g_bChat) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
 	}
 }
 
-public Event_MVMWaveStart(Handle:event, const String:name[], bool:dontBroadcast)
-{	
-	if(g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
+public void Event_MVMWaveStart(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
 	{
 		g_bInfiniteAmmoToggle = false;
-		if(GetConVarBool(g_hChat)) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
-		for(new client = 1; client <= MaxClients; client++)
+		if (g_bChat) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
+		for (int client = 1; client <= MaxClients; client++)
 		{
-			ResetAmmo(client);
+			if (IsValidClient(client))
+				ResetAmmo(client);
 		}
 	}
 }
 
-public Event_RoundEnd(Handle:event, const String:name[], bool:dontBroadcast)
+public void Event_RoundEnd(Event event, const char[] name, bool dontBroadcast)
 {
-	if(!GetConVarBool(g_hAllInfiniteAmmo) && GetConVarBool(g_hRoundWin))
+	if (!g_bAllInfiniteAmmo && g_bRoundWin)
 	{
-		g_bInfiniteAmmoToggle = true;	
-		if(GetConVarBool(g_hChat)) PrintToChatAll("[SM] Round Win - Advanced Infinite Ammo enabled");
+		g_bInfiniteAmmoToggle = true;
+		if (g_bChat) PrintToChatAll("[SM] Round Win - Advanced Infinite Ammo enabled");
 	}
 }
 
-public Event_ArenaRoundStart(Handle:event, const String:name[], bool:dontBroadcast)
-{	
-	if(g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
+public void Event_ArenaRoundStart(Event event, const char[] name, bool dontBroadcast)
+{
+	if (g_bInfiniteAmmoToggle && !g_bWaitingForPlayers)
 	{
 		g_bInfiniteAmmoToggle = false;
-		if(GetConVarBool(g_hChat)) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
+		if (g_bChat) PrintToChatAll("[SM] Round Start - Advanced Infinite Ammo disabled");
+	}
+}
+
+public void Event_PostInventory(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (IsValidClient(client))
+	{
+		CacheClientWeapons(client);
+	}
+}
+
+public void Event_PlayerBuiltObject(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	int obj = event.GetInt("index");
+	if (client < 1 || client > MaxClients || !IsValidEntity(obj))
+		return;
+
+	char classname[32];
+	GetEntityClassname(obj, classname, sizeof(classname));
+	if (StrEqual(classname, "obj_sentrygun"))
+	{
+		g_iClientSentryRef[client] = EntIndexToEntRef(obj);
 	}
 }
 
@@ -852,333 +810,499 @@ public Event_ArenaRoundStart(Handle:event, const String:name[], bool:dontBroadca
 //Forwards//
 ////////////
 
-public OnClientPutInServer(client)
-{
-	if(IsValidClient(client, false)) 
-	{
-		SDKHook(client, SDKHook_PreThink, SDKHooks_OnPreThink);
-		SDKHook(client, SDKHook_WeaponEquipPost, SDKHooks_OnWeaponEquipPost);
-		SDKHook(client, SDKHook_OnTakeDamage, SDKHooks_OnTakeDamage);
-	}
-	g_bInfiniteAmmo[client] = false;
-}
-
-public TF2_OnWaitingForPlayersStart()
+public void TF2_OnWaitingForPlayersStart()
 {
 	g_bWaitingForPlayers = true;
-	if(!GetConVarBool(g_hAllInfiniteAmmo) && GetConVarBool(g_hWaitingForPlayers))
+	if (!g_bAllInfiniteAmmo && g_bWaitingForPlayersCvar)
 	{
 		g_bInfiniteAmmoToggle = true;
-		if(GetConVarBool(g_hChat)) PrintToChatAll("[SM] Waiting For Players Started - Advanced Infinite Ammo enabled");
-	}	
+		if (g_bChat) PrintToChatAll("[SM] Waiting For Players Started - Advanced Infinite Ammo enabled");
+	}
 }
 
-public TF2_OnWaitingForPlayersEnd()
+public void TF2_OnWaitingForPlayersEnd()
 {
 	g_bWaitingForPlayers = false;
 }
 
-public TF2_OnConditionRemoved(client, TFCond:condition)
+public void TF2_OnConditionRemoved(int client, TFCond condition)
 {
-	if(GetConVarBool(g_hExtraStuff) && condition == TFCond_Charging && CheckInfiniteAmmoAccess(client))
+	if (g_bExtraStuff && condition == TFCond_Charging && IsValidClient(client))
 	{
-		SetChargeMeter(client);
+		bool safeOnly;
+		if (GetClientAIAState(client, safeOnly))
+		{
+			SetChargeMeter(client);
+		}
 	}
 }
 
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (entity <= MaxClients)
+		return;
+
+	if (StrEqual(classname, "tf_weapon_spellbook"))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_SpellbookSpawnPost);
+		return;
+	}
+
+	if (g_iNonAdminProjLimit > 0 && strncmp(classname, "tf_projectile_", 14) == 0)
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
+	}
+}
+
+public void Hook_SpellbookSpawnPost(int entity)
+{
+	if (!IsValidEntity(entity))
+		return;
+
+	int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	if (owner >= 1 && owner <= MaxClients)
+	{
+		g_iClientSpellbookRef[owner] = EntIndexToEntRef(entity);
+	}
+}
+
+public void Hook_ProjectileSpawnPost(int entity)
+{
+	if (!IsValidEntity(entity) || g_iNonAdminProjLimit <= 0)
+		return;
+
+	int owner = -1;
+	if (HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
+	{
+		owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+	}
+	if ((owner < 1 || owner > MaxClients) && HasEntProp(entity, Prop_Send, "m_hThrower"))
+	{
+		owner = GetEntPropEnt(entity, Prop_Send, "m_hThrower");
+	}
+
+	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner) || IsAIAAdmin(owner))
+		return;
+
+	bool safeOnly;
+	if (!GetClientAIAState(owner, safeOnly))
+		return;
+
+	float now = GetGameTime();
+	if (now - g_fProjWindowStart[owner] >= 1.0)
+	{
+		g_fProjWindowStart[owner] = now;
+		g_iProjWindowCount[owner] = 0;
+	}
+
+	g_iProjWindowCount[owner]++;
+	if (g_iProjWindowCount[owner] > g_iNonAdminProjLimit)
+	{
+		RemoveEntity(entity);
+		if (now - g_fLastProjWarn[owner] >= 4.0)
+		{
+			g_fLastProjWarn[owner] = now;
+			PrintHintText(owner, "Projectile spam throttled while Infinite Ammo is active.");
+		}
+	}
+}
 
 ///////////////////
 //Main Ammo Stuff//
 ///////////////////
 
-public SDKHooks_OnWeaponEquipPost(client, weapon)
+void CacheClientWeapons(int client)
 {
-	if(IsValidClient(client))
+	int w0 = GetPlayerWeaponSlot(client, TFWeaponSlot_Primary);
+	int w1 = GetPlayerWeaponSlot(client, TFWeaponSlot_Secondary);
+	int w2 = GetPlayerWeaponSlot(client, TFWeaponSlot_Melee);
+	g_iClientWeapons[client][0] = (w0 > MaxClients && IsValidEntity(w0)) ? EntIndexToEntRef(w0) : INVALID_ENT_REFERENCE;
+	g_iClientWeapons[client][1] = (w1 > MaxClients && IsValidEntity(w1)) ? EntIndexToEntRef(w1) : INVALID_ENT_REFERENCE;
+	g_iClientWeapons[client][2] = (w2 > MaxClients && IsValidEntity(w2)) ? EntIndexToEntRef(w2) : INVALID_ENT_REFERENCE;
+}
+
+public void SDKHooks_OnWeaponEquipPost(int client, int weapon)
+{
+	if (IsValidClient(client))
 	{
-		g_iClientWeapons[client][0] = GetPlayerWeaponSlot(client, TFWeaponSlot_Primary);
-		g_iClientWeapons[client][1] = GetPlayerWeaponSlot(client, TFWeaponSlot_Secondary);
-		g_iClientWeapons[client][2] = GetPlayerWeaponSlot(client, TFWeaponSlot_Melee);
+		CacheClientWeapons(client);
 	}
 }
 
-public SDKHooks_OnPreThink(client)
+/**
+ * Determines whether client currently has AIA active and whether it must run in
+ * safe/ammo-only mode (for Friendly Mode or non-admin Low-Pop users).
+ */
+bool GetClientAIAState(int client, bool &safeOnly)
 {
-	if(IsValidClient(client) && CheckInfiniteAmmoAccess(client))
-	{
-		if(IsValidWeapon(g_iClientWeapons[client][0])) GiveInfiniteAmmo(client, g_iClientWeapons[client][0]);
-		if(IsValidWeapon(g_iClientWeapons[client][1])) GiveInfiniteAmmo(client, g_iClientWeapons[client][1]);
-		if(IsValidWeapon(g_iClientWeapons[client][2])) GiveInfiniteAmmo(client, g_iClientWeapons[client][2]);
+	safeOnly = false;
+	bool isAdmin = IsAIAAdmin(client);
+	bool isFriendly = g_bFriendlyInfiniteAmmo && IsClientFriendlySafe(client);
 
-		
+	// 1. Friendly Mode auto-AIA (always safe/ammo-only for non-admins so they can't bank crits/clip & exit Friendly)
+	if (isFriendly)
+	{
+		if (!isAdmin)
+		{
+			safeOnly = true;
+			return true;
+		}
+		// Admins who are Friendly still get AIA (safe if they didn't explicitly toggle full AIA)
+		if (!g_bInfiniteAmmo[client] && !g_bInfiniteAmmoToggle)
+		{
+			safeOnly = true;
+			return true;
+		}
+	}
+
+	// 2. Non-admin Low-Pop self-toggle
+	if (!isAdmin && g_bInfiniteAmmo[client] && IsLowPopActiveSafe())
+	{
+		safeOnly = g_bNonAdminAmmoOnly;
+		return true;
+	}
+
+	// 3. Standard admin / global / command-granted AIA
+	switch (g_iAdminOnly)
+	{
+		case 1:
+		{
+			if (isAdmin && (g_bInfiniteAmmo[client] || g_bInfiniteAmmoToggle))
+				return true;
+		}
+		case 2:
+		{
+			if (g_bInfiniteAmmo[client] || (isAdmin && g_bInfiniteAmmoToggle))
+			{
+				if (!isAdmin) safeOnly = g_bNonAdminAmmoOnly;
+				return true;
+			}
+		}
+		default:
+		{
+			if (g_bInfiniteAmmo[client] || g_bInfiniteAmmoToggle)
+			{
+				if (!isAdmin) safeOnly = g_bNonAdminAmmoOnly;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+public void SDKHooks_OnPreThink(int client)
+{
+	if (!IsValidClient(client))
+		return;
+
+	// Immediate zero-tick-delay check when leaving Friendly Mode so players cannot
+	// exit Friendly Mode with banked ammo/meters and instantly kill someone.
+	bool isFriendlyNow = g_bFriendlyInfiniteAmmo && IsClientFriendlySafe(client);
+	if (g_bWasFriendly[client] && !isFriendlyNow)
+	{
+		g_bWasFriendly[client] = false;
+		bool dummySafe;
+		if (!GetClientAIAState(client, dummySafe))
+		{
+			ResetAmmo(client);
+			return;
+		}
+	}
+	else if (isFriendlyNow)
+	{
+		g_bWasFriendly[client] = true;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextTick[client])
+		return;
+
+	g_fNextTick[client] = now + AIA_TICK_INTERVAL;
+
+	bool safeOnly;
+	if (!GetClientAIAState(client, safeOnly))
+		return;
+
+	for (int slot = 0; slot < 3; slot++)
+	{
+		int weapon = EntRefToEntIndex(g_iClientWeapons[client][slot]);
+		if (weapon > MaxClients && IsValidEntity(weapon))
+		{
+			GiveInfiniteAmmo(client, weapon, safeOnly);
+		}
+	}
+
+	if (TF2_GetPlayerClass(client) == TFClass_Engineer)
+	{
 		SetSentryAmmo(client);
 		SetMetal(client);
-		if(GetConVarBool(g_hExtraStuff)) SetCloak(client);
+	}
+
+	if (g_bExtraStuff && TF2_GetPlayerClass(client) == TFClass_Spy)
+	{
+		SetCloak(client);
+	}
+
+	if (!safeOnly)
+	{
 		SetSpellUses(client, 1);
-		if(IsMvM(true)) SetCash(client);
+	}
+
+	if (g_bIsMvM && g_bMvMCash && !safeOnly)
+	{
+		SetCash(client);
 	}
 }
 
-public Action:SDKHooks_OnTakeDamage(victim, &attacker, &inflictor, &Float:damage, &damagetype, &weapon,
- Float:damageForce[3], Float:damagePosition[3], damagecustom)
+public Action SDKHooks_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon,
+	float damageForce[3], float damagePosition[3], int damagecustom)
 {
-	if(IsValidClient(victim) && damagecustom == TF_CUSTOM_BACKSTAB && CheckInfiniteAmmoAccess(victim) && HasRazorback(victim))
+	if (damagecustom == TF_CUSTOM_BACKSTAB && IsValidClient(victim))
 	{
-		return Plugin_Handled;	
+		bool safeOnly;
+		if (GetClientAIAState(victim, safeOnly) && !safeOnly && HasRazorback(victim))
+		{
+			return Plugin_Handled;
+		}
 	}
 	return Plugin_Continue;
 }
 
-bool:CheckInfiniteAmmoAccess(client)
+bool IsWeaponDisabled(int weaponIndex)
 {
-	switch(GetConVarInt(g_hAdminOnly))
-	{
-		case 1:
-		{
-			if(CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC) && (g_bInfiniteAmmo[client] || g_bInfiniteAmmoToggle)) return true;
-		}
-		case 2:
-		{
-			if(g_bInfiniteAmmo[client] || (CheckCommandAccess(client, "sm_aia_adminflag", ADMFLAG_GENERIC) && g_bInfiniteAmmoToggle)) return true;
-		}
-		default:
-		{
-			if(g_bInfiniteAmmo[client] || g_bInfiniteAmmoToggle) return true;
-		}
-	}
-	return false;
+	return (g_hDisabledWeapons != null && g_hDisabledWeapons.FindValue(weaponIndex) != -1);
 }
 
-
-bool:IsWeaponDisabled(iWeaponIndex)
+void GiveInfiniteAmmo(int client, int iWeapon, bool safeOnly)
 {
-	new String:strWeaponList[1024], String:strWeaponIndex[8];
-	GetConVarString(g_hDisabledWeapons, strWeaponList, sizeof(strWeaponList));
-	Format(strWeaponList, sizeof(strWeaponList), ";%s;", strWeaponList);
-	IntToString(iWeaponIndex, strWeaponIndex, sizeof(strWeaponIndex));
-	Format(strWeaponIndex, sizeof(strWeaponIndex), ";%s;", strWeaponIndex);
-	if(StrContains(strWeaponList, strWeaponIndex) != -1) return true;
-	else return false;
-	
-	
-}
+	int iWeaponIndex = GetEntProp(iWeapon, Prop_Send, "m_iItemDefinitionIndex");
+	if (IsWeaponDisabled(iWeaponIndex))
+		return;
 
-GiveInfiniteAmmo(client, iWeapon)
-{
-	new iWeaponIndex = GetEntProp(iWeapon, Prop_Send, "m_iItemDefinitionIndex");
-	if(IsWeaponDisabled(iWeaponIndex)) return;
-	new bool:bSetClip = g_bFlipAmmoOnly[client] ? GetConVarBool(g_hAmmoOnly) : !GetConVarBool(g_hAmmoOnly);
-	new bool:bExtraStuff = GetConVarBool(g_hExtraStuff);
-	switch(iWeaponIndex)
+	bool bSetClip = safeOnly ? false : (g_bFlipAmmoOnly[client] ? g_bAmmoOnly : !g_bAmmoOnly);
+	bool bExtraStuff = g_bExtraStuff && !safeOnly;
+
+	switch (iWeaponIndex)
 	{
-		//Melee Weapons or exceptions - Do nothing
-		case 0,1,2,3,4,5,6,7,8,25,26,27,28,30,37,38,43,59,60,128,131,133,140,
-			142,153,154,155,169,171,172,173,190,191,192,193,194,195,196,
-			197,198,212,214,221,225,232,239,264,297,304,310,317,325,326,
-			327,329,331,348,349,355,356,357,401,404,413,416,423,426,447,
-			450,452,457,461,466,474,527,528,572,574,587,589,593,609,638,
-			656,660,662,665,727,737,739,775,794,795,803,804,813,834,880,
-			883,884,892,893,901,902,910,911,939,954,959,960,968,969,999,
-			1000,1003,1013,1071,1100,1101,1123,1127,1143: {}
-
-		//Type 1 Weapons - Only Clip
-		case 9,10,11,12,13,16,17,18,19,20,22,23,24,36,45,61,127,130,160,161,
-			199,200,203,204,205,206,207,209,210,220,224,228,1085,237,265,294,
-			308,412,414,415,425,449,460,513,658,661,669,773,797,800,806,
-			808,809,886,888,889,895,897,898,904,906,907,913,915,916,962,
-			964,965,971,973,974,996,997,1006,1007,1103,1141,1142,1149,1150,1151:
+		// Cow Mangler, Righteous Bison, Pomson 6000 (Energy weapons)
+		case 441, 442, 588:
 		{
-			if(bSetClip) SetClip(iWeapon);
-			else SetAmmo(client, iWeapon);
+			if (bSetClip)
+				SetEnergyAmmo(iWeapon);
+			return;
 		}
 
-		//Type 2 Weapons - Only Ammo
-		case 21,39,40,42,56,58,159,208,215,222,305,1079,311,351,433,659,740,741,798,799,
-			807,812,833,863,887,896,905,914,963,972,1002,1005,1092,1105,1121,1146,30474:
+		// Thermal Thruster (Jetpack)
+		case 1179:
 		{
-			SetAmmo(client, iWeapon);
+			if (g_bExtraStuff)
+				SetEntPropFloat(client, Prop_Send, "m_flItemChargeMeter", 100.0, 1);
+			return;
 		}
 
-		//Sniper Rifle - Ammo and Charge
-		case 14,201,230,526,664,792,801,851,881,890,899,908,957,966,1098:
-		{
-			SetAmmo(client, iWeapon);
-			if(bExtraStuff) SetSniperRifleCharge(iWeapon);
-		}
-
-		//Miniguns - Ammo and Rage(MvM)
-		case 15,41,202,298,312,424,654,793,802,811,832,850,882,891,900,909,958,967:
-		{
-			SetAmmo(client, iWeapon);
-			if(bExtraStuff && !GetRageMeter(client)) SetRageMeter(client);
-		}
-
-		//Medigun(Normal, Upgradeable, Festive, Botkiller,Vaccinator), Kritzkrieg, Quick-Fix - Ubercharge Meter and Rage Meter(MvM Projectile Shield)
-		case 29,35,211,411,663,796,805,885,894,903,912,961,970,998: 
-		{
-			if(bExtraStuff)
-			{
-				if(!GetUberCharge(iWeapon)) SetUberCharge(iWeapon);
-				if(!GetRageMeter(client)) SetRageMeter(client);
-			}
-		}
-		
-		//Sandman, Wrap Assassin - Ammo
-		case 44,648:
-		{
-			SetAmmo(client, iWeapon);
-		}
-
-		//Bonk!, CritACola, Festive Bonk! - Ammo
-		case 46,163,1145:
-		{
-			if(bExtraStuff)
-			{
-				SetAmmo(client, iWeapon);
-				SetDrinkMeter(client);
-				if(GetClientButtons(client) & IN_ATTACK2) TF2_RemoveCondition(client, TFCond_Bonked);
-			}
-		}
-
-		//Buff Banner, Battalion's Backup, Concheror
-		case 129,226,354,1001: 
-		{
-			if(bExtraStuff && !GetRageMeter(client)) SetRageMeter(client);
-		}
-
-		//Eyelander, HHHH, Nine Iron, Festive Eyelander - Decapitations
-		case 132,266,482,1082:
-		{
-			if(bExtraStuff) SetDecapitations(client);
-		}
-
-		//Air Strike - Clip Kills and ammo.
-		case 1104:
-		{
-			if(bExtraStuff) SetDecapitations(client);
-			if(bSetClip) SetClip(iWeapon);
-			else SetAmmo(client, iWeapon);
-		}
-
-		//Frontier Justice, Diamondback - Clip and Revenge Crits
-		case 141,525,1004:
-		{
-			if(bSetClip) SetClip(iWeapon);
-			else SetAmmo(client, iWeapon);
-			if(bExtraStuff) SetRevengeCrits(client);	
-		}
-
-		//Ullapool Caber - Detonation Reset
-		case 307:
-		{
-			if(bExtraStuff) ResetCaber(iWeapon);					
-		}
-
-		//Bazaar Bargain - Ammo and Decapitations
-		case 402:
-		{
-			SetAmmo(client, iWeapon);
-			if(bExtraStuff)
-			{
-				SetDecapitations(client);
-				SetSniperRifleCharge(iWeapon);
-			} 
-		}
-
-		//Cow Mangler, Bison, Pomson - Energy Ammo
-		case 441,442,588:
-		{
-			if(bSetClip) SetEnergyAmmo(iWeapon);
-		}
-
-		//Soda Popper and Baby Face's Blaster - Clip and Hype Meter
-		case 448,772:
-		{
-			if(bSetClip) SetClip(iWeapon);
-			else SetAmmo(client, iWeapon);
-			if(bExtraStuff) SetHypeMeter(client);
-		}
-
-		//Phlogistinator- Ammo and Rage
-		case 594: 
-		{
-			SetAmmo(client, iWeapon);
-			if(bExtraStuff && !GetRageMeter(client)) SetRageMeter(client);
-		}
-
-		//Manmelter - Only Revenge Crits
-		case 595:
-		{
-			if(bExtraStuff) SetRevengeCrits(client);
-		}
-
-		//Spycicle - Recharge Time
-		case 649:
-		{
-			if(bExtraStuff) SetEntPropFloat(iWeapon, Prop_Send, "m_flKnifeRegenerateDuration", 0.0);
-		}
-
-		//Beggar's Bazooka, Panic Attack - Clip while holing attack and Ammo
-		case 730,1153:
-		{
-			if(bSetClip && bExtraStuff) if(GetClientButtons(client) & IN_ATTACK2) SetClip(iWeapon, 3);
-			SetAmmo(client, iWeapon);
-		}
-
-		//Sappers - Instant recharge(MvM)
-		case 735,736,810,831,933,1080,1102:
-		{
-			SetEntPropFloat(iWeapon, Prop_Send, "m_flEffectBarRegenTime", 0.1);
-		}
-
-		//Cleaner's Carbine - Clip and Crits
-		case 751:
-		{
-			if(bSetClip) SetClip(iWeapon);
-			else SetAmmo(client, iWeapon);
-			if(bExtraStuff) TF2_AddCondition(client, TFCond_CritOnKill, 3.0);			
-		}
-		//Hitman's Heatmaker - Ammo, Charge, and Rage
-		case 752: 
-		{
-			SetAmmo(client, iWeapon);
-			if(bExtraStuff)
-			{
-				SetSniperRifleCharge(iWeapon);
-				if(!GetRageMeter(client)) SetRageMeter(client);
-			}
-		}
-
-		// rocketpack
-		case 1179: 
-		{
-			SetEntPropFloat(client, Prop_Send, "m_flItemChargeMeter", 100.0, 1);
-		}
-		// gas jar
+		// Gas Passer
 		case 1180:
 		{
 			SetAmmo(client, iWeapon);
-			SetEntPropFloat(client, Prop_Send, "m_flItemChargeMeter", 100.0, 1);
+			if (g_bExtraStuff)
+				SetEntPropFloat(client, Prop_Send, "m_flItemChargeMeter", 100.0, 1);
+			return;
 		}
 
-		//Everything Else(Usually new weapons added to TF2 since last plugin update)
-		default:
+		// Ullapool Caber
+		case 307:
 		{
-			//if(bSetClip) SetClip(iWeapon);
-			//SetAmmo(client, iWeapon);
+			if (bExtraStuff)
+				ResetCaber(iWeapon);
+			return;
+		}
+
+		// Spy-cicle
+		case 649:
+		{
+			if (g_bExtraStuff)
+				SetEntPropFloat(iWeapon, Prop_Send, "m_flKnifeRegenerateDuration", 0.0);
+			return;
+		}
+
+		// Beggar's Bazooka, Panic Attack
+		case 730, 1153:
+		{
+			if (bSetClip && bExtraStuff && (GetClientButtons(client) & IN_ATTACK2))
+				SetClip(iWeapon, 3);
+			SetAmmo(client, iWeapon);
+			return;
+		}
+
+		// Air Strike
+		case 1104:
+		{
+			if (bExtraStuff) SetDecapitations(client);
+			if (bSetClip) SetClip(iWeapon);
+			else SetAmmo(client, iWeapon);
+			return;
+		}
+
+		// Eyelander, HHHH, Nine Iron, Festive Eyelander
+		case 132, 266, 482, 1082:
+		{
+			if (bExtraStuff) SetDecapitations(client);
+			return;
+		}
+
+		// Bazaar Bargain
+		case 402:
+		{
+			SetAmmo(client, iWeapon);
+			if (bExtraStuff)
+			{
+				SetDecapitations(client);
+				SetSniperRifleCharge(iWeapon);
+			}
+			return;
+		}
+
+		// Frontier Justice, Diamondback
+		case 141, 525, 1004:
+		{
+			if (bSetClip) SetClip(iWeapon);
+			else SetAmmo(client, iWeapon);
+			if (bExtraStuff) SetRevengeCrits(client);
+			return;
+		}
+
+		// Manmelter
+		case 595:
+		{
+			if (bExtraStuff) SetRevengeCrits(client);
+			return;
+		}
+
+		// Soda Popper, Baby Face's Blaster
+		case 448, 772:
+		{
+			if (bSetClip) SetClip(iWeapon);
+			else SetAmmo(client, iWeapon);
+			if (g_bExtraStuff) SetHypeMeter(client);
+			return;
+		}
+
+		// Phlogistinator
+		case 594:
+		{
+			SetAmmo(client, iWeapon);
+			if (bExtraStuff && GetRageMeter(client) <= 0.0) SetRageMeter(client);
+			return;
+		}
+
+		// Cleaner's Carbine
+		case 751:
+		{
+			if (bSetClip) SetClip(iWeapon);
+			else SetAmmo(client, iWeapon);
+			if (bExtraStuff) TF2_AddCondition(client, TFCond_CritOnKill, 3.0);
+			return;
+		}
+
+		// Hitman's Heatmaker
+		case 752:
+		{
+			SetAmmo(client, iWeapon);
+			if (bExtraStuff)
+			{
+				SetSniperRifleCharge(iWeapon);
+				if (GetRageMeter(client) <= 0.0) SetRageMeter(client);
+			}
+			return;
+		}
+
+		// Bonk! Atomic Punch, Crit-a-Cola, Festive Bonk!
+		case 46, 163, 1145:
+		{
+			if (g_bExtraStuff)
+			{
+				SetAmmo(client, iWeapon);
+				SetDrinkMeter(client);
+				if (GetClientButtons(client) & IN_ATTACK2)
+					TF2_RemoveCondition(client, TFCond_Bonked);
+			}
+			return;
 		}
 	}
-	
+
+	// Dynamic classname-based handling — automatically covers ALL War Paints (15000+),
+	// Festive/Botkiller/Australium variants, and modern TF2 weapons.
+	char classname[64];
+	GetEntityClassname(iWeapon, classname, sizeof(classname));
+
+	if (StrEqual(classname, "tf_weapon_medigun"))
+	{
+		if (bExtraStuff)
+		{
+			if (GetUberCharge(iWeapon) <= 0.0) SetUberCharge(iWeapon);
+			if (GetRageMeter(client) <= 0.0) SetRageMeter(client);
+		}
+		return;
+	}
+
+	if (StrEqual(classname, "tf_weapon_buff_item"))
+	{
+		if (bExtraStuff && GetRageMeter(client) <= 0.0)
+			SetRageMeter(client);
+		return;
+	}
+
+	if (StrEqual(classname, "tf_weapon_sapper") || (StrEqual(classname, "tf_weapon_builder") && TF2_GetPlayerClass(client) == TFClass_Spy))
+	{
+		if (HasEntProp(iWeapon, Prop_Send, "m_flEffectBarRegenTime"))
+			SetEntPropFloat(iWeapon, Prop_Send, "m_flEffectBarRegenTime", 0.1);
+		return;
+	}
+
+	if (strncmp(classname, "tf_weapon_sniperrifle", 21) == 0)
+	{
+		SetAmmo(client, iWeapon);
+		if (bExtraStuff)
+			SetSniperRifleCharge(iWeapon);
+		return;
+	}
+
+	if (StrEqual(classname, "tf_weapon_minigun"))
+	{
+		SetAmmo(client, iWeapon);
+		if (bExtraStuff && GetRageMeter(client) <= 0.0)
+			SetRageMeter(client);
+		return;
+	}
+
+	// Generic clip & reserve ammo fallback (covers all shotguns, launchers, pistols,
+	// flamethrowers, Dragon's Fury, Sandman/Wrap Assassin, lunchboxes, War Paints, etc.)
+	bool hasAmmoType = (HasEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType") && GetEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType") != -1);
+	bool hasClip = (HasEntProp(iWeapon, Prop_Data, "m_iClip1") && GetEntProp(iWeapon, Prop_Data, "m_iClip1") != -1);
+
+	if (hasClip && bSetClip)
+	{
+		SetClip(iWeapon);
+	}
+	else if (hasAmmoType)
+	{
+		SetAmmo(client, iWeapon);
+	}
 }
 
-ResetAmmo(client)
+void ResetAmmo(int client)
 {
-	if(IsValidClient(client))
-	{		
-		SetRevengeCrits(client, 1);
-		SetDecapitations(client, 0);
-		new iClientHealth = GetClientHealth(client);
-		TF2_RegeneratePlayer(client);
-		SetEntityHealth(client, iClientHealth);
+	if (!IsValidClient(client))
+		return;
+
+	SetRevengeCrits(client, 0);
+	SetDecapitations(client, 0);
+	int health = GetClientHealth(client);
+	TF2_RegeneratePlayer(client);
+	if (health > 0)
+	{
+		SetEntityHealth(client, health);
 	}
 }
 
@@ -1186,147 +1310,142 @@ ResetAmmo(client)
 //Stocks//
 //////////
 
-stock bool:IsValidClient(client, bool:bCheckAlive=true)
+bool IsValidClient(int client, bool bCheckAlive = true)
 {
-	if(client < 1 || client > MaxClients) return false;
-	if(!IsClientInGame(client)) return false;
-	if(IsClientSourceTV(client) || IsClientReplay(client)) return false;
-	if(!GetConVarBool(g_hBots) && IsFakeClient(client)) return false;
-	if(bCheckAlive) return IsPlayerAlive(client);
+	if (client < 1 || client > MaxClients) return false;
+	if (!IsClientInGame(client)) return false;
+	if (IsClientSourceTV(client) || IsClientReplay(client)) return false;
+	if (!g_bBots && IsFakeClient(client)) return false;
+	if (bCheckAlive) return IsPlayerAlive(client);
 	return true;
 }
 
-stock bool:IsValidWeapon(iEntity)
+void SetAmmo(int client, int iWeapon, int iAmmo = 200)
 {
-	decl String:strClassname[128];
-	if(IsValidEntity(iEntity) && GetEntityClassname(iEntity, strClassname, sizeof(strClassname)) && StrContains(strClassname, "tf_weapon_", false) != -1) return true;
-	return false;
-}
-
-stock SetAmmo(client, iWeapon, iAmmo = 200)
-{
-	if(IsMvM(true))
+	if (g_bIsMvM)
 		iAmmo = 600;
-	new iAmmoType = GetEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType");
-	if(iAmmoType != -1) SetEntProp(client, Prop_Data, "m_iAmmo", iAmmo, _, iAmmoType);
+	int iAmmoType = GetEntProp(iWeapon, Prop_Send, "m_iPrimaryAmmoType");
+	if (iAmmoType != -1)
+	{
+		SetEntProp(client, Prop_Data, "m_iAmmo", iAmmo, _, iAmmoType);
+	}
 }
 
-stock SetEnergyAmmo(iWeapon, Float:flEnergyAmmo = 100.0)
+void SetEnergyAmmo(int iWeapon, float flEnergyAmmo = 100.0)
 {
-	SetEntPropFloat(iWeapon, Prop_Send, "m_flEnergy", flEnergyAmmo);
+	if (HasEntProp(iWeapon, Prop_Send, "m_flEnergy"))
+		SetEntPropFloat(iWeapon, Prop_Send, "m_flEnergy", flEnergyAmmo);
 }
 
-stock SetClip(iWeapon, iClip = 99)
+void SetClip(int iWeapon, int iClip = 99)
 {
 	SetEntProp(iWeapon, Prop_Data, "m_iClip1", iClip);
-
 }
 
-stock SetDrinkMeter(client, Float:flDrinkMeter = 100.0)
+void SetDrinkMeter(int client, float flDrinkMeter = 100.0)
 {
 	SetEntPropFloat(client, Prop_Send, "m_flEnergyDrinkMeter", flDrinkMeter);
 }
 
-stock SetHypeMeter(client, Float:flHypeMeter = 100.0)
+void SetHypeMeter(int client, float flHypeMeter = 100.0)
 {
 	SetEntPropFloat(client, Prop_Send, "m_flHypeMeter", flHypeMeter);
 }
 
-stock Float:GetRageMeter(client)
+float GetRageMeter(int client)
 {
 	return GetEntPropFloat(client, Prop_Send, "m_flRageMeter");
 }
-stock SetRageMeter(client, Float:flRage = 100.0)
+
+void SetRageMeter(int client, float flRage = 100.0)
 {
 	SetEntPropFloat(client, Prop_Send, "m_flRageMeter", flRage);
 }
 
-stock Float:GetUberCharge(iWeapon)
+float GetUberCharge(int iWeapon)
 {
 	return GetEntPropFloat(iWeapon, Prop_Send, "m_flChargeLevel");
 }
-stock SetUberCharge(iWeapon, Float:flUberCharge = 1.00)
+
+void SetUberCharge(int iWeapon, float flUberCharge = 1.00)
 {
 	SetEntPropFloat(iWeapon, Prop_Send, "m_flChargeLevel", flUberCharge);
 }
 
-stock SetChargeMeter(client, Float:flChargeMeter = 100.0)
+void SetChargeMeter(int client, float flChargeMeter = 100.0)
 {
 	SetEntPropFloat(client, Prop_Send, "m_flChargeMeter", flChargeMeter);
 }
 
-stock SetSniperRifleCharge(iWeapon, Float:flCharge = 150.0)
+void SetSniperRifleCharge(int iWeapon, float flCharge = 150.0)
 {
-	SetEntPropFloat(iWeapon, Prop_Send, "m_flChargedDamage", flCharge);
+	if (HasEntProp(iWeapon, Prop_Send, "m_flChargedDamage"))
+		SetEntPropFloat(iWeapon, Prop_Send, "m_flChargedDamage", flCharge);
 }
 
-stock SetRevengeCrits(client, iAmount = 99)
+void SetRevengeCrits(int client, int iAmount = 99)
 {
 	SetEntProp(client, Prop_Send, "m_iRevengeCrits", iAmount);
 }
 
-stock SetDecapitations(client, iAmount = 99)
+void SetDecapitations(int client, int iAmount = 99)
 {
 	SetEntProp(client, Prop_Send, "m_iDecapitations", iAmount);
 }
 
-stock ResetCaber(iWeapon)
+void ResetCaber(int iWeapon)
 {
 	SetEntProp(iWeapon, Prop_Send, "m_bBroken", 0);
-
 	SetEntProp(iWeapon, Prop_Send, "m_iDetonated", 0);
 }
 
-stock SetSentryAmmo(client, iLevel1Ammo = 150, iLevel2Ammo = 200, iLevel3Ammo = 200, iLevel3Rockets = 20)
+void SetSentryAmmo(int client, int iLevel1Ammo = 150, int iLevel2Ammo = 200, int iLevel3Ammo = 200, int iLevel3Rockets = 20)
 {
-	new iSentrygun = -1; 
-	while((iSentrygun = FindEntityByClassname(iSentrygun, "obj_sentrygun")) != INVALID_ENT_REFERENCE)
+	int sentry = EntRefToEntIndex(g_iClientSentryRef[client]);
+	if (sentry <= MaxClients || !IsValidEntity(sentry))
+		return;
+
+	if (GetEntPropEnt(sentry, Prop_Send, "m_hBuilder") != client)
 	{
-		if(IsValidEntity(iSentrygun) && GetEntPropEnt(iSentrygun, Prop_Send, "m_hBuilder") == client)
+		g_iClientSentryRef[client] = INVALID_ENT_REFERENCE;
+		return;
+	}
+
+	switch (GetEntProp(sentry, Prop_Send, "m_iUpgradeLevel"))
+	{
+		case 1: SetEntProp(sentry, Prop_Send, "m_iAmmoShells", iLevel1Ammo);
+		case 2: SetEntProp(sentry, Prop_Send, "m_iAmmoShells", iLevel2Ammo);
+		case 3:
 		{
-			switch (GetEntProp(iSentrygun, Prop_Send, "m_iUpgradeLevel"))
-			{
-				case 1:
-				{
-					SetEntProp(iSentrygun, Prop_Send, "m_iAmmoShells", iLevel1Ammo);
-				}
-				case 2:
-				{
-					SetEntProp(iSentrygun, Prop_Send, "m_iAmmoShells", iLevel2Ammo);
-				}
-				case 3:
-				{
-					SetEntProp(iSentrygun, Prop_Send, "m_iAmmoShells", iLevel3Ammo);
-					SetEntProp(iSentrygun, Prop_Send, "m_iAmmoRockets", iLevel3Rockets);
-				}
-			}
+			SetEntProp(sentry, Prop_Send, "m_iAmmoShells", iLevel3Ammo);
+			SetEntProp(sentry, Prop_Send, "m_iAmmoRockets", iLevel3Rockets);
 		}
 	}
 }
 
-stock SetMetal(client, iMetal = 200)
+void SetMetal(int client, int iMetal = 200)
 {
-	if(IsMvM(true))
+	if (g_bIsMvM)
 		iMetal = 600;
 	SetEntProp(client, Prop_Data, "m_iAmmo", iMetal, 4, 3);
 }
 
-stock SetCloak(client, Float:flCloak = 100.0)
+void SetCloak(int client, float flCloak = 100.0)
 {
-	SetEntPropFloat(client, Prop_Send, "m_flCloakMeter", flCloak);	
+	SetEntPropFloat(client, Prop_Send, "m_flCloakMeter", flCloak);
 }
 
-stock SetCash(client, iCash = 1600)
+void SetCash(int client, int iCash = 1600)
 {
 	SetEntProp(client, Prop_Send, "m_nCurrency", iCash);
 }
 
-stock bool:HasRazorback(client)
+bool HasRazorback(int client)
 {
-	new entity = -1;
-	while((entity = FindEntityByClassname(entity, "tf_wearable")) != INVALID_ENT_REFERENCE)
+	int entity = -1;
+	while ((entity = FindEntityByClassname(entity, "tf_wearable")) != INVALID_ENT_REFERENCE)
 	{
-		if(GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex") == 57 && GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") == client)
+		if (GetEntProp(entity, Prop_Send, "m_iItemDefinitionIndex") == 57 && GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") == client)
 		{
 			return true;
 		}
@@ -1334,42 +1453,29 @@ stock bool:HasRazorback(client)
 	return false;
 }
 
-stock GetSpellBook(client)
+void SetSpellUses(int client, int iUses = 99)
 {
-	new entity = -1;
-	while((entity = FindEntityByClassname(entity, "tf_weapon_spellbook")) != INVALID_ENT_REFERENCE)
+	int ent = EntRefToEntIndex(g_iClientSpellbookRef[client]);
+	if (ent <= MaxClients || !IsValidEntity(ent))
+		return;
+
+	if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
 	{
-		if(GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") == client) return entity;
+		g_iClientSpellbookRef[client] = INVALID_ENT_REFERENCE;
+		return;
 	}
-	return -1;
-}
-stock SetSpellUses(client, iUses = 99)
-{
-	new ent = GetSpellBook(client);
-	if(!IsValidEntity(ent)) return;
-	if(IsWeaponDisabled(GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex"))) return;
-	if(GetClientButtons(client) & IN_RELOAD)
+
+	if (IsWeaponDisabled(GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex")))
+		return;
+
+	if (GetClientButtons(client) & IN_RELOAD)
 	{
 		SetEntProp(ent, Prop_Send, "m_iSelectedSpellIndex", -1);
 		SetEntProp(ent, Prop_Send, "m_iSpellCharges", 0);
 	}
-	if((GetEntProp(ent, Prop_Send, "m_iSelectedSpellIndex") >= 0) && (GetEntProp(ent, Prop_Send, "m_iSelectedSpellIndex") <= 11))
+	int spellIdx = GetEntProp(ent, Prop_Send, "m_iSelectedSpellIndex");
+	if (spellIdx >= 0 && spellIdx <= 11)
 	{
 		SetEntProp(ent, Prop_Send, "m_iSpellCharges", iUses);
 	}
-}
-
-stock IsMvM(bool:bRecalc = false)
-{
-	static bool:bChecked = false;
-	static bool:bMannVsMachines = false;
-	
-	if(bRecalc || !bChecked)
-	{
-		new iEnt = FindEntityByClassname(-1, "tf_logic_mann_vs_machine");
-		bMannVsMachines = (iEnt > MaxClients && IsValidEntity(iEnt));
-		bChecked = true;
-	}
-	
-	return bMannVsMachines;
 }
