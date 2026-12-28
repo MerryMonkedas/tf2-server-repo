@@ -100,7 +100,10 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_modes", Command_Modes, "View available gamemodes and current mode (Admins can click to switch)");
 	RegConsoleCmd("sm_nextmode", Command_NextMode, "Show current mode, next mode, and next map");
 
-	RegAdminCmd("sm_votemode", Command_ForceVote, ADMFLAG_ROOT, "Force a two-stage Gamemode -> Map vote");
+	RegAdminCmd("sm_votemode", Command_ForceVote, ADMFLAG_VOTE | ADMFLAG_CHANGEMAP, "Force a two-stage Gamemode -> Map vote");
+	RegAdminCmd("sm_votemapmode", Command_VoteMapForMode, ADMFLAG_VOTE | ADMFLAG_CHANGEMAP, "Start a MultiMode map vote for the current or chosen gamemode: sm_votemapmode [mode_id]");
+	RegAdminCmd("sm_mmvotemap", Command_VoteMapForMode, ADMFLAG_VOTE | ADMFLAG_CHANGEMAP, "Start a MultiMode map vote for the current or chosen gamemode: sm_mmvotemap [mode_id]");
+	RegConsoleCmd("sm_voteextend", Command_VoteExtend, "Start a vote to extend the current map time");
 	RegAdminCmd("sm_setmode", Command_SetMode, ADMFLAG_ROOT, "Switch gamemode: sm_setmode <mode_id> [map]");
 	RegAdminCmd("sm_bossroll", Command_BossRoll, ADMFLAG_ROOT, "Roll rare Boss Fight event (pass 1 to force): sm_bossroll [1]");
 	RegAdminCmd("sm_bossforce", Command_BossForce, ADMFLAG_ROOT, "Force Boss Fight event immediately: sm_bossforce [map]");
@@ -595,6 +598,117 @@ public Action Command_ForceVote(int client, int args)
 	ShowActivity2(client, "[MultiMode] ", "started a Gamemode -> Map vote.");
 	StartGamemodeVote();
 	return Plugin_Handled;
+}
+
+public Action Command_VoteMapForMode(int client, int args)
+{
+	if (g_bVoteInProgress || g_bBossEventPending || IsVoteInProgress())
+	{
+		ReplyToCommand(client, "[MultiMode] A vote or Boss Fight event is already in progress.");
+		return Plugin_Handled;
+	}
+
+	int modeIdx = -1;
+	if (args >= 1)
+	{
+		char modeArg[64];
+		GetCmdArg(1, modeArg, sizeof(modeArg));
+		modeIdx = FindModeIndex(modeArg);
+		if (modeIdx == -1)
+		{
+			ReplyToCommand(client, "[MultiMode] Unknown gamemode '%s'. Use !modes to see valid mode IDs.", modeArg);
+			return Plugin_Handled;
+		}
+	}
+	else
+	{
+		modeIdx = FindActiveModeIndex();
+		if (modeIdx == -1 && g_Modes.Length > 0)
+			modeIdx = 0;
+	}
+
+	if (modeIdx == -1)
+	{
+		ReplyToCommand(client, "[MultiMode] No valid gamemode found.");
+		return Plugin_Handled;
+	}
+
+	GamemodeInfo mode;
+	g_Modes.GetArray(modeIdx, mode, sizeof(mode));
+	if (mode.mapNames.Length == 0)
+	{
+		ReplyToCommand(client, "[MultiMode] Gamemode '%s' has no valid maps configured.", mode.name);
+		return Plugin_Handled;
+	}
+
+	g_bRtvChangePending = true;
+	ShowActivity2(client, "[MultiMode] ", "started a %s Map vote.", mode.name);
+	StartMapVoteForMode(modeIdx);
+	return Plugin_Handled;
+}
+
+float g_fNextExtendVoteTime = 0.0;
+
+public Action Command_VoteExtend(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!CanExtendMap())
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 This map cannot be extended any further.");
+		return Plugin_Handled;
+	}
+
+	if (g_bVoteInProgress || g_bBossEventPending || IsVoteInProgress())
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 A vote is already in progress.");
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextExtendVoteTime && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Extend vote cooldown: %.0fs remaining.", g_fNextExtendVoteTime - now);
+		return Plugin_Handled;
+	}
+
+	g_fNextExtendVoteTime = now + 90.0;
+	Menu vote = new Menu(MenuHandler_ExtendVote);
+	vote.SetTitle("Extend current map by +%d minutes?", g_cvExtendTime.IntValue);
+	vote.AddItem("yes", "Yes, Extend Map");
+	vote.AddItem("no", "No");
+	vote.ExitButton = false;
+	vote.DisplayVoteToAll(15);
+
+	PrintToChatAll("\x04[MultiMode]\x01 \x03%N\x01 started a vote to extend the current map by \x03+%d min\x01!", client, g_cvExtendTime.IntValue);
+	return Plugin_Handled;
+}
+
+public int MenuHandler_ExtendVote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	else if (action == MenuAction_VoteEnd)
+	{
+		char info[8];
+		int votes = 0, total = 0;
+		menu.GetItem(param1, info, sizeof(info));
+		GetMenuVoteInfo(param2, votes, total);
+
+		float ratio = (total > 0) ? (float(votes) / float(total)) : 0.0;
+		if (StrEqual(info, "yes") && ratio >= 0.60)
+		{
+			ExtendCurrentMap();
+		}
+		else
+		{
+			PrintToChatAll("\x04[MultiMode]\x01 Map extend vote failed (need 60%% Yes).");
+		}
+	}
+	return 0;
 }
 
 public Action Command_SetMode(int client, int args)

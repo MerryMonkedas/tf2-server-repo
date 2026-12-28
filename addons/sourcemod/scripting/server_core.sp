@@ -16,6 +16,7 @@
 #include <adminmenu>
 #include <dimensions>
 #tryinclude <tf2attributes>
+#tryinclude <basecomm>
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0.4.2"
@@ -221,6 +222,17 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_votegrapple", Command_VoteGrapple, "Vote to toggle grappling hooks on or off");
 	RegConsoleCmd("sm_votex10", Command_VoteX10, "Vote to toggle x10 on or off");
 	RegConsoleCmd("sm_voterandomizer", Command_VoteRandomizer, "Vote to toggle Randomizer on or off");
+	RegConsoleCmd("sm_votelowgrav", Command_VoteLowGrav, "Vote to toggle Low Gravity (250 vs 800) in Sandbox/Trade");
+	RegAdminCmd("sm_customvote", Command_CustomVote, ADMFLAG_VOTE, "Start a custom vote: sm_customvote <question> [| Opt1 | Opt2 ... | Opt5]");
+	RegAdminCmd("sm_cvote", Command_CustomVote, ADMFLAG_VOTE, "Start a custom vote: sm_cvote <question> [| Opt1 | Opt2 ... | Opt5]");
+	RegConsoleCmd("sm_whisper", Command_Whisper, "Send a private whisper to another player: sm_whisper <player> <message>");
+	RegConsoleCmd("sm_w", Command_Whisper, "Send a private whisper to another player: sm_w <player> <message>");
+	RegConsoleCmd("sm_pm", Command_Whisper, "Send a private whisper to another player: sm_pm <player> <message>");
+	RegConsoleCmd("sm_msg", Command_Whisper, "Send a private whisper to another player: sm_msg <player> <message>");
+	RegConsoleCmd("sm_reply", Command_WhisperReply, "Reply to the last player who whispered you: sm_reply <message>");
+	RegConsoleCmd("sm_r", Command_WhisperReply, "Reply to the last player who whispered you: sm_r <message>");
+	RegConsoleCmd("sm_pmtoggle", Command_WhisperToggle, "Toggle accepting private whispers on or off");
+	RegConsoleCmd("sm_whispers", Command_WhisperToggle, "Toggle accepting private whispers on or off");
 	RegConsoleCmd("sm_commands", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_cmds", Command_Help, "Open the categorized server commands menu");
 	RegConsoleCmd("sm_welcome", Command_Welcome, "Open the New Player Quick-Start Welcome menu");
@@ -2737,6 +2749,9 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!votegrapple",         "Start a vote to toggle grappling hooks on or off.",             "!votegrapple",              "!votegrapple",            "sm_votegrapple" },
 	{ "regular", "!votex10",             "Start a vote to toggle TF2x10 on or off.",                      "!votex10",                  "!votex10",                "sm_votex10" },
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
+	{ "regular", "!votelowgrav",         "Start a vote to toggle Low Gravity (250 vs 800).",              "!votelowgrav",              "!votelowgrav",            "sm_votelowgrav" },
+	{ "regular", "!voteextend",          "Start a vote to extend the current map time.",                  "!voteextend",               "!voteextend",             "sm_voteextend" },
+	{ "regular", "!whisper / !w / !r",   "Privately message a player (!r replies, !pmtoggle toggles).",   "!w <player> <msg>",         "!w Bob hey!",             "" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
 	{ "vip",     "!homing",              "Toggle homing projectiles (VIP / Admin; Admins can target).",   "!homing",                   "!homing",                 "sm_homing" },
 	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
@@ -2801,6 +2816,8 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!resize / !resizereset","Resize any target player or reset their scale.",               "!resize <target> <scale>",  "!resize @me 2.0",         "" },
 	{ "admin",   "!mstest / !msreload",  "BigCity VScript R&D menu, live reload, & !mspos coordinates.",  "!mstest / !msreload",       "!mstest",                 "sm_mstest" },
 	{ "admin",   "!corestatus",          "Print active mode, map, grapple, and x10 status.",              "!corestatus",               "!corestatus",             "sm_corestatus" },
+	{ "admin",   "!customvote / !cvote", "Start a custom vote (pipe-separated options or Yes/No).",       "!cvote <q> | <opt1> | <opt2>", "!cvote Boss? | Yes | No", "" },
+	{ "admin",   "!votemapmode",         "Start a MultiMode map vote for current or chosen gamemode.",    "!votemapmode [mode_id]",    "!votemapmode surf",       "" },
 	{ "admin",   "!kick",                "Kick a player from the server.",                                "!kick <target> [reason]",   "!kick Player griefing",   "" },
 	{ "admin",   "!ban",                 "Ban a player from the server.",                                 "!ban <target> <mins> [rsn]","!ban Player 60 cheating",  "" },
 	{ "admin",   "!slay",                "Slay a player immediately.",                                    "!slay <target>",            "!slay Player",            "" },
@@ -4918,4 +4935,318 @@ public int Native_IsGrappleEnabled(Handle plugin, int numParams)
 public int Native_IsLowPopActive(Handle plugin, int numParams)
 {
 	return g_bLowPopFreedomActive ? 1 : 0;
+}
+
+// =========================================================================
+// Player Private Whispers (!whisper / !w / !pm / !r / !pmtoggle)
+// =========================================================================
+
+#define WHISPER_TAG "\x07CC88FF[Whisper]\x01"
+int g_iLastWhisperFrom[MAXPLAYERS + 1];
+bool g_bWhispersBlocked[MAXPLAYERS + 1];
+float g_fLastWhisperTime[MAXPLAYERS + 1];
+
+void SendPrivateWhisper(int sender, int target, const char[] msg)
+{
+	if (sender <= 0 || sender > MaxClients || !IsClientInGame(sender))
+		return;
+
+	#if defined _basecomm_included
+	if (LibraryExists("basecomm") && BaseComm_IsClientGagged(sender))
+	{
+		PrintToChat(sender, "%s You are gagged and cannot send whispers.", WHISPER_TAG);
+		return;
+	}
+	#endif
+
+	if (target <= 0 || target > MaxClients || !IsClientInGame(target) || IsFakeClient(target))
+	{
+		PrintToChat(sender, "%s Target player is no longer online.", WHISPER_TAG);
+		return;
+	}
+
+	if (target == sender)
+	{
+		PrintToChat(sender, "%s You can't whisper to yourself!", WHISPER_TAG);
+		return;
+	}
+
+	bool senderIsAdmin = CheckCommandAccess(sender, "sm_admin", ADMFLAG_GENERIC, true);
+	if (g_bWhispersBlocked[target] && !senderIsAdmin)
+	{
+		PrintToChat(sender, "%s \x03%N\x01 has private whispers disabled.", WHISPER_TAG, target);
+		return;
+	}
+
+	float now = GetGameTime();
+	if (!senderIsAdmin && now < g_fLastWhisperTime[sender] + 1.0)
+	{
+		PrintToChat(sender, "%s Please wait a moment before sending another whisper.", WHISPER_TAG);
+		return;
+	}
+	g_fLastWhisperTime[sender] = now;
+
+	g_iLastWhisperFrom[target] = GetClientUserId(sender);
+	g_iLastWhisperFrom[sender] = GetClientUserId(target);
+
+	PrintToChat(sender, "\x07CC88FF[Whisper -> %N]\x01 %s", target, msg);
+	PrintToChat(target, "\x07CC88FF[Whisper from %N]\x01 %s \x07AAAAAA(!r to reply)\x01", sender, msg);
+	EmitSoundToClient(target, "buttons/blip1.wav", SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.45, 115);
+}
+
+public Action Command_Whisper(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (args < 2)
+	{
+		PrintToChat(client, "%s Usage: \x03!whisper <player> <message>\x01 (or \x03!w\x01, \x03!r\x01 to reply)", WHISPER_TAG);
+		return Plugin_Handled;
+	}
+
+	char targetArg[64], fullArgs[256];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+	GetCmdArgString(fullArgs, sizeof(fullArgs));
+
+	// Strip first argument (target) from fullArgs to preserve spaces cleanly
+	int pos = 0;
+	while (fullArgs[pos] == ' ') pos++;
+	if (fullArgs[pos] == '"')
+	{
+		pos++;
+		while (fullArgs[pos] != '\0' && fullArgs[pos] != '"') pos++;
+		if (fullArgs[pos] == '"') pos++;
+	}
+	else
+	{
+		while (fullArgs[pos] != '\0' && fullArgs[pos] != ' ') pos++;
+	}
+	while (fullArgs[pos] == ' ') pos++;
+
+	if (fullArgs[pos] == '\0')
+	{
+		PrintToChat(client, "%s Usage: \x03!whisper <player> <message>\x01", WHISPER_TAG);
+		return Plugin_Handled;
+	}
+
+	int target = FindTarget(client, targetArg, true, false);
+	if (target == -1)
+		return Plugin_Handled;
+
+	SendPrivateWhisper(client, target, fullArgs[pos]);
+	return Plugin_Handled;
+}
+
+public Action Command_WhisperReply(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!r <message>\x01", WHISPER_TAG);
+		return Plugin_Handled;
+	}
+
+	int target = GetClientOfUserId(g_iLastWhisperFrom[client]);
+	if (target <= 0 || !IsClientInGame(target))
+	{
+		PrintToChat(client, "%s You have no recent whisper to reply to.", WHISPER_TAG);
+		return Plugin_Handled;
+	}
+
+	char msg[256];
+	GetCmdArgString(msg, sizeof(msg));
+	TrimString(msg);
+	if (msg[0] == '\0')
+		return Plugin_Handled;
+
+	SendPrivateWhisper(client, target, msg);
+	return Plugin_Handled;
+}
+
+public Action Command_WhisperToggle(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	g_bWhispersBlocked[client] = !g_bWhispersBlocked[client];
+	PrintToChat(client, "%s Incoming private whispers are now \x03%s\x01.", WHISPER_TAG, g_bWhispersBlocked[client] ? "DISABLED" : "ENABLED");
+	return Plugin_Handled;
+}
+
+// =========================================================================
+// Custom Vote (!customvote / !cvote) & Low Gravity Vote (!votelowgrav)
+// =========================================================================
+
+char g_sCustomVoteQuestion[128];
+char g_sCustomVoteOptions[5][64];
+int g_iCustomVoteOptionCount = 0;
+
+float g_fNextLowGravVoteTime = 0.0;
+bool g_bLowGravVoteTargetLow = true;
+
+public Action Command_CustomVote(int client, int args)
+{
+	if (args < 1)
+	{
+		ReplyToCommand(client, "[ServerCore] Usage: !customvote <question> [| Option 1 | Option 2 ... | Option 5]");
+		return Plugin_Handled;
+	}
+
+	if (IsVoteInProgress())
+	{
+		ReplyToCommand(client, "[ServerCore] A vote is already in progress.");
+		return Plugin_Handled;
+	}
+
+	char raw[384];
+	GetCmdArgString(raw, sizeof(raw));
+	TrimString(raw);
+
+	char parts[6][128];
+	int count = ExplodeString(raw, "|", parts, sizeof(parts), sizeof(parts[]));
+	for (int i = 0; i < count; i++)
+		TrimString(parts[i]);
+
+	if (parts[0][0] == '\0')
+	{
+		ReplyToCommand(client, "[ServerCore] Please provide a vote question.");
+		return Plugin_Handled;
+	}
+
+	strcopy(g_sCustomVoteQuestion, sizeof(g_sCustomVoteQuestion), parts[0]);
+	g_iCustomVoteOptionCount = 0;
+
+	if (count >= 3)
+	{
+		for (int i = 1; i < count && g_iCustomVoteOptionCount < 5; i++)
+		{
+			if (parts[i][0] != '\0')
+			{
+				strcopy(g_sCustomVoteOptions[g_iCustomVoteOptionCount], sizeof(g_sCustomVoteOptions[]), parts[i]);
+				g_iCustomVoteOptionCount++;
+			}
+		}
+	}
+
+	if (g_iCustomVoteOptionCount < 2)
+	{
+		strcopy(g_sCustomVoteOptions[0], sizeof(g_sCustomVoteOptions[]), "Yes");
+		strcopy(g_sCustomVoteOptions[1], sizeof(g_sCustomVoteOptions[]), "No");
+		g_iCustomVoteOptionCount = 2;
+	}
+
+	Menu vote = new Menu(MenuHandler_CustomVote);
+	vote.SetTitle("%s", g_sCustomVoteQuestion);
+	char idxStr[4];
+	for (int i = 0; i < g_iCustomVoteOptionCount; i++)
+	{
+		IntToString(i, idxStr, sizeof(idxStr));
+		vote.AddItem(idxStr, g_sCustomVoteOptions[i]);
+	}
+	vote.ExitButton = false;
+	vote.DisplayVoteToAll(20);
+
+	ShowActivity2(client, "[ServerCore] ", "started a custom vote: \"%s\"", g_sCustomVoteQuestion);
+	return Plugin_Handled;
+}
+
+public int MenuHandler_CustomVote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	else if (action == MenuAction_VoteCancel)
+	{
+		PrintToChatAll("%s Custom vote cancelled (no votes received).", CORE_TAG);
+	}
+	else if (action == MenuAction_VoteEnd)
+	{
+		char info[8];
+		int votes = 0, total = 0;
+		menu.GetItem(param1, info, sizeof(info));
+		GetMenuVoteInfo(param2, votes, total);
+		int winIdx = StringToInt(info);
+		if (winIdx >= 0 && winIdx < g_iCustomVoteOptionCount)
+		{
+			int pct = (total > 0) ? RoundToNearest((float(votes) / float(total)) * 100.0) : 0;
+			PrintToChatAll("%s Vote \"\x03%s\x01\" finished! Winner: \x07FFD700%s\x01 (%d%%, %d/%d votes).",
+				CORE_TAG, g_sCustomVoteQuestion, g_sCustomVoteOptions[winIdx], pct, votes, total);
+		}
+	}
+	return 0;
+}
+
+public Action Command_VoteLowGrav(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (IsRestrictedFunMode())
+	{
+		PrintToChat(client, "%s Gravity votes are disabled in this gamemode.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (IsVoteInProgress())
+	{
+		PrintToChat(client, "%s A vote is already in progress.", CORE_TAG);
+		return Plugin_Handled;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextLowGravVoteTime && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		PrintToChat(client, "%s Gravity vote cooldown: %.0fs remaining.", CORE_TAG, g_fNextLowGravVoteTime - now);
+		return Plugin_Handled;
+	}
+
+	if (g_cvGravity == null)
+		g_cvGravity = FindConVar("sv_gravity");
+	if (g_cvGravity == null)
+		return Plugin_Handled;
+
+	g_bLowGravVoteTargetLow = (g_cvGravity.IntValue > 400);
+	g_fNextLowGravVoteTime = now + 60.0;
+
+	Menu vote = new Menu(MenuHandler_LowGravVote);
+	vote.SetTitle("%s Low Gravity (%s)?", g_bLowGravVoteTargetLow ? "Enable" : "Disable", g_bLowGravVoteTargetLow ? "250" : "800");
+	vote.AddItem("yes", "Yes");
+	vote.AddItem("no", "No");
+	vote.ExitButton = false;
+	vote.DisplayVoteToAll(15);
+
+	PrintToChatAll("%s \x03%N\x01 started a vote to %s Low Gravity!", CORE_TAG, client, g_bLowGravVoteTargetLow ? "enable" : "disable");
+	return Plugin_Handled;
+}
+
+public int MenuHandler_LowGravVote(Menu menu, MenuAction action, int param1, int param2)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+	}
+	else if (action == MenuAction_VoteEnd)
+	{
+		char info[8];
+		int votes = 0, total = 0;
+		menu.GetItem(param1, info, sizeof(info));
+		GetMenuVoteInfo(param2, votes, total);
+
+		float ratio = (total > 0) ? (float(votes) / float(total)) : 0.0;
+		if (StrEqual(info, "yes") && ratio >= 0.60 && g_cvGravity != null)
+		{
+			int newGrav = g_bLowGravVoteTargetLow ? 250 : 800;
+			g_cvGravity.SetInt(newGrav);
+			PrintToChatAll("%s Gravity vote passed! Gravity set to \x03%d\x01.", CORE_TAG, newGrav);
+		}
+		else
+		{
+			PrintToChatAll("%s Gravity vote failed (need 60%% Yes).", CORE_TAG);
+		}
+	}
+	return 0;
 }
