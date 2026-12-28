@@ -3867,27 +3867,31 @@ void ApplyClientWeaponModifiers(int client)
 	#endif
 }
 
+void ClampProjectileInitialVelocity(int ent)
+{
+	if (!HasEntProp(ent, Prop_Send, "m_vInitialVelocity"))
+		return;
+
+	float vel[3];
+	GetEntPropVector(ent, Prop_Send, "m_vInitialVelocity", vel);
+	float maxAxis = FloatAbs(vel[0]);
+	if (FloatAbs(vel[1]) > maxAxis) maxAxis = FloatAbs(vel[1]);
+	if (FloatAbs(vel[2]) > maxAxis) maxAxis = FloatAbs(vel[2]);
+	if (maxAxis > 2900.0)
+	{
+		ScaleVector(vel, 2900.0 / maxAxis);
+		SetEntPropVector(ent, Prop_Send, "m_vInitialVelocity", vel);
+		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, vel);
+	}
+}
+
 public void Hook_ProjectileSpawnPost(int entity)
 {
 	if (entity <= MaxClients || !IsValidEntity(entity))
 		return;
 
 	// Proportionally clamp m_vInitialVelocity so no axis exceeds 2900 HU/s (preserves exact aim angle, prevents DataTable clamping)
-	if (HasEntProp(entity, Prop_Send, "m_vInitialVelocity"))
-	{
-		float vel[3];
-		GetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", vel);
-		float maxAxis = FloatAbs(vel[0]);
-		if (FloatAbs(vel[1]) > maxAxis) maxAxis = FloatAbs(vel[1]);
-		if (FloatAbs(vel[2]) > maxAxis) maxAxis = FloatAbs(vel[2]);
-		if (maxAxis > 2900.0)
-		{
-			ScaleVector(vel, 2900.0 / maxAxis);
-			SetEntPropVector(entity, Prop_Send, "m_vInitialVelocity", vel);
-			TeleportEntity(entity, NULL_VECTOR, NULL_VECTOR, vel);
-		}
-	}
-
+	ClampProjectileInitialVelocity(entity);
 	RequestFrame(Frame_ApplyProjectileMods, EntIndexToEntRef(entity));
 }
 
@@ -3896,6 +3900,9 @@ public void Frame_ApplyProjectileMods(int entRef)
 	int ent = EntRefToEntIndex(entRef);
 	if (ent <= MaxClients || !IsValidEntity(ent))
 		return;
+
+	// Flares & some projectiles set m_vInitialVelocity AFTER SpawnPost returns — clamp again on next frame!
+	ClampProjectileInitialVelocity(ent);
 
 	int owner = -1;
 	if (HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
