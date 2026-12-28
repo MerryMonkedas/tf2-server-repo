@@ -444,11 +444,13 @@ public Action Command_SpawnNuke(int client, int args)
 
 		SetVariantString("!activator");
 		AcceptEntityInput(visual, "SetParent", physHull);
-		Dim_TagEntityToClient(visual, client);
+		if (LibraryExists("dimensions"))
+			Dim_TagEntityToClient(visual, client);
 	}
 
 	int dim = LibraryExists("dimensions") ? Dim_GetClientDimension(client) : 1;
-	Dim_TagEntityToClient(physHull, client);
+	if (LibraryExists("dimensions"))
+		Dim_TagEntityToClient(physHull, client);
 
 	SDKHook(physHull, SDKHook_TraceAttack, Hook_NukeTraceAttack);
 	SDKHook(physHull, SDKHook_OnTakeDamage, Hook_NukeTakeDamage);
@@ -644,7 +646,7 @@ public Action Timer_NukeTick(Handle timer)
 		puffPos[0] = g_fFalloutOrigin[0] + GetRandomFloat(-180.0, 180.0);
 		puffPos[1] = g_fFalloutOrigin[1] + GetRandomFloat(-180.0, 180.0);
 		puffPos[2] = g_fFalloutOrigin[2] + 20.0;
-		SpawnTempParticle(puffPos, "fluidSmokeExpl_ring_mvm", 3.5);
+		SpawnTempParticle(puffPos, "fluidSmokeExpl_ring_mvm", 3.5, g_iFalloutDim);
 	}
 
 	// 2. Tick armed nuke countdowns
@@ -762,8 +764,8 @@ void DetonateNuke(int slot, int detonator)
 	// 1. Blinding White Nuclear Flash (0.45s dramatic lead-in BEFORE shockwave kills you!)
 	SendDimFade(dim, 2200, 900, 0x0001, 255, 250, 230, 255);
 
-	// 2. Massive Stacked Map-Wide Earthquake
-	TriggerNukeShake(pos, 25.0, 50.0, 9.0, 16000.0);
+	// 2. Massive Stacked Map-Wide Earthquake (dimension-isolated)
+	TriggerNukeShake(dim, pos, 25.0, 50.0, 9.0, 16000.0);
 
 	// 3. Layered Nuclear Boom Audio
 	EmitSoundToDim(dim, SOUND_EXPLODE_1, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 75);
@@ -771,9 +773,9 @@ void DetonateNuke(int slot, int detonator)
 	EmitSoundToDim(dim, SOUND_EXPLODE_3, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, 1.0, 68);
 
 	// 4. GIGANTIC Ground Zero Payload-Finale Fireball + Blinding Sun Sprite + Towering Mushroom Smokestacks!
-	SpawnTempParticle(pos, "cinefx_goldrush", 14.0);
-	SpawnTempParticle(pos, "mvm_hatch_destroy", 12.0);
-	SpawnFireballSprite(pos, 48.0, 255, 210, 120, 4.5);
+	SpawnTempParticle(pos, "cinefx_goldrush", 14.0, dim);
+	SpawnTempParticle(pos, "mvm_hatch_destroy", 12.0, dim);
+	SpawnFireballSprite(pos, 48.0, 255, 210, 120, 4.5, dim);
 
 	// Outer base fireball ring (6 giant explosions in a 320 HU ring)
 	for (int i = 0; i < 6; i++)
@@ -783,22 +785,22 @@ void DetonateNuke(int slot, int detonator)
 		rPos[0] = pos[0] + Cosine(ang) * 320.0;
 		rPos[1] = pos[1] + Sine(ang) * 320.0;
 		rPos[2] = pos[2] + 60.0;
-		SpawnTempParticle(rPos, "mvm_hatch_destroy", 10.0);
+		SpawnTempParticle(rPos, "mvm_hatch_destroy", 10.0, dim);
 	}
 
 	// Sky-scraping 2600-HU-tall Nuclear Mushroom Cloud Stem + Cap (visible from the other side of the map!)
-	SpawnMushroomSmokestack(pos, 18.0, 2600, 480, 220, 900, 110, 255, 130, 40);  // Glowing fiery inner stem
+	SpawnMushroomSmokestack(pos, 18.0, 2600, 480, 220, 900, 110, 255, 130, 40, dim);  // Glowing fiery inner stem
 	float capBase[3];
 	capBase = pos;
 	capBase[2] += 180.0;
-	SpawnMushroomSmokestack(capBase, 22.0, 3200, 360, 420, 1800, 320, 55, 48, 42); // Massive dark billowing mushroom cloud
+	SpawnMushroomSmokestack(capBase, 22.0, 3200, 360, 420, 1800, 320, 55, 48, 42, dim); // Massive dark billowing mushroom cloud
 
 	// Huge ground-level shockwave rings (clamped to Source's 4096 max radius)
 	SendDimRing(dim, pos, 80.0, 4000.0, 255, 220, 110, 1.8, 110.0);
 	SendDimRing(dim, pos, 40.0, 3200.0, 255, 110, 20, 2.2, 85.0);
 
 	// Spawn 10 roaring scorching crater fires across a 480 HU blast zone for 25s!
-	SpawnCraterFires(pos, 25.0);
+	SpawnCraterFires(pos, 25.0, dim);
 
 	// 5. Staged Rising Mushroom Cap Explosions + 4 Map-Wide Devastating Shockwaves!
 	ScheduleNukeStage(0.45, pos, dim, detUid, 1);
@@ -825,7 +827,7 @@ public Action Timer_ChainDetonateNuke(Handle timer, DataPack dp)
 	return Plugin_Stop;
 }
 
-void SpawnFireballSprite(const float pos[3], float scale, int r, int g, int b, float life)
+void SpawnFireballSprite(const float pos[3], float scale, int r, int g, int b, float life, int dim = 0)
 {
 	int spr = CreateEntityByName("env_sprite");
 	if (spr == -1)
@@ -847,11 +849,13 @@ void SpawnFireballSprite(const float pos[3], float scale, int r, int g, int b, f
 	DispatchKeyValue(spr, "scale", scaleStr);
 	DispatchSpawn(spr);
 	AcceptEntityInput(spr, "ShowSprite");
+	if (dim > 0 && LibraryExists("dimensions"))
+		Dim_SetEntityDimension(spr, dim);
 
 	CreateTimer(life, Timer_KillEntRef, EntIndexToEntRef(spr), TIMER_FLAG_NO_MAPCHANGE);
 }
 
-void SpawnMushroomSmokestack(const float pos[3], float burnTime, int jetLength, int speed, int startSize, int endSize, int spread, int r, int g, int b)
+void SpawnMushroomSmokestack(const float pos[3], float burnTime, int jetLength, int speed, int startSize, int endSize, int spread, int r, int g, int b, int dim = 0)
 {
 	int stack = CreateEntityByName("env_smokestack");
 	if (stack == -1)
@@ -876,6 +880,8 @@ void SpawnMushroomSmokestack(const float pos[3], float burnTime, int jetLength, 
 	DispatchSpawn(stack);
 	ActivateEntity(stack);
 	AcceptEntityInput(stack, "TurnOn");
+	if (dim > 0 && LibraryExists("dimensions"))
+		Dim_SetEntityDimension(stack, dim);
 
 	// Turn off emitter after burnTime, then kill entity once particles dissipate
 	CreateTimer(burnTime, Timer_StopSmokestack, EntIndexToEntRef(stack), TIMER_FLAG_NO_MAPCHANGE);
@@ -890,7 +896,7 @@ public Action Timer_StopSmokestack(Handle timer, int entRef)
 	return Plugin_Stop;
 }
 
-void SpawnCraterFires(const float origin[3], float life)
+void SpawnCraterFires(const float origin[3], float life, int dim = 0)
 {
 	for (int i = 0; i < 10; i++)
 	{
@@ -912,6 +918,8 @@ void SpawnCraterFires(const float origin[3], float life)
 			DispatchSpawn(fire);
 			ActivateEntity(fire);
 			AcceptEntityInput(fire, "StartFire");
+			if (dim > 0 && LibraryExists("dimensions"))
+				Dim_SetEntityDimension(fire, dim);
 			CreateTimer(life, Timer_KillEntRef, EntIndexToEntRef(fire), TIMER_FLAG_NO_MAPCHANGE);
 		}
 	}
@@ -949,12 +957,11 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		float stemPos[3];
 		stemPos = pos;
 		stemPos[2] += 480.0;
-		SpawnTempParticle(stemPos, "cinefx_goldrush", 12.0);
-		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 10.0);
-		SpawnFireballSprite(stemPos, 42.0, 255, 140, 40, 4.0);
+		SpawnTempParticle(stemPos, "cinefx_goldrush", 12.0, dim);
+		SpawnTempParticle(stemPos, "explosionTrail_seeds_mvm", 10.0, dim);
+		SpawnFireballSprite(stemPos, 42.0, 255, 140, 40, 4.0, dim);
 		SendDimRing(dim, pos, 300.0, 4000.0, 255, 100, 20, 1.8, 120.0);
 		ApplyNukeShockwave(pos, dim, attacker, 2400.0);
-		TriggerPhysExplosion(pos, 4500.0, 4000.0);
 	}
 	else if (stage == 2)
 	{
@@ -962,8 +969,8 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		float capPos[3];
 		capPos = pos;
 		capPos[2] += 1100.0;
-		SpawnTempParticle(capPos, "cinefx_goldrush", 14.0);
-		SpawnFireballSprite(capPos, 50.0, 255, 160, 50, 5.0);
+		SpawnTempParticle(capPos, "cinefx_goldrush", 14.0, dim);
+		SpawnFireballSprite(capPos, 50.0, 255, 160, 50, 5.0, dim);
 		for (int i = 0; i < 6; i++)
 		{
 			float ang = (float(i) / 6.0) * 6.283185;
@@ -971,11 +978,10 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 			cPos[0] = capPos[0] + Cosine(ang) * 480.0;
 			cPos[1] = capPos[1] + Sine(ang) * 480.0;
 			cPos[2] = capPos[2];
-			SpawnTempParticle(cPos, "mvm_hatch_destroy", 12.0);
+			SpawnTempParticle(cPos, "mvm_hatch_destroy", 12.0, dim);
 		}
 		SendDimRing(dim, capPos, 200.0, 3200.0, 255, 165, 50, 2.5, 120.0);
 		ApplyNukeShockwave(pos, dim, attacker, 5500.0);
-		TriggerPhysExplosion(pos, 5000.0, 6500.0);
 	}
 	else if (stage == 3)
 	{
@@ -983,7 +989,7 @@ public Action Timer_NukeStage(Handle timer, DataPack pack)
 		float crownPos[3];
 		crownPos = pos;
 		crownPos[2] += 1750.0;
-		SpawnTempParticle(crownPos, "cinefx_goldrush", 14.0);
+		SpawnTempParticle(crownPos, "cinefx_goldrush", 14.0, dim);
 		SendDimRing(dim, crownPos, 250.0, 4000.0, 255, 120, 30, 2.8, 100.0);
 		ApplyNukeShockwave(pos, dim, attacker, 24000.0);
 	}
@@ -1214,39 +1220,19 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 
 		if (hasCounts && propOwner > 0 && propOwner <= MaxClients && IsClientInGame(propOwner))
 		{
+			// Only decrement the destroyed static prop; temporary 18s debris shouldn't consume player quota
 			Build_RemoveFromPropCount(propOwner, false);
-			Build_AddToPropCount(propOwner, true);
 		}
 
 		CreateTimer(18.0, Timer_KillEntRef, EntIndexToEntRef(debris), TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 
-void TriggerPhysExplosion(const float pos[3], float magnitude, float radius)
-{
-	int exp = CreateEntityByName("env_physexplosion");
-	if (exp == -1)
-		return;
-
-	float ePos[3];
-	ePos = pos;
-	ePos[2] += 48.0;
-
-	char buf[24];
-	DispatchKeyValueVector(exp, "origin", ePos);
-	FloatToString(magnitude, buf, sizeof(buf)); DispatchKeyValue(exp, "magnitude", buf);
-	FloatToString(radius, buf, sizeof(buf));    DispatchKeyValue(exp, "radius", buf);
-	DispatchKeyValue(exp, "spawnflags", "1"); // SF_PHYSEXPLOSION_NODAMAGE (pure VPhysics blast impulse!)
-	DispatchSpawn(exp);
-	AcceptEntityInput(exp, "Explode");
-	CreateTimer(0.2, Timer_KillEntRef, EntIndexToEntRef(exp), TIMER_FLAG_NO_MAPCHANGE);
-}
-
 // =========================================================================
 // Visual & Audio Helpers (Dimension-Isolated)
 // =========================================================================
 
-void SpawnTempParticle(const float pos[3], const char[] effectName, float life)
+void SpawnTempParticle(const float pos[3], const char[] effectName, float life, int dim = 0)
 {
 	int p = CreateEntityByName("info_particle_system");
 	if (p == -1)
@@ -1257,6 +1243,8 @@ void SpawnTempParticle(const float pos[3], const char[] effectName, float life)
 	DispatchSpawn(p);
 	ActivateEntity(p);
 	AcceptEntityInput(p, "Start");
+	if (dim > 0 && LibraryExists("dimensions"))
+		Dim_SetEntityDimension(p, dim);
 
 	CreateTimer(life, Timer_KillEntRef, EntIndexToEntRef(p), TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -1269,22 +1257,28 @@ public Action Timer_KillEntRef(Handle timer, int entRef)
 	return Plugin_Stop;
 }
 
-void TriggerNukeShake(const float pos[3], float amplitude, float freq, float duration, float radius)
+void TriggerNukeShake(int dim, const float pos[3], float amplitude, float freq, float duration, float radius)
 {
-	int shake = CreateEntityByName("env_shake");
-	if (shake == -1)
-		return;
+	float pPos[3];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || !IsClientInDimension(i, dim))
+			continue;
 
-	char buf[16];
-	DispatchKeyValueVector(shake, "origin", pos);
-	FloatToString(amplitude, buf, sizeof(buf)); DispatchKeyValue(shake, "amplitude", buf);
-	FloatToString(freq, buf, sizeof(buf));      DispatchKeyValue(shake, "frequency", buf);
-	FloatToString(duration, buf, sizeof(buf));  DispatchKeyValue(shake, "duration", buf);
-	FloatToString(radius, buf, sizeof(buf));    DispatchKeyValue(shake, "radius", buf);
-	DispatchKeyValue(shake, "spawnflags", "1");
-	DispatchSpawn(shake);
-	AcceptEntityInput(shake, "StartShake");
-	CreateTimer(duration + 0.5, Timer_KillEntRef, EntIndexToEntRef(shake), TIMER_FLAG_NO_MAPCHANGE);
+		GetClientAbsOrigin(i, pPos);
+		if (GetVectorDistance(pos, pPos) > radius)
+			continue;
+
+		Handle msg = StartMessageOne("Shake", i);
+		if (msg != null)
+		{
+			BfWriteByte(msg, 0); // SHAKE_START
+			BfWriteFloat(msg, amplitude);
+			BfWriteFloat(msg, freq);
+			BfWriteFloat(msg, duration);
+			EndMessage();
+		}
+	}
 }
 
 void ShowNukeAnnotation(int slot, const char[] text)
