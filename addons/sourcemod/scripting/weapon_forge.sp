@@ -943,7 +943,7 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 			SetEntPropEnt(proj, Prop_Send, "m_hOwnerEntity", client);
 		if (HasEntProp(proj, Prop_Send, "m_hThrower"))
 			SetEntPropEnt(proj, Prop_Send, "m_hThrower", client);
-		if (HasEntProp(proj, Prop_Send, "m_CollisionGroup"))
+		if (ab == Ability_Fireball && HasEntProp(proj, Prop_Send, "m_CollisionGroup"))
 			SetEntProp(proj, Prop_Send, "m_CollisionGroup", 24);
 		if (ab == Ability_ThrowGrenade && HasEntProp(proj, Prop_Send, "m_iType"))
 			SetEntProp(proj, Prop_Send, "m_iType", 0);
@@ -1332,9 +1332,15 @@ public void Frame_OnProjectileSpawned(int entRef)
 		g_aHomingProjs.PushArray(entry);
 	}
 
-	// Prevent rapid-fire / high-speed forged rockets from colliding with each other right in front of the shooter
+	// Prevent rapid-fire / high-speed forged ROCKETS ONLY from colliding with each other right in front of the shooter
+	// (Never touch m_CollisionGroup on VPhysics projectiles like cleaver, wrap assassin bauble, sandman ball, or jars!)
 	if ((r.fireRate < 0.95 || r.projSpeed > 1.05 || r.projType >= 2) && HasEntProp(entity, Prop_Send, "m_CollisionGroup"))
-		SetEntProp(entity, Prop_Send, "m_CollisionGroup", 24); // TFCOLLISION_GROUP_ROCKETS
+	{
+		char entCls[32];
+		GetEntityClassname(entity, entCls, sizeof(entCls));
+		if (StrEqual(entCls, "tf_projectile_rocket", false))
+			SetEntProp(entity, Prop_Send, "m_CollisionGroup", 24); // TFCOLLISION_GROUP_ROCKETS
+	}
 
 	int projType = r.projType;
 	if (projType <= 1)
