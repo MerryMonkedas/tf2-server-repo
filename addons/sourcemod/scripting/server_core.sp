@@ -230,7 +230,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_pm", Command_Whisper, "Send a private whisper to another player: sm_pm <player> <message>");
 	RegConsoleCmd("sm_msg", Command_Whisper, "Send a private whisper to another player: sm_msg <player> <message>");
 	RegConsoleCmd("sm_reply", Command_WhisperReply, "Reply to the last player who whispered you: sm_reply <message>");
-	RegConsoleCmd("sm_r", Command_WhisperReply, "Reply to the last player who whispered you: sm_r <message>");
+	RegConsoleCmd("sm_re", Command_WhisperReply, "Reply to the last player who whispered you: sm_re <message>");
 	RegConsoleCmd("sm_pmtoggle", Command_WhisperToggle, "Toggle accepting private whispers on or off");
 	RegConsoleCmd("sm_whispers", Command_WhisperToggle, "Toggle accepting private whispers on or off");
 	RegConsoleCmd("sm_hub", Command_HubMenu, "Open The Forge main hub menu");
@@ -2758,7 +2758,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!voterandomizer",      "Start a vote to toggle Randomizer on or off.",                  "!voterandomizer",           "!voterandomizer",         "sm_voterandomizer" },
 	{ "regular", "!votelowgrav",         "Start a vote to toggle Low Gravity (250 vs 800).",              "!votelowgrav",              "!votelowgrav",            "sm_votelowgrav" },
 	{ "regular", "!voteextend",          "Start a vote to extend the current map time.",                  "!voteextend",               "!voteextend",             "sm_voteextend" },
-	{ "regular", "!whisper / !w / !r",   "Privately message a player (!r replies, !pmtoggle toggles).",   "!w <player> <msg>",         "!w Bob hey!",             "" },
+	{ "regular", "!whisper / !w / !re",  "Privately message a player (!re replies, !pmtoggle toggles).",  "!w <player> <msg>",         "!w Bob hey!",             "" },
 	{ "regular", "!bhop",                "Toggle auto-bunnyhop (when allowed in the current mode).",      "!bhop",                     "!bhop",                   "sm_bhop" },
 	{ "admin",   "!homing",              "Toggle homing projectiles (Admin only; can target players).",   "!homing [target]",          "!homing",                 "sm_homing" },
 	{ "regular", "!multijump / !mj",     "Configure extra mid-air jumps (when fun toys are enabled).",    "!multijump",                "!multijump",              "sm_multijump" },
@@ -5126,7 +5126,7 @@ public int Native_IsLowPopActive(Handle plugin, int numParams)
 }
 
 // =========================================================================
-// Player Private Whispers (!whisper / !w / !pm / !r / !pmtoggle)
+// Player Private Whispers (!whisper / !w / !pm / !re / !pmtoggle)
 // =========================================================================
 
 #define WHISPER_TAG "\x07CC88FF[Whisper]\x01"
@@ -5178,7 +5178,7 @@ void SendPrivateWhisper(int sender, int target, const char[] msg)
 	g_iLastWhisperFrom[sender] = GetClientUserId(target);
 
 	PrintToChat(sender, "\x07CC88FF[Whisper -> %N]\x01 %s", target, msg);
-	PrintToChat(target, "\x07CC88FF[Whisper from %N]\x01 %s \x07AAAAAA(!r to reply)\x01", sender, msg);
+	PrintToChat(target, "\x07CC88FF[Whisper from %N]\x01 %s \x07AAAAAA(!re to reply)\x01", sender, msg);
 	EmitSoundToClient(target, "buttons/blip1.wav", SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.45, 115);
 }
 
@@ -5189,7 +5189,7 @@ public Action Command_Whisper(int client, int args)
 
 	if (args < 2)
 	{
-		PrintToChat(client, "%s Usage: \x03!whisper <player> <message>\x01 (or \x03!w\x01, \x03!r\x01 to reply)", WHISPER_TAG);
+		PrintToChat(client, "%s Usage: \x03!whisper <player> <message>\x01 (or \x03!w\x01, \x03!re\x01 to reply)", WHISPER_TAG);
 		return Plugin_Handled;
 	}
 
@@ -5233,7 +5233,7 @@ public Action Command_WhisperReply(int client, int args)
 
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Usage: \x03!r <message>\x01", WHISPER_TAG);
+		PrintToChat(client, "%s Usage: \x03!re <message>\x01 (or \x03!reply <message>\x01)", WHISPER_TAG);
 		return Plugin_Handled;
 	}
 

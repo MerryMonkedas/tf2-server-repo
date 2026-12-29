@@ -1900,7 +1900,10 @@ void FirePropTurretRocket(int owner, int target, int slot)
 	int team = GetClientTeam(owner);
 	SetEntProp(rocket, Prop_Send, "m_iTeamNum", team);
 	SetEntPropEnt(rocket, Prop_Send, "m_hOwnerEntity", owner);
-	SetEntPropFloat(rocket, Prop_Data, "m_flDamage", 75.0);
+	if (HasEntProp(rocket, Prop_Data, "m_flDamage"))
+		SetEntPropFloat(rocket, Prop_Data, "m_flDamage", 75.0);
+	else if (HasEntProp(rocket, Prop_Send, "m_flDamage"))
+		SetEntPropFloat(rocket, Prop_Send, "m_flDamage", 75.0);
 	DispatchSpawn(rocket);
 	ActivateEntity(rocket);
 	if (LibraryExists("dimensions"))
