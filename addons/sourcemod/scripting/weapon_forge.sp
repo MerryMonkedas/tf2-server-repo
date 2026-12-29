@@ -531,6 +531,33 @@ void StripAllClientForges(int client)
 	}
 }
 
+int SanitizeProjType(int projType)
+{
+	switch (projType)
+	{
+		case 0, 1, 2, 3, 5, 6, 8, 17, 18: return projType;
+		case 12, 13: return 18; // Safe Rescue Ranger Bolts (replaces crashing Energy Bolts / Plasma)
+		default: return 0;
+	}
+}
+
+bool IsSpecWeaponCompatibleWithClient(int client, int defIndex, const char[] classname)
+{
+	if (defIndex <= 0 || classname[0] == '\0')
+		return false;
+	if (strncmp(classname, "tf_wearable", 11, false) == 0)
+		return false;
+
+	#if defined __tf_econ_data_included
+	if (g_bHasTF2Econ && GetFeatureStatus(FeatureType_Native, "TF2Econ_GetItemLoadoutSlot") == FeatureStatus_Available)
+	{
+		int s = TF2Econ_GetItemLoadoutSlot(defIndex, TF2_GetPlayerClass(client));
+		return (s >= 0 && s < MAX_SLOTS);
+	}
+	#endif
+	return true;
+}
+
 bool IsUtilityOrNonCombatWeapon(int weapon)
 {
 	if (weapon <= MaxClients || !IsValidEntity(weapon))
@@ -601,11 +628,12 @@ void ApplyForgeToSlot(int client, int slot)
 		return;
 	}
 
-	// Safety sanitize: Energy Bolts (13) and Cow Mangler Plasma (12) crash TF2 on non-raygun weapons!
-	if (r.projType == 12 || r.projType == 13)
+	// Safety sanitize: only allow curated crash-free projectile override IDs
+	int safeProj = SanitizeProjType(r.projType);
+	if (safeProj != r.projType)
 	{
-		r.projType = 18; // Safe Rescue Ranger Bolts
-		g_ClientForge[client][slot].projType = 18;
+		r.projType = safeProj;
+		g_ClientForge[client][slot].projType = safeProj;
 	}
 
 	bool isUtility = IsUtilityOrNonCombatWeapon(wep);
@@ -2534,53 +2562,107 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	GetOnHitLabel(r.onHitEffect, eff, sizeof(eff));
 	GetAbilityLabel(r.ability, abil, sizeof(abil));
 
+	int wep = GetPlayerWeaponSlot(client, slot);
+	char wepCls[64];
+	wepCls[0] = '\0';
+	if (wep > MaxClients && IsValidEntity(wep))
+		GetEntityClassname(wep, wepCls, sizeof(wepCls));
+
+	bool isUtility      = IsUtilityOrNonCombatWeapon(wep);
+	bool isMelee        = (slot == 2);
+	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
+	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
+	bool isMinigun      = (StrContains(wepCls, "minigun", false) != -1);
+	bool isNativeProj   = (!isMelee && !isUtility && !isFlamethrower && IsNativeProjectileWeapon(wep, slot));
+	bool hasProjActive  = (isNativeProj || r.projType >= 2);
+
 	Menu menu = new Menu(Handler_CustomizeMenu);
-	menu.SetTitle("Weapon Forge — %s Slot", slotName);
-
-	Format(line, sizeof(line), "Projectile: %s", proj);
-	menu.AddItem("proj", line);
-
-	if (IsVipOrAdmin(client))
-		Format(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
+	if (isUtility)
+		menu.SetTitle("Weapon Forge — %s Slot\n(Utility / Support item — Active Ability only)", slotName);
+	else if (isFlamethrower)
+		menu.SetTitle("Weapon Forge — %s Slot (Flamethrower)", slotName);
+	else if (isMelee)
+		menu.SetTitle("Weapon Forge — %s Slot (Melee)", slotName);
 	else
-		strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
-	menu.AddItem("homing", line);
+		menu.SetTitle("Weapon Forge — %s Slot", slotName);
+
+	if (isUtility)
+	{
+		Format(line, sizeof(line), "Active Ability: %s", abil);
+		menu.AddItem("ability", line);
+		menu.ExitBackButton = true;
+		menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
+		return;
+	}
+
+	if (!isFlamethrower && !isSniperRifle)
+	{
+		Format(line, sizeof(line), "Projectile: %s", proj);
+		menu.AddItem("proj", line);
+	}
+
+	if (hasProjActive && !isFlamethrower)
+	{
+		if (IsVipOrAdmin(client))
+			Format(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
+		else
+			strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
+		menu.AddItem("homing", line);
+	}
 
 	Format(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
 	menu.AddItem("dmg", line);
 
-	Format(line, sizeof(line), "Damage Falloff: %s", r.noFalloff ? "OFF (No Falloff)" : "Default");
-	menu.AddItem("falloff", line);
+	if (!isMelee && !isFlamethrower)
+	{
+		Format(line, sizeof(line), "Damage Falloff: %s", r.noFalloff ? "OFF (No Falloff)" : "Default");
+		menu.AddItem("falloff", line);
+	}
 
-	char spreadLabel[32];
-	if (r.spreadMult <= 0.05)
-		strcopy(spreadLabel, sizeof(spreadLabel), "OFF (Pinpoint)");
-	else if (r.spreadMult < 0.95)
-		Format(spreadLabel, sizeof(spreadLabel), "Tight (%.1fx)", r.spreadMult);
-	else if (r.spreadMult <= 1.05)
-		strcopy(spreadLabel, sizeof(spreadLabel), "Default (1.0x)");
-	else
-		Format(spreadLabel, sizeof(spreadLabel), "Wide (%.1fx)", r.spreadMult);
-	Format(line, sizeof(line), "Weapon Spread: %s", spreadLabel);
-	menu.AddItem("spread", line);
+	if (!isMelee && !isFlamethrower)
+	{
+		char spreadLabel[32];
+		if (r.spreadMult <= 0.05)
+			strcopy(spreadLabel, sizeof(spreadLabel), "OFF (Pinpoint)");
+		else if (r.spreadMult < 0.95)
+			Format(spreadLabel, sizeof(spreadLabel), "Tight (%.1fx)", r.spreadMult);
+		else if (r.spreadMult <= 1.05)
+			strcopy(spreadLabel, sizeof(spreadLabel), "Default (1.0x)");
+		else
+			Format(spreadLabel, sizeof(spreadLabel), "Wide (%.1fx)", r.spreadMult);
+		Format(line, sizeof(line), "Weapon Spread: %s", spreadLabel);
+		menu.AddItem("spread", line);
 
-	Format(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
-	menu.AddItem("pellets", line);
+		Format(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
+		menu.AddItem("pellets", line);
+	}
 
-	Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
-	menu.AddItem("fire", line);
+	if (!isFlamethrower)
+	{
+		Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
+		menu.AddItem("fire", line);
+	}
 
-	Format(line, sizeof(line), "Clip / Ammo Size: %.1fx", r.clipMult);
-	menu.AddItem("clip", line);
+	if (!isMelee)
+	{
+		Format(line, sizeof(line), "Clip / Ammo Size: %.1fx", r.clipMult);
+		menu.AddItem("clip", line);
+	}
 
-	Format(line, sizeof(line), "Reload Speed: %.2fx (lower = faster)", r.reloadMult);
-	menu.AddItem("reload", line);
+	if (!isMelee && !isFlamethrower && !isMinigun)
+	{
+		Format(line, sizeof(line), "Reload Speed: %.2fx (lower = faster)", r.reloadMult);
+		menu.AddItem("reload", line);
+	}
 
-	Format(line, sizeof(line), "Blast Radius: %.1fx", r.blastMult);
-	menu.AddItem("blast", line);
+	if (hasProjActive && !isFlamethrower)
+	{
+		Format(line, sizeof(line), "Blast Radius: %.1fx", r.blastMult);
+		menu.AddItem("blast", line);
 
-	Format(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
-	menu.AddItem("pspeed", line);
+		Format(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
+		menu.AddItem("pspeed", line);
+	}
 
 	Format(line, sizeof(line), "Knockback: %s", kb);
 	menu.AddItem("kb", line);
@@ -2597,7 +2679,7 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	Format(line, sizeof(line), "Active Ability: %s", abil);
 	menu.AddItem("ability", line);
 
-	if (slot == 2)
+	if (isMelee)
 	{
 		Format(line, sizeof(line), "Melee Range: %.1fx", r.meleeRange);
 		menu.AddItem("mrange", line);
@@ -3095,7 +3177,7 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 		ForgeRecipe r;
 		ResetRecipe(r);
 		r.active = true;
-		r.projType = results.FetchInt(2);
+		r.projType = SanitizeProjType(results.FetchInt(2));
 		r.dmgMult = results.FetchFloat(3);
 		r.fireRate = results.FetchFloat(4);
 		r.clipMult = results.FetchFloat(5);
@@ -3314,10 +3396,11 @@ void FinalizeCommunityRecipeEquip(int client, bool equipSpecWeapon)
 
 	int slot = g_iEditSlot[client];
 
-	if (equipSpecWeapon && ch.specDefIndex > 0 && ch.specClassname[0] != '\0' && g_bHasTF2Items && IsPlayerAlive(client))
+	if (equipSpecWeapon && ch.specDefIndex > 0 && ch.specClassname[0] != '\0' && g_bHasTF2Items && IsPlayerAlive(client)
+		&& IsSpecWeaponCompatibleWithClient(client, ch.specDefIndex, ch.specClassname))
 	{
 		// Always equip the specified weapon into its TRUE loadout slot (Primary/Secondary/Melee)
-		// so equipping a Primary while holding Secondary never wipes your Secondary or leaves an empty slot!
+		// and ONLY when natively compatible with the player's current class (prevents cross-class crashes!)
 		slot = ResolveSpecWeaponSlot(client, ch.specDefIndex, slot);
 		g_iEditSlot[client] = slot;
 
@@ -3399,7 +3482,7 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 	ForgeRecipe r;
 	ResetRecipe(r);
 	r.active = true;
-	r.projType = results.FetchInt(2);
+	r.projType = SanitizeProjType(results.FetchInt(2));
 	r.dmgMult = results.FetchFloat(3);
 	r.fireRate = results.FetchFloat(4);
 	r.clipMult = results.FetchFloat(5);
@@ -3441,12 +3524,23 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 
 	if (specDef > 0 && specCls[0] != '\0' && g_bHasTF2Items)
 	{
+		bool compatible = IsSpecWeaponCompatibleWithClient(client, specDef, specCls);
 		Menu menu = new Menu(Handler_SpecWeaponPrompt);
-		menu.SetTitle("%s (by %s)\nSpecified Weapon: %s\n\nUse the weapon specified for this build?", name, author, g_PendingChoice[client].specWepName);
-		char yesLine[96];
-		Format(yesLine, sizeof(yesLine), "Yes — Equip %s + Forge Stats", g_PendingChoice[client].specWepName);
-		menu.AddItem("yes", yesLine);
-		menu.AddItem("no", "No — Apply Forge Stats to My Current Weapon");
+		if (compatible)
+		{
+			menu.SetTitle("%s (by %s)\nSpecified Weapon: %s\n\nUse the weapon specified for this build?", name, author, g_PendingChoice[client].specWepName);
+			char yesLine[96];
+			Format(yesLine, sizeof(yesLine), "Yes — Equip %s + Forge Stats", g_PendingChoice[client].specWepName);
+			menu.AddItem("yes", yesLine);
+		}
+		else
+		{
+			menu.SetTitle("%s (by %s)\nSpecified Weapon: %s (different class)\n\nSwitch to the matching class to equip that weapon, or apply the Forge stats to your current weapon:", name, author, g_PendingChoice[client].specWepName);
+			char disLine[96];
+			Format(disLine, sizeof(disLine), "Equip %s [Switch to matching class first]", g_PendingChoice[client].specWepName);
+			menu.AddItem("yes", disLine, ITEMDRAW_DISABLED);
+		}
+		menu.AddItem("no", "Apply Forge Stats to My Current Weapon");
 		menu.ExitBackButton = true;
 		menu.Display(client, MENU_TIME_FOREVER);
 		return;
