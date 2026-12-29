@@ -292,6 +292,9 @@ public void OnPluginEnd()
 		if (IsClientInGame(i))
 			StripAllClientForges(i);
 	}
+	delete g_aHomingProjs;
+	delete g_aCustomProjs;
+	delete g_hDB;
 }
 
 public void OnClientPutInServer(int client)
@@ -528,6 +531,25 @@ void StripAllClientForges(int client)
 	}
 }
 
+bool IsUtilityOrNonCombatWeapon(int weapon)
+{
+	if (weapon <= MaxClients || !IsValidEntity(weapon))
+		return true;
+
+	char cls[64];
+	GetEntityClassname(weapon, cls, sizeof(cls));
+	return (StrContains(cls, "medigun", false) != -1
+		|| StrContains(cls, "pda", false) != -1
+		|| StrContains(cls, "builder", false) != -1
+		|| StrContains(cls, "sapper", false) != -1
+		|| StrContains(cls, "lunchbox", false) != -1
+		|| StrContains(cls, "buff_item", false) != -1
+		|| StrContains(cls, "parachute", false) != -1
+		|| StrContains(cls, "invis", false) != -1
+		|| StrContains(cls, "rocketpack", false) != -1
+		|| strncmp(cls, "tf_wearable", 11, false) == 0);
+}
+
 bool IsNativeProjectileWeapon(int weapon, int slot)
 {
 	if (slot == 2)
@@ -586,9 +608,11 @@ void ApplyForgeToSlot(int client, int slot)
 		g_ClientForge[client][slot].projType = 18;
 	}
 
+	bool isUtility = IsUtilityOrNonCombatWeapon(wep);
+
 	// For projType == 1 (Bullets) on native projectile/melee weapons, we fire synthetic hitscan volleys
 	// in TF2_CalcIsAttackCritical and suppress the native projectile so launchers never break or go silent!
-	if (r.projType >= 2 || (r.projType == 1 && !IsNativeProjectileWeapon(wep, slot)))
+	if (!isUtility && (r.projType >= 2 || (r.projType == 1 && !IsNativeProjectileWeapon(wep, slot))))
 		TF2Attrib_SetByName(wep, "override projectile type", float(r.projType));
 
 	if (r.dmgMult != 1.0)
@@ -604,7 +628,7 @@ void ApplyForgeToSlot(int client, int slot)
 		g_ClientForge[client][slot].touchedFireRate = false;
 	}
 
-	if (r.clipMult != 1.0)
+	if (!isUtility && r.clipMult != 1.0)
 	{
 		TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
 		// Sniper Rifles, Flamethrowers, and Miniguns have no clip and draw from reserve ammo!
@@ -640,7 +664,7 @@ void ApplyForgeToSlot(int client, int slot)
 	if (r.spreadMult != 1.0)
 		TF2Attrib_SetByName(wep, "weapon spread bonus", r.spreadMult);
 
-	if (r.pelletsMult != 1.0)
+	if (!isUtility && r.pelletsMult != 1.0)
 		TF2Attrib_SetByName(wep, "bullets per shot bonus", r.pelletsMult);
 
 	if (slot == 2 && r.meleeRange != 1.0)
@@ -980,6 +1004,17 @@ void RegisterCustomForgeProjectile(int proj, int owner, int kind, float dmg, flo
 	if (g_aCustomProjs == null || proj <= MaxClients || !IsValidEntity(proj))
 		return;
 
+	// Prune dead references & cap array size to prevent unbounded growth
+	for (int i = g_aCustomProjs.Length - 1; i >= 0; i--)
+	{
+		CustomProjData old;
+		g_aCustomProjs.GetArray(i, old);
+		if (EntRefToEntIndex(old.entRef) == INVALID_ENT_REFERENCE)
+			g_aCustomProjs.Erase(i);
+	}
+	if (g_aCustomProjs.Length >= 64)
+		g_aCustomProjs.Erase(0);
+
 	CustomProjData cp;
 	cp.entRef = EntIndexToEntRef(proj);
 	cp.ownerUserId = GetClientUserId(owner);
@@ -1068,7 +1103,7 @@ void DetonateCustomBlast(int proj, CustomProjData cp)
 		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
 	}
 
-	AcceptEntityInput(proj, "Kill");
+	RemoveEntity(proj);
 }
 
 public Action Timer_DetonateCustomGrenade(Handle timer, int entRef)
@@ -1113,6 +1148,7 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 	{
 		if (!isEnemyPlayer)
 			return Plugin_Continue;
+		SDKUnhook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
 		g_aCustomProjs.Erase(idx);
 		DetonateCustomBlast(proj, cp);
 		return Plugin_Handled;
@@ -1120,6 +1156,8 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 
 	if (cp.kind == 2) // Cleaver Throw
 	{
+		SDKUnhook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
+		g_aCustomProjs.Erase(idx);
 		if (isEnemyPlayer)
 		{
 			bool ok = (GetEntProp(other, Prop_Data, "m_takedamage") != 0);
@@ -1135,16 +1173,16 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 					TF2_MakeBleed(other, att, 4.0);
 			}
 		}
-		g_aCustomProjs.Erase(idx);
-		AcceptEntityInput(proj, "Kill");
+		RemoveEntity(proj);
 		return Plugin_Handled;
 	}
 
 	if (cp.kind == 3 || cp.kind == 4) // Fireball/Flare OR Melee-fired override projectile
 	{
+		SDKUnhook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
+		g_aCustomProjs.Erase(idx);
 		if (cp.blastRadius > 10.0)
 		{
-			g_aCustomProjs.Erase(idx);
 			DetonateCustomBlast(proj, cp);
 			return Plugin_Handled;
 		}
@@ -1163,8 +1201,7 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 					TF2_IgnitePlayer(other, att, 5.5);
 			}
 		}
-		g_aCustomProjs.Erase(idx);
-		AcceptEntityInput(proj, "Kill");
+		RemoveEntity(proj);
 		return Plugin_Handled;
 	}
 
@@ -1214,6 +1251,9 @@ bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] 
 
 	char clsBuf[64];
 	strcopy(clsBuf, sizeof(clsBuf), classname);
+	// Never pass a wearable (shield/boots/razorback) to EquipPlayerWeapon — that segfaults TF2!
+	if (strncmp(clsBuf, "tf_wearable", 11, false) == 0)
+		return false;
 	#if defined __tf_econ_data_included
 	if (g_bHasTF2Econ && GetFeatureStatus(FeatureType_Native, "TF2Econ_TranslateWeaponEntForClass") == FeatureStatus_Available)
 		TF2Econ_TranslateWeaponEntForClass(clsBuf, sizeof(clsBuf), TF2_GetPlayerClass(client));
@@ -1328,9 +1368,11 @@ public void Frame_OnProjectileSpawned(int entRef)
 		return;
 	}
 
-	// Track homing projectile if enabled on this forged slot (VIP+ only)
+	// Track homing projectile if enabled on this forged slot (VIP+ only), capped at 64 active entries
 	if (r.homing && IsVipOrAdmin(owner) && g_aHomingProjs != null)
 	{
+		if (g_aHomingProjs.Length >= 64)
+			g_aHomingProjs.Erase(0);
 		ForgeHomingEntry entry;
 		entry.entRef = entRef;
 		entry.ownerUserId = GetClientUserId(owner);
@@ -1714,27 +1756,56 @@ public Action TF2_CalcIsAttackCritical(int client, int weapon, char[] weaponname
 
 	float now = GetGameTime();
 
-	// 1. Projectile/Melee weapon overridden to Bullets (Hitscan): fire crisp hitscan volley!
+	// 1. Projectile/Melee weapon overridden to Bullets (Hitscan): defer 1 frame out of CalcIsAttackCritical!
 	if (g_ClientForge[client][slot].projType == 1 && IsNativeProjectileWeapon(weapon, slot))
 	{
 		if (now >= g_fNextHitscanShot[client])
 		{
 			g_fNextHitscanShot[client] = now + 0.04;
-			FireForgeHitscanVolley(client, g_ClientForge[client][slot]);
+			DataPack dp = new DataPack();
+			dp.WriteCell(GetClientUserId(client));
+			dp.WriteCell(slot);
+			RequestFrame(Frame_FireHitscanVolley, dp);
 		}
 		return Plugin_Continue;
 	}
 
-	// 2. Melee weapon overridden to a projectile: launch the chosen projectile on swing!
+	// 2. Melee weapon overridden to a projectile: defer 1 frame out of CalcIsAttackCritical!
 	if (slot == 2 && g_ClientForge[client][2].projType >= 2)
 	{
 		if (now >= g_fNextMeleeProj[client])
 		{
 			g_fNextMeleeProj[client] = now + 0.08;
-			FireMeleeOverrideProjectile(client, g_ClientForge[client][2]);
+			RequestFrame(Frame_FireMeleeProjectile, GetClientUserId(client));
 		}
 	}
 	return Plugin_Continue;
+}
+
+public void Frame_FireHitscanVolley(DataPack dp)
+{
+	dp.Reset();
+	int client = GetClientOfUserId(dp.ReadCell());
+	int slot = dp.ReadCell();
+	delete dp;
+
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client) || slot < 0 || slot >= MAX_SLOTS)
+		return;
+	if (!g_ClientForge[client][slot].active || g_ClientForge[client][slot].projType != 1 || !IsForgeAllowed(client, false))
+		return;
+
+	FireForgeHitscanVolley(client, g_ClientForge[client][slot]);
+}
+
+public void Frame_FireMeleeProjectile(int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+	if (!g_ClientForge[client][2].active || g_ClientForge[client][2].projType < 2 || !IsForgeAllowed(client, false))
+		return;
+
+	FireMeleeOverrideProjectile(client, g_ClientForge[client][2]);
 }
 
 void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
@@ -1749,7 +1820,7 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		case 2:  { strcopy(cls, sizeof(cls), "tf_projectile_rocket");       baseSpeed = 1100.0; upArc = 0.0;   baseDmg = 90.0; }
 		case 3:  { strcopy(cls, sizeof(cls), "tf_projectile_pipe");         baseSpeed = 1215.0; upArc = 180.0; baseDmg = 100.0; }
 		case 5:  { strcopy(cls, sizeof(cls), "tf_projectile_syringe");      baseSpeed = 1000.0; upArc = 60.0;  baseDmg = 20.0; }
-		case 6:  { strcopy(cls, sizeof(cls), "tf_projectile_flare");        baseSpeed = 2000.0; upArc = 40.0;  baseDmg = 40.0; }
+		case 6:  { strcopy(cls, sizeof(cls), "tf_projectile_rocket");       baseSpeed = 1900.0; upArc = 25.0;  baseDmg = 45.0; }
 		case 8:  { strcopy(cls, sizeof(cls), "tf_projectile_arrow");        baseSpeed = 2300.0; upArc = 40.0;  baseDmg = 85.0; }
 		case 17: { strcopy(cls, sizeof(cls), "tf_projectile_pipe");         baseSpeed = 1450.0; upArc = 160.0; baseDmg = 100.0; }
 		case 18: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 55.0; }
@@ -1797,6 +1868,14 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		SetEntProp(proj, Prop_Send, "m_iType", 0);
 
 	DispatchSpawn(proj);
+	if (r.projType == 6)
+	{
+		PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
+		SetEntityModel(proj, "models/weapons/w_models/w_flaregun_shell.mdl");
+		SetEntityRenderMode(proj, RENDER_TRANSCOLOR);
+		SetEntityRenderColor(proj, 255, 110, 20, 255);
+		IgniteEntity(proj, 4.0);
+	}
 	if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
 		SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
 	TeleportEntity(proj, spawnPos, eyeAng, vel);
