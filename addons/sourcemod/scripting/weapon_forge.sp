@@ -1399,6 +1399,18 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 	if (!IsClientInGame(attacker) || !IsClientInGame(victim) || !IsPlayerAlive(victim))
 		return;
 
+	// Never trigger Forge on-hit debuffs (Jarate/Milk/Ignite/Bleed) or Lifesteal/Ammo on teammates!
+	if (GetClientTeam(attacker) == GetClientTeam(victim))
+		return;
+
+	// Also skip /friendly, /god, or invulnerable targets
+	if (GetEntProp(victim, Prop_Data, "m_takedamage") == 0)
+		return;
+	if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(victim))
+		return;
+	if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(victim))
+		return;
+
 	if (damage <= 0.0 || !IsForgeAllowed(attacker, false))
 		return;
 

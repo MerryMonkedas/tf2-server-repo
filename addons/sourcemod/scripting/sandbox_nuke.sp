@@ -593,6 +593,23 @@ public Action Hook_NukeTakeDamage(int victim, int &attacker, int &inflictor, flo
 	if (slot == -1)
 		return Plugin_Continue;
 
+	// TF2Sandbox /del uses env_entity_dissolver (DMG_DISSOLVE) — disarm and delete cleanly instead of detonating!
+	if ((damagetype & DMG_DISSOLVE) != 0)
+	{
+		ClearNukeSlot(slot);
+		return Plugin_Continue;
+	}
+	if (inflictor > MaxClients && IsValidEntity(inflictor))
+	{
+		char infClass[48];
+		GetEntityClassname(inflictor, infClass, sizeof(infClass));
+		if (StrEqual(infClass, "env_entity_dissolver", false))
+		{
+			ClearNukeSlot(slot);
+			return Plugin_Continue;
+		}
+	}
+
 	if (attacker <= 0 || attacker > MaxClients || !IsClientInGame(attacker))
 	{
 		damage = 0.0;

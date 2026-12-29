@@ -37,7 +37,9 @@ native void Overlay_RestorePersonal(int client);
 #define MUTATOR_HOTPOTATO   15
 #define MUTATOR_COUNT       16
 
-#define MODEL_METEOR "models/props_badlands/barrel01.mdl"
+#define MODEL_METEOR_1 "models/props_coalmines/boulder1.mdl"
+#define MODEL_METEOR_2 "models/props_coalmines/boulder2.mdl"
+#define MODEL_METEOR_3 "models/props_coalmines/boulder3.mdl"
 #define SOUND_CHAOS_ROLL "misc/halloween/merasmus_appear.wav"
 #define SOUND_SWAP "weapons/teleporter_send.wav"
 #define SOUND_BOUNCE "weapons/bumper_car_hit_ball.wav"
@@ -187,7 +189,9 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
-	PrecacheModel(MODEL_METEOR, true);
+	PrecacheModel(MODEL_METEOR_1, true);
+	PrecacheModel(MODEL_METEOR_2, true);
+	PrecacheModel(MODEL_METEOR_3, true);
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
 
@@ -1268,47 +1272,59 @@ void SpawnMeteorInDim(int dim)
 
 	spawnPos[0] = tPos[0] + GetRandomFloat(-360.0, 360.0);
 	spawnPos[1] = tPos[1] + GetRandomFloat(-360.0, 360.0);
-	spawnPos[2] = tPos[2] + 720.0;
+	spawnPos[2] = tPos[2] + 920.0;
 
-	int rock = CreateEntityByName("prop_physics_override");
+	int rock = CreateEntityByName("prop_dynamic_override");
 	if (rock == -1)
 		return;
 
-	DispatchKeyValue(rock, "model", MODEL_METEOR);
+	int pick = GetRandomInt(0, 2);
+	if (pick == 0)
+		DispatchKeyValue(rock, "model", MODEL_METEOR_1);
+	else if (pick == 1)
+		DispatchKeyValue(rock, "model", MODEL_METEOR_2);
+	else
+		DispatchKeyValue(rock, "model", MODEL_METEOR_3);
 	DispatchKeyValue(rock, "targetname", "chaos_meteor");
+	DispatchKeyValue(rock, "solid", "2");
 	DispatchKeyValueVector(rock, "origin", spawnPos);
 	DispatchSpawn(rock);
 	ActivateEntity(rock);
-	SetEntPropFloat(rock, Prop_Send, "m_flModelScale", 1.75);
+
+	float mins[3] = { -28.0, -28.0, -28.0 };
+	float maxs[3] = {  28.0,  28.0,  28.0 };
+	SetEntPropVector(rock, Prop_Send, "m_vecMins", mins);
+	SetEntPropVector(rock, Prop_Send, "m_vecMaxs", maxs);
+	SetEntProp(rock, Prop_Send, "m_nSolidType", 2);   // SOLID_BBOX
+	SetEntProp(rock, Prop_Send, "m_usSolidFlags", 8); // FSOLID_TRIGGER
+	SetEntPropFloat(rock, Prop_Send, "m_flModelScale", GetRandomFloat(0.65, 1.05));
 	SetEntityRenderMode(rock, RENDER_TRANSCOLOR);
-	SetEntityRenderColor(rock, 255, 80, 15, 255);
+	SetEntityRenderColor(rock, 255, 95, 25, 255);
 	IgniteEntity(rock, 5.0);
 
 	if (LibraryExists("dimensions"))
 		Dim_SetEntityDimension(rock, dim);
 
-	float vel[3];
-	vel[0] = GetRandomFloat(-220.0, 220.0);
-	vel[1] = GetRandomFloat(-220.0, 220.0);
-	vel[2] = -2100.0;
+	// MOVETYPE_FLYGRAVITY with 3.2x gravity gives heavy, fast-accelerating boulders with zero Havok air-drag
+	SetEntityMoveType(rock, MOVETYPE_FLYGRAVITY);
+	SetEntityGravity(rock, 3.2);
 
-	AcceptEntityInput(rock, "Wake");
-	if (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available
-		&& GetFeatureStatus(FeatureType_Native, "Phys_IsPhysicsObject") == FeatureStatus_Available
-		&& Phys_IsPhysicsObject(rock))
-	{
-		float spin[3] = { 320.0, -280.0, 220.0 };
-		Phys_SetVelocity(rock, vel, spin, true);
-	}
-	// TeleportEntity directly sets Havok velocity in C++ (works cleanly on vphysics_x64!)
-	TeleportEntity(rock, NULL_VECTOR, NULL_VECTOR, vel);
+	float ang[3], vel[3];
+	ang[0] = GetRandomFloat(0.0, 360.0);
+	ang[1] = GetRandomFloat(0.0, 360.0);
+	ang[2] = GetRandomFloat(0.0, 360.0);
+
+	vel[0] = GetRandomFloat(-260.0, 260.0);
+	vel[1] = GetRandomFloat(-260.0, 260.0);
+	vel[2] = GetRandomFloat(-2250.0, -1850.0);
+	TeleportEntity(rock, spawnPos, ang, vel);
 
 	// Detonate immediately on impact with ground, props, or players
 	SDKHook(rock, SDKHook_StartTouch, Hook_MeteorTouch);
 
 	// Safety fallback timer in case meteor falls into skybox/void
 	DataPack dp;
-	CreateDataTimer(2.2, Timer_MeteorImpact, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
+	CreateDataTimer(1.8, Timer_MeteorImpact, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 	dp.WriteCell(EntIndexToEntRef(rock));
 	dp.WriteCell(dim);
 }

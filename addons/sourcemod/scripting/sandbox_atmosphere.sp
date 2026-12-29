@@ -96,6 +96,7 @@ int g_iFogEntRef[PRESET_COUNT];
 int g_iPersonalPreset[MAXPLAYERS + 1];  // -1 = follow dimension / map default, 0..7 = personal override
 int g_iAppliedPreset[MAXPLAYERS + 1];   // last preset sent to this client
 bool g_bFlashlightOn[MAXPLAYERS + 1];
+bool g_bFlashlightAuto[MAXPLAYERS + 1];
 int g_iFlashlightRef[MAXPLAYERS + 1];
 bool g_bMenuDimTarget[MAXPLAYERS + 1];  // true if player opened menu in "Dimension-Wide" mode
 
@@ -162,6 +163,7 @@ public void OnPluginStart()
 		g_iPersonalPreset[i] = -1;
 		g_iAppliedPreset[i] = PRESET_CLEAR;
 		g_bFlashlightOn[i] = false;
+		g_bFlashlightAuto[i] = false;
 		g_iFlashlightRef[i] = INVALID_ENT_REFERENCE;
 		g_bMenuDimTarget[i] = false;
 	}
@@ -200,6 +202,7 @@ public void OnMapStart()
 		g_iAppliedPreset[i] = PRESET_CLEAR;
 		g_iFlashlightRef[i] = INVALID_ENT_REFERENCE;
 		g_bFlashlightOn[i] = false;
+		g_bFlashlightAuto[i] = false;
 	}
 	g_iActiveFlashlights = 0;
 
@@ -220,6 +223,7 @@ public void OnClientPutInServer(int client)
 	g_iPersonalPreset[client] = -1;
 	g_iAppliedPreset[client] = PRESET_CLEAR;
 	g_bFlashlightOn[client] = false;
+	g_bFlashlightAuto[client] = false;
 	g_iFlashlightRef[client] = INVALID_ENT_REFERENCE;
 	g_bMenuDimTarget[client] = false;
 }
@@ -229,6 +233,7 @@ public void OnClientDisconnect(int client)
 	if (g_bFlashlightOn[client])
 	{
 		g_bFlashlightOn[client] = false;
+		g_bFlashlightAuto[client] = false;
 		if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
 	}
 	KillFlashlight(client);
@@ -292,9 +297,20 @@ public void Frame_SyncClientFog(int userid)
 		if (!g_bFlashlightOn[client])
 		{
 			g_bFlashlightOn[client] = true;
+			g_bFlashlightAuto[client] = true;
 			g_iActiveFlashlights++;
 		}
 		EnsureFlashlight(client);
+	}
+	else if (desired != PRESET_BLACKOUT && g_bFlashlightAuto[client])
+	{
+		g_bFlashlightAuto[client] = false;
+		if (g_bFlashlightOn[client])
+		{
+			g_bFlashlightOn[client] = false;
+			if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
+		}
+		KillFlashlight(client);
 	}
 }
 
@@ -480,12 +496,20 @@ void SyncAllClientsNow()
 			if (desired == PRESET_BLACKOUT && IsPlayerAlive(i) && !g_bFlashlightOn[i] && IsFlashlightAllowed())
 			{
 				g_bFlashlightOn[i] = true;
+				g_bFlashlightAuto[i] = true;
 				g_iActiveFlashlights++;
 				EnsureFlashlight(i);
 			}
-			else if (desired != PRESET_BLACKOUT && g_bFlashlightOn[i])
+			else if (desired != PRESET_BLACKOUT && g_bFlashlightAuto[i])
 			{
-				// Keep manual flashlight if they turned it on manually; auto-off only when leaving blackout if desired
+				// Auto-disable flashlight when Blackout ends (only if it was auto-enabled by Blackout)
+				g_bFlashlightAuto[i] = false;
+				if (g_bFlashlightOn[i])
+				{
+					g_bFlashlightOn[i] = false;
+					if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
+				}
+				KillFlashlight(i);
 			}
 		}
 	}
@@ -647,6 +671,7 @@ public Action Command_Flashlight(int client, int args)
 		return Plugin_Handled;
 	}
 
+	g_bFlashlightAuto[client] = false;
 	g_bFlashlightOn[client] = !g_bFlashlightOn[client];
 	if (g_bFlashlightOn[client])
 	{
@@ -677,7 +702,12 @@ public Action Command_WeatherMenu(int client, int args)
 			g_iPersonalPreset[client] = PRESET_CLEAR;
 			ApplyClientFog(client, PRESET_CLEAR);
 			g_iAppliedPreset[client] = PRESET_CLEAR;
-			g_bFlashlightOn[client] = false;
+			g_bFlashlightAuto[client] = false;
+			if (g_bFlashlightOn[client])
+			{
+				g_bFlashlightOn[client] = false;
+				if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
+			}
 			KillFlashlight(client);
 			PrintToChat(client, "%s Reset your personal atmosphere to map default.", ATMO_TAG);
 			return Plugin_Handled;
@@ -792,6 +822,7 @@ public int Handler_AtmosphereMenu(Menu menu, MenuAction action, int client, int 
 			if (!g_bFlashlightOn[client])
 			{
 				g_bFlashlightOn[client] = true;
+				g_bFlashlightAuto[client] = true;
 				g_iActiveFlashlights++;
 			}
 			EnsureFlashlight(client);
@@ -799,9 +830,11 @@ public int Handler_AtmosphereMenu(Menu menu, MenuAction action, int client, int 
 		}
 		else
 		{
-			if (preset == PRESET_CLEAR && g_bFlashlightOn[client])
+			if ((preset == PRESET_CLEAR || g_bFlashlightAuto[client]) && g_bFlashlightOn[client])
 			{
 				g_bFlashlightOn[client] = false;
+				g_bFlashlightAuto[client] = false;
+				if (g_iActiveFlashlights > 0) g_iActiveFlashlights--;
 				KillFlashlight(client);
 			}
 			PrintToChat(client, "%s Personal atmosphere set to \x07FFCC00%s\x01! Type \x07FFCC00!weather off\x01 anytime to clear.", ATMO_TAG, g_sPresetNames[preset]);

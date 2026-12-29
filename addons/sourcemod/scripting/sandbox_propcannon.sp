@@ -144,6 +144,11 @@ public void OnPluginStart()
 
 	for (int i = 1; i <= MAXPLAYERS; i++)
 		ResetClient(i);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i))
+			SDKHook(i, SDKHook_OnTakeDamage, Hook_PlayerTakeDamage);
+	}
 	for (int i = 0; i < MAX_ACTIVE_PROPS; i++)
 	{
 		g_FiredProps[i].active = false;
@@ -198,6 +203,34 @@ public void OnMapEnd()
 public void OnClientPutInServer(int client)
 {
 	ResetClient(client);
+	SDKHook(client, SDKHook_OnTakeDamage, Hook_PlayerTakeDamage);
+}
+
+public Action Hook_PlayerTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
+{
+	if (victim <= 0 || victim > MaxClients)
+		return Plugin_Continue;
+
+	// Block native Havok VPhysics crush/impact damage from Prop Cannon props against allies, /friendly, /god, or spawn rooms
+	int checkEnt = (inflictor > MaxClients && IsValidEntity(inflictor)) ? inflictor : ((attacker > MaxClients && IsValidEntity(attacker)) ? attacker : -1);
+	if (checkEnt != -1)
+	{
+		int ref = EntIndexToEntRef(checkEnt);
+		for (int i = 0; i < MAX_ACTIVE_PROPS; i++)
+		{
+			if (g_FiredProps[i].active && g_FiredProps[i].entRef == ref)
+			{
+				int owner = GetClientOfUserId(g_FiredProps[i].ownerUserId);
+				if (!CanCannonHurtVictim(owner, victim))
+				{
+					damage = 0.0;
+					return Plugin_Handled;
+				}
+				break;
+			}
+		}
+	}
+	return Plugin_Continue;
 }
 
 public void OnClientDisconnect(int client)
