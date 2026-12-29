@@ -697,7 +697,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 	{
 		RequestFrame(Frame_ClampLightGlow, EntIndexToEntRef(entity));
 	}
-	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0)
+	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0 && !StrEqual(classname, "tf_projectile_grapplinghook", false))
 	{
 		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
 	}

@@ -1348,7 +1348,7 @@ public void Frame_ReapplyForges(int userid)
 
 public void OnEntityCreated(int entity, const char[] classname)
 {
-	if (entity > MaxClients && strncmp(classname, "tf_projectile_", 14) == 0)
+	if (entity > MaxClients && strncmp(classname, "tf_projectile_", 14) == 0 && !StrEqual(classname, "tf_projectile_grapplinghook", false))
 	{
 		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
 	}
