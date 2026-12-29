@@ -254,11 +254,13 @@ public void OnLibraryRemoved(const char[] name)
 public void OnMapStart()
 {
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
 	PrecacheSound("weapons/cow_mangler_main_shot.wav", true);
 	PrecacheSound("weapons/grenade_launcher_shoot.wav", true);
 	PrecacheSound("weapons/cleaver_throw.wav", true);
 	PrecacheSound("weapons/flaregun_shoot.wav", true);
 	PrecacheSound("weapons/shotgun_shoot.wav", true);
+	PrecacheSound("weapons/explode1.wav", true);
 
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
@@ -910,13 +912,15 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 		else
 		{
 			g_fNextAbility[client] = now + 1.5;
-			strcopy(cls, sizeof(cls), "tf_projectile_flare");
-			speed = 2000.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
+			strcopy(cls, sizeof(cls), "prop_dynamic_override");
+			speed = 1900.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
 			upArc = 40.0;
 			projKind = 3;
 			projDmg = 55.0 * r.dmgMult;
-			projRad = 110.0 * r.blastMult;
+			projRad = 135.0 * r.blastMult;
 			projIgnite = true;
+			PrecacheSound("weapons/flaregun_shoot.wav", true);
+			PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
 			EmitSoundToAll("weapons/flaregun_shoot.wav", client, SNDCHAN_WEAPON);
 		}
 
@@ -932,6 +936,33 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 		vel[0] = fwd[0] * speed;
 		vel[1] = fwd[1] * speed;
 		vel[2] = fwd[2] * speed + upArc;
+
+		if (ab == Ability_Fireball)
+		{
+			DispatchKeyValue(proj, "model", "models/weapons/w_models/w_flaregun_shell.mdl");
+			DispatchKeyValue(proj, "solid", "2");
+			DispatchKeyValueVector(proj, "origin", spawnPos);
+			DispatchSpawn(proj);
+			ActivateEntity(proj);
+
+			float mins[3] = { -10.0, -10.0, -10.0 };
+			float maxs[3] = {  10.0,  10.0,  10.0 };
+			SetEntPropVector(proj, Prop_Send, "m_vecMins", mins);
+			SetEntPropVector(proj, Prop_Send, "m_vecMaxs", maxs);
+			SetEntProp(proj, Prop_Send, "m_nSolidType", 2);
+			SetEntProp(proj, Prop_Send, "m_usSolidFlags", 8);
+			SetEntPropFloat(proj, Prop_Send, "m_flModelScale", 2.4);
+			SetEntityRenderMode(proj, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(proj, 255, 110, 20, 255);
+			IgniteEntity(proj, 4.0);
+			SetEntityMoveType(proj, MOVETYPE_FLYGRAVITY);
+			SetEntityGravity(proj, 0.25);
+			TeleportEntity(proj, spawnPos, eyeAng, vel);
+
+			RegisterCustomForgeProjectile(proj, client, projKind, projDmg, projRad, projIgnite);
+			CreateTimer(3.5, Timer_DetonateCustomGrenade, EntIndexToEntRef(proj), TIMER_FLAG_NO_MAPCHANGE);
+			return;
+		}
 
 		if (HasEntProp(proj, Prop_Send, "m_iTeamNum"))
 			SetEntProp(proj, Prop_Send, "m_iTeamNum", team);
