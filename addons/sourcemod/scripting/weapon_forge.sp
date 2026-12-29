@@ -74,6 +74,8 @@ enum struct ForgeRecipe
 	float meleeRange;   // 1.0 = default, >1.0 = extended melee reach
 	bool touchedFireRate;
 	bool touchedProjSpeed;
+	int specDefIndex;        // >0 when a community recipe's specified weapon is equipped in this slot (sticks on respawn until reset)
+	char specClassname[64];
 }
 
 enum struct PendingRecipeChoice
@@ -423,6 +425,8 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.meleeRange = 1.0;
 	recipe.touchedFireRate = false;
 	recipe.touchedProjSpeed = false;
+	recipe.specDefIndex = -1;
+	recipe.specClassname[0] = '\0';
 }
 
 void ResetAllClientSlots(int client)
@@ -866,6 +870,80 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 	}
 }
 
+int ResolveSpecWeaponSlot(int client, int defIndex, int fallbackSlot)
+{
+	#if defined __tf_econ_data_included
+	if (defIndex > 0)
+	{
+		if (GetFeatureStatus(FeatureType_Native, "TF2Econ_GetItemLoadoutSlot") == FeatureStatus_Available)
+		{
+			int s = TF2Econ_GetItemLoadoutSlot(defIndex, TF2_GetPlayerClass(client));
+			if (s >= 0 && s < MAX_SLOTS)
+				return s;
+		}
+		if (GetFeatureStatus(FeatureType_Native, "TF2Econ_GetItemDefaultLoadoutSlot") == FeatureStatus_Available)
+		{
+			int s = TF2Econ_GetItemDefaultLoadoutSlot(defIndex);
+			if (s >= 0 && s < MAX_SLOTS)
+				return s;
+		}
+	}
+	#endif
+
+	return (fallbackSlot >= 0 && fallbackSlot < MAX_SLOTS) ? fallbackSlot : 0;
+}
+
+bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] classname, bool switchTo)
+{
+	if (!g_bHasTF2Items || defIndex <= 0 || classname[0] == '\0' || !IsPlayerAlive(client))
+		return false;
+
+	#if defined _tf2items_included
+	// Check if the player already holds this exact weapon defindex in targetSlot
+	int existing = GetPlayerWeaponSlot(client, targetSlot);
+	if (existing > MaxClients && IsValidEntity(existing) && HasEntProp(existing, Prop_Send, "m_iItemDefinitionIndex"))
+	{
+		if (GetEntProp(existing, Prop_Send, "m_iItemDefinitionIndex") == defIndex)
+		{
+			if (switchTo)
+			{
+				SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", existing);
+				FakeClientCommand(client, "use %s", classname);
+			}
+			return true;
+		}
+	}
+
+	TF2_RemoveWeaponSlot(client, targetSlot);
+	Handle hItem = TF2Items_CreateItem(OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
+	if (hItem == null)
+		return false;
+
+	char clsBuf[64];
+	strcopy(clsBuf, sizeof(clsBuf), classname);
+	TF2Items_SetClassname(hItem, clsBuf);
+	TF2Items_SetItemIndex(hItem, defIndex);
+	TF2Items_SetLevel(hItem, 5);
+	TF2Items_SetQuality(hItem, 6);
+	int wep = TF2Items_GiveNamedItem(client, hItem);
+	delete hItem;
+
+	if (wep > MaxClients && IsValidEntity(wep))
+	{
+		if (HasEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity"))
+			SetEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity", 1);
+		EquipPlayerWeapon(client, wep);
+		if (switchTo)
+		{
+			SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", wep);
+			FakeClientCommand(client, "use %s", classname);
+		}
+		return true;
+	}
+	#endif
+	return false;
+}
+
 public void Frame_ReapplyForges(int userid)
 {
 	int client = GetClientOfUserId(userid);
@@ -877,8 +955,13 @@ public void Frame_ReapplyForges(int userid)
 
 	for (int s = 0; s < MAX_SLOTS; s++)
 	{
-		if (g_ClientForge[client][s].active)
-			ApplyForgeToSlot(client, s);
+		if (!g_ClientForge[client][s].active)
+			continue;
+
+		if (g_ClientForge[client][s].specDefIndex > 0 && g_ClientForge[client][s].specClassname[0] != '\0')
+			GiveForgeSpecWeapon(client, s, g_ClientForge[client][s].specDefIndex, g_ClientForge[client][s].specClassname, false);
+
+		ApplyForgeToSlot(client, s);
 	}
 }
 
@@ -1553,10 +1636,20 @@ public Action Command_ForgeReset(int client, int args)
 	if (client <= 0 || !IsClientInGame(client))
 		return Plugin_Handled;
 
+	bool hadSpecWeapon = false;
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (g_ClientForge[client][s].specDefIndex > 0)
+			hadSpecWeapon = true;
+	}
+
 	StripAllClientForges(client);
 	ResetAllClientSlots(client);
 	SaveAllClientForgeSlots(client);
-	PrintToChat(client, "%s All forged weapon attributes reset to stock.", FORGE_TAG);
+	if (hadSpecWeapon && IsPlayerAlive(client))
+		TF2_RegeneratePlayer(client);
+
+	PrintToChat(client, "%s All forged weapon attributes and custom weapons reset to stock.", FORGE_TAG);
 	return Plugin_Handled;
 }
 
@@ -1773,6 +1866,8 @@ void ShowForgeMainMenu(int client)
 	Menu menu = new Menu(Handler_ForgeMain);
 	menu.SetTitle("Live Weapon Forge — Editing: %s\n(Use !forgepublish <name> to share)", slotName);
 
+	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
+	menu.AddItem("reset_slot", "Reset This Slot to Stock");
 	menu.AddItem("customize", "Customize Active Slot Attributes");
 	menu.AddItem("presets", "Built-In Fun Presets");
 	menu.AddItem("community", "Browse Community Recipes");
@@ -1788,9 +1883,6 @@ void ShowForgeMainMenu(int client)
 	GetSlotLabel(nextSlot, nextSlotName, sizeof(nextSlotName));
 	Format(switchLabel, sizeof(switchLabel), "Switch Target Slot -> %s", nextSlotName);
 	menu.AddItem("switch_slot", switchLabel);
-
-	menu.AddItem("reset_slot", "Reset This Slot to Stock");
-	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
 
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -1841,11 +1933,14 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	else if (StrEqual(info, "reset_slot"))
 	{
 		int slot = g_iEditSlot[client];
+		bool hadSpec = (g_ClientForge[client][slot].specDefIndex > 0);
 		int wep = GetPlayerWeaponSlot(client, slot);
 		if (wep != -1 && IsValidEntity(wep))
 			StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
 		ResetRecipe(g_ClientForge[client][slot]);
 		SaveClientForgeSlot(client, slot);
+		if (hadSpec && IsPlayerAlive(client))
+			TF2_RegeneratePlayer(client);
 
 		char slotName[16];
 		GetSlotLabel(slot, slotName, sizeof(slotName));
@@ -1854,9 +1949,17 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	}
 	else if (StrEqual(info, "reset_all"))
 	{
+		bool hadSpec = false;
+		for (int s = 0; s < MAX_SLOTS; s++)
+		{
+			if (g_ClientForge[client][s].specDefIndex > 0)
+				hadSpec = true;
+		}
 		StripAllClientForges(client);
 		ResetAllClientSlots(client);
 		SaveAllClientForgeSlots(client);
+		if (hadSpec && IsPlayerAlive(client))
+			TF2_RegeneratePlayer(client);
 		PrintToChat(client, "%s Reset all weapon slots to stock.", FORGE_TAG);
 		ShowForgeMainMenu(client);
 	}
@@ -2661,26 +2764,19 @@ void FinalizeCommunityRecipeEquip(int client, bool equipSpecWeapon)
 
 	if (equipSpecWeapon && ch.specDefIndex > 0 && ch.specClassname[0] != '\0' && g_bHasTF2Items && IsPlayerAlive(client))
 	{
-		#if defined _tf2items_included
-		TF2_RemoveWeaponSlot(client, slot);
-		Handle hItem = TF2Items_CreateItem(OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
-		if (hItem != null)
-		{
-			TF2Items_SetClassname(hItem, ch.specClassname);
-			TF2Items_SetItemIndex(hItem, ch.specDefIndex);
-			TF2Items_SetLevel(hItem, 5);
-			TF2Items_SetQuality(hItem, 6);
-			int wep = TF2Items_GiveNamedItem(client, hItem);
-			delete hItem;
-			if (wep > MaxClients && IsValidEntity(wep))
-			{
-				if (HasEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity"))
-					SetEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity", 1);
-				EquipPlayerWeapon(client, wep);
-				FakeClientCommand(client, "use %s", ch.specClassname);
-			}
-		}
-		#endif
+		// Always equip the specified weapon into its TRUE loadout slot (Primary/Secondary/Melee)
+		// so equipping a Primary while holding Secondary never wipes your Secondary or leaves an empty slot!
+		slot = ResolveSpecWeaponSlot(client, ch.specDefIndex, slot);
+		g_iEditSlot[client] = slot;
+
+		ch.recipe.specDefIndex = ch.specDefIndex;
+		strcopy(ch.recipe.specClassname, sizeof(ch.recipe.specClassname), ch.specClassname);
+		GiveForgeSpecWeapon(client, slot, ch.specDefIndex, ch.specClassname, true);
+	}
+	else
+	{
+		ch.recipe.specDefIndex = -1;
+		ch.recipe.specClassname[0] = '\0';
 	}
 
 	g_ClientForge[client][slot] = ch.recipe;
