@@ -116,9 +116,20 @@ bool g_bHasTF2Items = false;
 bool g_bHasTF2Econ = false;
 int g_iBeamSprite = -1;
 
+enum struct PendingPublishInfo
+{
+	bool valid;
+	int updateRecipeId; // 0 = new !forgepublish, >0 = updating existing recipe
+	int slot;
+	char name[64];
+	int specDef;
+	char specCls[64];
+	char specWepName[64];
+}
+
 ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
-bool g_bPublishAttachWeapon[MAXPLAYERS + 1];
+PendingPublishInfo g_PendingPublish[MAXPLAYERS + 1];
 PendingRecipeChoice g_PendingChoice[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
 float g_fNextLifesteal[MAXPLAYERS + 1];
@@ -267,7 +278,7 @@ public void OnClientPutInServer(int client)
 {
 	ResetAllClientSlots(client);
 	g_iEditSlot[client] = 0;
-	g_bPublishAttachWeapon[client] = false;
+	g_PendingPublish[client].valid = false;
 	g_PendingChoice[client].valid = false;
 	g_fNextPublish[client] = 0.0;
 	g_fNextLifesteal[client] = 0.0;
@@ -906,21 +917,22 @@ bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] 
 		if (GetEntProp(existing, Prop_Send, "m_iItemDefinitionIndex") == defIndex)
 		{
 			if (switchTo)
-			{
-				SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", existing);
-				FakeClientCommand(client, "use %s", classname);
-			}
+				ClientCommand(client, "slot%d", targetSlot + 1);
 			return true;
 		}
 	}
 
-	TF2_RemoveWeaponSlot(client, targetSlot);
+	char clsBuf[64];
+	strcopy(clsBuf, sizeof(clsBuf), classname);
+	#if defined __tf_econ_data_included
+	if (g_bHasTF2Econ && GetFeatureStatus(FeatureType_Native, "TF2Econ_TranslateWeaponEntForClass") == FeatureStatus_Available)
+		TF2Econ_TranslateWeaponEntForClass(clsBuf, sizeof(clsBuf), TF2_GetPlayerClass(client));
+	#endif
+
 	Handle hItem = TF2Items_CreateItem(OVERRIDE_CLASSNAME | OVERRIDE_ITEM_DEF | OVERRIDE_ITEM_LEVEL | OVERRIDE_ITEM_QUALITY | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 	if (hItem == null)
 		return false;
 
-	char clsBuf[64];
-	strcopy(clsBuf, sizeof(clsBuf), classname);
 	TF2Items_SetClassname(hItem, clsBuf);
 	TF2Items_SetItemIndex(hItem, defIndex);
 	TF2Items_SetLevel(hItem, 5);
@@ -928,18 +940,24 @@ bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] 
 	int wep = TF2Items_GiveNamedItem(client, hItem);
 	delete hItem;
 
-	if (wep > MaxClients && IsValidEntity(wep))
+	if (wep <= MaxClients || !IsValidEntity(wep))
+		return false;
+
+	// Only remove the old weapon in targetSlot AFTER GiveNamedItem succeeded so the player is never left weaponless!
+	existing = GetPlayerWeaponSlot(client, targetSlot);
+	if (existing > MaxClients && existing != wep && IsValidEntity(existing))
 	{
-		if (HasEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity"))
-			SetEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity", 1);
-		EquipPlayerWeapon(client, wep);
-		if (switchTo)
-		{
-			SetEntPropEnt(client, Prop_Send, "m_hActiveWeapon", wep);
-			FakeClientCommand(client, "use %s", classname);
-		}
-		return true;
+		RemovePlayerItem(client, existing);
+		AcceptEntityInput(existing, "Kill");
 	}
+
+	if (HasEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity"))
+		SetEntProp(wep, Prop_Send, "m_bValidatedAttachedEntity", 1);
+
+	EquipPlayerWeapon(client, wep);
+	if (switchTo)
+		ClientCommand(client, "slot%d", targetSlot + 1);
+	return true;
 	#endif
 	return false;
 }
@@ -1029,6 +1047,10 @@ public void Frame_OnProjectileSpawned(int entRef)
 		entry.createdAt = GetGameTime();
 		g_aHomingProjs.PushArray(entry);
 	}
+
+	// Prevent rapid-fire / high-speed forged rockets from colliding with each other right in front of the shooter
+	if ((r.fireRate < 0.95 || r.projSpeed > 1.05 || r.projType >= 2) && HasEntProp(entity, Prop_Send, "m_CollisionGroup"))
+		SetEntProp(entity, Prop_Send, "m_CollisionGroup", 24); // TFCOLLISION_GROUP_ROCKETS
 
 	int projType = r.projType;
 	if (projType <= 1)
@@ -1214,10 +1236,18 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 
 	bool changed = false;
 
-	if (g_ClientForge[attacker][slot].noFalloff && (damagetype & DMG_USEDISTANCEMOD) != 0)
+	if (g_ClientForge[attacker][slot].noFalloff)
 	{
-		damagetype &= ~DMG_USEDISTANCEMOD;
-		changed = true;
+		if ((damagetype & (DMG_USEDISTANCEMOD | DMG_HALF_FALLOFF)) != 0)
+		{
+			damagetype &= ~(DMG_USEDISTANCEMOD | DMG_HALF_FALLOFF);
+			changed = true;
+		}
+		if ((damagetype & DMG_BLAST) != 0 && (damagetype & DMG_RADIUS_MAX) == 0)
+		{
+			damagetype |= DMG_RADIUS_MAX;
+			changed = true;
+		}
 	}
 
 	int projType = g_ClientForge[attacker][slot].projType;
@@ -1443,13 +1473,16 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 	NormalizeVector(fwd, fwd);
 
 	float speedMult = (r.projSpeed > 0.1) ? r.projSpeed : 1.0;
-	spawnPos[0] = eyePos[0] + fwd[0] * 32.0;
-	spawnPos[1] = eyePos[1] + fwd[1] * 32.0;
-	spawnPos[2] = eyePos[2] + fwd[2] * 32.0;
+	spawnPos[0] = eyePos[0] + fwd[0] * 52.0;
+	spawnPos[1] = eyePos[1] + fwd[1] * 52.0;
+	spawnPos[2] = eyePos[2] + fwd[2] * 52.0;
 
 	vel[0] = fwd[0] * (baseSpeed * speedMult);
 	vel[1] = fwd[1] * (baseSpeed * speedMult);
 	vel[2] = fwd[2] * (baseSpeed * speedMult) + upArc;
+
+	if (HasEntProp(proj, Prop_Send, "m_CollisionGroup"))
+		SetEntProp(proj, Prop_Send, "m_CollisionGroup", 24); // TFCOLLISION_GROUP_ROCKETS
 
 	if (HasEntProp(proj, Prop_Send, "m_iTeamNum"))
 		SetEntProp(proj, Prop_Send, "m_iTeamNum", team);
@@ -1698,43 +1731,142 @@ public Action Command_ForgePublish(int client, int args)
 		return Plugin_Handled;
 	}
 
-	g_fNextPublish[client] = now + 15.0;
+	PromptPublishWithWeaponChoice(client, 0, slot, rawName);
+	return Plugin_Handled;
+}
 
-	char authorName[64], steamId[32];
-	GetClientName(client, authorName, sizeof(authorName));
-	GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+void PromptPublishWithWeaponChoice(int client, int updateRecipeId, int slot, const char[] recipeName)
+{
+	int specDef = -1;
+	char specCls[64], specWepName[64];
+	specCls[0] = '\0';
+	specWepName[0] = '\0';
 
-	char escName[128], escAuthor[128], escSteam[64];
-	g_hDB.Escape(rawName, escName, sizeof(escName));
-	g_hDB.Escape(authorName, escAuthor, sizeof(escAuthor));
-	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+	int wep = GetPlayerWeaponSlot(client, slot);
+	if (wep > MaxClients && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
+	{
+		specDef = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
+		GetEntityClassname(wep, specCls, sizeof(specCls));
+		#if defined __tf_econ_data_included
+		if (!g_bHasTF2Econ || !TF2Econ_GetItemName(specDef, specWepName, sizeof(specWepName)) || specWepName[0] == '\0')
+			strcopy(specWepName, sizeof(specWepName), specCls);
+		#else
+		strcopy(specWepName, sizeof(specWepName), specCls);
+		#endif
+	}
+
+	g_PendingPublish[client].valid = true;
+	g_PendingPublish[client].updateRecipeId = updateRecipeId;
+	g_PendingPublish[client].slot = slot;
+	strcopy(g_PendingPublish[client].name, sizeof(g_PendingPublish[].name), recipeName);
+	g_PendingPublish[client].specDef = specDef;
+	strcopy(g_PendingPublish[client].specCls, sizeof(g_PendingPublish[].specCls), specCls);
+	strcopy(g_PendingPublish[client].specWepName, sizeof(g_PendingPublish[].specWepName), specWepName);
+
+	if (specDef <= 0 || specCls[0] == '\0')
+	{
+		ExecutePendingPublish(client, false);
+		return;
+	}
+
+	Menu menu = new Menu(Handler_PublishAttachPrompt);
+	if (updateRecipeId > 0)
+		menu.SetTitle("Update Recipe: \"%s\"\nAttach your current weapon (%s)?", recipeName, specWepName);
+	else
+		menu.SetTitle("Publish Recipe: \"%s\"\nAttach your current weapon (%s)?", recipeName, specWepName);
+
+	char yesLine[96];
+	FormatEx(yesLine, sizeof(yesLine), "Yes — Attach %s to this recipe", specWepName);
+	menu.AddItem("yes", yesLine);
+	menu.AddItem("no", "No — Publish Forge Stats Only (any weapon)");
+	menu.ExitButton = true;
+	menu.Display(client, 30);
+}
+
+public int Handler_PublishAttachPrompt(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (client > 0 && client <= MaxClients)
+			g_PendingPublish[client].valid = false;
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char info[8];
+	menu.GetItem(item, info, sizeof(info));
+	ExecutePendingPublish(client, StrEqual(info, "yes"));
+	return 0;
+}
+
+void ExecutePendingPublish(int client, bool attachWeapon)
+{
+	if (!g_PendingPublish[client].valid || g_hDB == null || !IsClientInGame(client))
+		return;
+
+	PendingPublishInfo p;
+	p = g_PendingPublish[client];
+	g_PendingPublish[client].valid = false;
+
+	int slot = p.slot;
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[client][slot].active)
+	{
+		PrintToChat(client, "%s Your selected weapon slot no longer has active forge modifiers.", FORGE_TAG);
+		return;
+	}
 
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	int specDef = -1;
-	char specCls[64], specWepName[64], escSpecCls[128], escSpecWepName[128];
-	specCls[0] = '\0';
-	specWepName[0] = '\0';
-
-	if (g_bPublishAttachWeapon[client])
+	int specDef = attachWeapon ? p.specDef : -1;
+	char escSpecCls[128], escSpecWepName[128];
+	if (attachWeapon)
 	{
-		int wep = GetPlayerWeaponSlot(client, slot);
-		if (wep != -1 && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
-		{
-			specDef = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
-			GetEntityClassname(wep, specCls, sizeof(specCls));
-			#if defined __tf_econ_data_included
-			if (!g_bHasTF2Econ || !TF2Econ_GetItemName(specDef, specWepName, sizeof(specWepName)) || specWepName[0] == '\0')
-				strcopy(specWepName, sizeof(specWepName), specCls);
-			#else
-			strcopy(specWepName, sizeof(specWepName), specCls);
-			#endif
-		}
+		g_hDB.Escape(p.specCls, escSpecCls, sizeof(escSpecCls));
+		g_hDB.Escape(p.specWepName, escSpecWepName, sizeof(escSpecWepName));
+	}
+	else
+	{
+		escSpecCls[0] = '\0';
+		escSpecWepName[0] = '\0';
 	}
 
-	g_hDB.Escape(specCls, escSpecCls, sizeof(escSpecCls));
-	g_hDB.Escape(specWepName, escSpecWepName, sizeof(escSpecWepName));
+	char steamId[32], escSteam[64];
+	GetClientAuthId(client, AuthId_Steam2, steamId, sizeof(steamId));
+	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
+
+	if (p.updateRecipeId > 0)
+	{
+		char query[1280];
+		Format(query, sizeof(query),
+			"UPDATE weapon_forge_recipes SET "
+			... "proj_type = %d, dmg_mult = %.2f, fire_rate = %.2f, clip_mult = %.2f, reload_mult = %.2f, "
+			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, ammo_on_hit = %d, onhit_effect = %d, "
+			... "homing = %d, spread_mult = %.2f, no_falloff = %d, pellets_mult = %.2f, ability = %d, melee_range = %.2f, "
+			... "spec_defindex = %d, spec_classname = '%s', spec_wepname = '%s' "
+			... "WHERE id = %d AND author_steamid = '%s';",
+			r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult,
+			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect,
+			r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
+			specDef, escSpecCls, escSpecWepName, p.updateRecipeId, escSteam);
+		g_hDB.Query(SQL_OnGenericResult, query);
+		PrintToChat(client, "%s Updated your published recipe \x03%s\x01 with your current active weapon build!", FORGE_TAG, p.name);
+		ShowMyPublishedRecipes(client);
+		return;
+	}
+
+	g_fNextPublish[client] = GetGameTime() + 15.0;
+
+	char authorName[64], escName[128], escAuthor[128];
+	GetClientName(client, authorName, sizeof(authorName));
+	g_hDB.Escape(p.name, escName, sizeof(escName));
+	g_hDB.Escape(authorName, escAuthor, sizeof(escAuthor));
 
 	char query[1280];
 	Format(query, sizeof(query),
@@ -1748,9 +1880,8 @@ public Action Command_ForgePublish(int client, int args)
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
-	dp.WriteString(rawName);
+	dp.WriteString(p.name);
 	g_hDB.Query(SQL_OnPublishRecipe, query, dp);
-	return Plugin_Handled;
 }
 
 public Action Command_ForgeDelete(int client, int args)
@@ -1873,10 +2004,6 @@ void ShowForgeMainMenu(int client)
 	menu.AddItem("community", "Browse Community Recipes");
 	menu.AddItem("manage_mine", "Manage My Published Recipes");
 
-	char attachLine[64];
-	Format(attachLine, sizeof(attachLine), "Publish With Specified Weapon: %s", g_bPublishAttachWeapon[client] ? "ON" : "OFF");
-	menu.AddItem("toggle_attach", attachLine);
-
 	char switchLabel[64];
 	int nextSlot = (slot + 1) % MAX_SLOTS;
 	char nextSlotName[16];
@@ -1919,11 +2046,6 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	else if (StrEqual(info, "manage_mine"))
 	{
 		ShowMyPublishedRecipes(client);
-	}
-	else if (StrEqual(info, "toggle_attach"))
-	{
-		g_bPublishAttachWeapon[client] = !g_bPublishAttachWeapon[client];
-		ShowForgeMainMenu(client);
 	}
 	else if (StrEqual(info, "switch_slot"))
 	{
@@ -3056,49 +3178,8 @@ public int Handler_ManageRecipeAction(Menu menu, MenuAction action, int client, 
 			return 0;
 		}
 
-		ForgeRecipe r;
-		r = g_ClientForge[client][slot];
-
-		int specDef = -1;
-		char specCls[64], specWepName[64], escSpecCls[128], escSpecWepName[128];
-		specCls[0] = '\0';
-		specWepName[0] = '\0';
-
-		if (g_bPublishAttachWeapon[client])
-		{
-			int wep = GetPlayerWeaponSlot(client, slot);
-			if (wep != -1 && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
-			{
-				specDef = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
-				GetEntityClassname(wep, specCls, sizeof(specCls));
-				#if defined __tf_econ_data_included
-				if (!g_bHasTF2Econ || !TF2Econ_GetItemName(specDef, specWepName, sizeof(specWepName)) || specWepName[0] == '\0')
-					strcopy(specWepName, sizeof(specWepName), specCls);
-				#else
-				strcopy(specWepName, sizeof(specWepName), specCls);
-				#endif
-			}
-		}
-
-		g_hDB.Escape(specCls, escSpecCls, sizeof(escSpecCls));
-		g_hDB.Escape(specWepName, escSpecWepName, sizeof(escSpecWepName));
-
-		char query[1280];
-		Format(query, sizeof(query),
-			"UPDATE weapon_forge_recipes SET "
-			... "proj_type = %d, dmg_mult = %.2f, fire_rate = %.2f, clip_mult = %.2f, reload_mult = %.2f, "
-			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, ammo_on_hit = %d, onhit_effect = %d, "
-			... "homing = %d, spread_mult = %.2f, no_falloff = %d, pellets_mult = %.2f, ability = %d, melee_range = %.2f, "
-			... "spec_defindex = %d, spec_classname = '%s', spec_wepname = '%s' "
-			... "WHERE id = %d AND author_steamid = '%s';",
-			r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult,
-			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect,
-			r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
-			specDef, escSpecCls, escSpecWepName, id, escSteam);
-
-		g_hDB.Query(SQL_OnGenericResult, query);
-		PrintToChat(client, "%s Updated your published recipe \x03%s\x01 with your current active weapon build!", FORGE_TAG, g_sManageRecipeName[client]);
-		ShowMyPublishedRecipes(client);
+		PromptPublishWithWeaponChoice(client, id, slot, g_sManageRecipeName[client]);
+		return 0;
 	}
 	else if (StrEqual(info, "delete"))
 	{
