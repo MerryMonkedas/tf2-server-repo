@@ -579,6 +579,13 @@ void ApplyForgeToSlot(int client, int slot)
 		return;
 	}
 
+	// Safety sanitize: Energy Bolts (13) and Cow Mangler Plasma (12) crash TF2 on non-raygun weapons!
+	if (r.projType == 12 || r.projType == 13)
+	{
+		r.projType = 18; // Safe Rescue Ranger Bolts
+		g_ClientForge[client][slot].projType = 18;
+	}
+
 	// For projType == 1 (Bullets) on native projectile/melee weapons, we fire synthetic hitscan volleys
 	// in TF2_CalcIsAttackCritical and suppress the native projectile so launchers never break or go silent!
 	if (r.projType >= 2 || (r.projType == 1 && !IsNativeProjectileWeapon(wep, slot)))
@@ -1744,8 +1751,6 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		case 5:  { strcopy(cls, sizeof(cls), "tf_projectile_syringe");      baseSpeed = 1000.0; upArc = 60.0;  baseDmg = 20.0; }
 		case 6:  { strcopy(cls, sizeof(cls), "tf_projectile_flare");        baseSpeed = 2000.0; upArc = 40.0;  baseDmg = 40.0; }
 		case 8:  { strcopy(cls, sizeof(cls), "tf_projectile_arrow");        baseSpeed = 2300.0; upArc = 40.0;  baseDmg = 85.0; }
-		case 12: { strcopy(cls, sizeof(cls), "tf_projectile_energy_ball");  baseSpeed = 1100.0; upArc = 0.0;   baseDmg = 85.0; }
-		case 13: { strcopy(cls, sizeof(cls), "tf_projectile_energy_ring");  baseSpeed = 1200.0; upArc = 0.0;   baseDmg = 45.0; }
 		case 17: { strcopy(cls, sizeof(cls), "tf_projectile_pipe");         baseSpeed = 1450.0; upArc = 160.0; baseDmg = 100.0; }
 		case 18: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 55.0; }
 		default: return;
@@ -2683,11 +2688,9 @@ void ShowProjectileSubMenu(int client)
 	menu.AddItem("3",  "Grenade Pills");
 	menu.AddItem("8",  "Huntsman Arrows");
 	menu.AddItem("17", "Loose Cannonballs");
-	menu.AddItem("13", "Energy Bolts (Bison/Pomson)");
 	menu.AddItem("6",  "Flare Gun Flares");
 	menu.AddItem("5",  "Syringes");
 	menu.AddItem("18", "Rescue Ranger Bolts");
-	menu.AddItem("12", "Cow Mangler Plasma");
 	menu.AddItem("1",  "Bullets (Hitscan)");
 
 	menu.ExitBackButton = true;
@@ -2753,7 +2756,7 @@ void ShowPresetsMenu(int client)
 	menu.AddItem("rocket_mg",   "Rocket Minigun (Rockets + 3x Fire + 5x Clip)");
 	menu.AddItem("vamp_cannon", "Vampire Cannon (Cannonballs + 50 HP/hit + Yeet)");
 	menu.AddItem("arrow_storm", "Arrow Storm (Arrows + 3x Fire + Bleed)");
-	menu.AddItem("laser_shot",  "Laser Runner (Energy Bolts + 2x Fire + Speed)");
+	menu.AddItem("laser_shot",  "Bolt Runner (Rescue Bolts + 2x Fire + Speed)");
 	menu.AddItem("sky_pipe",    "Sky Launcher (Grenades + Launch Up + Ignite)");
 	menu.AddItem("flare_inferno", "Flare Inferno (Flares + 2x Fire + Mini-Crits)");
 
@@ -2818,8 +2821,8 @@ public int Handler_PresetsMenu(Menu menu, MenuAction action, int client, int ite
 	}
 	else if (StrEqual(info, "laser_shot"))
 	{
-		strcopy(presetName, sizeof(presetName), "Laser Runner");
-		r.projType = 13;
+		strcopy(presetName, sizeof(presetName), "Bolt Runner");
+		r.projType = 18;
 		r.fireRate = 0.5;
 		r.clipMult = 3.0;
 		r.reloadMult = 0.6;
