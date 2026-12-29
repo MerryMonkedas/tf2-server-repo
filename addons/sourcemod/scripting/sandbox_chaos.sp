@@ -1274,30 +1274,20 @@ void SpawnMeteorInDim(int dim)
 	spawnPos[1] = tPos[1] + GetRandomFloat(-360.0, 360.0);
 	spawnPos[2] = tPos[2] + 920.0;
 
-	int rock = CreateEntityByName("prop_dynamic_override");
+	int rock = CreateEntityByName("tf_projectile_rocket");
 	if (rock == -1)
 		return;
 
+	DispatchSpawn(rock);
 	int pick = GetRandomInt(0, 2);
 	if (pick == 0)
-		DispatchKeyValue(rock, "model", MODEL_METEOR_1);
+		SetEntityModel(rock, MODEL_METEOR_1);
 	else if (pick == 1)
-		DispatchKeyValue(rock, "model", MODEL_METEOR_2);
+		SetEntityModel(rock, MODEL_METEOR_2);
 	else
-		DispatchKeyValue(rock, "model", MODEL_METEOR_3);
+		SetEntityModel(rock, MODEL_METEOR_3);
 	DispatchKeyValue(rock, "targetname", "chaos_meteor");
-	DispatchKeyValue(rock, "solid", "2");
-	DispatchKeyValueVector(rock, "origin", spawnPos);
-	DispatchSpawn(rock);
-	ActivateEntity(rock);
-
-	float mins[3] = { -28.0, -28.0, -28.0 };
-	float maxs[3] = {  28.0,  28.0,  28.0 };
-	SetEntPropVector(rock, Prop_Send, "m_vecMins", mins);
-	SetEntPropVector(rock, Prop_Send, "m_vecMaxs", maxs);
-	SetEntProp(rock, Prop_Send, "m_nSolidType", 2);   // SOLID_BBOX
-	SetEntProp(rock, Prop_Send, "m_usSolidFlags", 8); // FSOLID_TRIGGER
-	SetEntPropFloat(rock, Prop_Send, "m_flModelScale", GetRandomFloat(0.65, 1.05));
+	SetEntPropFloat(rock, Prop_Send, "m_flModelScale", GetRandomFloat(0.65, 1.0));
 	SetEntityRenderMode(rock, RENDER_TRANSCOLOR);
 	SetEntityRenderColor(rock, 255, 95, 25, 255);
 	IgniteEntity(rock, 5.0);
@@ -1305,18 +1295,14 @@ void SpawnMeteorInDim(int dim)
 	if (LibraryExists("dimensions"))
 		Dim_SetEntityDimension(rock, dim);
 
-	// MOVETYPE_FLYGRAVITY with 3.2x gravity gives heavy, fast-accelerating boulders with zero Havok air-drag
-	SetEntityMoveType(rock, MOVETYPE_FLYGRAVITY);
-	SetEntityGravity(rock, 3.2);
-
 	float ang[3], vel[3];
-	ang[0] = GetRandomFloat(0.0, 360.0);
-	ang[1] = GetRandomFloat(0.0, 360.0);
-	ang[2] = GetRandomFloat(0.0, 360.0);
-
 	vel[0] = GetRandomFloat(-260.0, 260.0);
 	vel[1] = GetRandomFloat(-260.0, 260.0);
 	vel[2] = GetRandomFloat(-2250.0, -1850.0);
+	GetVectorAngles(vel, ang);
+
+	if (HasEntProp(rock, Prop_Send, "m_vInitialVelocity"))
+		SetEntPropVector(rock, Prop_Send, "m_vInitialVelocity", vel);
 	TeleportEntity(rock, spawnPos, ang, vel);
 
 	// Detonate immediately on impact with ground, props, or players

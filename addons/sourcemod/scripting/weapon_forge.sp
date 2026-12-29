@@ -912,9 +912,9 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 		else
 		{
 			g_fNextAbility[client] = now + 1.5;
-			strcopy(cls, sizeof(cls), "prop_dynamic_override");
+			strcopy(cls, sizeof(cls), "tf_projectile_rocket");
 			speed = 1900.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
-			upArc = 40.0;
+			upArc = 25.0;
 			projKind = 3;
 			projDmg = 55.0 * r.dmgMult;
 			projRad = 135.0 * r.blastMult;
@@ -929,40 +929,13 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 			return;
 
 		float spawnPos[3], vel[3];
-		spawnPos[0] = eyePos[0] + fwd[0] * 42.0;
-		spawnPos[1] = eyePos[1] + fwd[1] * 42.0;
-		spawnPos[2] = eyePos[2] + fwd[2] * 42.0;
+		spawnPos[0] = eyePos[0] + fwd[0] * 48.0;
+		spawnPos[1] = eyePos[1] + fwd[1] * 48.0;
+		spawnPos[2] = eyePos[2] + fwd[2] * 48.0;
 
 		vel[0] = fwd[0] * speed;
 		vel[1] = fwd[1] * speed;
 		vel[2] = fwd[2] * speed + upArc;
-
-		if (ab == Ability_Fireball)
-		{
-			DispatchKeyValue(proj, "model", "models/weapons/w_models/w_flaregun_shell.mdl");
-			DispatchKeyValue(proj, "solid", "2");
-			DispatchKeyValueVector(proj, "origin", spawnPos);
-			DispatchSpawn(proj);
-			ActivateEntity(proj);
-
-			float mins[3] = { -10.0, -10.0, -10.0 };
-			float maxs[3] = {  10.0,  10.0,  10.0 };
-			SetEntPropVector(proj, Prop_Send, "m_vecMins", mins);
-			SetEntPropVector(proj, Prop_Send, "m_vecMaxs", maxs);
-			SetEntProp(proj, Prop_Send, "m_nSolidType", 2);
-			SetEntProp(proj, Prop_Send, "m_usSolidFlags", 8);
-			SetEntPropFloat(proj, Prop_Send, "m_flModelScale", 2.4);
-			SetEntityRenderMode(proj, RENDER_TRANSCOLOR);
-			SetEntityRenderColor(proj, 255, 110, 20, 255);
-			IgniteEntity(proj, 4.0);
-			SetEntityMoveType(proj, MOVETYPE_FLYGRAVITY);
-			SetEntityGravity(proj, 0.25);
-			TeleportEntity(proj, spawnPos, eyeAng, vel);
-
-			RegisterCustomForgeProjectile(proj, client, projKind, projDmg, projRad, projIgnite);
-			CreateTimer(3.5, Timer_DetonateCustomGrenade, EntIndexToEntRef(proj), TIMER_FLAG_NO_MAPCHANGE);
-			return;
-		}
 
 		if (HasEntProp(proj, Prop_Send, "m_iTeamNum"))
 			SetEntProp(proj, Prop_Send, "m_iTeamNum", team);
@@ -970,10 +943,19 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 			SetEntPropEnt(proj, Prop_Send, "m_hOwnerEntity", client);
 		if (HasEntProp(proj, Prop_Send, "m_hThrower"))
 			SetEntPropEnt(proj, Prop_Send, "m_hThrower", client);
+		if (HasEntProp(proj, Prop_Send, "m_CollisionGroup"))
+			SetEntProp(proj, Prop_Send, "m_CollisionGroup", 24);
 		if (ab == Ability_ThrowGrenade && HasEntProp(proj, Prop_Send, "m_iType"))
 			SetEntProp(proj, Prop_Send, "m_iType", 0);
 
 		DispatchSpawn(proj);
+		if (ab == Ability_Fireball)
+		{
+			SetEntityModel(proj, "models/weapons/w_models/w_flaregun_shell.mdl");
+			SetEntityRenderMode(proj, RENDER_TRANSCOLOR);
+			SetEntityRenderColor(proj, 255, 110, 20, 255);
+			IgniteEntity(proj, 4.0);
+		}
 		if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
 			SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
 		TeleportEntity(proj, spawnPos, eyeAng, vel);
