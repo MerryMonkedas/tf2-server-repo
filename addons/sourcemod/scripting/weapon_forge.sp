@@ -958,8 +958,9 @@ bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] 
 	if (switchTo)
 		ClientCommand(client, "slot%d", targetSlot + 1);
 	return true;
-	#endif
+	#else
 	return false;
+	#endif
 }
 
 public void Frame_ReapplyForges(int userid)
