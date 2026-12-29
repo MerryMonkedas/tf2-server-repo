@@ -824,6 +824,13 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 		return Plugin_Handled;
 	}
 
+	// Cap percentage-scaled fall damage for !hp-boosted players (so 5M HP doesn't take 100k fall damage)
+	if ((damagetype & DMG_FALL) != 0 && GetClientHealth(victim) > 600 && damage > 60.0)
+	{
+		damage = 60.0;
+		return Plugin_Changed;
+	}
+
 	// Hot Potato mini-event: damaging another player passes the potato!
 	if (g_eActiveEvent == MiniEvent_HotPotato && attacker > 0 && attacker <= MaxClients && attacker != victim && IsClientInGame(attacker))
 	{

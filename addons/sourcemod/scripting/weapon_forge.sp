@@ -143,7 +143,21 @@ float g_fNextOnHit[MAXPLAYERS + 1][MAXPLAYERS + 1];
 float g_fForgeKillTimes[MAXPLAYERS + 1][20];
 int g_iForgeKillCount[MAXPLAYERS + 1];
 float g_fForgeTimeoutUntil[MAXPLAYERS + 1];
+enum struct CustomProjData
+{
+	int entRef;
+	int ownerUserId;
+	int ownerTeam;
+	int kind;        // 1 = Grenade blast, 2 = Cleaver, 3 = Fireball/Flare, 4 = Direct override projectile (rockets/pills/arrows/etc.)
+	float damage;
+	float blastRadius;
+	bool ignite;
+	bool exploded;
+}
+
 ArrayList g_aHomingProjs = null;
+ArrayList g_aCustomProjs = null;
+bool g_bInForgeDamagePost = false;
 
 // =========================================================================
 // Plugin Info & Lifecycle
@@ -191,8 +205,10 @@ public void OnPluginStart()
 
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
+	HookEvent("player_changeclass", Event_PlayerChangeClass, EventHookMode_Post);
 
 	g_aHomingProjs = new ArrayList(sizeof(ForgeHomingEntry));
+	g_aCustomProjs = new ArrayList(sizeof(CustomProjData));
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -246,6 +262,8 @@ public void OnMapStart()
 
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
+	if (g_aCustomProjs != null)
+		g_aCustomProjs.Clear();
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -623,6 +641,51 @@ void ApplyForgeToSlot(int client, int slot)
 	}
 
 	TF2Attrib_ClearCache(wep);
+
+	// Immediately top up clip & reserve ammo when clipMult is increased so players don't need to hit resupply
+	if (r.clipMult > 1.0)
+	{
+		if (HasEntProp(wep, Prop_Send, "m_iClip1"))
+		{
+			int curClip = GetEntProp(wep, Prop_Send, "m_iClip1");
+			if (curClip > 0 && curClip < 200)
+			{
+				int targetClip = RoundToFloor(float(curClip) * r.clipMult);
+				if (targetClip > 200) targetClip = 200;
+				if (targetClip > curClip)
+					SetEntProp(wep, Prop_Send, "m_iClip1", targetClip);
+			}
+		}
+		if (HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
+		{
+			int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
+			if (ammoType > 0 && ammoType < 32)
+			{
+				int curAmmo = GetEntProp(client, Prop_Send, "m_iAmmo", _, ammoType);
+				if (curAmmo > 0 && curAmmo < 400)
+				{
+					int targetAmmo = RoundToFloor(float(curAmmo) * r.clipMult);
+					if (targetAmmo > 400) targetAmmo = 400;
+					if (targetAmmo > curAmmo)
+						SetEntProp(client, Prop_Send, "m_iAmmo", targetAmmo, _, ammoType);
+				}
+			}
+		}
+	}
+}
+
+public void Event_PlayerChangeClass(Event event, const char[] name, bool dontBroadcast)
+{
+	int client = GetClientOfUserId(event.GetInt("userid"));
+	if (client <= 0 || client > MaxClients || IsFakeClient(client))
+		return;
+
+	// Clear any class-specific custom recipe weapon on class switch so respawn never tries to force-equip a cross-class weapon
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		g_ClientForge[client][s].specDefIndex = -1;
+		g_ClientForge[client][s].specClassname[0] = '\0';
+	}
 }
 
 public void Event_PostInventory(Event event, const char[] name, bool dontBroadcast)
@@ -765,7 +828,7 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 
 	if (ab == Ability_LaserBeam)
 	{
-		g_fNextAbility[client] = now + 3.0;
+		g_fNextAbility[client] = now + 1.5;
 		Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SHOT, RayType_Infinite, TraceFilter_ExcludeSelf, client);
 		float endPos[3];
 		int hitEnt = -1;
@@ -817,28 +880,43 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 		char cls[32];
 		float speed = 1200.0;
 		float upArc = 160.0;
+		int projKind = 1;
+		float projDmg = 135.0 * r.dmgMult;
+		float projRad = 220.0 * r.blastMult;
+		bool projIgnite = false;
+
 		if (ab == Ability_ThrowGrenade)
 		{
-			g_fNextAbility[client] = now + 3.0;
+			g_fNextAbility[client] = now + 1.75;
 			strcopy(cls, sizeof(cls), "tf_projectile_pipe");
-			speed = 1200.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
+			speed = 1250.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
 			upArc = 180.0;
+			projKind = 1;
+			projDmg = 135.0 * r.dmgMult;
+			projRad = 220.0 * r.blastMult;
 			EmitSoundToAll("weapons/grenade_launcher_shoot.wav", client, SNDCHAN_WEAPON);
 		}
 		else if (ab == Ability_CleaverThrow)
 		{
-			g_fNextAbility[client] = now + 2.5;
+			g_fNextAbility[client] = now + 1.5;
 			strcopy(cls, sizeof(cls), "tf_projectile_cleaver");
 			speed = 1950.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
 			upArc = 120.0;
+			projKind = 2;
+			projDmg = 65.0 * r.dmgMult;
+			projRad = 0.0;
 			EmitSoundToAll("weapons/cleaver_throw.wav", client, SNDCHAN_WEAPON);
 		}
 		else
 		{
-			g_fNextAbility[client] = now + 3.0;
+			g_fNextAbility[client] = now + 1.5;
 			strcopy(cls, sizeof(cls), "tf_projectile_flare");
 			speed = 2000.0 * (r.projSpeed > 0.1 ? r.projSpeed : 1.0);
 			upArc = 40.0;
+			projKind = 3;
+			projDmg = 55.0 * r.dmgMult;
+			projRad = 110.0 * r.blastMult;
+			projIgnite = true;
 			EmitSoundToAll("weapons/flaregun_shoot.wav", client, SNDCHAN_WEAPON);
 		}
 
@@ -847,9 +925,9 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 			return;
 
 		float spawnPos[3], vel[3];
-		spawnPos[0] = eyePos[0] + fwd[0] * 28.0;
-		spawnPos[1] = eyePos[1] + fwd[1] * 28.0;
-		spawnPos[2] = eyePos[2] + fwd[2] * 28.0;
+		spawnPos[0] = eyePos[0] + fwd[0] * 42.0;
+		spawnPos[1] = eyePos[1] + fwd[1] * 42.0;
+		spawnPos[2] = eyePos[2] + fwd[2] * 42.0;
 
 		vel[0] = fwd[0] * speed;
 		vel[1] = fwd[1] * speed;
@@ -861,24 +939,216 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 			SetEntPropEnt(proj, Prop_Send, "m_hOwnerEntity", client);
 		if (HasEntProp(proj, Prop_Send, "m_hThrower"))
 			SetEntPropEnt(proj, Prop_Send, "m_hThrower", client);
-
-		if (ab == Ability_ThrowGrenade)
-		{
-			if (HasEntProp(proj, Prop_Send, "m_iType"))
-				SetEntProp(proj, Prop_Send, "m_iType", 0);
-			if (HasEntProp(proj, Prop_Data, "m_flDamage"))
-				SetEntPropFloat(proj, Prop_Data, "m_flDamage", 90.0 * r.dmgMult);
-			if (HasEntProp(proj, Prop_Send, "m_flDamage"))
-				SetEntPropFloat(proj, Prop_Send, "m_flDamage", 90.0 * r.dmgMult);
-			if (HasEntProp(proj, Prop_Data, "m_DmgRadius"))
-				SetEntPropFloat(proj, Prop_Data, "m_DmgRadius", 146.0 * r.blastMult);
-		}
+		if (ab == Ability_ThrowGrenade && HasEntProp(proj, Prop_Send, "m_iType"))
+			SetEntProp(proj, Prop_Send, "m_iType", 0);
 
 		DispatchSpawn(proj);
 		if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
 			SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
 		TeleportEntity(proj, spawnPos, eyeAng, vel);
+
+		RegisterCustomForgeProjectile(proj, client, projKind, projDmg, projRad, projIgnite);
+		if (ab == Ability_ThrowGrenade)
+		{
+			CreateTimer(1.6, Timer_DetonateCustomGrenade, EntIndexToEntRef(proj), TIMER_FLAG_NO_MAPCHANGE);
+		}
 	}
+}
+
+void RegisterCustomForgeProjectile(int proj, int owner, int kind, float dmg, float blastRad, bool ignite)
+{
+	if (g_aCustomProjs == null || proj <= MaxClients || !IsValidEntity(proj))
+		return;
+
+	CustomProjData cp;
+	cp.entRef = EntIndexToEntRef(proj);
+	cp.ownerUserId = GetClientUserId(owner);
+	cp.ownerTeam = GetClientTeam(owner);
+	cp.kind = kind;
+	cp.damage = dmg;
+	cp.blastRadius = blastRad;
+	cp.ignite = ignite;
+	cp.exploded = false;
+	g_aCustomProjs.PushArray(cp);
+
+	SDKHook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
+}
+
+int FindCustomProjIndex(int entRef)
+{
+	if (g_aCustomProjs == null)
+		return -1;
+	for (int i = g_aCustomProjs.Length - 1; i >= 0; i--)
+	{
+		CustomProjData cp;
+		g_aCustomProjs.GetArray(i, cp);
+		if (cp.entRef == entRef)
+			return i;
+		if (EntRefToEntIndex(cp.entRef) == INVALID_ENT_REFERENCE)
+			g_aCustomProjs.Erase(i);
+	}
+	return -1;
+}
+
+void DetonateCustomBlast(int proj, CustomProjData cp)
+{
+	float pos[3];
+	GetEntPropVector(proj, Prop_Send, "m_vecOrigin", pos);
+
+	int owner = GetClientOfUserId(cp.ownerUserId);
+	bool hasDim = (GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available);
+
+	int exp = CreateEntityByName("env_explosion");
+	if (exp != -1)
+	{
+		DispatchKeyValueVector(exp, "origin", pos);
+		DispatchKeyValue(exp, "iMagnitude", "0");
+		DispatchKeyValue(exp, "iRadiusOverride", "180");
+		DispatchSpawn(exp);
+		AcceptEntityInput(exp, "Explode");
+		AcceptEntityInput(exp, "Kill");
+	}
+	EmitSoundToAll("weapons/explode1.wav", proj, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8);
+
+	float pPos[3], push[3];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+		if (i == owner || GetClientTeam(i) == cp.ownerTeam)
+			continue;
+		if (GetEntProp(i, Prop_Data, "m_takedamage") == 0)
+			continue;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(i))
+			continue;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(i))
+			continue;
+		if (hasDim && owner > 0 && IsClientInGame(owner) && !Dim_IsSameDimension(owner, i))
+			continue;
+
+		GetClientAbsOrigin(i, pPos);
+		float dist = GetVectorDistance(pPos, pos);
+		if (dist > cp.blastRadius)
+			continue;
+
+		float dmg = cp.damage * (1.0 - (dist / (cp.blastRadius * 1.4)));
+		if (dmg < cp.damage * 0.45)
+			dmg = cp.damage * 0.45;
+
+		int att = (owner > 0 && IsClientInGame(owner)) ? owner : 0;
+		SDKHooks_TakeDamage(i, proj, att, dmg, DMG_BLAST | (cp.ignite ? DMG_BURN : 0));
+		if (cp.ignite && att > 0)
+			TF2_IgnitePlayer(i, att, 5.5);
+
+		SubtractVectors(pPos, pos, push);
+		if (GetVectorLength(push) < 1.0) { push[0] = 0.0; push[1] = 0.0; push[2] = 1.0; }
+		NormalizeVector(push, push);
+		ScaleVector(push, 620.0);
+		push[2] = 320.0;
+		TeleportEntity(i, NULL_VECTOR, NULL_VECTOR, push);
+	}
+
+	AcceptEntityInput(proj, "Kill");
+}
+
+public Action Timer_DetonateCustomGrenade(Handle timer, int entRef)
+{
+	int proj = EntRefToEntIndex(entRef);
+	int idx = FindCustomProjIndex(entRef);
+	if (idx == -1)
+		return Plugin_Stop;
+
+	CustomProjData cp;
+	g_aCustomProjs.GetArray(idx, cp);
+	g_aCustomProjs.Erase(idx);
+
+	if (proj != INVALID_ENT_REFERENCE && IsValidEntity(proj) && !cp.exploded)
+	{
+		DetonateCustomBlast(proj, cp);
+	}
+	return Plugin_Stop;
+}
+
+public Action Hook_CustomForgeProjTouch(int proj, int other)
+{
+	int entRef = EntIndexToEntRef(proj);
+	int idx = FindCustomProjIndex(entRef);
+	if (idx == -1)
+		return Plugin_Continue;
+
+	CustomProjData cp;
+	g_aCustomProjs.GetArray(idx, cp);
+	if (cp.exploded)
+		return Plugin_Continue;
+
+	int owner = GetClientOfUserId(cp.ownerUserId);
+	if (other == owner)
+		return Plugin_Continue;
+	if (other > 0 && other <= MaxClients && IsClientInGame(other) && GetClientTeam(other) == cp.ownerTeam)
+		return Plugin_Continue;
+
+	bool isEnemyPlayer = (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && GetClientTeam(other) != cp.ownerTeam);
+
+	if (cp.kind == 1) // Throw Grenade: explode on enemy hit, bounce off walls until fuse
+	{
+		if (!isEnemyPlayer)
+			return Plugin_Continue;
+		g_aCustomProjs.Erase(idx);
+		DetonateCustomBlast(proj, cp);
+		return Plugin_Handled;
+	}
+
+	if (cp.kind == 2) // Cleaver Throw
+	{
+		if (isEnemyPlayer)
+		{
+			bool ok = (GetEntProp(other, Prop_Data, "m_takedamage") != 0);
+			if (ok && GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(other)) ok = false;
+			if (ok && GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(other)) ok = false;
+			if (ok && owner > 0 && IsClientInGame(owner) && GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available && !Dim_IsSameDimension(owner, other)) ok = false;
+
+			if (ok)
+			{
+				int att = (owner > 0 && IsClientInGame(owner)) ? owner : 0;
+				SDKHooks_TakeDamage(other, proj, att, cp.damage, DMG_SLASH);
+				if (att > 0 && !TF2_IsPlayerInCondition(other, TFCond_Bleeding))
+					TF2_MakeBleed(other, att, 4.0);
+			}
+		}
+		g_aCustomProjs.Erase(idx);
+		AcceptEntityInput(proj, "Kill");
+		return Plugin_Handled;
+	}
+
+	if (cp.kind == 3 || cp.kind == 4) // Fireball/Flare OR Melee-fired override projectile
+	{
+		if (cp.blastRadius > 10.0)
+		{
+			g_aCustomProjs.Erase(idx);
+			DetonateCustomBlast(proj, cp);
+			return Plugin_Handled;
+		}
+		if (isEnemyPlayer)
+		{
+			bool ok = (GetEntProp(other, Prop_Data, "m_takedamage") != 0);
+			if (ok && GetFeatureStatus(FeatureType_Native, "Core_IsFriendlyMode") == FeatureStatus_Available && Core_IsFriendlyMode(other)) ok = false;
+			if (ok && GetFeatureStatus(FeatureType_Native, "Core_IsGodMode") == FeatureStatus_Available && Core_IsGodMode(other)) ok = false;
+			if (ok && owner > 0 && IsClientInGame(owner) && GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available && !Dim_IsSameDimension(owner, other)) ok = false;
+
+			if (ok)
+			{
+				int att = (owner > 0 && IsClientInGame(owner)) ? owner : 0;
+				SDKHooks_TakeDamage(other, proj, att, cp.damage, cp.ignite ? (DMG_IGNITE | DMG_BURN) : DMG_BULLET);
+				if (cp.ignite && att > 0)
+					TF2_IgnitePlayer(other, att, 5.5);
+			}
+		}
+		g_aCustomProjs.Erase(idx);
+		AcceptEntityInput(proj, "Kill");
+		return Plugin_Handled;
+	}
+
+	return Plugin_Continue;
 }
 
 int ResolveSpecWeaponSlot(int client, int defIndex, int fallbackSlot)
@@ -1506,10 +1776,18 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 	if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
 		SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
 	TeleportEntity(proj, spawnPos, eyeAng, vel);
+
+	// Register impact damage handler so melee-fired projectiles (e.g. Third Degree) and flares always deal real damage & ignite!
+	float blastRad = (r.projType == 2 || r.projType == 3 || r.projType == 17) ? (160.0 * r.blastMult) : 0.0;
+	bool ignite = (r.projType == 6);
+	RegisterCustomForgeProjectile(proj, client, 4, baseDmg * r.dmgMult, blastRad, ignite);
 }
 
 public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[3], const float damagePosition[3])
 {
+	if (g_bInForgeDamagePost)
+		return;
+
 	if (attacker <= 0 || attacker > MaxClients || victim <= 0 || victim > MaxClients || attacker == victim)
 		return;
 
@@ -1621,19 +1899,68 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 		}
 	}
 
+	// Reliable Mega Yeet knockback (works on every weapon, including Flamethrower/Dragon's Fury/Hitscan/Melee)
+	if (g_ClientForge[attacker][slot].kbMode == view_as<int>(KB_MegaYeet))
+	{
+		float eyeAng[3], fwd[3];
+		GetClientEyeAngles(attacker, eyeAng);
+		GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+		NormalizeVector(fwd, fwd);
+		ScaleVector(fwd, 950.0);
+		fwd[2] = 420.0;
+		TeleportEntity(victim, NULL_VECTOR, NULL_VECTOR, fwd);
+	}
+
+	// Overridden Flare projectile (projType == 6) always ignites on hit
+	if (g_ClientForge[attacker][slot].projType == 6 && inflictor > MaxClients && IsValidEntity(inflictor))
+	{
+		char infCls[32];
+		GetEntityClassname(inflictor, infCls, sizeof(infCls));
+		if (StrEqual(infCls, "tf_projectile_flare", false))
+		{
+			DataPack dpFlare = new DataPack();
+			dpFlare.WriteCell(GetClientUserId(victim));
+			dpFlare.WriteCell(GetClientUserId(attacker));
+			dpFlare.WriteCell(view_as<int>(OnHit_Ignite));
+			RequestFrame(Frame_ApplyDeferredOnHit, dpFlare);
+		}
+	}
+
 	// Guard against multi-pellet shotgun hits stacking DoT (especially TF2_MakeBleed!)
 	if (now < g_fNextOnHit[attacker][victim])
 		return;
 	g_fNextOnHit[attacker][victim] = now + 0.35;
 
 	OnHitEffect eff = view_as<OnHitEffect>(g_ClientForge[attacker][slot].onHitEffect);
+	if (eff != OnHit_None)
+	{
+		// Defer on-hit conditions by 1 frame so nested Third Degree Medic-beam damage transfers never corrupt TF2's damage stack!
+		DataPack dp = new DataPack();
+		dp.WriteCell(GetClientUserId(victim));
+		dp.WriteCell(GetClientUserId(attacker));
+		dp.WriteCell(view_as<int>(eff));
+		RequestFrame(Frame_ApplyDeferredOnHit, dp);
+	}
+}
+
+public void Frame_ApplyDeferredOnHit(DataPack dp)
+{
+	dp.Reset();
+	int victim = GetClientOfUserId(dp.ReadCell());
+	int attacker = GetClientOfUserId(dp.ReadCell());
+	OnHitEffect eff = view_as<OnHitEffect>(dp.ReadCell());
+	delete dp;
+
+	if (attacker <= 0 || !IsClientInGame(attacker) || victim <= 0 || !IsClientInGame(victim) || !IsPlayerAlive(victim))
+		return;
+
+	g_bInForgeDamagePost = true;
 	switch (eff)
 	{
 		case OnHit_Ignite:
 			TF2_IgnitePlayer(victim, attacker, 3.0);
 		case OnHit_Bleed:
 		{
-			// Never stack bleed instances — only apply if not already bleeding
 			if (!TF2_IsPlayerInCondition(victim, TFCond_Bleeding))
 				TF2_MakeBleed(victim, attacker, 4.0);
 		}
@@ -1646,6 +1973,7 @@ public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float
 		case OnHit_MiniCrits:
 			TF2_AddCondition(attacker, TFCond_Buffed, 3.0);
 	}
+	g_bInForgeDamagePost = false;
 }
 
 // =========================================================================
@@ -2130,7 +2458,7 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 		strcopy(spreadLabel, sizeof(spreadLabel), "Default (1.0x)");
 	else
 		Format(spreadLabel, sizeof(spreadLabel), "Wide (%.1fx)", r.spreadMult);
-	Format(line, sizeof(line), "Bullet Spread: %s", spreadLabel);
+	Format(line, sizeof(line), "Weapon Spread: %s", spreadLabel);
 	menu.AddItem("spread", line);
 
 	Format(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
