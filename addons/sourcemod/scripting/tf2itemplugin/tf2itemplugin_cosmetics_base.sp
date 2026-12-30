@@ -709,8 +709,15 @@ stock void TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(int client, int
 	// Apply the Unusual effect on the item.
 	TF2Items_SetAttribute(hItem, 0, 134, float(unusualEffect));
 
-	// Make sure to set the "particle effect use head origin" attribute for the effect to show up correctly.
-	TF2Items_SetAttribute(hItem, 1, 520, 1.0);
+	// Only set "particle effect use head origin" (attr 520) on head-region cosmetics!
+	// On body/shirt/misc cosmetics without a head attachment, attr 520 causes TF2 to fall back
+	// to (0,0,0) at the player's feet and swing wildly during taunts.
+	int itemDefIndex = g_inventories[client][class][slot].itemDefIndex;
+	bool isHeadCosmetic = (itemDefIndex <= 0 || (TF2Econ_GetItemEquipRegionGroupBits(itemDefIndex) & TFEquip_Unusual) != 0);
+	if (isHeadCosmetic)
+	{
+		TF2Items_SetAttribute(hItem, 1, 520, 1.0);
+	}
 
 	// Apply custom vertical (Z-axis) height offset if set ("particle effect vertical offset" = attr 519).
 	float offsetZ = g_inventories[client][class][slot].unusualOffsetZ;
