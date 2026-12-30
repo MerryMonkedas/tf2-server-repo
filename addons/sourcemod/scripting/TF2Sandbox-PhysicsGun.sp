@@ -1552,22 +1552,15 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 		//When the player grabbing prop
 		else if (iEntity != INVALID_ENT_REFERENCE && iGrabPoint != INVALID_ENT_REFERENCE)
 		{
-			if (g_cvbCurvedBeam.BoolValue)
-			{
-				float now = GetGameTime();
-				float dt = now - g_fLastPhysTick[client];
-				g_fLastPhysTick[client] = now;
-				if (dt < 0.001) dt = 0.001;
-				if (dt > 0.1) dt = 0.1;
-				float lerp = 1.0 - Pow(2.7182818, -18.0 * dt);
-				g_fSmoothedGrabPos[client][0] += (fAimpos[0] - g_fSmoothedGrabPos[client][0]) * lerp;
-				g_fSmoothedGrabPos[client][1] += (fAimpos[1] - g_fSmoothedGrabPos[client][1]) * lerp;
-				g_fSmoothedGrabPos[client][2] += (fAimpos[2] - g_fSmoothedGrabPos[client][2]) * lerp;
-			}
-			else
-			{
-				g_fSmoothedGrabPos[client] = fAimpos;
-			}
+			float now = GetGameTime();
+			float dt = now - g_fLastPhysTick[client];
+			g_fLastPhysTick[client] = now;
+			if (dt < 0.001) dt = 0.001;
+			if (dt > 0.1) dt = 0.1;
+			float lerp = 1.0 - Pow(2.7182818, -15.0 * dt);
+			g_fSmoothedGrabPos[client][0] += (fAimpos[0] - g_fSmoothedGrabPos[client][0]) * lerp;
+			g_fSmoothedGrabPos[client][1] += (fAimpos[1] - g_fSmoothedGrabPos[client][1]) * lerp;
+			g_fSmoothedGrabPos[client][2] += (fAimpos[2] - g_fSmoothedGrabPos[client][2]) * lerp;
 			TeleportEntity(iGrabPoint, g_fSmoothedGrabPos[client], NULL_VECTOR, NULL_VECTOR);
 			
 			if (buttons & IN_RELOAD || buttons & IN_ATTACK2 || buttons & IN_ATTACK3)
@@ -1835,10 +1828,9 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			{
 				fBeamEnd = fAimpos;
 				g_fSmoothedGrabPos[client] = fAimpos;
+				//Teleport Grab Point to current beam tip when not holding a prop
+				TeleportEntity(iGrabPoint, fBeamEnd, NULL_VECTOR, NULL_VECTOR);
 			}
-
-			//Teleport Grab Point to current beam/grab position
-			TeleportEntity(iGrabPoint, fBeamEnd, NULL_VECTOR, NULL_VECTOR);
 			
 			//Set beam (persistent client-interpolated CBeam entities — zero lag/jitter)
 			int clientvm = EntRefToEntIndex(g_iClientVMRef[client]);	
