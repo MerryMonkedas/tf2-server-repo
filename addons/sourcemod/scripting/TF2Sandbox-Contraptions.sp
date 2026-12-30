@@ -342,6 +342,52 @@ bool IsPropFrozen(int entity, bool hasVPhys)
 	return (!Phys_IsPhysicsObject(entity) || !Phys_IsMotionEnabled(entity) || !Phys_IsGravityEnabled(entity));
 }
 
+int CollectWeldedGroup(int rootEnt, int[] group, int maxGroup)
+{
+	if (maxGroup <= 0 || rootEnt <= MaxClients || !IsValidEntity(rootEnt))
+		return 0;
+
+	int count = 0;
+	group[count++] = rootEnt;
+
+	for (int idx = 0; idx < count; idx++)
+	{
+		int curRef = EntIndexToEntRef(group[idx]);
+		for (int o = 1; o <= MaxClients; o++)
+		{
+			if (!IsClientInGame(o))
+				continue;
+			for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
+			{
+				if (!g_Constraints[o][c].active || g_Constraints[o][c].kind != Constraint_Weld)
+					continue;
+
+				int otherRef = INVALID_ENT_REFERENCE;
+				if (g_Constraints[o][c].entARef == curRef)
+					otherRef = g_Constraints[o][c].entBRef;
+				else if (g_Constraints[o][c].entBRef == curRef)
+					otherRef = g_Constraints[o][c].entARef;
+
+				if (otherRef == INVALID_ENT_REFERENCE)
+					continue;
+
+				int other = EntRefToEntIndex(otherRef);
+				if (other <= MaxClients || !IsValidEntity(other))
+					continue;
+
+				bool exists = false;
+				for (int k = 0; k < count; k++)
+				{
+					if (group[k] == other) { exists = true; break; }
+				}
+				if (!exists && count < maxGroup)
+					group[count++] = other;
+			}
+		}
+	}
+	return count;
+}
+
 int CreateHavokWeld(int entA, int entB)
 {
 	float posA[3];
@@ -1451,7 +1497,7 @@ public Action Timer_ContraptionTick(Handle timer)
 			bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
 			bool tgtFrozen = IsPropFrozen(target, hasVPhys);
 
-			// Apply weight-scaled lift to unfrozen, unheld physics props ONCE per tick
+			// Apply weight-scaled lift to unfrozen, unheld physics props (and their welded assembly!) ONCE per tick
 			bool alreadyLifted = false;
 			for (int k = 0; k < liftedCount; k++)
 			{
@@ -1459,20 +1505,39 @@ public Action Timer_ContraptionTick(Handle timer)
 			}
 			if (!alreadyLifted && liftedCount < sizeof(liftedTargets))
 			{
-				liftedTargets[liftedCount++] = target;
-				if (!tgtHeld && !tgtFrozen)
-				{
-					int attached = CountBalloonsOnTarget(target);
-					int needed = GetBalloonsNeededForProp(target);
+				int wGroup[16];
+				int wCount = CollectWeldedGroup(target, wGroup, sizeof(wGroup));
+				int totalBalloons = 0;
+				int totalNeeded = 0;
 
-					if (attached >= needed)
+				for (int g = 0; g < wCount; g++)
+				{
+					if (liftedCount < sizeof(liftedTargets))
+						liftedTargets[liftedCount++] = wGroup[g];
+					totalBalloons += CountBalloonsOnTarget(wGroup[g]);
+					totalNeeded += GetBalloonsNeededForProp(wGroup[g]);
+				}
+				// Never require more balloons than a single player is allowed to spawn
+				if (totalNeeded > MAX_BALLOONS_PER_PLAYER)
+					totalNeeded = MAX_BALLOONS_PER_PLAYER;
+
+				if (!tgtHeld && !tgtFrozen && totalBalloons >= totalNeeded)
+				{
+					float targetRise = ClampFloat(90.0 + float(totalBalloons - totalNeeded) * 35.0, 90.0, 175.0);
+					char bCode[220];
+					FormatEx(bCode, sizeof(bCode),
+						"local v=self.GetPhysVelocity();local dz=(%.1f-v.z)*0.55+42.0;if(dz>110.0)dz=110.0;else if(dz < -40.0)dz=-40.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.03,-v.y*0.03,dz))",
+						targetRise);
+					for (int g = 0; g < wCount; g++)
 					{
-						AcceptEntityInput(target, "Wake");
-						GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-						// Smooth capped buoyancy (never infinite speed-up!)
-						float targetRise = ClampFloat(85.0 + float(attached - needed) * 35.0, 85.0, 175.0);
-						curVel[2] = ClampFloat(curVel[2] + 45.0, -350.0, targetRise);
-						TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+						int ge = wGroup[g];
+						bool gHeld = (HasEntProp(ge, Prop_Send, "moveparent") && GetEntPropEnt(ge, Prop_Send, "moveparent") != -1);
+						if (!gHeld && !IsPropFrozen(ge, hasVPhys))
+						{
+							AcceptEntityInput(ge, "Wake");
+							SetVariantString(bCode);
+							AcceptEntityInput(ge, "RunScriptCode");
+						}
 					}
 				}
 			}
@@ -1536,8 +1601,14 @@ public Action Timer_ContraptionTick(Handle timer)
 					if (hoveredTargets[k] == target) { done = true; break; }
 				}
 				if (done) continue;
-				if (hoveredCount < sizeof(hoveredTargets))
-					hoveredTargets[hoveredCount++] = target;
+
+				int wGroup[16];
+				int wCount = CollectWeldedGroup(target, wGroup, sizeof(wGroup));
+				for (int g = 0; g < wCount; g++)
+				{
+					if (hoveredCount < sizeof(hoveredTargets))
+						hoveredTargets[hoveredCount++] = wGroup[g];
+				}
 
 				bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
 				bool tgtFrozen = IsPropFrozen(target, hasVPhys);
@@ -1547,27 +1618,41 @@ public Action Timer_ContraptionTick(Handle timer)
 				GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
 
 				float zErr = g_Hoverballs[owner][h].targetZ - posA[2];
-				AcceptEntityInput(target, "Wake");
 
-				// Smooth Havok PID hover + angular spin damping using TRUE VScript GetPhysVelocity()
-				// (m_vecAbsVelocity often reads 0 on MOVETYPE_VPHYSICS props, which caused runaway speed!)
-				float desiredZ = ClampFloat(zErr * 2.5, -125.0, 125.0);
+				// Smooth Havok PID hover + angular spin damping applied across the entire welded group!
+				float desiredZ = ClampFloat(zErr * 2.8, -135.0, 135.0);
 
 				char hCode[256];
 				FormatEx(hCode, sizeof(hCode),
-					"local v=self.GetPhysVelocity();local a=self.GetPhysAngularVelocity();local dz=(%.1f-v.z)*0.55+40.0;if(dz>75.0)dz=75.0;else if(dz<-55.0)dz=-55.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,dz));self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.80))",
+					"local v=self.GetPhysVelocity();local a=self.GetPhysAngularVelocity();local dz=(%.1f-v.z)*0.65+42.0;if(dz>130.0)dz=130.0;else if(dz < -60.0)dz=-60.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,dz));self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.80))",
 					desiredZ);
-				SetVariantString(hCode);
-				AcceptEntityInput(target, "RunScriptCode");
 
-				// Smoothly lift any player standing on top of a rising hoverball platform so they never clip/get stuck
+				for (int g = 0; g < wCount; g++)
+				{
+					int ge = wGroup[g];
+					bool gHeld = (HasEntProp(ge, Prop_Send, "moveparent") && GetEntPropEnt(ge, Prop_Send, "moveparent") != -1);
+					if (!gHeld && !IsPropFrozen(ge, hasVPhys))
+					{
+						AcceptEntityInput(ge, "Wake");
+						SetVariantString(hCode);
+						AcceptEntityInput(ge, "RunScriptCode");
+					}
+				}
+
+				// Smoothly lift any player standing on top of any prop in the rising hoverball platform
 				if (desiredZ > 8.0)
 				{
 					for (int p = 1; p <= MaxClients; p++)
 					{
 						if (!IsClientInGame(p) || !IsPlayerAlive(p))
 							continue;
-						if (GetEntPropEnt(p, Prop_Send, "m_hGroundEntity") == target)
+						int groundEnt = GetEntPropEnt(p, Prop_Send, "m_hGroundEntity");
+						bool onGroup = false;
+						for (int g = 0; g < wCount; g++)
+						{
+							if (groundEnt == wGroup[g]) { onGroup = true; break; }
+						}
+						if (onGroup)
 						{
 							float pVel[3];
 							GetEntPropVector(p, Prop_Data, "m_vecAbsVelocity", pVel);
