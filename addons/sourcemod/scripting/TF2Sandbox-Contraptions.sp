@@ -72,6 +72,8 @@ enum struct ConstraintEntry
 	int entBRef;
 	int hingeEntRef;     // native phys_constraint / phys_lengthconstraint / phys_spring / phys_hinge
 	float restLen;       // for Rope / Spring
+	float localAnchorA[3]; // exact shot point in entA's local space
+	float localAnchorB[3]; // exact shot point in entB's local space
 	bool weldTempParented; // true while one welded prop is held by PhysGun
 	bool weldChildIsB;     // true if entB is temporarily parented to entA
 	int dim;
@@ -1269,6 +1271,22 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_Constraints[client][slot].weldChildIsB = false;
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
+	// Record exact shot points in each prop/vehicle's local frame so visual ropes/springs stay pinned where shot!
+	float angEA[3], angEB[3], fF[3], fR[3], fU[3], diffA[3], diffB[3];
+	GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angEA);
+	GetAngleVectors(angEA, fF, fR, fU);
+	SubtractVectors(g_fPendingHitPos[client], posA, diffA);
+	g_Constraints[client][slot].localAnchorA[0] = GetVectorDotProduct(diffA, fF);
+	g_Constraints[client][slot].localAnchorA[1] = GetVectorDotProduct(diffA, fR);
+	g_Constraints[client][slot].localAnchorA[2] = GetVectorDotProduct(diffA, fU);
+
+	GetEntPropVector(ent, Prop_Data, "m_angAbsRotation", angEB);
+	GetAngleVectors(angEB, fF, fR, fU);
+	SubtractVectors(hitPos, posB, diffB);
+	g_Constraints[client][slot].localAnchorB[0] = GetVectorDotProduct(diffB, fF);
+	g_Constraints[client][slot].localAnchorB[1] = GetVectorDotProduct(diffB, fR);
+	g_Constraints[client][slot].localAnchorB[2] = GetVectorDotProduct(diffB, fU);
+
 	// Preserve frozen state on Welds so builders can assemble frozen structures cleanly;
 	// for Rope/Spring, wake unfrozen props so the constraint engages immediately.
 	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
@@ -1841,58 +1859,75 @@ public Action Timer_ContraptionTick(Handle timer)
 					AcceptEntityInput(entA, "Wake");
 			}
 
-			if (g_Constraints[owner][c].kind == Constraint_Rope)
+			if (g_Constraints[owner][c].kind == Constraint_Rope || g_Constraints[owner][c].kind == Constraint_Spring)
 			{
-				if (drawBeams && g_iBeamSprite != -1)
+				if (g_iBeamSprite != -1)
 				{
-					// Client-interpolated BeamEnts tracks both moving props smoothly at 144+ FPS!
-					int col[4] = { 225, 185, 110, 235 };
-					TE_Start("BeamEnts");
-					TE_WriteEncodedEnt("m_nStartEntity", entA);
-					TE_WriteEncodedEnt("m_nEndEntity", entB);
-					TE_WriteNum("m_nModelIndex", g_iBeamSprite);
-					TE_WriteNum("m_nHaloIndex", 0);
-					TE_WriteNum("m_nStartFrame", 0);
-					TE_WriteNum("m_nFrameRate", 0);
-					TE_WriteFloat("m_fLife", 0.20);
-					TE_WriteFloat("m_fWidth", 2.0);
-					TE_WriteFloat("m_fEndWidth", 2.0);
-					TE_WriteFloat("m_fAmplitude", 0.0);
-					TE_WriteNum("r", col[0]);
-					TE_WriteNum("g", col[1]);
-					TE_WriteNum("b", col[2]);
-					TE_WriteNum("a", col[3]);
-					TE_WriteNum("m_nSpeed", 0);
-					TE_WriteNum("m_nFadeLength", 0);
-					TE_WriteNum("m_nFlags", FBEAM_SOLID);
-					TE_SendToDim(g_Constraints[owner][c].dim);
-				}
-			}
-			else if (g_Constraints[owner][c].kind == Constraint_Spring)
-			{
-				if (drawBeams && g_iBeamSprite != -1)
-				{
-					// Client-interpolated BeamEnts with smooth sinusoidal wave for Bungee Springs!
-					int col[4] = { 80, 240, 255, 235 };
-					TE_Start("BeamEnts");
-					TE_WriteEncodedEnt("m_nStartEntity", entA);
-					TE_WriteEncodedEnt("m_nEndEntity", entB);
-					TE_WriteNum("m_nModelIndex", g_iBeamSprite);
-					TE_WriteNum("m_nHaloIndex", g_iHaloSprite);
-					TE_WriteNum("m_nStartFrame", 0);
-					TE_WriteNum("m_nFrameRate", 15);
-					TE_WriteFloat("m_fLife", 0.20);
-					TE_WriteFloat("m_fWidth", 2.2);
-					TE_WriteFloat("m_fEndWidth", 2.2);
-					TE_WriteFloat("m_fAmplitude", 3.0);
-					TE_WriteNum("r", col[0]);
-					TE_WriteNum("g", col[1]);
-					TE_WriteNum("b", col[2]);
-					TE_WriteNum("a", col[3]);
-					TE_WriteNum("m_nSpeed", 12);
-					TE_WriteNum("m_nFadeLength", 0);
-					TE_WriteNum("m_nFlags", FBEAM_SINENOISE);
-					TE_SendToDim(g_Constraints[owner][c].dim);
+					// Transform exact shot-point local anchors into world space so ropes/springs stay pinned
+					// to the exact bumper/hitch/surface you shot instead of snapping to entity center/front!
+					float worldA[3], worldB[3], la[3], lb[3];
+					GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+					GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angA);
+					GetAngleVectors(angA, fFwd, fRight, fUp);
+					la = g_Constraints[owner][c].localAnchorA;
+					worldA[0] = posA[0] + la[0] * fFwd[0] + la[1] * fRight[0] + la[2] * fUp[0];
+					worldA[1] = posA[1] + la[0] * fFwd[1] + la[1] * fRight[1] + la[2] * fUp[1];
+					worldA[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
+
+					GetEntPropVector(entB, Prop_Data, "m_vecAbsOrigin", posB);
+					GetEntPropVector(entB, Prop_Data, "m_angAbsRotation", angA);
+					GetAngleVectors(angA, fFwd, fRight, fUp);
+					lb = g_Constraints[owner][c].localAnchorB;
+					worldB[0] = posB[0] + lb[0] * fFwd[0] + lb[1] * fRight[0] + lb[2] * fUp[0];
+					worldB[1] = posB[1] + lb[0] * fFwd[1] + lb[1] * fRight[1] + lb[2] * fUp[1];
+					worldB[2] = posB[2] + lb[0] * fFwd[2] + lb[1] * fRight[2] + lb[2] * fUp[2];
+
+					if (g_Constraints[owner][c].kind == Constraint_Rope)
+					{
+						int col[4] = { 225, 185, 110, 235 };
+						TE_Start("BeamPoints");
+						TE_WriteVector("m_vecStartPoint", worldA);
+						TE_WriteVector("m_vecEndPoint", worldB);
+						TE_WriteNum("m_nModelIndex", g_iBeamSprite);
+						TE_WriteNum("m_nHaloIndex", 0);
+						TE_WriteNum("m_nStartFrame", 0);
+						TE_WriteNum("m_nFrameRate", 0);
+						TE_WriteFloat("m_fLife", 0.085);
+						TE_WriteFloat("m_fWidth", 2.0);
+						TE_WriteFloat("m_fEndWidth", 2.0);
+						TE_WriteFloat("m_fAmplitude", 0.0);
+						TE_WriteNum("r", col[0]);
+						TE_WriteNum("g", col[1]);
+						TE_WriteNum("b", col[2]);
+						TE_WriteNum("a", col[3]);
+						TE_WriteNum("m_nSpeed", 0);
+						TE_WriteNum("m_nFadeLength", 0);
+						TE_WriteNum("m_nFlags", FBEAM_SOLID);
+						TE_SendToDim(g_Constraints[owner][c].dim);
+					}
+					else
+					{
+						int col[4] = { 80, 240, 255, 235 };
+						TE_Start("BeamPoints");
+						TE_WriteVector("m_vecStartPoint", worldA);
+						TE_WriteVector("m_vecEndPoint", worldB);
+						TE_WriteNum("m_nModelIndex", g_iBeamSprite);
+						TE_WriteNum("m_nHaloIndex", g_iHaloSprite);
+						TE_WriteNum("m_nStartFrame", 0);
+						TE_WriteNum("m_nFrameRate", 15);
+						TE_WriteFloat("m_fLife", 0.085);
+						TE_WriteFloat("m_fWidth", 2.2);
+						TE_WriteFloat("m_fEndWidth", 2.2);
+						TE_WriteFloat("m_fAmplitude", 3.0);
+						TE_WriteNum("r", col[0]);
+						TE_WriteNum("g", col[1]);
+						TE_WriteNum("b", col[2]);
+						TE_WriteNum("a", col[3]);
+						TE_WriteNum("m_nSpeed", 12);
+						TE_WriteNum("m_nFadeLength", 0);
+						TE_WriteNum("m_nFlags", FBEAM_SINENOISE);
+						TE_SendToDim(g_Constraints[owner][c].dim);
+					}
 				}
 			}
 		}
