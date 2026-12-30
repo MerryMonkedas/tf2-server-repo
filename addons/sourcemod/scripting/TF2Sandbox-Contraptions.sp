@@ -121,6 +121,8 @@ int g_iPropNameSerial = 0;
 
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
+int g_iGlowSprite = -1;
+int g_iSmokeSprite = -1;
 Handle g_hTickTimer = null;
 
 static const int g_iBalloonColors[][] =
@@ -200,6 +202,8 @@ public void OnMapStart()
 	PrecacheModel(MODEL_TURRET, true);
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	g_iGlowSprite = PrecacheModel("materials/sprites/glow01.vmt", true);
+	g_iSmokeSprite = PrecacheModel("materials/sprites/steam1.vmt", true);
 
 	PrecacheSound(SOUND_ATTACH, true);
 	PrecacheSound(SOUND_THRUST, true);
@@ -836,29 +840,9 @@ void SetThrusterActive(int owner, int slot, bool firing)
 
 		if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
 		{
+			// 0-edict TempEnt exhaust flames are emitted dynamically in Timer_ContraptionTick (no info_particle_system edict!)
 			SafeKillEntRef(g_Thrusters[owner][slot].flameRef);
-
-			float pos[3], ang[3];
-			GetEntPropVector(vis, Prop_Send, "m_vecOrigin", pos);
-			GetEntPropVector(vis, Prop_Send, "m_angRotation", ang);
-
-			int p = CreateEntityByName("info_particle_system");
-			if (p != -1)
-			{
-				DispatchKeyValue(p, "effect_name", "rockettrail");
-				DispatchKeyValue(p, "start_active", "1");
-				DispatchKeyValueVector(p, "origin", pos);
-				DispatchKeyValueVector(p, "angles", ang);
-				DispatchSpawn(p);
-				ActivateEntity(p);
-				SetVariantString("!activator");
-				AcceptEntityInput(p, "SetParent", vis, p);
-				AcceptEntityInput(p, "Start");
-				if (LibraryExists("dimensions"))
-					Dim_SetEntityDimension(p, g_Thrusters[owner][slot].dim);
-				g_Thrusters[owner][slot].flameRef = EntIndexToEntRef(p);
-			}
-
+			g_Thrusters[owner][slot].flameRef = INVALID_ENT_REFERENCE;
 			EmitSoundToDim(g_Thrusters[owner][slot].dim, SOUND_THRUST, vis, SNDCHAN_AUTO, SNDLEVEL_NORMAL, 0.75, 110);
 		}
 	}
@@ -1120,6 +1104,23 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	}
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
+
+	// 0-edict TempEnt weld/constraint visual confirmation right at the connection midpoint
+	float midPos[3], upDir[3] = { 0.0, 0.0, 1.0 };
+	midPos[0] = (posA[0] + posB[0]) * 0.5;
+	midPos[1] = (posA[1] + posB[1]) * 0.5;
+	midPos[2] = (posA[2] + posB[2]) * 0.5;
+	int cDim = g_Constraints[client][slot].dim;
+	TE_SetupMetalSparks(midPos, upDir);
+	TE_SendToDim(cDim);
+	TE_SetupEnergySplash(midPos, upDir, false);
+	TE_SendToDim(cDim);
+	if (g_iGlowSprite > 0)
+	{
+		TE_SetupGlowSprite(midPos, g_iGlowSprite, 0.45, 0.65, 230);
+		TE_SendToDim(cDim);
+	}
+
 	if (kind == Constraint_Weld)
 		PrintToChat(client, "%s \x0755FF55Welded!\x01 Grab Prop 1 with the Physics Gun (or put Thrusters on it) to move both as one!", CON_TAG);
 	else if (kind == Constraint_Spring)
@@ -1255,6 +1256,41 @@ public Action Timer_ContraptionTick(Handle timer)
 				ScaleVector(curVel, 1800.0 / spd);
 
 			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+
+			// 0-edict TempEnt thruster flame exhaust (sparks + smoke + orange afterburner dlight)
+			if (drawBeams)
+			{
+				int vis = EntRefToEntIndex(g_Thrusters[owner][t].visualRef);
+				if (vis != INVALID_ENT_REFERENCE && IsValidEntity(vis))
+				{
+					float visPos[3], exhDir[3];
+					GetEntPropVector(vis, Prop_Data, "m_vecAbsOrigin", visPos);
+					exhDir[0] = -worldDir[0];
+					exhDir[1] = -worldDir[1];
+					exhDir[2] = -worldDir[2];
+
+					int tDim = g_Thrusters[owner][t].dim;
+					TE_SetupSparks(visPos, exhDir, 2, 2);
+					TE_SendToDim(tDim);
+
+					if (g_iSmokeSprite > 0)
+					{
+						TE_SetupSmoke(visPos, g_iSmokeSprite, 1.3, 24);
+						TE_SendToDim(tDim);
+					}
+
+					TE_Start("Dynamic Light");
+					TE_WriteVector("m_vecOrigin", visPos);
+					TE_WriteNum("r", 255);
+					TE_WriteNum("g", 135);
+					TE_WriteNum("b", 35);
+					TE_WriteNum("exponent", 4);
+					TE_WriteFloat("m_fRadius", 110.0);
+					TE_WriteFloat("m_fTime", 0.20);
+					TE_WriteFloat("m_fDecay", 500.0);
+					TE_SendToDim(tDim);
+				}
+			}
 		}
 
 		// 2. WEIGHT-SCALED & TETHERED HELIUM BALLOONS (always float ABOVE prop, never lift frozen/static props)
@@ -1317,8 +1353,25 @@ public Action Timer_ContraptionTick(Handle timer)
 				anchorWorld[2] = posA[2] + la[0] * fFwd[2] + la[1] * fRight[2] + la[2] * fUp[2];
 
 				GetEntPropVector(bal, Prop_Data, "m_vecAbsOrigin", posB);
-				int col[4] = { 235, 235, 245, 200 };
-				TE_SetupBeamPoints(anchorWorld, posB, g_iBeamSprite, 0, 0, 0, 0.20, 1.5, 1.5, 1, 0.0, col, 0);
+				int col[4] = { 235, 235, 245, 220 };
+				TE_Start("BeamPoints");
+				TE_WriteVector("m_vecStartPoint", anchorWorld);
+				TE_WriteVector("m_vecEndPoint", posB);
+				TE_WriteNum("m_nModelIndex", g_iBeamSprite);
+				TE_WriteNum("m_nHaloIndex", 0);
+				TE_WriteNum("m_nStartFrame", 0);
+				TE_WriteNum("m_nFrameRate", 0);
+				TE_WriteFloat("m_fLife", 0.22);
+				TE_WriteFloat("m_fWidth", 1.2);
+				TE_WriteFloat("m_fEndWidth", 1.2);
+				TE_WriteFloat("m_fAmplitude", 0.0);
+				TE_WriteNum("r", col[0]);
+				TE_WriteNum("g", col[1]);
+				TE_WriteNum("b", col[2]);
+				TE_WriteNum("a", col[3]);
+				TE_WriteNum("m_nSpeed", 0);
+				TE_WriteNum("m_nFadeLength", 0);
+				TE_WriteNum("m_nFlags", FBEAM_SOLID);
 				TE_SendToDim(g_Balloons[owner][b].dim);
 			}
 		}
@@ -1365,6 +1418,21 @@ public Action Timer_ContraptionTick(Handle timer)
 				curVel[0] *= 0.96;
 				curVel[1] *= 0.96;
 				TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+
+				// 0-edict cyan repulsor pulse ring under active hoverball
+				if (drawBeams && g_iBeamSprite != -1)
+				{
+					int hVis = EntRefToEntIndex(g_Hoverballs[owner][h].visualRef);
+					if (hVis != INVALID_ENT_REFERENCE && IsValidEntity(hVis))
+					{
+						float hPos[3];
+						GetEntPropVector(hVis, Prop_Data, "m_vecAbsOrigin", hPos);
+						hPos[2] -= 6.0;
+						int hCol[4] = { 60, 225, 255, 200 };
+						TE_SetupBeamRingPoint(hPos, 6.0, 26.0, g_iBeamSprite, g_iHaloSprite, 0, 15, 0.22, 2.0, 0.0, hCol, 10, FBEAM_FADEOUT);
+						TE_SendToDim(g_Hoverballs[owner][h].dim);
+					}
+				}
 			}
 		}
 
@@ -1465,8 +1533,26 @@ public Action Timer_ContraptionTick(Handle timer)
 
 				if (drawBeams && g_iBeamSprite != -1)
 				{
-					int col[4] = { 215, 175, 105, 220 };
-					TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.20, 2.2, 2.2, 1, 0.0, col, 0);
+					// Client-interpolated BeamEnts tracks both moving props smoothly at 144+ FPS!
+					int col[4] = { 225, 185, 110, 235 };
+					TE_Start("BeamEnts");
+					TE_WriteEncodedEnt("m_nStartEntity", entA);
+					TE_WriteEncodedEnt("m_nEndEntity", entB);
+					TE_WriteNum("m_nModelIndex", g_iBeamSprite);
+					TE_WriteNum("m_nHaloIndex", 0);
+					TE_WriteNum("m_nStartFrame", 0);
+					TE_WriteNum("m_nFrameRate", 0);
+					TE_WriteFloat("m_fLife", 0.24);
+					TE_WriteFloat("m_fWidth", 2.0);
+					TE_WriteFloat("m_fEndWidth", 2.0);
+					TE_WriteFloat("m_fAmplitude", 0.0);
+					TE_WriteNum("r", col[0]);
+					TE_WriteNum("g", col[1]);
+					TE_WriteNum("b", col[2]);
+					TE_WriteNum("a", col[3]);
+					TE_WriteNum("m_nSpeed", 0);
+					TE_WriteNum("m_nFadeLength", 0);
+					TE_WriteNum("m_nFlags", FBEAM_SOLID | FBEAM_SHADEIN | FBEAM_SHADEOUT);
 					TE_SendToDim(g_Constraints[owner][c].dim);
 				}
 			}
@@ -1514,8 +1600,26 @@ public Action Timer_ContraptionTick(Handle timer)
 
 				if (drawBeams && g_iBeamSprite != -1)
 				{
-					int col[4] = { 90, 240, 255, 220 };
-					TE_SetupBeamPoints(posA, posB, g_iBeamSprite, 0, 0, 0, 0.20, 2.2, 2.2, 1, 2.5, col, 0);
+					// Client-interpolated BeamEnts with smooth sinusoidal wave for Bungee Springs!
+					int col[4] = { 80, 240, 255, 235 };
+					TE_Start("BeamEnts");
+					TE_WriteEncodedEnt("m_nStartEntity", entA);
+					TE_WriteEncodedEnt("m_nEndEntity", entB);
+					TE_WriteNum("m_nModelIndex", g_iBeamSprite);
+					TE_WriteNum("m_nHaloIndex", g_iHaloSprite);
+					TE_WriteNum("m_nStartFrame", 0);
+					TE_WriteNum("m_nFrameRate", 15);
+					TE_WriteFloat("m_fLife", 0.24);
+					TE_WriteFloat("m_fWidth", 2.2);
+					TE_WriteFloat("m_fEndWidth", 2.2);
+					TE_WriteFloat("m_fAmplitude", 3.0);
+					TE_WriteNum("r", col[0]);
+					TE_WriteNum("g", col[1]);
+					TE_WriteNum("b", col[2]);
+					TE_WriteNum("a", col[3]);
+					TE_WriteNum("m_nSpeed", 12);
+					TE_WriteNum("m_nFadeLength", 0);
+					TE_WriteNum("m_nFlags", FBEAM_SINENOISE | FBEAM_SHADEIN | FBEAM_SHADEOUT | FBEAM_HALOBEAM);
 					TE_SendToDim(g_Constraints[owner][c].dim);
 				}
 			}

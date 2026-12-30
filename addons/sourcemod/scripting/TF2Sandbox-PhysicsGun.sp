@@ -46,6 +46,8 @@ public const float ZERO_VECTOR[3] = {0.0, 0.0, 0.0};
 #define SOUND_COPY "weapons/physcannon/physcannon_pickup.wav"
 
 #define MODEL_PHYSICSLASER "materials/sprites/physbeam.vmt"
+#define MODEL_CADLASER     "materials/sprites/laserbeam.vmt"
+#define MODEL_GLOWSPRITE   "materials/sprites/glow01.vmt"
 #define MODEL_HALOINDEX	"materials/sprites/halo01.vmt"
 char g_strPhysGunVM[2][] =
 {
@@ -70,7 +72,7 @@ enum PhysicsGunSequence
 	CHARGEUP
 }
 
-#define BEAM_SEGMENTS 10
+#define BEAM_SEGMENTS 6
 #define BEAM_NODES (BEAM_SEGMENTS - 1)
 
 Handle g_hSyncHints;
@@ -88,6 +90,8 @@ Handle g_hCvarClPhysLimit;
 #pragma unused g_hCvarClPhysLimit
 
 int g_iModelIndex;
+int g_iLaserSprite;
+int g_iGlowSprite;
 int g_iHaloIndex;
 int g_iPhysicsGunVM[2];
 int g_iPhysicsGunWM;
@@ -115,6 +119,7 @@ float g_oldfEntityPos[MAXPLAYERS + 1][3];
 float g_fEntityPos[MAXPLAYERS + 1][3];
 float g_fSmoothedGrabPos[MAXPLAYERS + 1][3];
 float g_fLastPhysTick[MAXPLAYERS + 1];
+float g_fNextGizmoTime[MAXPLAYERS + 1];
 
 int g_iBeamFPRef[MAXPLAYERS + 1];
 int g_iBeamTPRef[MAXPLAYERS + 1];
@@ -271,6 +276,8 @@ public void OnMapStart()
     {
         LogError("[PhysicsGun] Failed to precache %s", MODEL_PHYSICSLASER);
     }
+	g_iLaserSprite = PrecacheModel(MODEL_CADLASER);
+	g_iGlowSprite = PrecacheModel(MODEL_GLOWSPRITE);
 	g_iHaloIndex = PrecacheModel(MODEL_HALOINDEX);
 	g_iPhysicsGunVM[0] = PrecacheModel(g_strPhysGunVM[0]);
 	g_iPhysicsGunVM[1] = PrecacheModel(g_strPhysGunVM[1]);
@@ -875,7 +882,7 @@ int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart,
 	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 10.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fStartFrame", 0.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fSpeed", speed);
-	SetEntProp(beam, Prop_Send, "m_nBeamFlags", 0);
+	SetEntProp(beam, Prop_Send, "m_nBeamFlags", FBEAM_SHADEIN | FBEAM_SHADEOUT | FBEAM_HALOBEAM);
 	SetEntityRenderMode(beam, RENDER_TRANSADD);
 	SetEntityRenderColor(beam, color[0], color[1], color[2], color[3]);
 
@@ -1575,6 +1582,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			//Initialize smoothed grab position (for GMod/HL2 curved beam & smooth movement)
 			g_fSmoothedGrabPos[client] = fAimpos;
 			g_fLastPhysTick[client] = GetGameTime();
+			g_fNextGizmoTime[client] = 0.0;
 			
 			//Set Entity Position (For throwing prop physics)
 			g_fEntityPos[client] = fAimpos;
@@ -1582,6 +1590,9 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			//Set grabbing entity parent to grabbing point
 			SetVariantString("!activator");
 			AcceptEntityInput(iEntity, "SetParent", iGrabPoint);
+
+			// 0-edict TempEnt grab impact burst (energy splash + team ring + brief local dlight)
+			TE_PhysGrabBurst(client, fAimpos);
 		}
 
 		//When the player grabbing prop
@@ -1805,6 +1816,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 									Phys_EnableMotion(iEntity, false);
 									AcceptEntityInput(iEntity, "DisableMotion");
 									g_bRestorePhysMotion[client] = false;
+									TE_PhysFreezeBurst(client, g_fSmoothedGrabPos[client], true);
 								}
 							}
 							else
@@ -1821,6 +1833,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 									Phys_EnableDrag(iEntity, true);
 									// Keep motion disabled while still parented to the physgun; re-enable smoothly on release
 									g_bRestorePhysMotion[client] = true;
+									TE_PhysFreezeBurst(client, g_fSmoothedGrabPos[client], false);
 								}
 							}
 						}
@@ -1878,6 +1891,17 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			if (clientvm != INVALID_ENT_REFERENCE)
 			{
 				UpdatePhysBeam(client, clientvm, iGrabPoint, bGrabbing, fBeamEnd);
+			}
+
+			// 0-edict client-only 3D CAD wireframe box + RGB X/Y/Z rotation axes while holding a prop
+			if (bGrabbing && iEntity > MaxClients && IsValidEntity(iEntity))
+			{
+				float nowG = GetGameTime();
+				if (nowG >= g_fNextGizmoTime[client])
+				{
+					g_fNextGizmoTime[client] = nowG + 0.10;
+					TE_DrawPropCADGizmo(client, iEntity, (buttons & IN_RELOAD) != 0);
+				}
 			}
 			
 			//Set Entity Position (For throwing prop physics)
@@ -2155,4 +2179,226 @@ void AnglesNormalize(float vAngles[3])
 	while (vAngles[1] < -180.0) vAngles[1] += 360.0;
 	while (vAngles[2] > 180.0) vAngles[2] -= 360.0;
 	while (vAngles[2] < -180.0) vAngles[2] += 360.0;
+}
+
+// =========================================================================
+// 0-Edict TempEnt Visual FX & Client-Only CAD Wireframe / Rotation Gizmo
+// =========================================================================
+
+void TE_SendToSameDim(int sourceClient)
+{
+	int clients[MAXPLAYERS];
+	int count = 0;
+	bool hasDim = LibraryExists("dimensions");
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (hasDim && !Dim_IsSameDimension(sourceClient, i))
+			continue;
+		clients[count++] = i;
+	}
+	if (count > 0)
+		TE_Send(clients, count);
+}
+
+void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], float width, const int color[4])
+{
+	if (g_iLaserSprite <= 0)
+		return;
+
+	TE_Start("BeamPoints");
+	TE_WriteVector("m_vecStartPoint", pA);
+	TE_WriteVector("m_vecEndPoint", pB);
+	TE_WriteNum("m_nModelIndex", g_iLaserSprite);
+	TE_WriteNum("m_nHaloIndex", 0);
+	TE_WriteNum("m_nStartFrame", 0);
+	TE_WriteNum("m_nFrameRate", 0);
+	TE_WriteFloat("m_fLife", 0.12);
+	TE_WriteFloat("m_fWidth", width);
+	TE_WriteFloat("m_fEndWidth", width);
+	TE_WriteFloat("m_fAmplitude", 0.0);
+	TE_WriteNum("r", color[0]);
+	TE_WriteNum("g", color[1]);
+	TE_WriteNum("b", color[2]);
+	TE_WriteNum("a", color[3]);
+	TE_WriteNum("m_nSpeed", 0);
+	TE_WriteNum("m_nFadeLength", 0);
+	TE_WriteNum("m_nFlags", FBEAM_SOLID);
+	TE_SendToClient(client);
+}
+
+void TE_PhysGrabBurst(int client, const float pos[3])
+{
+	int color[4];
+	color = GetPhysGunColor(client);
+	float upDir[3] = { 0.0, 0.0, 1.0 };
+
+	TE_SetupEnergySplash(pos, upDir, false);
+	TE_SendToSameDim(client);
+
+	if (g_iModelIndex > 0)
+	{
+		TE_SetupBeamRingPoint(pos, 4.0, 28.0, g_iModelIndex, g_iHaloIndex, 0, 15, 0.22, 2.5, 0.0, color, 10, FBEAM_FADEOUT);
+		TE_SendToSameDim(client);
+	}
+
+	// Brief client-only dynamic light pulse at grab point (0 edicts, auto-decays in 0.15s)
+	TE_Start("Dynamic Light");
+	TE_WriteVector("m_vecOrigin", pos);
+	TE_WriteNum("r", color[0]);
+	TE_WriteNum("g", color[1]);
+	TE_WriteNum("b", color[2]);
+	TE_WriteNum("exponent", 4);
+	TE_WriteFloat("m_fRadius", 95.0);
+	TE_WriteFloat("m_fTime", 0.18);
+	TE_WriteFloat("m_fDecay", 450.0);
+	TE_SendToClient(client);
+}
+
+void TE_PhysFreezeBurst(int client, const float pos[3], bool frozen)
+{
+	float upDir[3] = { 0.0, 0.0, 1.0 };
+	if (frozen)
+	{
+		int cyan[4] = { 60, 235, 255, 255 };
+		if (g_iModelIndex > 0)
+		{
+			TE_SetupBeamRingPoint(pos, 8.0, 48.0, g_iModelIndex, g_iHaloIndex, 0, 15, 0.30, 3.5, 0.0, cyan, 12, FBEAM_FADEOUT);
+			TE_SendToSameDim(client);
+		}
+		TE_SetupMetalSparks(pos, upDir);
+		TE_SendToSameDim(client);
+		if (g_iGlowSprite > 0)
+		{
+			TE_SetupGlowSprite(pos, g_iGlowSprite, 0.25, 0.65, 220);
+			TE_SendToSameDim(client);
+		}
+	}
+	else
+	{
+		int amber[4] = { 255, 180, 40, 255 };
+		if (g_iModelIndex > 0)
+		{
+			TE_SetupBeamRingPoint(pos, 40.0, 6.0, g_iModelIndex, g_iHaloIndex, 0, 15, 0.25, 3.0, 0.0, amber, 12, FBEAM_FADEOUT);
+			TE_SendToSameDim(client);
+		}
+		TE_SetupEnergySplash(pos, upDir, false);
+		TE_SendToSameDim(client);
+	}
+}
+
+void TE_DrawPropCADGizmo(int client, int entity, bool rotating)
+{
+	if (g_iLaserSprite <= 0 || !IsValidEntity(entity))
+		return;
+
+	float origin[3], ang[3], mins[3], maxs[3];
+	GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", origin);
+	GetEntPropVector(entity, Prop_Data, "m_angAbsRotation", ang);
+
+	if (HasEntProp(entity, Prop_Send, "m_vecMins") && HasEntProp(entity, Prop_Send, "m_vecMaxs"))
+	{
+		GetEntPropVector(entity, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(entity, Prop_Send, "m_vecMaxs", maxs);
+	}
+	else
+	{
+		mins = view_as<float>({ -16.0, -16.0, -16.0 });
+		maxs = view_as<float>({  16.0,  16.0,  16.0 });
+	}
+
+	float scale = 1.0;
+	if (HasEntProp(entity, Prop_Send, "m_flModelScale"))
+	{
+		scale = GetEntPropFloat(entity, Prop_Send, "m_flModelScale");
+		if (scale <= 0.05 || scale > 10.0)
+			scale = 1.0;
+	}
+	ScaleVector(mins, scale);
+	ScaleVector(maxs, scale);
+
+	float fwd[3], right[3], up[3];
+	GetAngleVectors(ang, fwd, right, up);
+
+	// Compute the 8 world-space corners of the oriented bounding box (local +Y = -right in Source)
+	float c[8][3];
+	float xs[2], ys[2], zs[2];
+	xs[0] = mins[0]; xs[1] = maxs[0];
+	ys[0] = mins[1]; ys[1] = maxs[1];
+	zs[0] = mins[2]; zs[1] = maxs[2];
+
+	int idx = 0;
+	for (int iz = 0; iz < 2; iz++)
+	{
+		for (int iy = 0; iy < 2; iy++)
+		{
+			for (int ix = 0; ix < 2; ix++)
+			{
+				c[idx][0] = origin[0] + xs[ix] * fwd[0] - ys[iy] * right[0] + zs[iz] * up[0];
+				c[idx][1] = origin[1] + xs[ix] * fwd[1] - ys[iy] * right[1] + zs[iz] * up[1];
+				c[idx][2] = origin[2] + xs[ix] * fwd[2] - ys[iy] * right[2] + zs[iz] * up[2];
+				idx++;
+			}
+		}
+	}
+
+	// Wireframe color: bright cyan/gold tint depending on PhysGun color & rotation mode
+	int boxCol[4];
+	if (rotating)
+	{
+		boxCol = { 255, 230, 80, 185 };
+	}
+	else
+	{
+		boxCol = GetPhysGunColor(client);
+		boxCol[3] = 155;
+	}
+
+	// 12 edges of the oriented 3D bounding box (client-only = 0 edicts, 12 TEs)
+	static const int edges[12][2] =
+	{
+		{0, 1}, {1, 3}, {3, 2}, {2, 0}, // bottom face
+		{4, 5}, {5, 7}, {7, 6}, {6, 4}, // top face
+		{0, 4}, {1, 5}, {2, 6}, {3, 7}  // vertical pillars
+	};
+	for (int e = 0; e < 12; e++)
+	{
+		TE_SendCADLineToClient(client, c[edges[e][0]], c[edges[e][1]], 0.75, boxCol);
+	}
+
+	// When rotating (holding R), draw crisp RGB X/Y/Z orientation axes through the prop center (+3 TEs = 15 total)
+	if (rotating)
+	{
+		float center[3];
+		center[0] = (c[0][0] + c[7][0]) * 0.5;
+		center[1] = (c[0][1] + c[7][1]) * 0.5;
+		center[2] = (c[0][2] + c[7][2]) * 0.5;
+
+		float extX = maxs[0] - mins[0];
+		float extY = maxs[1] - mins[1];
+		float extZ = maxs[2] - mins[2];
+		float axisLen = extX;
+		if (extY > axisLen) axisLen = extY;
+		if (extZ > axisLen) axisLen = extZ;
+		axisLen *= 0.70;
+		if (axisLen < 24.0) axisLen = 24.0;
+		if (axisLen > 96.0) axisLen = 96.0;
+
+		float endX[3], endY[3], endZ[3];
+		for (int k = 0; k < 3; k++)
+		{
+			endX[k] = center[k] + fwd[k]   * axisLen;
+			endY[k] = center[k] - right[k] * axisLen;
+			endZ[k] = center[k] + up[k]    * axisLen;
+		}
+
+		int colX[4] = { 255, 55,  55,  255 }; // X = Red
+		int colY[4] = { 55,  255, 85,  255 }; // Y = Green
+		int colZ[4] = { 65,  155, 255, 255 }; // Z = Blue
+
+		TE_SendCADLineToClient(client, center, endX, 1.8, colX);
+		TE_SendCADLineToClient(client, center, endY, 1.8, colY);
+		TE_SendCADLineToClient(client, center, endZ, 1.8, colZ);
+	}
 }

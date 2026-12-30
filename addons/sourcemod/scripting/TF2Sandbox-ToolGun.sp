@@ -60,6 +60,7 @@ static const int g_iToolGunLevel = 99-128;	//Level displays as 99 but negative l
 
 int g_iModelIndex;
 int g_iHaloIndex;
+int g_iGlowIndex;
 int g_iToolGunVM;
 int g_iToolGunWM;
 
@@ -140,6 +141,7 @@ public void OnMapStart()
 
 	g_iModelIndex = PrecacheModel(MODEL_TOOLLASER);
 	g_iHaloIndex = PrecacheModel(MODEL_HALOINDEX);
+	g_iGlowIndex = PrecacheModel("materials/sprites/glow01.vmt");
 	g_iToolGunVM = PrecacheModel(MODEL_TOOLGUNVM);
 	g_iToolGunWM = PrecacheModel(MODEL_TOOLGUNWM);
 	AddFileToDownloadsTable("models/tf2sandbox/weapons/c_models/c_revolver/c_revolver.dx80.vtx");
@@ -497,6 +499,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				{
 					if ((buttons & IN_ATTACK) || (buttons & IN_ATTACK2))
 					{
+						float delPos[3];
+						GetEntPropVector(entity, Prop_Data, "m_vecAbsOrigin", delPos);
+						TE_ToolRemoverBurst(client, delPos);
 						AcceptEntityInput(entity, "Kill");
 						PrintCenterText(client, "Removed (%i)", entity);
 					}
@@ -963,13 +968,125 @@ bool IsToolGun(int entity)
 		&& GetEntProp(entity, Prop_Send, "m_iEntityLevel") == g_iToolGunLevel;
 }
 
+void TE_SendToSameDim(int sourceClient)
+{
+	int clients[MAXPLAYERS];
+	int count = 0;
+	bool hasDim = LibraryExists("dimensions");
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (hasDim && !Dim_IsSameDimension(sourceClient, i))
+			continue;
+		clients[count++] = i;
+	}
+	if (count > 0)
+		TE_Send(clients, count);
+}
+
+void GetToolGunColor(int client, int color[4])
+{
+	switch (g_iTools[client])
+	{
+		case 0: color = { 255, 55,  55,  255 }; // Remover (Crimson)
+		case 1: color = { 55,  225, 255, 255 }; // Resizer (Electric Cyan)
+		case 2: color = { 255, 190, 45,  255 }; // Collision (Amber)
+		case 3: color = { 45,  175, 255, 255 }; // Duplicator (Sky Blue)
+		case 4: color = { 205, 195, 255, 255 }; // Alpha (Soft Lavender)
+		case 5:
+		{
+			switch (g_iEntityColor[client])
+			{
+				case 0: color = { 170, 60,  255, 255 }; // Purple
+				case 1: color = { 255, 55,  55,  255 }; // Red
+				case 2: color = { 255, 165, 35,  255 }; // Orange
+				case 3: color = { 255, 235, 55,  255 }; // Yellow
+				case 4: color = { 55,  255, 85,  255 }; // Green
+				case 5: color = { 65,  145, 255, 255 }; // Blue
+				default: color = { 255, 255, 255, 255 };
+			}
+		}
+		case 6: color = { 65,  255, 130, 255 }; // Skin (Emerald)
+		case 7: color = { 245, 75,  255, 255 }; // RenderFx (Neon Magenta)
+		case 8: color = { 255, 215, 50,  255 }; // Effects (Gold)
+		default: color = { 180, 240, 255, 255 }; // Sequences / Other
+	}
+}
+
+void TE_ToolRemoverBurst(int client, const float pos[3])
+{
+	int red[4] = { 255, 55, 55, 255 };
+	float upDir[3] = { 0.0, 0.0, 1.0 };
+
+	TE_SetupEnergySplash(pos, upDir, true);
+	TE_SendToSameDim(client);
+
+	TE_SetupMetalSparks(pos, upDir);
+	TE_SendToSameDim(client);
+
+	if (g_iModelIndex > 0)
+	{
+		TE_SetupBeamRingPoint(pos, 6.0, 42.0, g_iModelIndex, g_iHaloIndex, 0, 15, 0.30, 3.5, 0.0, red, 12, FBEAM_FADEOUT);
+		TE_SendToSameDim(client);
+	}
+}
+
 void TE_SendLaser(int client)
 {
 	EmitSoundToClient(client, SOUND_TOOLGUN_SHOOT, client, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 1.0, 100);
-		
-	TE_SetupBeamRingPoint(GetClientAimPosition(client), 5.0, 20.0, g_iModelIndex, g_iHaloIndex, 0, 10, 0.5, 3.0, 10.0, {255, 255, 255, 255}, 10, 0);
-	TE_SendToAll();
-	
+
+	float aimPos[3];
+	aimPos = GetClientAimPosition(client);
+
+	int col[4];
+	GetToolGunColor(client, col);
+	int tool = g_iTools[client];
+	float upDir[3] = { 0.0, 0.0, 1.0 };
+
+	// Color-coded impact ring (0 edicts, Dimension-isolated)
+	TE_SetupBeamRingPoint(aimPos, 4.0, 26.0, g_iModelIndex, g_iHaloIndex, 0, 15, 0.35, 3.0, 2.0, col, 12, FBEAM_FADEOUT);
+	TE_SendToSameDim(client);
+
+	// Signature per-tool hit FX
+	if (tool == 2)
+	{
+		TE_SetupMetalSparks(aimPos, upDir);
+		TE_SendToSameDim(client);
+	}
+	else if (tool == 3 || tool == 8)
+	{
+		if (g_iGlowIndex > 0)
+		{
+			TE_SetupGlowSprite(aimPos, g_iGlowIndex, 0.30, 0.55, 220);
+			TE_SendToSameDim(client);
+		}
+		TE_SetupEnergySplash(aimPos, upDir, false);
+		TE_SendToSameDim(client);
+	}
+	else if (tool != 0)
+	{
+		TE_SetupEnergySplash(aimPos, upDir, false);
+		TE_SendToSameDim(client);
+	}
+
+	// Crisp brief client-only dynamic light pulse at impact point (0 edicts)
+	TE_Start("Dynamic Light");
+	TE_WriteVector("m_vecOrigin", aimPos);
+	TE_WriteNum("r", col[0]);
+	TE_WriteNum("g", col[1]);
+	TE_WriteNum("b", col[2]);
+	TE_WriteNum("exponent", 4);
+	TE_WriteFloat("m_fRadius", 85.0);
+	TE_WriteFloat("m_fTime", 0.16);
+	TE_WriteFloat("m_fDecay", 480.0);
+	TE_SendToClient(client);
+
+	int beamFlags = FBEAM_SHADEIN | FBEAM_SHADEOUT | FBEAM_FADEOUT | FBEAM_HALOBEAM;
+	float amp = (tool == 7) ? 2.5 : 0.6;
+	if (tool == 7)
+		beamFlags |= FBEAM_SINENOISE;
+
 	int clientvm = EntRefToEntIndex(g_iClientVMRef[client]);
 	int iAimPoint = EntRefToEntIndex(g_iAimPointRef[client]);
 	if (clientvm != INVALID_ENT_REFERENCE)
@@ -980,16 +1097,19 @@ void TE_SendLaser(int client)
 			g_iAimPointRef[client] = EntIndexToEntRef(iAimPoint);
 		}
 		
-		TeleportEntity(iAimPoint, GetClientAimPosition(client), NULL_VECTOR, NULL_VECTOR);
+		TeleportEntity(iAimPoint, aimPos, NULL_VECTOR, NULL_VECTOR);
 		
-		TE_SetupBeamEnts(iAimPoint, EntRefToEntIndex(g_iClientVMRef[client]), g_iModelIndex, g_iHaloIndex, 0, 15, 0.1, 1.0, 1.0, 1, 0.0, {255, 255, 255, 255}, 10, 20);
+		TE_SetupBeamEnts(iAimPoint, clientvm, g_iModelIndex, g_iHaloIndex, 0, 15, 0.18, 1.8, 0.8, 1, amp, col, 14, beamFlags);
 		TE_SendToClient(client);
 		
+		bool hasDim = LibraryExists("dimensions");
 		for (int i = 1; i <= MaxClients; i++)
 		{
-			if (client != i && IsClientInGame(i))
+			if (client != i && IsClientInGame(i) && !IsFakeClient(i))
 			{
-				TE_SetupBeamEnts(client, iAimPoint, g_iModelIndex, g_iHaloIndex, 0, 15, 0.1, 1.0, 1.0, 1, 0.0, {255, 255, 255, 255}, 10, 20);
+				if (hasDim && !Dim_IsSameDimension(client, i))
+					continue;
+				TE_SetupBeamEnts(client, iAimPoint, g_iModelIndex, g_iHaloIndex, 0, 15, 0.18, 1.8, 0.8, 1, amp, col, 14, beamFlags);
 				TE_SendToClient(i);
 			}
 		}
