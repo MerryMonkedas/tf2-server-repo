@@ -1219,7 +1219,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 				DispatchKeyValue(con, "attach2", nameB);
 				DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
 				DispatchKeyValue(con, "attachpoint", ptB);
-				DispatchKeyValue(con, "addlength", "64");
+				DispatchKeyValue(con, "addlength", "160");
 				DispatchKeyValue(con, "minlength", "0");
 				DispatchSpawn(con);
 				ActivateEntity(con);
@@ -1232,8 +1232,8 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 			if (con != -1)
 			{
 				char axisB[64], lenStr[16];
-				float springDist = GetVectorDistance(g_fPendingHitPos[client], hitPos);
-				if (springDist < 16.0) springDist = 16.0;
+				float springDist = GetVectorDistance(g_fPendingHitPos[client], hitPos) * 0.75;
+				if (springDist < 32.0) springDist = 32.0;
 				FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
 				FormatEx(lenStr, sizeof(lenStr), "%.1f", springDist);
 				DispatchKeyValue(con, "attach1", nameA);
@@ -1241,8 +1241,8 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 				DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
 				DispatchKeyValue(con, "springaxis", axisB);
 				DispatchKeyValue(con, "length", lenStr);
-				DispatchKeyValue(con, "constant", "65");
-				DispatchKeyValue(con, "damping", "0.85");
+				DispatchKeyValue(con, "constant", "135");
+				DispatchKeyValue(con, "damping", "0.70");
 				DispatchKeyValue(con, "breakforce", "0");
 				DispatchSpawn(con);
 				ActivateEntity(con);
