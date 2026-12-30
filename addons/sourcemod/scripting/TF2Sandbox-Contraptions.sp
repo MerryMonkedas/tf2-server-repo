@@ -1524,7 +1524,7 @@ public Action Timer_ContraptionTick(Handle timer)
 				if (!tgtHeld && !tgtFrozen && totalBalloons >= totalNeeded)
 				{
 					float targetRise = ClampFloat(90.0 + float(totalBalloons - totalNeeded) * 35.0, 90.0, 175.0);
-					char bCode[220];
+					char bCode[256];
 					FormatEx(bCode, sizeof(bCode),
 						"local v=self.GetPhysVelocity();local dz=(%.1f-v.z)*0.55+42.0;if(dz>110.0)dz=110.0;else if(dz < -40.0)dz=-40.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.03,-v.y*0.03,dz))",
 						targetRise);
@@ -1622,7 +1622,7 @@ public Action Timer_ContraptionTick(Handle timer)
 				// Smooth Havok PID hover + angular spin damping applied across the entire welded group!
 				float desiredZ = ClampFloat(zErr * 2.8, -135.0, 135.0);
 
-				char hCode[256];
+				char hCode[384];
 				FormatEx(hCode, sizeof(hCode),
 					"local v=self.GetPhysVelocity();local a=self.GetPhysAngularVelocity();local dz=(%.1f-v.z)*0.65+42.0;if(dz>130.0)dz=130.0;else if(dz < -60.0)dz=-60.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,dz));self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.80))",
 					desiredZ);
