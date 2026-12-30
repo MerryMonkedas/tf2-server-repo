@@ -234,22 +234,8 @@ public void OnPluginStart() {
 	PrepSDKCall_SetReturnInfo(SDKType_Float, SDKPass_Plain);
 	g_SDKCallGetWeaponAfterburnRate = EndPrepSDKCall();
 	
-	MemoryPatch patchAirDashDeployTime = MemoryPatch.CreateFromConf(hGameConf,
-			"CTFPlayer::CanAirDash()::PatchRequiredDeployTime");
-	if (!patchAirDashDeployTime.Validate()) {
-		SetFailState("Failed to validate patch "
-				... "CTFPlayer::CanAirDash()::PatchRequiredDeployTime");
-	}
-	patchAirDashDeployTime.Enable();
-	
-	// The patch turns the load into an absolute `movss xmm1, [0]` placeholder.  The binary is
-	// position-independent now: it computes the constant's address relative to the GOT at
-	// runtime, so there's no static operand left to validate here.  Point the instruction at
-	// our own float instead -- MemoryPatch's verify already confirms we're on the right bytes.
+	// Optional Atomizer air-dash deploy-time MemoryPatch skipped for compatibility with older sourcescramble.ext.so builds
 	g_flAirDashDeployTime = DEFAULT_REQUIRED_DEPLOY_FOR_AIR_DASH;
-	
-	StoreToAddress(patchAirDashDeployTime.Address + view_as<Address>(4),
-			view_as<int>(GetAddressOfCell(g_flAirDashDeployTime)), NumberType_Int32);
 	
 	offs_CGameTrace_pEnt = GameConfGetOffset(hGameConf, "CGameTrace::m_pEnt");
 	if (offs_CGameTrace_pEnt <= 0) {
