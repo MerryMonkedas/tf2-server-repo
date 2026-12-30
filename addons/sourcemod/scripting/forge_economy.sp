@@ -129,6 +129,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Forge_BuyUnlock", Native_BuyUnlock);
 
 	MarkNativeAsOptional("FunExtras_IsClientAFK");
+	MarkNativeAsOptional("Core_IsClientVanished");
 
 	RegPluginLibrary("forge_economy");
 	return APLRes_Success;
@@ -669,6 +670,13 @@ public Action Timer_UpdateHoverHud(Handle timer)
 
 		int target = GetClientAimTarget(i, true);
 		if (target <= 0 || target > MaxClients || target == i || !IsClientInGame(target) || !IsPlayerAlive(target))
+		{
+			ClearSyncHud(i, g_hHoverHud);
+			continue;
+		}
+
+		// Never reveal vanished admins via the name/level sightline HUD
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available && Core_IsClientVanished(target))
 		{
 			ClearSyncHud(i, g_hHoverHud);
 			continue;

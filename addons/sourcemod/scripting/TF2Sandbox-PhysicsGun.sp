@@ -14,6 +14,7 @@
 #include <vphysics>
 #undef REQUIRE_PLUGIN
 #include <dimensions>
+#include <server_core>
 #define REQUIRE_PLUGIN
 
 #pragma newdecls required
@@ -757,6 +758,9 @@ float[] GetPointAimPosition(float pos[3], float angles[3], float maxtracedistanc
 
 public bool TraceEntityFilter(int entity, int mask, int client)
 {
+	if (entity > 0 && entity <= MaxClients && GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available && Core_IsClientVanished(entity))
+		return false;
+
 	return (IsValidEntity(entity)
 			&& entity != client
 			&& entity != EntRefToEntIndex(g_iGrabEntityRef[client])

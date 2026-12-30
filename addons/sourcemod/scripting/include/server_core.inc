@@ -66,6 +66,14 @@ native bool Core_IsGodMode(int client);
 native bool Core_IsFriendlyMode(int client);
 
 /**
+ * Returns whether the given client is currently invisible/vanished (Admin Vanish).
+ *
+ * @param client    Client index.
+ * @return          True if vanished, false otherwise.
+ */
+native bool Core_IsClientVanished(int client);
+
+/**
  * Called when low-pop freedom state changes.
  *
  * @param active    True if low-pop freedom is active.
