@@ -131,6 +131,10 @@ enum struct PendingPublishInfo
 }
 
 ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
+int g_iBaseClipWepRef[MAXPLAYERS + 1][MAX_SLOTS];
+int g_iBaseClip[MAXPLAYERS + 1][MAX_SLOTS];
+int g_iBaseAmmo[MAXPLAYERS + 1][MAX_SLOTS];
+float g_fAppliedClipMult[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
 int g_iPickerReturnCat[MAXPLAYERS + 1]; // 1 = Core, 2 = Projectiles, 3 = Effects, 4 = Hub
 float g_fPublishPromptUntil[MAXPLAYERS + 1];
@@ -520,6 +524,10 @@ void ResetAllClientSlots(int client)
 	for (int s = 0; s < MAX_SLOTS; s++)
 	{
 		ResetRecipe(g_ClientForge[client][s]);
+		g_iBaseClipWepRef[client][s] = INVALID_ENT_REFERENCE;
+		g_iBaseClip[client][s] = -1;
+		g_iBaseAmmo[client][s] = -1;
+		g_fAppliedClipMult[client][s] = 1.0;
 	}
 }
 
@@ -939,31 +947,51 @@ void ApplyForgeToSlot(int client, int slot)
 
 	TF2Attrib_ClearCache(wep);
 
-	// Immediately top up clip & reserve ammo when clipMult is increased so players don't need to hit resupply
-	if (r.clipMult > 1.0)
+	// Track stock base clip & reserve ammo once per weapon instance so editing other stats
+	// (e.g. reload speed, damage, fire rate) NEVER compounds clip/ammo exponentially!
+	if (!isUtility)
 	{
-		if (HasEntProp(wep, Prop_Send, "m_iClip1"))
+		int wepRef = EntIndexToEntRef(wep);
+		bool isNewWep = (g_iBaseClipWepRef[client][slot] != wepRef);
+		if (isNewWep)
 		{
-			int curClip = GetEntProp(wep, Prop_Send, "m_iClip1");
-			if (curClip > 0 && curClip < 200)
+			g_iBaseClipWepRef[client][slot] = wepRef;
+			g_iBaseClip[client][slot] = (HasEntProp(wep, Prop_Send, "m_iClip1")) ? GetEntProp(wep, Prop_Send, "m_iClip1") : -1;
+			g_iBaseAmmo[client][slot] = -1;
+			if (HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
 			{
-				int targetClip = RoundToFloor(float(curClip) * r.clipMult);
+				int aType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
+				if (aType > 0 && aType < 32)
+					g_iBaseAmmo[client][slot] = GetEntProp(client, Prop_Send, "m_iAmmo", _, aType);
+			}
+			g_fAppliedClipMult[client][slot] = 1.0;
+		}
+
+		bool clipChanged = (isNewWep || FloatAbs(g_fAppliedClipMult[client][slot] - r.clipMult) > 0.02);
+		if (clipChanged)
+		{
+			g_fAppliedClipMult[client][slot] = r.clipMult;
+
+			if (g_iBaseClip[client][slot] > 0 && HasEntProp(wep, Prop_Send, "m_iClip1"))
+			{
+				int targetClip = RoundToFloor(float(g_iBaseClip[client][slot]) * r.clipMult);
+				if (targetClip < 1) targetClip = 1;
 				if (targetClip > 200) targetClip = 200;
-				if (targetClip > curClip)
+				int curClip = GetEntProp(wep, Prop_Send, "m_iClip1");
+				if ((r.clipMult > 1.0 && targetClip > curClip) || (curClip > targetClip))
 					SetEntProp(wep, Prop_Send, "m_iClip1", targetClip);
 			}
-		}
-		if (HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
-		{
-			int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
-			if (ammoType > 0 && ammoType < 32)
+
+			if (g_iBaseAmmo[client][slot] > 0 && HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
 			{
-				int curAmmo = GetEntProp(client, Prop_Send, "m_iAmmo", _, ammoType);
-				if (curAmmo > 0 && curAmmo < 400)
+				int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
+				if (ammoType > 0 && ammoType < 32)
 				{
-					int targetAmmo = RoundToFloor(float(curAmmo) * r.clipMult);
+					float reserveMult = (r.clipMult > 2.4) ? 2.4 : r.clipMult;
+					int targetAmmo = RoundToFloor(float(g_iBaseAmmo[client][slot]) * reserveMult);
 					if (targetAmmo > 400) targetAmmo = 400;
-					if (targetAmmo > curAmmo)
+					int curAmmo = GetEntProp(client, Prop_Send, "m_iAmmo", _, ammoType);
+					if ((reserveMult > 1.0 && targetAmmo > curAmmo) || (curAmmo > targetAmmo))
 						SetEntProp(client, Prop_Send, "m_iAmmo", targetAmmo, _, ammoType);
 				}
 			}
@@ -2997,7 +3025,21 @@ void ResetClientForgeSlot(int client, int slot)
 	bool hadSpec = (g_ClientForge[client][slot].specDefIndex > 0);
 	int wep = GetPlayerWeaponSlot(client, slot);
 	if (wep != -1 && IsValidEntity(wep))
+	{
 		StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
+		if (g_iBaseClipWepRef[client][slot] == EntIndexToEntRef(wep))
+		{
+			if (g_iBaseClip[client][slot] > 0 && HasEntProp(wep, Prop_Send, "m_iClip1") && GetEntProp(wep, Prop_Send, "m_iClip1") > g_iBaseClip[client][slot])
+				SetEntProp(wep, Prop_Send, "m_iClip1", g_iBaseClip[client][slot]);
+			if (g_iBaseAmmo[client][slot] > 0 && HasEntProp(wep, Prop_Send, "m_iPrimaryAmmoType"))
+			{
+				int ammoType = GetEntProp(wep, Prop_Send, "m_iPrimaryAmmoType");
+				if (ammoType > 0 && ammoType < 32 && GetEntProp(client, Prop_Send, "m_iAmmo", _, ammoType) > g_iBaseAmmo[client][slot])
+					SetEntProp(client, Prop_Send, "m_iAmmo", g_iBaseAmmo[client][slot], _, ammoType);
+			}
+		}
+	}
+	g_fAppliedClipMult[client][slot] = 1.0;
 	ResetRecipe(g_ClientForge[client][slot]);
 	SaveClientForgeSlot(client, slot);
 	if (hadSpec && IsPlayerAlive(client))
