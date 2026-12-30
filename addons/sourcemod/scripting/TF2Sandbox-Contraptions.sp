@@ -1378,18 +1378,14 @@ public Action Timer_ContraptionTick(Handle timer)
 			worldDir[2] = ld[0] * fFwd[2] + ld[1] * fRight[2] + ld[2] * fUp[2];
 			NormalizeVector(worldDir, worldDir);
 
-			GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-			float spd = GetVectorLength(curVel);
-			if (spd < 1800.0)
-			{
-				float step = g_cvThrustForce.FloatValue * 0.05;
-				// Apply real Havok velocity impulse via VScript so thrusters stack cleanly with welds, ropes & collisions
-				char vCode[128];
-				FormatEx(vCode, sizeof(vCode), "self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
-					worldDir[0] * step, worldDir[1] * step, worldDir[2] * step);
-				SetVariantString(vCode);
-				AcceptEntityInput(target, "RunScriptCode");
-			}
+			float step = g_cvThrustForce.FloatValue * 0.05;
+			// Apply real Havok velocity impulse via VScript using true GetPhysVelocity() speed cap
+			char vCode[160];
+			FormatEx(vCode, sizeof(vCode),
+				"if(self.GetPhysVelocity().Length()<1600.0) self.ApplyAbsVelocityImpulse(Vector(%.1f,%.1f,%.1f))",
+				worldDir[0] * step, worldDir[1] * step, worldDir[2] * step);
+			SetVariantString(vCode);
+			AcceptEntityInput(target, "RunScriptCode");
 
 			// 0-edict TempEnt thruster flame exhaust (sparks + smoke + orange afterburner dlight)
 			if (drawBeams)
@@ -1549,20 +1545,18 @@ public Action Timer_ContraptionTick(Handle timer)
 					continue;
 
 				GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
-				GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
 
 				float zErr = g_Hoverballs[owner][h].targetZ - posA[2];
 				AcceptEntityInput(target, "Wake");
 
-				// Smooth Havok impulse (plays nicely with welded multi-prop hover platforms & never slams riders!)
-				float desiredZ = ClampFloat(zErr * 2.8, -135.0, 135.0);
-				// Counteract 20Hz gravity (~40 HU/s) + smoothly approach desiredZ
-				float dvZ = ClampFloat((desiredZ - curVel[2]) * 0.65 + 40.0, -55.0, 85.0);
-				float dvX = -curVel[0] * 0.06;
-				float dvY = -curVel[1] * 0.06;
+				// Smooth Havok PID hover + angular spin damping using TRUE VScript GetPhysVelocity()
+				// (m_vecAbsVelocity often reads 0 on MOVETYPE_VPHYSICS props, which caused runaway speed!)
+				float desiredZ = ClampFloat(zErr * 2.5, -125.0, 125.0);
 
-				char hCode[128];
-				FormatEx(hCode, sizeof(hCode), "self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))", dvX, dvY, dvZ);
+				char hCode[256];
+				FormatEx(hCode, sizeof(hCode),
+					"local v=self.GetPhysVelocity();local a=self.GetPhysAngularVelocity();local dz=(%.1f-v.z)*0.55+40.0;if(dz>75.0)dz=75.0;else if(dz<-55.0)dz=-55.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,dz));self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.80))",
+					desiredZ);
 				SetVariantString(hCode);
 				AcceptEntityInput(target, "RunScriptCode");
 
