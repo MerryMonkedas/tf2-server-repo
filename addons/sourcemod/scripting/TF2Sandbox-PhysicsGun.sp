@@ -874,15 +874,15 @@ int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart,
 	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 0);
 	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 1);
 	SetEntProp(beam, Prop_Send, "m_nHaloIndex", g_iHaloIndex);
-	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 3.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 2.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fWidth", widthStart);
 	SetEntPropFloat(beam, Prop_Send, "m_fEndWidth", widthEnd);
 	SetEntPropFloat(beam, Prop_Send, "m_fFadeLength", 0.0);
-	SetEntPropFloat(beam, Prop_Send, "m_fAmplitude", 1.6);
-	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 22.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fAmplitude", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 24.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fStartFrame", 0.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fSpeed", speed);
-	SetEntProp(beam, Prop_Send, "m_nBeamFlags", FBEAM_SINENOISE);
+	SetEntProp(beam, Prop_Send, "m_nBeamFlags", 0);
 	SetEntityRenderMode(beam, RENDER_TRANSADD);
 	SetEntityRenderColor(beam, color[0], color[1], color[2], color[3]);
 
@@ -1076,8 +1076,8 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		return;
 
 	// Segment 0: Viewmodel (FP) / Worldmodel (TP) -> Node 0
-	float w0 = 3.0;
-	float w1 = 3.0 - 1.6 * (1.0 / float(BEAM_SEGMENTS));
+	float w0 = 2.6;
+	float w1 = 2.6 - 1.3 * (1.0 / float(BEAM_SEGMENTS));
 
 	int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
 	if (beamFP == INVALID_ENT_REFERENCE)
@@ -1119,8 +1119,8 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 
 		float u0 = float(s) / float(BEAM_SEGMENTS);
 		float u1 = float(s + 1) / float(BEAM_SEGMENTS);
-		float segW0 = 3.0 - 1.6 * u0;
-		float segW1 = 3.0 - 1.6 * u1;
+		float segW0 = 2.6 - 1.3 * u0;
+		float segW1 = 2.6 - 1.3 * u1;
 
 		int seg = EntRefToEntIndex(g_iBeamSegRef[client][s]);
 		if (seg == INVALID_ENT_REFERENCE)
@@ -2222,7 +2222,7 @@ void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], fl
 	TE_WriteNum("m_nHaloIndex", 0);
 	TE_WriteNum("m_nStartFrame", 0);
 	TE_WriteNum("m_nFrameRate", 0);
-	TE_WriteFloat("m_fLife", 0.10);
+	TE_WriteFloat("m_fLife", 0.16);
 	TE_WriteFloat("m_fWidth", width);
 	TE_WriteFloat("m_fEndWidth", width);
 	TE_WriteFloat("m_fAmplitude", 0.0);
