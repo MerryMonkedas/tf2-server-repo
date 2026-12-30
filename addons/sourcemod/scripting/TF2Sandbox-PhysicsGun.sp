@@ -155,7 +155,7 @@ public void OnPluginStart()
 	g_cvbCanGrabBuild = CreateConVar("sm_tf2sb_physgun_cangrabbuild", "0", "Enable/disable grabbing buildings", 0, true, 0.0, true, 1.0);
 	g_cvbFullDuplicate = CreateConVar("sm_tf2sb_physgun_fullduplicate", "0", "Enable/disable full duplicate feature - Disable = Only prop_dynamic", 0, true, 0.0, true, 1.0);
 	g_cvbOutlineDefault = CreateConVar("sm_tf2sb_physgun_outline", "0", "Default state for Physics Gun prop see-through outline (0 = off, 1 = on)", 0, true, 0.0, true, 1.0);
-	g_cvbCurvedBeam = CreateConVar("sm_tf2sb_physgun_curvedbeam", "1", "Enable/disable Garry's Mod style curved Physics Gun beam", 0, true, 0.0, true, 1.0);
+	g_cvbCurvedBeam = CreateConVar("sm_tf2sb_physgun_curvedbeam", "0", "Enable/disable legacy multi-segment curved Physics Gun beam (0 = crisp 2-edict beam)", 0, true, 0.0, true, 1.0);
 	g_cvbGrabLight = CreateConVar("sm_tf2sb_physgun_light", "0", "Enable/disable dynamic light around player while grabbing a prop", 0, true, 0.0, true, 1.0);
 	
 	g_hCookieOutline = RegClientCookie("tf2sb_physgun_outline", "Physics Gun prop see-through outline", CookieAccess_Protected);
@@ -171,7 +171,7 @@ public void OnPluginStart()
 		if (IsClientInGame(client))
 		{
 			g_bPropOutline[client] = g_cvbOutlineDefault.BoolValue;
-			g_fClientVMFov[client] = 70.0;
+			g_fClientVMFov[client] = 90.0;
 			g_bClientFlipVM[client] = false;
 			RefreshClientViewmodelCvars(client);
 			if (AreClientCookiesCached(client))
@@ -871,7 +871,7 @@ int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart,
 	SetEntProp(beam, Prop_Send, "m_nNumBeamEnts", 2);
 	SetEntPropEnt(beam, Prop_Send, "m_hAttachEntity", entStart, 0);
 	SetEntPropEnt(beam, Prop_Send, "m_hAttachEntity", entEnd, 1);
-	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 0);
+	SetEntProp(beam, Prop_Send, "m_nAttachIndex", (transmitMode == 1) ? 1 : 0, _, 0);
 	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 1);
 	SetEntProp(beam, Prop_Send, "m_nHaloIndex", g_iHaloIndex);
 	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 2.0);
@@ -965,11 +965,12 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 
 	if (!bWantCurved)
 	{
-		float width = bGrabbing ? 1.2 : 0.4;
+		float wStart = bGrabbing ? 2.6 : 0.7;
+		float wEnd   = bGrabbing ? 1.3 : 0.5;
 		int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
 		if (beamFP == INVALID_ENT_REFERENCE)
 		{
-			beamFP = CreatePhysBeamSegment(client, clientvm, iGrabPoint, width, width, speed, color, 1);
+			beamFP = CreatePhysBeamSegment(client, clientvm, iGrabPoint, wStart, wEnd, speed, color, 1);
 			if (beamFP != -1)
 				g_iBeamFPRef[client] = EntIndexToEntRef(beamFP);
 		}
@@ -977,6 +978,10 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		{
 			SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", clientvm, 0);
 			SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
+			SetEntProp(beamFP, Prop_Send, "m_nAttachIndex", 1, _, 0);
+			SetEntPropFloat(beamFP, Prop_Send, "m_fWidth", wStart);
+			SetEntPropFloat(beamFP, Prop_Send, "m_fEndWidth", wEnd);
+			SetEntPropFloat(beamFP, Prop_Send, "m_fSpeed", speed);
 			TeleportEntity(beamFP, vEyePos, NULL_VECTOR, NULL_VECTOR);
 			SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", fEnd);
 		}
@@ -984,7 +989,7 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
 		if (beamTP == INVALID_ENT_REFERENCE)
 		{
-			beamTP = CreatePhysBeamSegment(client, iTPStart, iGrabPoint, width, width, speed, color, 2);
+			beamTP = CreatePhysBeamSegment(client, iTPStart, iGrabPoint, wStart, wEnd, speed, color, 2);
 			if (beamTP != -1)
 				g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
 		}
@@ -992,6 +997,9 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		{
 			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
 			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
+			SetEntPropFloat(beamTP, Prop_Send, "m_fWidth", wStart);
+			SetEntPropFloat(beamTP, Prop_Send, "m_fEndWidth", wEnd);
+			SetEntPropFloat(beamTP, Prop_Send, "m_fSpeed", speed);
 			TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
 			SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", fEnd);
 		}
