@@ -874,15 +874,15 @@ int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart,
 	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 0);
 	SetEntProp(beam, Prop_Send, "m_nAttachIndex", 0, _, 1);
 	SetEntProp(beam, Prop_Send, "m_nHaloIndex", g_iHaloIndex);
-	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 0.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fHaloScale", 3.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fWidth", widthStart);
 	SetEntPropFloat(beam, Prop_Send, "m_fEndWidth", widthEnd);
 	SetEntPropFloat(beam, Prop_Send, "m_fFadeLength", 0.0);
-	SetEntPropFloat(beam, Prop_Send, "m_fAmplitude", 0.0);
-	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 10.0);
+	SetEntPropFloat(beam, Prop_Send, "m_fAmplitude", 1.6);
+	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 22.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fStartFrame", 0.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fSpeed", speed);
-	SetEntProp(beam, Prop_Send, "m_nBeamFlags", 0);
+	SetEntProp(beam, Prop_Send, "m_nBeamFlags", FBEAM_SINENOISE);
 	SetEntityRenderMode(beam, RENDER_TRANSADD);
 	SetEntityRenderColor(beam, color[0], color[1], color[2], color[3]);
 
@@ -961,7 +961,7 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 
 	int color[4];
 	color = GetPhysGunColor(client);
-	float speed = bGrabbing ? 20.0 : 10.0;
+	float speed = bGrabbing ? 36.0 : 16.0;
 
 	if (!bWantCurved)
 	{
@@ -1076,8 +1076,8 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		return;
 
 	// Segment 0: Viewmodel (FP) / Worldmodel (TP) -> Node 0
-	float w0 = 1.4;
-	float w1 = 1.4 - 0.5 * (1.0 / float(BEAM_SEGMENTS));
+	float w0 = 3.0;
+	float w1 = 3.0 - 1.6 * (1.0 / float(BEAM_SEGMENTS));
 
 	int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
 	if (beamFP == INVALID_ENT_REFERENCE)
@@ -1119,8 +1119,8 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 
 		float u0 = float(s) / float(BEAM_SEGMENTS);
 		float u1 = float(s + 1) / float(BEAM_SEGMENTS);
-		float segW0 = 1.4 - 0.5 * u0;
-		float segW1 = 1.4 - 0.5 * u1;
+		float segW0 = 3.0 - 1.6 * u0;
+		float segW1 = 3.0 - 1.6 * u1;
 
 		int seg = EntRefToEntIndex(g_iBeamSegRef[client][s]);
 		if (seg == INVALID_ENT_REFERENCE)
@@ -1893,15 +1893,22 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 				UpdatePhysBeam(client, clientvm, iGrabPoint, bGrabbing, fBeamEnd);
 			}
 
-			// 0-edict client-only 3D CAD wireframe box + RGB X/Y/Z rotation axes while rotating (holding R)
-			// (Only drawn during Rotate mode so fast prop movement never leaves lagging 10Hz world-space trails)
-			if (bGrabbing && (buttons & IN_RELOAD) && iEntity > MaxClients && IsValidEntity(iEntity))
+			// 0-edict glowing anchor orb at grab point + client-only CAD gizmo while rotating (holding R)
+			if (bGrabbing && iEntity > MaxClients && IsValidEntity(iEntity))
 			{
 				float nowG = GetGameTime();
 				if (nowG >= g_fNextGizmoTime[client])
 				{
 					g_fNextGizmoTime[client] = nowG + 0.08;
-					TE_DrawPropCADGizmo(client, iEntity, true);
+					if (g_iGlowSprite > 0)
+					{
+						TE_SetupGlowSprite(fBeamEnd, g_iGlowSprite, 0.10, 0.35, 220);
+						TE_SendToSameDim(client);
+					}
+					if (buttons & IN_RELOAD)
+					{
+						TE_DrawPropCADGizmo(client, iEntity, true);
+					}
 				}
 			}
 			
