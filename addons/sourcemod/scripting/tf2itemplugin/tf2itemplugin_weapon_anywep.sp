@@ -1101,7 +1101,7 @@ public Action Command_AdminGiveCrossClassWeapon(int client, int args)
 {
 	if (args < 2)
 	{
-		ReplyToCommand(client, "[Weapons] Usage: !givew <target> <weapon name or defindex>  (e.g. !givew @me minigun, !givew @all 1071)");
+		ReplyToCommand(client, "[Weapons] Usage: !givew <target> <weapon name or ID>  (e.g. !givew @me minigun, !givew @all 1071)");
 		return Plugin_Handled;
 	}
 

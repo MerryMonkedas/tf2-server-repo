@@ -392,7 +392,7 @@ bool IsForgeAllowed(int client, bool notify)
 	if (!g_bHasTF2Attrib)
 	{
 		if (notify)
-			PrintToChat(client, "%s TF2Attributes is not loaded on this server.", FORGE_TAG);
+			PrintToChat(client, "%s Weapon Forge is currently unavailable.", FORGE_TAG);
 		return false;
 	}
 
@@ -2344,7 +2344,7 @@ public Action Command_ForgeReset(int client, int args)
 	if (hadSpecWeapon && IsPlayerAlive(client))
 		TF2_RegeneratePlayer(client);
 
-	PrintToChat(client, "%s All forged weapon attributes and custom weapons reset to stock.", FORGE_TAG);
+	PrintToChat(client, "%s All forged weapons and custom stats reset to stock.", FORGE_TAG);
 	return Plugin_Handled;
 }
 
@@ -2664,7 +2664,7 @@ void ShowForgeMainMenu(int client)
 
 	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
 	menu.AddItem("reset_slot", "Reset This Slot to Stock");
-	menu.AddItem("customize", "Customize Active Slot Attributes");
+	menu.AddItem("customize", "Customize Active Weapon Stats");
 	menu.AddItem("presets", "Built-In Fun Presets");
 	menu.AddItem("community", "Browse Community Recipes");
 	menu.AddItem("manage_mine", "Manage My Published Recipes");
@@ -3116,7 +3116,7 @@ void ShowProjectileSubMenu(int client)
 	menu.AddItem("6",  "Flare Gun Flares");
 	menu.AddItem("5",  "Syringes");
 	menu.AddItem("18", "Rescue Ranger Bolts");
-	menu.AddItem("1",  "Bullets (Hitscan)");
+	menu.AddItem("1",  "Bullets (Instant Hit)");
 
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -3160,7 +3160,7 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 			GetEntityClassname(wep, cls, sizeof(cls));
 			if (StrContains(cls, "sniperrifle", false) != -1 || StrContains(cls, "flamethrower", false) != -1)
 			{
-				PrintToChat(client, "%s Note: TF2 ignores projectile overrides on Sniper Rifles and Flamethrowers (works on Shotguns, SMGs, Pistols, Revolvers, Launchers, Miniguns, etc.).", FORGE_TAG);
+				PrintToChat(client, "%s Note: Custom projectiles don't apply to Sniper Rifles or Flamethrowers (try Shotguns, SMGs, Pistols, Revolvers, Launchers, or Miniguns!).", FORGE_TAG);
 			}
 		}
 	}

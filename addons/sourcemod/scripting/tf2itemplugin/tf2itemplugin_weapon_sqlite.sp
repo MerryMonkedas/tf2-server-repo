@@ -216,11 +216,11 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 		{
 			g_fLastAnyWepApply[client] = 0.0;
 			TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff);
-			CPrintToChat(client, "%s Loaded %d active weapon override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
+			CPrintToChat(client, "%s Loaded %d saved weapon(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
 		}
 		else if (activeCount > 0)
 		{
-			CPrintToChat(client, "%s Loaded %d active weapon override(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
+			CPrintToChat(client, "%s Loaded %d saved weapon(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
 		}
 	}
 

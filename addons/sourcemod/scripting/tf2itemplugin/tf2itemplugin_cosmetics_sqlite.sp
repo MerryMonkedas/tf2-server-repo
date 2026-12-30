@@ -227,11 +227,11 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 		if (IsPlayerAlive(client) && !g_bCosmeticsModeBlocked)
 		{
 			TF2ItemPlugin_Cosmetics_RegenerateLoadout(client, false);
-			CPrintToChat(client, "%s Loaded %d active cosmetic override(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
+			CPrintToChat(client, "%s Loaded %d saved cosmetic(s) and refreshed your loadout.", PLUGIN_CHATTAG, activeCount);
 		}
 		else
 		{
-			CPrintToChat(client, "%s Loaded %d active cosmetic override(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
+			CPrintToChat(client, "%s Loaded %d saved cosmetic(s). Changes will take effect on next respawn.", PLUGIN_CHATTAG, activeCount);
 		}
 	}
 

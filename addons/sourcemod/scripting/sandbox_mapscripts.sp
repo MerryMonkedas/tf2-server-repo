@@ -430,7 +430,7 @@ bool ExecuteMapScriptTestAction(int client, const char[] action)
 void DisplayMapScriptTestMenu(int client)
 {
 	Menu menu = new Menu(MenuHandler_MapScriptTest);
-	menu.SetTitle("BigCity VScript R&D Controls");
+	menu.SetTitle("Map Event Controls");
 	menu.AddItem("env",      "Cycle Environment (Day/Sunset/Storm/Night)");
 	menu.AddItem("strike",   "Trigger Lightning Strike (at your pos)");
 	menu.AddItem("auto",     "Toggle Environment Auto-Cycle (45s)");

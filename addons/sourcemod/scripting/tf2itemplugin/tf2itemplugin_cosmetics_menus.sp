@@ -134,8 +134,8 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 	mainMenu.AddItem("tp_preview", isTP ? "3rd-Person Preview: ON (Click for 1st-Person)" : "3rd-Person Preview: OFF (Click for 3rd-Person)");
 
 	// Add some information about the usage for cosmetics.
-	mainMenu.AddItem("", "Only modifiable and actively overriden cosmetics will have changes take effect.", ITEMDRAW_DISABLED);
-	mainMenu.AddItem("", "Remember to activate the override to visualize them.", ITEMDRAW_DISABLED);
+	mainMenu.AddItem("", "Only enabled cosmetics will show your custom changes.", ITEMDRAW_DISABLED);
+	mainMenu.AddItem("", "Toggle [X] Active changes on a cosmetic to apply your edits.", ITEMDRAW_DISABLED);
 
 	// Add database options for preferences.
 	mainMenu.AddItem("load", "Load my preferences", g_isConnected ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);

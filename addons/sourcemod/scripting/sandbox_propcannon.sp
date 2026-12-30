@@ -133,8 +133,8 @@ public void OnPluginStart()
 	g_cvCooldown     = CreateConVar("sm_propcannon_cooldown", "1.70", "Fire cooldown in seconds for regular players", FCVAR_NONE, true, 0.2, true, 10.0);
 	g_cvPropLifetime = CreateConVar("sm_propcannon_lifetime", "5.5", "Seconds before fired cannon props auto-despawn", FCVAR_NONE, true, 2.0, true, 15.0);
 
-	RegConsoleCmd("sm_propcannon", Command_PropCannon, "Equip the Slot 2 Black Box Prop Cannon: !propcannon [barrel|pipe|propane|ball|tv|medkit|random]");
-	RegConsoleCmd("sm_pc",         Command_PropCannon, "Equip the Slot 2 Black Box Prop Cannon: !pc [barrel|pipe|propane|ball|tv|medkit|random]");
+	RegConsoleCmd("sm_propcannon", Command_PropCannon, "Equip the Prop Cannon: !propcannon [barrel|pipe|propane|ball|tv|medkit|random]");
+	RegConsoleCmd("sm_pc",         Command_PropCannon, "Equip the Prop Cannon: !pc [barrel|pipe|propane|ball|tv|medkit|random]");
 
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
@@ -388,7 +388,7 @@ void EquipPropCannonWeapon(int client)
 		g_ClientAmmo[client] = Ammo_Barrel;
 
 	EquipCannonVM(client);
-	PrintToChat(client, "%s Equipped \x07FF8800Prop Cannon\x01 in Slot 2! \x03LMB\x01 = Fire | \x03RMB\x01 = Next Ammo | \x03R\x01 = Ammo Menu", CANNON_TAG);
+	PrintToChat(client, "%s Equipped \x07FF8800Prop Cannon\x01 (Secondary)! \x03LMB\x01 = Fire | \x03RMB\x01 = Next Ammo | \x03R\x01 = Ammo Menu", CANNON_TAG);
 }
 
 void EquipCannonVM(int client)

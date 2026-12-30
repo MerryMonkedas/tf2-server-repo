@@ -20,7 +20,7 @@
 #define REQUIRE_PLUGIN
 
 #define PLUGIN_VERSION "0.4.2"
-#define CORE_TAG "\x04[ServerCore]\x01"
+#define CORE_TAG "\x04[The Forge]\x01"
 #define HP_PREFIX "\x04[HP]\x01"
 
 enum CoreMenuActionKind
@@ -1387,7 +1387,7 @@ public Action Command_AdminGrapple(int client, int args)
 {
 	if (g_bGrappleHardBlocked)
 	{
-		ReplyToCommand(client, "[ServerCore] Grappling hooks are hard-blocked on mode '%s' / map '%s'.", g_sActiveMode, g_sCurrentMap);
+		ReplyToCommand(client, "[The Forge] Grappling hooks are hard-blocked on mode '%s' / map '%s'.", g_sActiveMode, g_sCurrentMap);
 		return Plugin_Handled;
 	}
 
@@ -1403,7 +1403,7 @@ public Action Command_AdminGrapple(int client, int args)
 	}
 
 	SetGrappleState(nextState, true);
-	ShowActivity2(client, "[ServerCore] ", "%s grappling hooks.", nextState ? "enabled" : "disabled");
+	ShowActivity2(client, "[The Forge] ", "%s grappling hooks.", nextState ? "enabled" : "disabled");
 	return Plugin_Handled;
 }
 
@@ -1411,7 +1411,7 @@ public Action Command_AdminX10(int client, int args)
 {
 	if (IsBossContext(g_sActiveMode, g_sCurrentMap))
 	{
-		ReplyToCommand(client, "[ServerCore] TF2x10 is disabled during Boss Fight mode/maps.");
+		ReplyToCommand(client, "[The Forge] TF2x10 is disabled during Boss Fight mode/maps.");
 		return Plugin_Handled;
 	}
 
@@ -1427,7 +1427,7 @@ public Action Command_AdminX10(int client, int args)
 	}
 
 	SetX10State(nextState, true);
-	ShowActivity2(client, "[ServerCore] ", "%s x10 mode.", nextState ? "enabled" : "disabled");
+	ShowActivity2(client, "[The Forge] ", "%s x10 mode.", nextState ? "enabled" : "disabled");
 	return Plugin_Handled;
 }
 
@@ -1435,7 +1435,7 @@ public Action Command_AdminRandomizer(int client, int args)
 {
 	if (IsRandomizerBlockedMode(g_sActiveMode, g_sCurrentMap))
 	{
-		ReplyToCommand(client, "[ServerCore] Randomizer is disabled during mode '%s'.", g_sActiveMode);
+		ReplyToCommand(client, "[The Forge] Randomizer is disabled during mode '%s'.", g_sActiveMode);
 		return Plugin_Handled;
 	}
 
@@ -1451,7 +1451,7 @@ public Action Command_AdminRandomizer(int client, int args)
 	}
 
 	SetRandomizerState(nextState, true);
-	ShowActivity2(client, "[ServerCore] ", "%s Randomizer.", nextState ? "enabled" : "disabled");
+	ShowActivity2(client, "[The Forge] ", "%s Randomizer.", nextState ? "enabled" : "disabled");
 	return Plugin_Handled;
 }
 
@@ -2294,13 +2294,13 @@ void ApplyAdminFunToPattern(int admin, const char[] targetArg, const char[] acti
 		}
 	}
 
-	if (tnIsMl) ReplyToCommand(admin, "[ServerCore] Applied '%s' to %t.", actionName, targetName);
-	else ReplyToCommand(admin, "[ServerCore] Applied '%s' to %s.", actionName, targetName);
+	if (tnIsMl) ReplyToCommand(admin, "[The Forge] Applied '%s' to %t.", actionName, targetName);
+	else ReplyToCommand(admin, "[The Forge] Applied '%s' to %s.", actionName, targetName);
 }
 
 public Action Command_AdminStrip(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !strip <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !strip <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "strip");
 	return Plugin_Handled;
@@ -2308,7 +2308,7 @@ public Action Command_AdminStrip(int client, int args)
 
 public Action Command_AdminStun(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !stun <target> [seconds]"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !stun <target> [seconds]"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	float dur = 5.0;
 	if (args >= 2) { char d[16]; GetCmdArg(2, d, sizeof(d)); dur = StringToFloat(d); if (dur <= 0.0) dur = 5.0; }
@@ -2318,7 +2318,7 @@ public Action Command_AdminStun(int client, int args)
 
 public Action Command_AdminScare(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !scare <target> [seconds]"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !scare <target> [seconds]"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	float dur = 5.0;
 	if (args >= 2) { char d[16]; GetCmdArg(2, d, sizeof(d)); dur = StringToFloat(d); if (dur <= 0.0) dur = 5.0; }
@@ -2328,7 +2328,7 @@ public Action Command_AdminScare(int client, int args)
 
 public Action Command_AdminFire(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !fire <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !fire <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "fire");
 	return Plugin_Handled;
@@ -2336,7 +2336,7 @@ public Action Command_AdminFire(int client, int args)
 
 public Action Command_AdminYeet(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !yeetplayer <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !yeetplayer <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "yeet");
 	return Plugin_Handled;
@@ -2344,7 +2344,7 @@ public Action Command_AdminYeet(int client, int args)
 
 public Action Command_AdminCivilian(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !civilianize <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !civilianize <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "civilian");
 	return Plugin_Handled;
@@ -2352,7 +2352,7 @@ public Action Command_AdminCivilian(int client, int args)
 
 public Action Command_AdminRobot(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcerobot <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !forcerobot <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "robot");
 	return Plugin_Handled;
@@ -2360,7 +2360,7 @@ public Action Command_AdminRobot(int client, int args)
 
 public Action Command_AdminGhost(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forceghost <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !forceghost <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "ghost");
 	return Plugin_Handled;
@@ -2368,7 +2368,7 @@ public Action Command_AdminGhost(int client, int args)
 
 public Action Command_AdminRainbow(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcerainbow <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !forcerainbow <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "rainbow");
 	return Plugin_Handled;
@@ -2376,7 +2376,7 @@ public Action Command_AdminRainbow(int client, int args)
 
 public Action Command_AdminFriendly(int client, int args)
 {
-	if (args < 1) { ReplyToCommand(client, "[ServerCore] Usage: !forcefriendly <target>"); return Plugin_Handled; }
+	if (args < 1) { ReplyToCommand(client, "[The Forge] Usage: !forcefriendly <target>"); return Plugin_Handled; }
 	char t[MAX_TARGET_LENGTH]; GetCmdArg(1, t, sizeof(t));
 	ApplyAdminFunToPattern(client, t, "friendly");
 	return Plugin_Handled;
@@ -2772,7 +2772,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!scareme",             "Ghost-scare yourself briefly.",                                 "!scareme",                  "!scareme",                "sm_scareme" },
 	{ "admin",   "!yeet [target]",       "Launch yourself or target(s) flying across the map.",          "!yeet @all",                "!yeet",                   "sm_yeet" },
 	{ "regular", "!respawn / !respawnme","Respawn back at spawn immediately (works on Surf too).",         "!respawn",                  "!respawn",                "sm_respawn" },
-	{ "regular", "!class",               "Switch TF2 class in-place without respawning (or random).",     "!class <classname|random>", "!class pyro",             "" },
+	{ "regular", "!class",               "Switch TF2 class in-place without respawning (or random).",     "!class <class|random>",     "!class pyro",             "" },
 	{ "regular", "!rtv",                 "Rock The Vote to trigger a Gamemode -> Map vote.",              "!rtv",                      "!rtv",                    "sm_rtv" },
 	{ "regular", "!nominate / !nom",     "Nominate a gamemode or map for the next vote.",                 "!nominate [search|clear]",  "!nominate hightower",     "sm_nominate" },
 	{ "regular", "!mode / !modes",       "View all server gamemodes and the currently active mode.",      "!modes",                    "!modes",                  "sm_modes" },
@@ -2799,7 +2799,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!contraption",         "Thrusters, Balloons, Hoverballs, Rocket Turrets, Welds & Ropes.", "!contraption / !hoverball / !turret", "!contraption", "sm_contraption" },
 	{ "regular", "!chaos",               "Vote or trigger Chaos Mod Roulette (15 wild 30s mutators!).",   "!chaos",                    "!chaos",                  "sm_chaos" },
 	{ "regular", "!portal / !portalgun", "Fire Blue & Orange momentum-preserving portals on surfaces.",   "!portal [clear]",           "!portal",                 "sm_portal" },
-	{ "regular", "!gravgun / !gg",       "Equip the HL2 Gravity Gun to grab & punt physics props.",       "!gravgun",                  "!gg",                     "sm_gravgun" },
+	{ "regular", "!gravgun / !gg",       "Equip the Gravity Gun to grab & launch physics props.",         "!gravgun",                  "!gg",                     "sm_gravgun" },
 	{ "regular", "!propcannon / !pc",    "Equip the Black Box Prop Cannon (Barrels, Pipes, TVs, Bombs!).","!propcannon [ammo]",        "!pc",                     "sm_propcannon" },
 	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
 	{ "admin",   "!nuke / !armnuke",     "Spawn a physical atomic bomb (Admin only; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
@@ -2809,7 +2809,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!tips",                "Toggle server chat tip messages on or off.",                    "!tips",                     "!tips",                   "sm_tips" },
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Trade).",           "!resupply",                 "!resupply",               "sm_resupply" },
-	{ "regular", "!car / !vehicle",      "Spawn a driveable HL2 buggy (Low-Pop Sandbox/Trade).",          "!car",                      "!car",                    "sm_car" },
+	{ "regular", "!car / !vehicle",      "Spawn a driveable buggy (Low-Pop Sandbox/Trade).",              "!car",                      "!car",                    "sm_car" },
 	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Trade / Admin).",      "!kart",                     "!kart",                   "sm_kart" },
 	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
 	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },
@@ -2833,7 +2833,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!projspeed",           "Scale projectile speed (Admin only).",                          "!projspeed [target] <val|reset>", "!projspeed 2.0",   "" },
 	{ "admin",   "!projsize",            "Scale projectile size (Admin only).",                           "!projsize [target] <val|reset>",  "!projsize 3.0",    "" },
 	{ "admin",   "!firespeed",           "Scale fire rate (Admin only).",                                 "!firespeed [target] <val|reset>", "!firespeed 3.0",   "" },
-	{ "admin",   "!admin",               "Open the SourceMod Admin Menu.",                                "!admin",                    "!admin",                  "sm_admin" },
+	{ "admin",   "!admin",               "Open the Admin Menu.",                                          "!admin",                    "!admin",                  "sm_admin" },
 	{ "admin",   "!permhp / !hp",        "Set permanent Max+Current HP (persists across death/class).",   "!permhp <target> <amt|+amt|reset>", "!permhp @me 5000", "" },
 	{ "admin",   "!temphp / !givehp",    "Set temporary overheal HP (decays, resets on death/class).",    "!temphp <target> <amt|+amt> [sec]", "!temphp @me 500",  "" },
 	{ "admin",   "!strip / !stun / !scare", "Admin targetable fun commands (also !fire, !yeetplayer, !forcerobot).", "!stun <target> [sec]", "!stun @all 5",     "" },
@@ -2845,7 +2845,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!vehicle_remove",      "Remove a player's vehicles (or !vehicle_removeall).",            "!vehicle_remove <target>",  "!vehicle_remove @all",    "" },
 	{ "admin",   "!bots / !kickbots",    "Spawn or kick test bots/puppets (!puppets).",                   "!bots <count> / !kickbots", "!bots 4",                 "" },
 	{ "admin",   "!resize / !resizereset","Resize any target player or reset their scale.",               "!resize <target> <scale>",  "!resize @me 2.0",         "" },
-	{ "admin",   "!mstest / !msreload",  "BigCity VScript R&D menu, live reload, & !mspos coordinates.",  "!mstest / !msreload",       "!mstest",                 "sm_mstest" },
+	{ "admin",   "!mstest / !msreload",  "Map event controls, live reload, & !mspos coordinates.",        "!mstest / !msreload",       "!mstest",                 "sm_mstest" },
 	{ "admin",   "!corestatus",          "Print active mode, map, grapple, and x10 status.",              "!corestatus",               "!corestatus",             "sm_corestatus" },
 	{ "admin",   "!customvote / !cvote", "Start a custom vote (pipe-separated options or Yes/No).",       "!cvote <q> | <opt1> | <opt2>", "!cvote Boss? | Yes | No", "" },
 	{ "admin",   "!votemapmode",         "Start a MultiMode map vote for current or chosen gamemode.",    "!votemapmode [mode_id]",    "!votemapmode surf",       "" },
@@ -3299,7 +3299,7 @@ public Action Command_CoreStatus(int client, int args)
 {
 	int grappleCvar = (g_cvGrappleHookEnable != null) ? g_cvGrappleHookEnable.IntValue : -1;
 	int x10Cvar = (g_cvX10Enable != null) ? g_cvX10Enable.IntValue : -1;
-	ReplyToCommand(client, "[ServerCore] Mode: %s | Map: %s | Grapple: %s (cvar %d) | X10: %s (cvar %d)",
+	ReplyToCommand(client, "[The Forge] Mode: %s | Map: %s | Grapple: %s (cvar %d) | X10: %s (cvar %d)",
 		g_sActiveMode,
 		g_sCurrentMap,
 		g_bGrappleEnabled ? "on" : "off",
@@ -3403,7 +3403,7 @@ public void SQL_OnFlyBanDBConnect(Database db, const char[] error, any data)
 {
 	if (db == null)
 	{
-		LogError("[ServerCore] Failed to connect to storage-local for flybans: %s", error);
+		LogError("[The Forge] Failed to connect to storage-local for flybans: %s", error);
 		return;
 	}
 
@@ -3425,7 +3425,7 @@ public void SQL_OnFlyBanDBConnect(Database db, const char[] error, any data)
 public void SQL_OnFlyBanGeneric(Database db, DBResultSet results, const char[] error, any data)
 {
 	if (error[0] != '\0')
-		LogError("[ServerCore] FlyBan SQL error: %s", error);
+		LogError("[The Forge] FlyBan SQL error: %s", error);
 }
 
 public void OnClientPostAdminCheck(int client)
@@ -3541,7 +3541,7 @@ public Action Command_FlyBan(int client, int args)
 {
 	if (args < 1)
 	{
-		ReplyToCommand(client, "[ServerCore] Usage: !flyban <target> [minutes | 0 = permanent]");
+		ReplyToCommand(client, "[The Forge] Usage: !flyban <target> [minutes | 0 = permanent]");
 		return Plugin_Handled;
 	}
 
@@ -3602,9 +3602,9 @@ public Action Command_FlyBan(int client, int args)
 	}
 
 	if (minutes > 0)
-		ReplyToCommand(client, "[ServerCore] Restricted !fly for %s (%d minute(s)).", targetName, minutes);
+		ReplyToCommand(client, "[The Forge] Restricted !fly for %s (%d minute(s)).", targetName, minutes);
 	else
-		ReplyToCommand(client, "[ServerCore] Permanently restricted !fly for %s.", targetName);
+		ReplyToCommand(client, "[The Forge] Permanently restricted !fly for %s.", targetName);
 	return Plugin_Handled;
 }
 
@@ -3612,7 +3612,7 @@ public Action Command_FlyUnban(int client, int args)
 {
 	if (args < 1)
 	{
-		ReplyToCommand(client, "[ServerCore] Usage: !flyunban <target>");
+		ReplyToCommand(client, "[The Forge] Usage: !flyunban <target>");
 		return Plugin_Handled;
 	}
 
@@ -3640,7 +3640,7 @@ public Action Command_FlyUnban(int client, int args)
 		PrintToChat(t, "%s An admin restored your \x03!fly\x01 access.", CORE_TAG);
 	}
 
-	ReplyToCommand(client, "[ServerCore] Restored !fly access for %s.", targetName);
+	ReplyToCommand(client, "[The Forge] Restored !fly access for %s.", targetName);
 	return Plugin_Handled;
 }
 
@@ -4196,7 +4196,7 @@ void DisplayHubCategoryMenu(int client, const char[] cat)
 	{
 		menu.SetTitle("The Forge — Fun Toys & Chaos\n ");
 		menu.AddItem("sm_portal",      "Portal Gun (!portal)");
-		menu.AddItem("sm_gravgun",     "HL2 Gravity Gun (!gravgun)");
+		menu.AddItem("sm_gravgun",     "Gravity Gun (!gravgun)");
 		menu.AddItem("sm_propcannon",  "Black Box Prop Cannon (!propcannon)");
 		menu.AddItem("sm_rtd",         "Roll The Dice (!rtd)");
 		menu.AddItem("sm_chaos",       "Chaos Mod Roulette (!chaos)");
@@ -4554,7 +4554,7 @@ public Action Command_MiniEvent(int client, int args)
 		return Plugin_Handled;
 	}
 
-	ReplyToCommand(client, "[ServerCore] !event has been merged into !chaos (use !chaos in-game).");
+	ReplyToCommand(client, "[The Forge] !event has been merged into !chaos (use !chaos in-game).");
 	return Plugin_Handled;
 }
 
@@ -5303,13 +5303,13 @@ public Action Command_CustomVote(int client, int args)
 {
 	if (args < 1)
 	{
-		ReplyToCommand(client, "[ServerCore] Usage: !customvote <question> [| Option 1 | Option 2 ... | Option 5]");
+		ReplyToCommand(client, "[The Forge] Usage: !customvote <question> [| Option 1 | Option 2 ... | Option 5]");
 		return Plugin_Handled;
 	}
 
 	if (IsVoteInProgress())
 	{
-		ReplyToCommand(client, "[ServerCore] A vote is already in progress.");
+		ReplyToCommand(client, "[The Forge] A vote is already in progress.");
 		return Plugin_Handled;
 	}
 
@@ -5324,7 +5324,7 @@ public Action Command_CustomVote(int client, int args)
 
 	if (parts[0][0] == '\0')
 	{
-		ReplyToCommand(client, "[ServerCore] Please provide a vote question.");
+		ReplyToCommand(client, "[The Forge] Please provide a vote question.");
 		return Plugin_Handled;
 	}
 
@@ -5361,7 +5361,7 @@ public Action Command_CustomVote(int client, int args)
 	vote.ExitButton = false;
 	vote.DisplayVoteToAll(20);
 
-	ShowActivity2(client, "[ServerCore] ", "started a custom vote: \"%s\"", g_sCustomVoteQuestion);
+	ShowActivity2(client, "[The Forge] ", "started a custom vote: \"%s\"", g_sCustomVoteQuestion);
 	return Plugin_Handled;
 }
 

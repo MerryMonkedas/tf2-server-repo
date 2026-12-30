@@ -186,7 +186,7 @@ void TF2ItemPlugin_Menus_WeaponMenu(int client, int slot, char[] name, int weapo
 	weaponMenu.AddItem("swapwep", "Swap Weapon in This Slot (Any TF2 Weapon)");
 
 	// Add an information item.
-	weaponMenu.AddItem("", "Remember to activate the override to apply changes.", ITEMDRAW_DISABLED);
+	weaponMenu.AddItem("", "Toggle [X] Active changes to apply your edits.", ITEMDRAW_DISABLED);
 	weaponMenu.AddItem("", "Below is the current set configuration for your slot:", ITEMDRAW_DISABLED);
 
 	char infoWeapon[64], infoSlot[32];
@@ -280,10 +280,10 @@ void TF2ItemPlugin_Menus_KillstreakMenu(int client, int slot, char[] name, int w
 	killstreakMenu.AddItem(slotStr, "weaponSlotId", ITEMDRAW_IGNORE);
 
 	// Add the toggleable override option.
-	killstreakMenu.AddItem("override", inventory.isActiveOverride && inventory.killstreak.isActive ? "[X] Override Killstreak Kit" : "[ ] Override Killstreak Kit");
+	killstreakMenu.AddItem("override", inventory.isActiveOverride && inventory.killstreak.isActive ? "[X] Custom Killstreak Kit" : "[ ] Custom Killstreak Kit");
 
 	// Add an information item.
-	killstreakMenu.AddItem("", "If you enable the override, your current kit (if any) will be overriden.", ITEMDRAW_DISABLED);
+	killstreakMenu.AddItem("", "Enabling this replaces your weapon's existing Killstreak Kit.", ITEMDRAW_DISABLED);
 
 	// Add the Killstreak option.
 	char tierName[64];
@@ -474,7 +474,7 @@ void TF2ItemPlugin_Menus_SpellsMenu(int client, int slot, char[] name, int weapo
 	bool canRenderSelectable = inventory.isActiveOverride && inventory.halloweenSpell.isActive;
 
 	// Add the override toggle.
-	spellsMenu.AddItem("override", inventory.isActiveOverride && inventory.halloweenSpell.isActive ? "[X] Override spells" : "[ ] Override spells");
+	spellsMenu.AddItem("override", inventory.isActiveOverride && inventory.halloweenSpell.isActive ? "[X] Custom Spells" : "[ ] Custom Spells");
 
 	// Add an informative message.
 	spellsMenu.AddItem("", "Remember spells will only work if the server has Halloween mode enabled.", ITEMDRAW_DISABLED);
