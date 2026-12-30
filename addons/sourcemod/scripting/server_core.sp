@@ -655,7 +655,24 @@ public void OnMapStart()
 
 	RefreshModeAndRules(true);
 	ClampAllLightGlows();
+	PrecacheBumperCarSounds();
 	CreateTimer(0.2, Timer_EnforceNoclipSpawnBuffer, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+void PrecacheBumperCarSounds()
+{
+	PrecacheSound("weapons/bumper_car_jump.wav", true);
+	PrecacheSound("weapons/bumper_car_jump_land.wav", true);
+	PrecacheSound("weapons/bumper_car_speed_boost_start.wav", true);
+	PrecacheSound("weapons/bumper_car_speed_boost_stop.wav", true);
+	PrecacheSound("weapons/bumper_car_go_loop.wav", true);
+	PrecacheSound("weapons/bumper_car_screech.wav", true);
+	char hitSound[48];
+	for (int i = 1; i <= 8; i++)
+	{
+		Format(hitSound, sizeof(hitSound), "weapons/bumper_car_hit%d.wav", i);
+		PrecacheSound(hitSound, true);
+	}
 }
 
 void ClampAllLightGlows()

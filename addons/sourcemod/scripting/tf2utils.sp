@@ -1112,7 +1112,24 @@ any Native_IsCustomDamageTypeDOT(Handle plugin, int numParams) {
 // int(Address pShared);
 any Native_GetPlayerFromSharedAddress(Handle plugin, int numParams) {
 	Address pShared = GetNativeCell(1);
+	if (pShared == Address_Null) {
+		return -1;
+	}
+	static int s_offsShared = -1;
+	if (s_offsShared == -1) {
+		s_offsShared = FindSendPropInfo("CTFPlayer", "m_Shared");
+	}
+	if (s_offsShared > 0) {
+		for (int i = 1; i <= MaxClients; i++) {
+			if (IsClientInGame(i) && GetEntityAddress(i) + view_as<Address>(s_offsShared) == pShared) {
+				return i;
+			}
+		}
+	}
 	Address pOuter = DereferencePointer(pShared + offs_CTFPlayerShared_pOuter);
+	if (pOuter == Address_Null) {
+		return -1;
+	}
 	return GetEntityFromAddress(pOuter);
 }
 

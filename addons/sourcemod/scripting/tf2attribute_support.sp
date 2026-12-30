@@ -902,6 +902,9 @@ MRESReturn OnWeaponBaseMeleeSwingHitPre(int weapon, Handle hReturn, Handle hPara
  */
 MRESReturn OnPlayerAttributesChangedPost(Address pShared, Handle hParams) {
 	int client = TF2Util_GetPlayerFromSharedAddress(pShared);
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client)) {
+		return MRES_Ignored;
+	}
 	for (int i; i < 5; i++) {
 		int weapon = GetPlayerWeaponSlot(client, i);
 		if (IsValidEntity(weapon)) {
