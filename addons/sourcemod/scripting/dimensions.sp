@@ -204,6 +204,8 @@ void TagAndHookPropDimension(int entity, int dim)
 		return;
 
 	g_iEntityDim[entity] = dim;
+	if (dim > 1)
+		g_bAnyNonDefaultDim = true;
 	if (dim > 0)
 	{
 		if (IsValidEdict(entity))
@@ -234,7 +236,7 @@ public void OnPluginStart()
 	g_cvVoiceIsolation = CreateConVar("sm_dimensions_voice_isolation", "1", "Enable microphone voice chat isolation across dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceIsolation.AddChangeHook(OnVoiceCvarChanged);
 
-	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | invite <player> | accept | voice | list]");
+	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | bring | invite <player> | accept | voice | list]");
 	RegConsoleCmd("sm_dimension", Command_Dim, "Switch parallel dimensions");
 	RegConsoleCmd("sm_dims", Command_Dim, "Switch parallel dimensions");
 
@@ -288,7 +290,7 @@ public void OnPluginStart()
 
 	// Re-tag any already-spawned player props/vehicles/items/bosses (supports hot-reloading mid-map)
 	static const char scanClasses[][] = {
-		"prop_dynamic*", "prop_physics*", "prop_vehicle*", "prop_ragdoll", "func_physbox", "obj_*",
+		"prop_dynamic*", "prop_physics*", "prop_door_rotating", "prop_vehicle*", "prop_ragdoll", "func_physbox", "obj_*",
 		"tf_dropped_weapon", "tf_ammo_pack", "item_healthkit_*", "item_ammopack_*",
 		"tf_glow", "env_beam", "beam", "info_particle_system", "env_sprite*", "light_dynamic",
 		"headless_hatman", "eyeball_boss", "merasmus", "tf_zombie", "tank_boss"
@@ -842,6 +844,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	if (StrContains(classname, "prop_dynamic", false) == 0
 		|| StrContains(classname, "prop_physics", false) == 0
+		|| StrEqual(classname, "prop_door_rotating", false)
 		|| StrContains(classname, "prop_vehicle", false) == 0
 		|| StrEqual(classname, "prop_ragdoll", false)
 		|| StrEqual(classname, "func_physbox", false)
@@ -879,10 +882,13 @@ public void OnEntityDestroyed(int entity)
 			g_fRecentProjTime[slot] = GetGameTime();
 		}
 
+		int oldDim = g_iEntityDim[entity];
 		g_iEntityDim[entity] = 0;
 		g_bEntityIsOwnedEquip[entity] = false;
 		g_bEntityDimHooked[entity] = false;
 		g_bEntityIsProj[entity] = false;
+		if (oldDim > 1)
+			RecalcNonDefaultDimFlag();
 	}
 }
 
@@ -2427,6 +2433,16 @@ void RecalcNonDefaultDimFlag()
 			return;
 		}
 	}
+	// Keep dimension isolation active whenever props/entities exist in non-Hub dimensions (e.g. Dim 2 or Private Dim),
+	// so returning to Dim 1 never makes your Dim 2 / Private Dim props leak into Main Hub!
+	for (int e = MaxClients + 1; e < 2048; e++)
+	{
+		if (g_iEntityDim[e] > 1)
+		{
+			g_bAnyNonDefaultDim = true;
+			return;
+		}
+	}
 }
 
 void FireDimChangedForward(int client, int oldDim, int newDim)
@@ -2599,6 +2615,11 @@ public Action Command_Dim(int client, int args)
 			SetClientDimension(client, PRIVATE_DIM_BASE + client);
 			return Plugin_Handled;
 		}
+		if (StrEqual(arg1, "bring", false) || StrEqual(arg1, "bringprops", false))
+		{
+			BringClientPropsToCurrentDimension(client);
+			return Plugin_Handled;
+		}
 		if (StrEqual(arg1, "accept", false))
 		{
 			AcceptDimensionInvite(client);
@@ -2693,6 +2714,7 @@ void DisplayDimensionMenu(int client)
 		(g_iPlayerDim[client] == myPriv) ? "[*] " : "", CountPlayersInDimension(myPriv));
 	menu.AddItem("private", line);
 
+	menu.AddItem("bring", "Bring My Props to This Dimension");
 	menu.AddItem("invite", "Invite a Player to My Dimension...");
 	if (g_iPendingInviteDim[client] > 0 && GetGameTime() <= g_fPendingInviteExpires[client])
 		menu.AddItem("accept", "Accept Pending Dimension Invite!");
@@ -2716,6 +2738,11 @@ public int Handler_DimMenu(Menu menu, MenuAction action, int client, int item)
 
 		if (StrEqual(info, "private"))
 			SetClientDimension(client, PRIVATE_DIM_BASE + client);
+		else if (StrEqual(info, "bring"))
+		{
+			BringClientPropsToCurrentDimension(client);
+			DisplayDimensionMenu(client);
+		}
 		else if (StrEqual(info, "invite"))
 			DisplayInviteMenu(client);
 		else if (StrEqual(info, "accept"))
@@ -2831,6 +2858,56 @@ void KickFromPrivateDimension(int host, int target)
 	SetClientDimension(target, 1, true);
 	PrintToChat(host, "%s Removed \x03%N\x01 from your private dimension.", DIM_TAG, target);
 	PrintToChat(target, "%s \x03%N\x01 returned you to \x07AA66FFDimension 1 (Main Hub)\x01.", DIM_TAG, host);
+}
+
+void BringClientPropsToCurrentDimension(int client)
+{
+	int targetDim = g_iPlayerDim[client];
+	int moved = 0;
+
+	// Pass 1: move all directly-owned props/vehicles/buildings/doors into client's current dimension
+	for (int e = MaxClients + 1; e < 2048; e++)
+	{
+		if (!IsValidEntity(e) || g_bEntityIsOwnedEquip[e] || g_bEntityIsProj[e])
+			continue;
+
+		int owner = ResolvePropOwner(e);
+		if (owner == client)
+		{
+			if (g_iEntityDim[e] != targetDim)
+			{
+				TagAndHookPropDimension(e, targetDim);
+				moved++;
+			}
+		}
+	}
+
+	// Pass 2: bring child visual/light/glow entities parented or targeted to the moved props
+	if (moved > 0)
+	{
+		for (int e = MaxClients + 1; e < 2048; e++)
+		{
+			if (!IsValidEntity(e) || g_bEntityIsOwnedEquip[e] || g_bEntityIsProj[e] || g_iEntityDim[e] == targetDim)
+				continue;
+
+			int parent = HasEntProp(e, Prop_Data, "m_hMoveParent") ? GetEntPropEnt(e, Prop_Data, "m_hMoveParent") : -1;
+			int target = HasEntProp(e, Prop_Send, "m_hTarget") ? GetEntPropEnt(e, Prop_Send, "m_hTarget") : -1;
+			if ((parent > MaxClients && parent < 2048 && g_iEntityDim[parent] == targetDim && ResolvePropOwner(parent) == client)
+				|| (target > MaxClients && target < 2048 && g_iEntityDim[target] == targetDim && ResolvePropOwner(target) == client))
+			{
+				TagAndHookPropDimension(e, targetDim);
+			}
+		}
+	}
+
+	RecalcNonDefaultDimFlag();
+
+	char label[64];
+	GetDimensionLabel(targetDim, label, sizeof(label));
+	if (moved > 0)
+		PrintToChat(client, "%s Brought \x03%d\x01 of your prop(s) into \x07AA66FF%s\x01!", DIM_TAG, moved, label);
+	else
+		PrintToChat(client, "%s All of your props are already in \x07AA66FF%s\x01 (or you have none spawned).", DIM_TAG, label);
 }
 
 void PrintDimensionList(int client)
