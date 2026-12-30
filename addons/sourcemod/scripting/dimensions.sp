@@ -80,6 +80,10 @@ static const char g_sHookedTempEnts[][] = {
 	"Blood Sprite",
 	"Blood Stream",
 	"Impact",
+	"Armor Ricochet",
+	"Dust",
+	"PhysicsProp",
+	"BreakModel",
 	"World Decal",
 	"Entity Decal",
 	"Energy Splash",
@@ -1454,7 +1458,24 @@ int FindDimensionNearPoint(const float pos[3], bool allowPlayerFallback)
 		}
 	}
 
-	return (recentShotDim > 0) ? recentShotDim : bestDim;
+	if (recentShotDim > 0)
+		return recentShotDim;
+	if (bestDim > 0)
+		return bestDim;
+
+	// 4. Distant impact/ricochet fallback: if all players who fired in the last 0.15s share one dimension,
+	// attribute long-range bullet impacts/dust/ricochets to that active combat dimension!
+	int singleShooterDim = 0;
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsClientInGame(c) || (now - g_fLastClientShotTime[c]) > 0.15)
+			continue;
+		if (singleShooterDim == 0)
+			singleShooterDim = g_iPlayerDim[c];
+		else if (singleShooterDim != g_iPlayerDim[c])
+			return 0; // Ambiguous: multiple dimensions firing simultaneously
+	}
+	return singleShooterDim;
 }
 
 bool TryReadTEOrigin(const char[] te_name, float pos[3])
@@ -1498,12 +1519,12 @@ bool TryReadTEOrigin(const char[] te_name, float pos[3])
 		TE_ReadVector("m_vecCenter", pos);
 		return true;
 	}
-	if ((StrEqual(te_name, "Energy Splash") || StrEqual(te_name, "Metal Sparks")) && TE_IsValidProp("m_vecPos"))
+	if ((StrEqual(te_name, "Energy Splash") || StrEqual(te_name, "Metal Sparks") || StrEqual(te_name, "Armor Ricochet")) && TE_IsValidProp("m_vecPos"))
 	{
 		TE_ReadVector("m_vecPos", pos);
 		return true;
 	}
-	if (StrEqual(te_name, "Sparks") && TE_IsValidProp("m_vecOrigin[0]"))
+	if ((StrEqual(te_name, "Sparks") || StrEqual(te_name, "Dust")) && TE_IsValidProp("m_vecOrigin[0]"))
 	{
 		TE_ReadVector("m_vecOrigin[0]", pos);
 		return true;
@@ -1845,12 +1866,52 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 		PackVec(dp, v2);
 		dp.WriteCell(SafeTEReadNum("m_bExplosive"));
 	}
-	else if (StrEqual(te_name, "Metal Sparks"))
+	else if (StrEqual(te_name, "Metal Sparks") || StrEqual(te_name, "Armor Ricochet"))
 	{
 		SafeTEReadVec("m_vecPos", v1);
 		SafeTEReadVec("m_vecDir", v2);
 		PackVec(dp, v1);
 		PackVec(dp, v2);
+	}
+	else if (StrEqual(te_name, "Dust"))
+	{
+		SafeTEReadVec("m_vecOrigin[0]", v1);
+		SafeTEReadVec("m_vecDirection", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteFloat(SafeTEReadFloat("m_flSize"));
+		dp.WriteFloat(SafeTEReadFloat("m_flSpeed"));
+	}
+	else if (StrEqual(te_name, "PhysicsProp"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecVelocity", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[2]"));
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nFlags"));
+		dp.WriteCell(SafeTEReadNum("m_nSkin"));
+		dp.WriteCell(SafeTEReadNum("m_nEffects"));
+	}
+	else if (StrEqual(te_name, "BreakModel"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecSize", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		SafeTEReadVec("m_vecVelocity", v1);
+		PackVec(dp, v1);
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_angRotation[2]"));
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nRandomization"));
+		dp.WriteCell(SafeTEReadNum("m_nCount"));
+		dp.WriteFloat(SafeTEReadFloat("m_fTime"));
+		dp.WriteCell(SafeTEReadNum("m_nFlags"));
 	}
 	else if (StrEqual(te_name, "Sparks"))
 	{
@@ -2188,12 +2249,52 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 		SafeTEWriteVec("m_vecDir", v2);
 		SafeTEWriteNum("m_bExplosive", dp.ReadCell());
 	}
-	else if (StrEqual(te_name, "Metal Sparks"))
+	else if (StrEqual(te_name, "Metal Sparks") || StrEqual(te_name, "Armor Ricochet"))
 	{
 		UnpackVec(dp, v1);
 		UnpackVec(dp, v2);
 		SafeTEWriteVec("m_vecPos", v1);
 		SafeTEWriteVec("m_vecDir", v2);
+	}
+	else if (StrEqual(te_name, "Dust"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin[0]", v1);
+		SafeTEWriteVec("m_vecDirection", v2);
+		SafeTEWriteFloat("m_flSize", dp.ReadFloat());
+		SafeTEWriteFloat("m_flSpeed", dp.ReadFloat());
+	}
+	else if (StrEqual(te_name, "PhysicsProp"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecVelocity", v2);
+		SafeTEWriteFloat("m_angRotation[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_angRotation[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_angRotation[2]", dp.ReadFloat());
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nFlags", dp.ReadCell());
+		SafeTEWriteNum("m_nSkin", dp.ReadCell());
+		SafeTEWriteNum("m_nEffects", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "BreakModel"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecSize", v2);
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecVelocity", v1);
+		SafeTEWriteFloat("m_angRotation[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_angRotation[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_angRotation[2]", dp.ReadFloat());
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nRandomization", dp.ReadCell());
+		SafeTEWriteNum("m_nCount", dp.ReadCell());
+		SafeTEWriteFloat("m_fTime", dp.ReadFloat());
+		SafeTEWriteNum("m_nFlags", dp.ReadCell());
 	}
 	else if (StrEqual(te_name, "Sparks"))
 	{
