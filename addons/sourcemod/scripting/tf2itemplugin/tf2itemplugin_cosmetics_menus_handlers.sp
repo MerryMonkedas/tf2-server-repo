@@ -114,6 +114,14 @@ public int MainMenuHandler(Menu menu, MenuAction action, int client, int param)
 				return 0;
 			}
 
+			if (StrEqual(option, "tp_preview"))
+			{
+				bool isTP = (HasEntProp(client, Prop_Send, "m_nForceTauntCam") && GetEntProp(client, Prop_Send, "m_nForceTauntCam") != 0);
+				FakeClientCommand(client, isTP ? "sm_fp" : "sm_tp");
+				TF2ItemPlugin_Menus_MainMenu(client);
+				return 0;
+			}
+
 			// First handle preset options.
 
 			if (StrEqual(option, "load"))

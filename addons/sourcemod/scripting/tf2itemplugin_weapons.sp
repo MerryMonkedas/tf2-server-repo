@@ -11,6 +11,7 @@
 #define REQUIRE_PLUGIN
 
 native void Cosmetics_OpenMainMenu(int client);
+native void Cosmetics_ResetClassToStock(int client);
 
 #define MAX_ANYWEP_SLOTS 5
 
@@ -91,6 +92,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 {
     CreateNative("Loadout_OpenMainMenu", Native_LoadoutOpenMainMenu);
     MarkNativeAsOptional("Cosmetics_OpenMainMenu");
+    MarkNativeAsOptional("Cosmetics_ResetClassToStock");
     RegPluginLibrary("tf2item_weapons");
     return APLRes_Success;
 }
@@ -233,7 +235,11 @@ void TF2ItemPlugin_Menus_LoadoutHub(int client)
     menu.AddItem("weapons", "Customize Weapons (War Paints, Unusuals, Australium, KS)", g_bWeaponsModeBlocked ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
 
     bool hasCosmetics = (GetFeatureStatus(FeatureType_Native, "Cosmetics_OpenMainMenu") == FeatureStatus_Available);
-    menu.AddItem("hats", "Cosmetics & Hats (Equip Any Hat, Unusuals, Paint)", hasCosmetics ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+    menu.AddItem("hats", "Cosmetics & Hats (Any Hat, Unusuals, Styles, Paint)", hasCosmetics ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+
+    bool isTP = (HasEntProp(client, Prop_Send, "m_nForceTauntCam") && GetEntProp(client, Prop_Send, "m_nForceTauntCam") != 0);
+    menu.AddItem("tp_preview", isTP ? "3rd-Person Preview: ON (Click for 1st-Person)" : "3rd-Person Preview: OFF (Click for 3rd-Person)");
+    menu.AddItem("reset_class", "Reset This Class Loadout to Stock");
 
     menu.AddItem("", "Tip: You can also use !givewep <name> or !givehat <name>", ITEMDRAW_DISABLED);
     menu.ExitButton = true;
@@ -278,6 +284,35 @@ public int MenuHandler_LoadoutHub(Menu menu, MenuAction action, int client, int 
             Cosmetics_OpenMainMenu(client);
         else
             FakeClientCommand(client, "sm_hats");
+    }
+    else if (StrEqual(option, "tp_preview"))
+    {
+        bool isTP = (HasEntProp(client, Prop_Send, "m_nForceTauntCam") && GetEntProp(client, Prop_Send, "m_nForceTauntCam") != 0);
+        FakeClientCommand(client, isTP ? "sm_fp" : "sm_tp");
+        TF2ItemPlugin_Menus_LoadoutHub(client);
+    }
+    else if (StrEqual(option, "reset_class"))
+    {
+        int cls = TF2_GetPlayerClassInt(client);
+        if (cls >= 1 && cls <= MAX_CLASSES)
+        {
+            for (int s = 0; s < MAX_WEAPONS; s++)
+                g_inventories[client][cls][s].Reset(true);
+            for (int s = 0; s < MAX_ANYWEP_SLOTS; s++)
+                g_iAnyWepDef[client][cls][s] = -1;
+            AnyWep_SaveClassCookie(client, cls);
+            if (g_bWeaponPrefsLoaded[client])
+                TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+            if (GetFeatureStatus(FeatureType_Native, "Cosmetics_ResetClassToStock") == FeatureStatus_Available)
+                Cosmetics_ResetClassToStock(client);
+            else if (IsPlayerAlive(client))
+                TF2ItemPlugin_RegenerateLoadout(client, hRegen, clipOff, ammoOff);
+
+            char className[32];
+            TF2ItemPlugin_GetTFClassName(TF2_GetPlayerClass(client), className, sizeof(className));
+            CPrintToChat(client, "%s Reset your \x03%s\x01 weapons & cosmetics back to stock.", PLUGIN_CHATTAG, className);
+        }
+        TF2ItemPlugin_Menus_LoadoutHub(client);
     }
 
     return 0;

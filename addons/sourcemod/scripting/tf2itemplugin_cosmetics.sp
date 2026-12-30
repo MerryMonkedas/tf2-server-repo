@@ -110,9 +110,33 @@ public Action OnEndTouchSpawnRoom(int entity, int other)
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
     CreateNative("Cosmetics_OpenMainMenu", Native_CosmeticsOpenMainMenu);
+    CreateNative("Cosmetics_ResetClassToStock", Native_CosmeticsResetClassToStock);
     MarkNativeAsOptional("Loadout_OpenMainMenu");
     RegPluginLibrary("tf2item_cosmetics");
     return APLRes_Success;
+}
+
+public int Native_CosmeticsResetClassToStock(Handle plugin, int numParams)
+{
+    int client = GetNativeCell(1);
+    if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+        return 0;
+
+    int cls = TF2_GetPlayerClassInt(client);
+    if (cls < 1 || cls > MAX_CLASSES)
+        return 0;
+
+    for (int s = 0; s < MAX_COSMETICS; s++)
+    {
+        g_inventories[client][cls][s].Reset(true);
+        g_iAnyHatDef[client][cls][s] = -1;
+        g_iAnyHatOrigDef[client][cls][s] = -1;
+    }
+    AnyHat_SaveClassCookie(client, cls);
+    if (g_bCosmeticPrefsLoaded[client])
+        TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);
+    TF2ItemPlugin_Cosmetics_RegenerateLoadout(client, false);
+    return 1;
 }
 
 public int Native_CosmeticsOpenMainMenu(Handle plugin, int numParams)

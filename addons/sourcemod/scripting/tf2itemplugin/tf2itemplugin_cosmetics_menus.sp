@@ -130,6 +130,9 @@ void TF2ItemPlugin_Menus_MainMenu(int client)
 		}
 	}
 
+	bool isTP = (HasEntProp(client, Prop_Send, "m_nForceTauntCam") && GetEntProp(client, Prop_Send, "m_nForceTauntCam") != 0);
+	mainMenu.AddItem("tp_preview", isTP ? "3rd-Person Preview: ON (Click for 1st-Person)" : "3rd-Person Preview: OFF (Click for 3rd-Person)");
+
 	// Add some information about the usage for cosmetics.
 	mainMenu.AddItem("", "Only modifiable and actively overriden cosmetics will have changes take effect.", ITEMDRAW_DISABLED);
 	mainMenu.AddItem("", "Remember to activate the override to visualize them.", ITEMDRAW_DISABLED);
