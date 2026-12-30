@@ -80,6 +80,14 @@ native bool Core_IsClientVanished(int client);
  */
 forward void Core_OnLowPopChanged(bool active);
 
+/**
+ * Called when a client's Admin Stealth Vanish state changes.
+ *
+ * @param client    Client index.
+ * @param vanished  True if now vanished, false if visible again.
+ */
+forward void Core_OnClientVanishChanged(int client, bool vanished);
+
 public SharedPlugin __pl_server_core =
 {
 	name = "server_core",

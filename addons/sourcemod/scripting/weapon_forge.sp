@@ -185,6 +185,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("TF2Attrib_ClearCache");
 	MarkNativeAsOptional("TF2Attrib_SetFromStringValue");
 	MarkNativeAsOptional("TF2Attrib_AddCustomPlayerAttribute");
+	MarkNativeAsOptional("TF2Attrib_IsValidAttributeName");
 	MarkNativeAsOptional("TF2Items_CreateItem");
 	MarkNativeAsOptional("TF2Items_SetClassname");
 	MarkNativeAsOptional("TF2Items_SetItemIndex");
@@ -192,7 +193,19 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("TF2Items_SetQuality");
 	MarkNativeAsOptional("TF2Items_GiveNamedItem");
 	MarkNativeAsOptional("TF2Econ_GetItemName");
+
+	CreateNative("Forge_HasSpecWeapon", Native_ForgeHasSpecWeapon);
+	RegPluginLibrary("weapon_forge");
 	return APLRes_Success;
+}
+
+public int Native_ForgeHasSpecWeapon(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int slot = GetNativeCell(2);
+	if (client <= 0 || client > MaxClients || slot < 0 || slot >= MAX_SLOTS)
+		return false;
+	return (g_ClientForge[client][slot].active && g_ClientForge[client][slot].specDefIndex > 0);
 }
 
 public void OnPluginStart()
@@ -232,8 +245,18 @@ public void OnPluginStart()
 public void OnAllPluginsLoaded()
 {
 	g_bHasTF2Attrib = (GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") == FeatureStatus_Available);
+	g_bHasAttribValidator = (GetFeatureStatus(FeatureType_Native, "TF2Attrib_IsValidAttributeName") == FeatureStatus_Available);
 	g_bHasTF2Items = (GetFeatureStatus(FeatureType_Native, "TF2Items_CreateItem") == FeatureStatus_Available);
 	g_bHasTF2Econ = (GetFeatureStatus(FeatureType_Native, "TF2Econ_GetItemName") == FeatureStatus_Available);
+
+	if (g_bHasTF2Attrib && g_bHasAttribValidator)
+	{
+		for (int i = 0; i < sizeof(g_sForgeManagedAttribs); i++)
+		{
+			if (!TF2Attrib_IsValidAttributeName(g_sForgeManagedAttribs[i]))
+				LogError("[Weapon Forge] WARNING: Attribute '%s' is not valid in TF2 schema and will be skipped.", g_sForgeManagedAttribs[i]);
+		}
+	}
 
 	g_cvX10Enable = FindConVar("tf2x10_enabled");
 	if (g_cvX10Enable != null)
@@ -510,50 +533,81 @@ int GetActiveWeaponSlot(int client)
 	return 0;
 }
 
+static const char g_sForgeManagedAttribs[][] =
+{
+	"override projectile type",
+	"damage bonus",
+	"clip size bonus",
+	"maxammo primary increased",
+	"maxammo secondary increased",
+	"Reload time decreased",
+	"Blast radius increased",
+	"damage causes airblast",
+	"apply z velocity on damage",
+	"apply look velocity on damage",
+	"weapon spread bonus",
+	"bullets per shot bonus",
+	"melee range multiplier",
+	"melee bounds multiplier",
+	"airblast pushback scale",
+	"mult airblast refire time",
+	"flame_speed",
+	"weapon burn dmg increased",
+	"heal rate bonus",
+	"ubercharge rate bonus",
+	"overheal bonus",
+	"SRifle Charge rate increased",
+	"effect bar recharge rate increased",
+	"custom projectile model",
+	"critboost on kill",
+	"crit vs burning players",
+	"crit vs wet players",
+	"restore health on kill",
+	"speed_boost_on_kill",
+	"projectile penetration",
+	"mod see enemy health",
+	"turn to gold",
+	"centerfire projectile",
+	"use large smoke explosion",
+	"move speed bonus"
+};
+
+bool g_bHasAttribValidator = false;
+
+bool IsForgeAttribSafe(const char[] attrName)
+{
+	if (!g_bHasTF2Attrib)
+		return false;
+	if (g_bHasAttribValidator)
+		return TF2Attrib_IsValidAttributeName(attrName);
+	return true;
+}
+
+void SafeForgeAttribSet(int weapon, const char[] attrName, float val)
+{
+	if (IsForgeAttribSafe(attrName))
+		TF2Attrib_SetByName(weapon, attrName, val);
+}
+
+void SafeForgeAttribRemove(int weapon, const char[] attrName)
+{
+	if (IsForgeAttribSafe(attrName))
+		TF2Attrib_RemoveByName(weapon, attrName);
+}
+
 void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stripProjSpeed = true)
 {
 	if (!g_bHasTF2Attrib || weapon <= MaxClients || !IsValidEntity(weapon))
 		return;
 
-	TF2Attrib_RemoveByName(weapon, "override projectile type");
-	TF2Attrib_RemoveByName(weapon, "damage bonus");
+	for (int i = 0; i < sizeof(g_sForgeManagedAttribs); i++)
+		SafeForgeAttribRemove(weapon, g_sForgeManagedAttribs[i]);
+
 	if (stripFireRate)
-		TF2Attrib_RemoveByName(weapon, "fire rate bonus");
-	TF2Attrib_RemoveByName(weapon, "clip size bonus");
-	TF2Attrib_RemoveByName(weapon, "maxammo primary increased");
-	TF2Attrib_RemoveByName(weapon, "maxammo secondary increased");
-	TF2Attrib_RemoveByName(weapon, "Reload time decreased");
-	TF2Attrib_RemoveByName(weapon, "Blast radius increased");
+		SafeForgeAttribRemove(weapon, "fire rate bonus");
 	if (stripProjSpeed)
-		TF2Attrib_RemoveByName(weapon, "Projectile speed increased");
-	TF2Attrib_RemoveByName(weapon, "damage causes airblast");
-	TF2Attrib_RemoveByName(weapon, "apply z velocity on damage");
-	TF2Attrib_RemoveByName(weapon, "apply look velocity on damage");
-	TF2Attrib_RemoveByName(weapon, "weapon spread bonus");
-	TF2Attrib_RemoveByName(weapon, "bullets per shot bonus");
-	TF2Attrib_RemoveByName(weapon, "melee range multiplier");
-	TF2Attrib_RemoveByName(weapon, "melee bounds multiplier");
-	TF2Attrib_RemoveByName(weapon, "airblast pushback scale");
-	TF2Attrib_RemoveByName(weapon, "mult airblast refire time");
-	TF2Attrib_RemoveByName(weapon, "flame_speed");
-	TF2Attrib_RemoveByName(weapon, "weapon burn dmg increased");
-	TF2Attrib_RemoveByName(weapon, "heal rate bonus");
-	TF2Attrib_RemoveByName(weapon, "ubercharge rate bonus");
-	TF2Attrib_RemoveByName(weapon, "overheal bonus");
-	TF2Attrib_RemoveByName(weapon, "SRifle Charge rate increased");
-	TF2Attrib_RemoveByName(weapon, "effect bar recharge rate increased");
-	TF2Attrib_RemoveByName(weapon, "custom projectile model");
-	TF2Attrib_RemoveByName(weapon, "critboost on kill");
-	TF2Attrib_RemoveByName(weapon, "crit vs burning players");
-	TF2Attrib_RemoveByName(weapon, "crit vs wet players");
-	TF2Attrib_RemoveByName(weapon, "restore health on kill");
-	TF2Attrib_RemoveByName(weapon, "speed_boost_on_kill");
-	TF2Attrib_RemoveByName(weapon, "projectile penetration");
-	TF2Attrib_RemoveByName(weapon, "mod see enemy health");
-	TF2Attrib_RemoveByName(weapon, "turn to gold");
-	TF2Attrib_RemoveByName(weapon, "centerfire projectile");
-	TF2Attrib_RemoveByName(weapon, "use large smoke explosion");
-	TF2Attrib_RemoveByName(weapon, "move speed bonus");
+		SafeForgeAttribRemove(weapon, "Projectile speed increased");
+
 	TF2Attrib_ClearCache(weapon);
 }
 
@@ -796,7 +850,13 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "weapon spread bonus", r.spreadMult);
 
 	if (!isUtility && r.pelletsMult != 1.0)
-		TF2Attrib_SetByName(wep, "bullets per shot bonus", r.pelletsMult);
+	{
+		// Safety brake: cap multishot projectiles at 2.0x to prevent rapid-fire rocket/pipe edict floods
+		float effPellets = r.pelletsMult;
+		if ((r.projType >= 2 || IsNativeProjectileWeapon(wep, slot)) && effPellets > 2.0)
+			effPellets = 2.0;
+		SafeForgeAttribSet(wep, "bullets per shot bonus", effPellets);
+	}
 
 	if (slot == 2 && r.meleeRange != 1.0)
 	{
@@ -1024,6 +1084,10 @@ public Action OnPlayerRunCmd(int client, int &buttons)
 		return Plugin_Continue;
 
 	if (!IsForgeAllowed(client, false))
+		return Plugin_Continue;
+
+	// Edict safety brake: never spawn extra synthetic volleys or projectiles near TF2's 2048 edict cap
+	if (GetEntityCount() > 1750)
 		return Plugin_Continue;
 
 	int slot = GetActiveWeaponSlot(client);
@@ -1983,6 +2047,10 @@ public Action TF2_CalcIsAttackCritical(int client, int weapon, char[] weaponname
 	if (!IsForgeAllowed(client, false))
 		return Plugin_Continue;
 
+	// Edict safety brake: never spawn extra synthetic volleys or projectiles near TF2's 2048 edict cap
+	if (GetEntityCount() > 1750)
+		return Plugin_Continue;
+
 	float now = GetGameTime();
 
 	// 1. Projectile/Melee weapon overridden to Bullets (Hitscan): defer 1 frame out of CalcIsAttackCritical!
@@ -2650,17 +2718,41 @@ void GetAbilityLabel(int ab, char[] out, int maxlen)
 	}
 }
 
+void GetSlotWeaponDisplayTitle(int client, int slot, char[] out, int maxlen)
+{
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+
+	int wep = GetPlayerWeaponSlot(client, slot);
+	if (wep > MaxClients && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_iItemDefinitionIndex"))
+	{
+		int defIdx = GetEntProp(wep, Prop_Send, "m_iItemDefinitionIndex");
+		#if defined __tf_econ_data_included
+		if (g_bHasTF2Econ && defIdx >= 0)
+		{
+			char wepName[48];
+			if (TF2Econ_GetItemName(defIdx, wepName, sizeof(wepName)) && wepName[0] != '\0')
+			{
+				FormatEx(out, maxlen, "%s: %s", slotName, wepName);
+				return;
+			}
+		}
+		#endif
+	}
+	strcopy(out, maxlen, slotName);
+}
+
 void ShowForgeMainMenu(int client)
 {
 	int slot = g_iEditSlot[client];
 	if (slot < 0 || slot >= MAX_SLOTS)
 		slot = 0;
 
-	char slotName[16];
-	GetSlotLabel(slot, slotName, sizeof(slotName));
+	char slotTitle[64];
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
 
 	Menu menu = new Menu(Handler_ForgeMain);
-	menu.SetTitle("Live Weapon Forge — Editing: %s\n(Use !forgepublish <name> to share)", slotName);
+	menu.SetTitle("Live Weapon Forge — %s\n(Use !forgepublish <name> to share)", slotTitle);
 
 	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
 	menu.AddItem("reset_slot", "Reset This Slot to Stock");

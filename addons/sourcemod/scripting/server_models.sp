@@ -8,9 +8,10 @@
 #undef REQUIRE_PLUGIN
 #tryinclude <server_core>
 #tryinclude <tf_econ_data>
+#tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.1.0"
+#define PLUGIN_VERSION "1.2.0"
 #define MODEL_PREFIX "\x04[Models]\x01"
 #define EF_NODRAW (1 << 5)
 
@@ -71,6 +72,7 @@ static StockModelInfo g_Models[] =
 
 char g_sClientModel[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
 bool g_bHasServerCore = false;
+bool g_bHasTF2Attrib = false;
 
 public Plugin myinfo =
 {
@@ -83,21 +85,27 @@ public Plugin myinfo =
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
+	MarkNativeAsOptional("TF2Attrib_SetByName");
+	MarkNativeAsOptional("TF2Attrib_RemoveByName");
+	MarkNativeAsOptional("TF2Attrib_ClearCache");
 	RegPluginLibrary("server_models");
 	return APLRes_Success;
 }
 
 public void OnPluginStart()
 {
+	LoadTranslations("common.phrases");
 	CreateConVar("sm_servermodels_version", PLUGIN_VERSION, "TF2 Server Player Models version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
 	RegConsoleCmd("sm_model", Command_Models, "Open the player model menu");
 	RegConsoleCmd("sm_models", Command_Models, "Open the player model menu");
+	RegAdminCmd("sm_forcemodel", Command_ForceModel, ADMFLAG_GENERIC, "Force a stock TF2 model on target(s): sm_forcemodel <target> <name|reset>");
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("post_inventory_application", Event_PostInventory, EventHookMode_Post);
 
 	g_bHasServerCore = LibraryExists("server_core");
+	g_bHasTF2Attrib = LibraryExists("tf2attributes");
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -109,12 +117,16 @@ public void OnLibraryAdded(const char[] name)
 {
 	if (StrEqual(name, "server_core", false))
 		g_bHasServerCore = true;
+	else if (StrEqual(name, "tf2attributes", false))
+		g_bHasTF2Attrib = true;
 }
 
 public void OnLibraryRemoved(const char[] name)
 {
 	if (StrEqual(name, "server_core", false))
 		g_bHasServerCore = false;
+	else if (StrEqual(name, "tf2attributes", false))
+		g_bHasTF2Attrib = false;
 }
 
 public void OnMapStart()
@@ -221,22 +233,106 @@ bool IsWearableWeaponDefIndex(int defIndex, int client)
 
 void SetClientCosmeticsHidden(int client, bool hide)
 {
-	int ent = -1;
-	while ((ent = FindEntityByClassname(ent, "tf_wearable")) != -1)
+	static const char wearableClasses[][] = { "tf_wearable", "tf_powerup_bottle" };
+	for (int c = 0; c < sizeof(wearableClasses); c++)
 	{
-		if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
-			continue;
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, wearableClasses[c])) != -1)
+		{
+			if (GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity") != client)
+				continue;
 
-		int defIndex = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
-		if (IsWearableWeaponDefIndex(defIndex, client))
-			continue;
+			int defIndex = GetEntProp(ent, Prop_Send, "m_iItemDefinitionIndex");
+			if (IsWearableWeaponDefIndex(defIndex, client))
+				continue;
 
-		int fx = GetEntProp(ent, Prop_Send, "m_fEffects");
-		if (hide)
-			SetEntProp(ent, Prop_Send, "m_fEffects", fx | EF_NODRAW);
-		else
-			SetEntProp(ent, Prop_Send, "m_fEffects", fx & ~EF_NODRAW);
+			int fx = GetEntProp(ent, Prop_Send, "m_fEffects");
+			if (hide)
+				SetEntProp(ent, Prop_Send, "m_fEffects", fx | EF_NODRAW);
+			else
+				SetEntProp(ent, Prop_Send, "m_fEffects", fx & ~EF_NODRAW);
+		}
 	}
+}
+
+void ApplyModelAudioAttributes(int client, const char[] modelPath)
+{
+	#if defined _tf2attributes_included
+	if (!g_bHasTF2Attrib || GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByName") != FeatureStatus_Available)
+		return;
+
+	TF2Attrib_RemoveByName(client, "override footstep sound set");
+	TF2Attrib_RemoveByName(client, "voice pitch scale");
+
+	if (modelPath[0] != '\0')
+	{
+		if (StrContains(modelPath, "bot_heavy_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 2.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.78);
+		}
+		else if (StrContains(modelPath, "bot_soldier_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 3.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.78);
+		}
+		else if (StrContains(modelPath, "bot_demo_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 4.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.78);
+		}
+		else if (StrContains(modelPath, "bot_scout_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 5.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.82);
+		}
+		else if (StrContains(modelPath, "bot_pyro_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 6.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.78);
+		}
+		else if (StrContains(modelPath, "bot_sentry_buster", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 7.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.75);
+		}
+		else if (StrContains(modelPath, "headless_hatman", false) != -1
+			|| StrContains(modelPath, "merasmus", false) != -1
+			|| StrContains(modelPath, "skeleton_sniper_boss", false) != -1)
+		{
+			TF2Attrib_SetByName(client, "override footstep sound set", 2.0);
+			TF2Attrib_SetByName(client, "voice pitch scale", 0.75);
+		}
+	}
+
+	TF2Attrib_ClearCache(client);
+	#else
+	#pragma unused client, modelPath
+	#endif
+}
+
+void EmitModelTransformFX(int client)
+{
+	int table = FindStringTable("ParticleEffectNames");
+	if (table == INVALID_STRING_TABLE)
+		return;
+
+	char pName[32];
+	strcopy(pName, sizeof(pName), (GetClientTeam(client) == 2) ? "teleported_red" : "teleported_blue");
+	int idx = FindStringIndex(table, pName);
+	if (idx == INVALID_STRING_INDEX)
+		return;
+
+	float pos[3];
+	GetClientAbsOrigin(client, pos);
+
+	TE_Start("TFParticleEffect");
+	TE_WriteFloat("m_vecOrigin[0]", pos[0]);
+	TE_WriteFloat("m_vecOrigin[1]", pos[1]);
+	TE_WriteFloat("m_vecOrigin[2]", pos[2] + 32.0);
+	TE_WriteNum("m_iParticleSystemIndex", idx);
+	TE_WriteNum("m_bResetParticles", 0);
+	TE_SendToAllInRange(pos, RangeType_Visibility);
 }
 
 public void OnPluginEnd()
@@ -251,7 +347,7 @@ public void OnPluginEnd()
 	}
 }
 
-void ApplyClientModel(int client, const char[] modelPath)
+void ApplyClientModel(int client, const char[] modelPath, bool showFX = false)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
@@ -262,6 +358,7 @@ void ApplyClientModel(int client, const char[] modelPath)
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 0);
 		SetClientCosmeticsHidden(client, false);
+		ApplyModelAudioAttributes(client, "");
 	}
 	else if (FileExists(modelPath, true))
 	{
@@ -270,7 +367,11 @@ void ApplyClientModel(int client, const char[] modelPath)
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 1);
 		SetClientCosmeticsHidden(client, ModelNeedsCosmeticsHidden(modelPath));
+		ApplyModelAudioAttributes(client, modelPath);
 	}
+
+	if (showFX)
+		EmitModelTransformFX(client);
 }
 
 public void Event_PostInventory(Event event, const char[] name, bool dontBroadcast)
@@ -417,7 +518,7 @@ public int MenuHandler_ModelList(Menu menu, MenuAction action, int param1, int p
 
 		strcopy(g_sClientModel[param1], sizeof(g_sClientModel[]), path);
 
-		ApplyClientModel(param1, path);
+		ApplyClientModel(param1, path, true);
 		PrintToChat(param1, "%s Model set to \x03%s\x01.", MODEL_PREFIX, display);
 		DisplayModelCategoryMenu(param1);
 	}
@@ -430,4 +531,70 @@ public int MenuHandler_ModelList(Menu menu, MenuAction action, int param1, int p
 		delete menu;
 	}
 	return 0;
+}
+
+public Action Command_ForceModel(int client, int args)
+{
+	if (args < 2)
+	{
+		ReplyToCommand(client, "[Models] Usage: !forcemodel <target> <model name|reset>  (e.g. !forcemodel @all skeleton)");
+		return Plugin_Handled;
+	}
+
+	char targetArg[64], query[64];
+	GetCmdArg(1, targetArg, sizeof(targetArg));
+	GetCmdArg(2, query, sizeof(query));
+
+	bool isReset = (StrEqual(query, "reset", false) || StrEqual(query, "off", false) || StrEqual(query, "default", false));
+	int matchIdx = -1;
+	if (!isReset)
+	{
+		for (int i = 0; i < sizeof(g_Models); i++)
+		{
+			if (StrContains(g_Models[i].label, query, false) != -1 && FileExists(g_Models[i].path, true))
+			{
+				matchIdx = i;
+				break;
+			}
+		}
+		if (matchIdx == -1)
+		{
+			ReplyToCommand(client, "[Models] No model matched '%s'. Try: merasmus, monoculus, horsemann, skeleton, sentry buster, giant heavy, scout bot, etc.", query);
+			return Plugin_Handled;
+		}
+	}
+
+	char targetName[MAX_TARGET_LENGTH];
+	int targets[MAXPLAYERS];
+	bool tnIsMl = false;
+	int count = ProcessTargetString(targetArg, client, targets, MAXPLAYERS, COMMAND_FILTER_ALIVE, targetName, sizeof(targetName), tnIsMl);
+	if (count <= 0)
+	{
+		ReplyToTargetError(client, count);
+		return Plugin_Handled;
+	}
+
+	for (int i = 0; i < count; i++)
+	{
+		int t = targets[i];
+		if (!IsClientInGame(t) || !IsPlayerAlive(t))
+			continue;
+
+		if (isReset)
+		{
+			g_sClientModel[t][0] = '\0';
+			ApplyClientModel(t, "", true);
+		}
+		else
+		{
+			strcopy(g_sClientModel[t], sizeof(g_sClientModel[]), g_Models[matchIdx].path);
+			ApplyClientModel(t, g_Models[matchIdx].path, true);
+		}
+	}
+
+	if (tnIsMl)
+		ShowActivity2(client, "[Models] ", "set model to %s on %t.", isReset ? "Default" : g_Models[matchIdx].label, targetName);
+	else
+		ShowActivity2(client, "[Models] ", "set model to %s on %s.", isReset ? "Default" : g_Models[matchIdx].label, targetName);
+	return Plugin_Handled;
 }

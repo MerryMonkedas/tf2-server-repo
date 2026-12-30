@@ -1152,7 +1152,13 @@ void ApplyClientFootprint(int client)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
-	bool clear = (g_iFootprintId[client] <= 0 || IsVisualCosmeticBlockedMode());
+	bool vanished = false;
+	#if defined _server_core_included
+	if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available)
+		vanished = Core_IsClientVanished(client);
+	#endif
+
+	bool clear = (g_iFootprintId[client] <= 0 || IsVisualCosmeticBlockedMode() || vanished);
 
 	#if defined _tf2attributes_included
 	if (LibraryExists("tf2attributes") && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetByDefIndex") == FeatureStatus_Available)
@@ -1250,12 +1256,19 @@ public Action Hook_TrailSetTransmit(int entity, int client)
 	int owner = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
 	if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
 	{
-		// Hide trail when Spy is cloaked or disguised so it never gives them away
+		// Hide trail when Spy is cloaked or disguised, or when admin is in Stealth Vanish
 		if (TF2_IsPlayerInCondition(owner, TFCond_Cloaked) || TF2_IsPlayerInCondition(owner, TFCond_Disguised))
 		{
 			if (client != owner)
 				return Plugin_Handled;
 		}
+		#if defined _server_core_included
+		if (LibraryExists("server_core") && GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available && Core_IsClientVanished(owner))
+		{
+			if (client != owner)
+				return Plugin_Handled;
+		}
+		#endif
 		#if defined _dimensions_included
 		if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, owner))
 			return Plugin_Handled;
@@ -1299,6 +1312,14 @@ public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const
 			ApplyClientFootprint(i);
 			ApplyClientTrail(i);
 		}
+	}
+}
+
+public void Core_OnClientVanishChanged(int client, bool vanished)
+{
+	if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsPlayerAlive(client))
+	{
+		ApplyClientFootprint(client);
 	}
 }
 #endif

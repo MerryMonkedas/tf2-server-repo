@@ -166,6 +166,8 @@ int g_iNextSpeakTimeOffset = -1;
 GlobalForward g_fwdOnModeChanged;
 GlobalForward g_fwdOnGrappleStateChanged;
 GlobalForward g_fwdOnLowPopChanged;
+GlobalForward g_fwdOnClientVanishChanged;
+bool g_bAnyVanished = false;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
 {
@@ -180,6 +182,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	g_fwdOnModeChanged = CreateGlobalForward("Core_OnModeChanged", ET_Ignore, Param_String, Param_String, Param_String);
 	g_fwdOnGrappleStateChanged = CreateGlobalForward("Core_OnGrappleStateChanged", ET_Ignore, Param_Cell, Param_Cell);
 	g_fwdOnLowPopChanged = CreateGlobalForward("Core_OnLowPopChanged", ET_Ignore, Param_Cell);
+	g_fwdOnClientVanishChanged = CreateGlobalForward("Core_OnClientVanishChanged", ET_Ignore, Param_Cell, Param_Cell);
 
 	RegPluginLibrary("server_core");
 	return APLRes_Success;
@@ -734,6 +737,10 @@ public void OnEntityCreated(int entity, const char[] classname)
 	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0 && !StrEqual(classname, "tf_projectile_grapplinghook", false))
 	{
 		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
+	}
+	else if (g_bAnyVanished && entity > MaxClients && (strncmp(classname, "tf_wearable", 11, false) == 0 || strncmp(classname, "tf_weapon_", 10, false) == 0 || StrEqual(classname, "tf_powerup_bottle", false) || StrEqual(classname, "saxxy", false)))
+	{
+		RequestFrame(Frame_CheckVanishChild, EntIndexToEntRef(entity));
 	}
 }
 
@@ -2836,6 +2843,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!forcerespawn",        "Instantly respawn target player(s).",                           "!forcerespawn <target>",    "!forcerespawn @all",      "" },
 	{ "admin",   "!forceclass",          "Force target player(s) onto a TF2 class (or random).",          "!forceclass <target> <class|random>", "!forceclass @all heavy", "" },
 	{ "admin",   "!forcecolor",          "Tint target player(s) a solid color hue (or reset).",           "!forcecolor <target> <color|reset>", "!forcecolor Bob cyan", "" },
+	{ "admin",   "!forcemodel",          "Force a TF2 boss/robot/class model on target(s) (or reset).",   "!forcemodel <target> <name|reset>", "!forcemodel @all skeleton", "" },
 	{ "admin",   "!resetplayer",         "Reset all active fun/admin effects on target(s) to stock.",     "!resetplayer <target>",     "!resetplayer @all",       "" },
 	{ "admin",   "!spec",                "Jump to Spectator (optionally lock onto a target player).",     "!spec [target]",            "!spec Bob",               "sm_spec" },
 	{ "admin",   "!announce",            "Broadcast a server-wide colored chat & center-screen banner.",  "!announce <message>",       "!announce Event starting!", "" },
@@ -4807,11 +4815,6 @@ public Action Timer_FunEffectsTick(Handle timer)
 			g_iRainbowStep[i]++;
 		}
 
-		if (g_bVanished[i] && (s_tick % 2 == 0))
-		{
-			ApplyVanishChildHooks(i);
-		}
-
 		if (g_bRegenMode[i] && (s_tick % 2 == 0))
 		{
 			int maxHp = GetEntProp(i, Prop_Data, "m_iMaxHealth");
@@ -5583,17 +5586,56 @@ void ApplyVanishChildHooks(int client)
 	}
 }
 
+void RecalcAnyVanished()
+{
+	g_bAnyVanished = false;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (g_bVanished[i] && IsClientInGame(i))
+		{
+			g_bAnyVanished = true;
+			return;
+		}
+	}
+}
+
+public void Frame_CheckVanishChild(int entRef)
+{
+	int ent = EntRefToEntIndex(entRef);
+	if (ent == INVALID_ENT_REFERENCE || ent <= MaxClients || !IsValidEntity(ent))
+		return;
+	if (!HasEntProp(ent, Prop_Send, "m_hOwnerEntity"))
+		return;
+	int owner = GetEntPropEnt(ent, Prop_Send, "m_hOwnerEntity");
+	if (owner > 0 && owner <= MaxClients && g_bVanished[owner])
+	{
+		SDKUnhook(ent, SDKHook_SetTransmit, Hook_VanishChildSetTransmit);
+		SDKHook(ent, SDKHook_SetTransmit, Hook_VanishChildSetTransmit);
+	}
+}
+
 void SetClientVanish(int client, bool enable)
 {
+	bool changed = (g_bVanished[client] != enable);
 	g_bVanished[client] = enable;
-	if (!IsClientInGame(client))
-		return;
+	RecalcAnyVanished();
 
-	SDKUnhook(client, SDKHook_SetTransmit, Hook_VanishSetTransmit);
-	if (enable)
-		SDKHook(client, SDKHook_SetTransmit, Hook_VanishSetTransmit);
+	if (IsClientInGame(client))
+	{
+		SDKUnhook(client, SDKHook_SetTransmit, Hook_VanishSetTransmit);
+		if (enable)
+			SDKHook(client, SDKHook_SetTransmit, Hook_VanishSetTransmit);
 
-	ApplyVanishChildHooks(client);
+		ApplyVanishChildHooks(client);
+	}
+
+	if (changed && g_fwdOnClientVanishChanged != null)
+	{
+		Call_StartForward(g_fwdOnClientVanishChanged);
+		Call_PushCell(client);
+		Call_PushCell(enable);
+		Call_Finish();
+	}
 }
 
 public void Frame_ReapplyVanish(int userid)
