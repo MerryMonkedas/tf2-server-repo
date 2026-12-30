@@ -59,6 +59,7 @@ int offs_CTakeDamageInfo_hWeapon;
 #define ITEM_METER_CHARGE_BY_DAMAGE (1 << 1)
 
 float g_flAirDashDeployTime;
+#pragma unused g_flAirDashDeployTime
 
 enum eTFProjectileOverride {
 	Projectile_NoOverride,
