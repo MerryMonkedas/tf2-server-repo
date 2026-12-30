@@ -1384,7 +1384,7 @@ public Action Timer_ContraptionTick(Handle timer)
 	s_beamTick++;
 	bool drawBeams = (s_beamTick % 2 == 0);
 
-	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3], curVel[3];
+	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3];
 
 	// Track which target props already had balloon lift applied this tick (so multi-balloon math runs once per prop)
 	int liftedTargets[64];
