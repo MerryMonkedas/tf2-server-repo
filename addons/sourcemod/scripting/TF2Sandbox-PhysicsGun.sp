@@ -119,6 +119,8 @@ float g_fEntityPos[MAXPLAYERS + 1][3];
 float g_fSmoothedGrabPos[MAXPLAYERS + 1][3];
 float g_fLastPhysTick[MAXPLAYERS + 1];
 float g_fNextGizmoTime[MAXPLAYERS + 1];
+float g_fLastGizmoAng[MAXPLAYERS + 1][3];
+float g_fLastGizmoPos[MAXPLAYERS + 1][3];
 
 int g_iBeamFPRef[MAXPLAYERS + 1];
 int g_iBeamTPRef[MAXPLAYERS + 1];
@@ -1848,12 +1850,27 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 			// Client-only CAD wireframe + RGB orientation axes while rotating (holding R)
 			if (bGrabbing && (buttons & IN_RELOAD) && iEntity > MaxClients && IsValidEntity(iEntity))
 			{
+				float curOrigin[3], curAng[3];
+				GetEntPropVector(iEntity, Prop_Data, "m_vecAbsOrigin", curOrigin);
+				GetEntPropVector(iEntity, Prop_Data, "m_angAbsRotation", curAng);
+
+				bool bMoving = (GetVectorDistance(curOrigin, g_fLastGizmoPos[client], true) > 0.25)
+					|| (FloatAbs(curAng[0] - g_fLastGizmoAng[client][0]) > 0.15)
+					|| (FloatAbs(curAng[1] - g_fLastGizmoAng[client][1]) > 0.15)
+					|| (FloatAbs(curAng[2] - g_fLastGizmoAng[client][2]) > 0.15);
+
 				float nowG = GetGameTime();
-				if (nowG >= g_fNextGizmoTime[client])
+				if (nowG >= g_fNextGizmoTime[client] || (bMoving && nowG >= g_fNextGizmoTime[client] - 0.055))
 				{
-					g_fNextGizmoTime[client] = nowG + 0.08;
-					TE_DrawPropCADGizmo(client, iEntity, true);
+					g_fNextGizmoTime[client] = nowG + (bMoving ? 0.03 : 0.085);
+					g_fLastGizmoPos[client] = curOrigin;
+					g_fLastGizmoAng[client] = curAng;
+					TE_DrawPropCADGizmo(client, iEntity, true, bMoving);
 				}
+			}
+			else
+			{
+				g_fNextGizmoTime[client] = 0.0;
 			}
 			
 			//Set Entity Position (For throwing prop physics)
@@ -2154,7 +2171,7 @@ void TE_SendToSameDim(int sourceClient)
 		TE_Send(clients, count);
 }
 
-void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], float width, const int color[4])
+void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], float width, const int color[4], bool fadeOut = false)
 {
 	if (g_iLaserSprite <= 0)
 		return;
@@ -2166,7 +2183,7 @@ void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], fl
 	TE_WriteNum("m_nHaloIndex", 0);
 	TE_WriteNum("m_nStartFrame", 0);
 	TE_WriteNum("m_nFrameRate", 0);
-	TE_WriteFloat("m_fLife", 0.16);
+	TE_WriteFloat("m_fLife", 0.10);
 	TE_WriteFloat("m_fWidth", width);
 	TE_WriteFloat("m_fEndWidth", width);
 	TE_WriteFloat("m_fAmplitude", 0.0);
@@ -2176,7 +2193,7 @@ void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], fl
 	TE_WriteNum("a", color[3]);
 	TE_WriteNum("m_nSpeed", 0);
 	TE_WriteNum("m_nFadeLength", 0);
-	TE_WriteNum("m_nFlags", FBEAM_SOLID);
+	TE_WriteNum("m_nFlags", fadeOut ? (FBEAM_SOLID | FBEAM_FADEOUT) : FBEAM_SOLID);
 	TE_SendToClient(client);
 }
 
@@ -2240,7 +2257,7 @@ void TE_PhysFreezeBurst(int client, const float pos[3], bool frozen)
 	}
 }
 
-void TE_DrawPropCADGizmo(int client, int entity, bool rotating)
+void TE_DrawPropCADGizmo(int client, int entity, bool rotating, bool moving = false)
 {
 	if (g_iLaserSprite <= 0 || !IsValidEntity(entity))
 		return;
@@ -2300,6 +2317,8 @@ void TE_DrawPropCADGizmo(int client, int entity, bool rotating)
 	if (rotating)
 	{
 		boxCol = { 255, 230, 80, 185 };
+		if (moving)
+			boxCol[3] = 140;
 	}
 	else
 	{
@@ -2316,7 +2335,7 @@ void TE_DrawPropCADGizmo(int client, int entity, bool rotating)
 	};
 	for (int e = 0; e < 12; e++)
 	{
-		TE_SendCADLineToClient(client, c[edges[e][0]], c[edges[e][1]], 0.75, boxCol);
+		TE_SendCADLineToClient(client, c[edges[e][0]], c[edges[e][1]], 0.75, boxCol, moving);
 	}
 
 	// When rotating (holding R), draw crisp RGB X/Y/Z orientation axes through the prop center (+3 TEs = 15 total)
@@ -2349,8 +2368,8 @@ void TE_DrawPropCADGizmo(int client, int entity, bool rotating)
 		int colY[4] = { 55,  255, 85,  255 }; // Y = Green
 		int colZ[4] = { 65,  155, 255, 255 }; // Z = Blue
 
-		TE_SendCADLineToClient(client, center, endX, 1.8, colX);
-		TE_SendCADLineToClient(client, center, endY, 1.8, colY);
-		TE_SendCADLineToClient(client, center, endZ, 1.8, colZ);
+		TE_SendCADLineToClient(client, center, endX, 1.8, colX, moving);
+		TE_SendCADLineToClient(client, center, endY, 1.8, colY, moving);
+		TE_SendCADLineToClient(client, center, endZ, 1.8, colZ, moving);
 	}
 }
