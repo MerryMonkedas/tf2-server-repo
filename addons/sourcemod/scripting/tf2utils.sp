@@ -68,7 +68,6 @@ Address offs_CTFPlayer_hMyWearables;
 Address offs_CTFPlayerShared_flBurnDuration;
 Address offs_CTFPlayerShared_BleedList;
 Address offs_CTFPlayerShared_ConditionData;
-Address offs_CTFPlayerShared_pOuter;
 
 Address offs_TFCondInfo_flDuration;
 Address offs_TFCondInfo_hProvider;
@@ -390,9 +389,6 @@ public void OnPluginStart() {
 	
 	offs_CTFPlayerShared_flBurnDuration = GameConfGetAddressOffset(hGameConf,
 			"CTFPlayerShared::m_flBurnDuration");
-	
-	offs_CTFPlayerShared_pOuter = GameConfGetAddressOffset(hGameConf,
-			"CTFPlayerShared::m_pOuter");
 	
 	sizeof_TFCondInfo = GameConfGetOffset(hGameConf, "sizeof(TFCondInfo_t)");
 	
