@@ -200,7 +200,7 @@ void CleanupClientToolGun(int client)
 {
 	int vm = EntRefToEntIndex(g_iClientVMRef[client]);
 	if (vm != INVALID_ENT_REFERENCE && vm > MaxClients && IsValidEntity(vm))
-		AcceptEntityInput(vm, "Kill");
+		SafeRemoveVMWearable(client, vm);
 	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 
 	int aim = EntRefToEntIndex(g_iAimPointRef[client]);
@@ -384,7 +384,7 @@ public Action WeaponSwitchHookPost(int client, int entity)
 	{
 		int oldVm = EntRefToEntIndex(g_iClientVMRef[client]);
 		if (oldVm != INVALID_ENT_REFERENCE && oldVm > MaxClients && IsValidEntity(oldVm))
-			AcceptEntityInput(oldVm, "Kill");
+			SafeRemoveVMWearable(client, oldVm);
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		if (IsValidEntity(iViewModel))
 		{
@@ -428,7 +428,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	{
 		int oldVm = EntRefToEntIndex(g_iClientVMRef[client]);
 		if (oldVm != INVALID_ENT_REFERENCE && oldVm > MaxClients && IsValidEntity(oldVm))
-			AcceptEntityInput(oldVm, "Kill");
+			SafeRemoveVMWearable(client, oldVm);
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		if (IsValidEntity(iViewModel))
 		{
@@ -1114,6 +1114,16 @@ void TE_SendLaser(int client)
 			}
 		}
 	}
+}
+
+void SafeRemoveVMWearable(int client, int vmEnt)
+{
+	if (vmEnt <= MaxClients || !IsValidEntity(vmEnt))
+		return;
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		TF2_RemoveWearable(client, vmEnt);
+	if (IsValidEntity(vmEnt))
+		AcceptEntityInput(vmEnt, "Kill");
 }
 
 //Credits: FlaminSarge

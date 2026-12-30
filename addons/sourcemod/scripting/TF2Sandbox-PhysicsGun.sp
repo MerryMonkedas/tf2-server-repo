@@ -216,9 +216,9 @@ void CleanupClientPhysGun(int client)
 	g_iGrabEntityRef[client] = INVALID_ENT_REFERENCE;
 
 	int iVM = EntRefToEntIndex(g_iClientVMRef[client]);
-	if (iVM != INVALID_ENT_REFERENCE && iVM != 0 && IsValidEntity(iVM))
+	if (iVM != INVALID_ENT_REFERENCE && iVM > MaxClients && IsValidEntity(iVM))
 	{
-		AcceptEntityInput(iVM, "Kill");
+		SafeRemoveVMWearable(client, iVM);
 	}
 	g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 
@@ -511,10 +511,11 @@ public Action Command_EquipPhysicsGun(int client, int args)
 	if (IsValidEntity(weapon))
 	{
 		int iTFViewModel = EntRefToEntIndex(g_iClientVMRef[client]);
-		if (IsValidEntity(iTFViewModel))
+		if (iTFViewModel != INVALID_ENT_REFERENCE && iTFViewModel > MaxClients && IsValidEntity(iTFViewModel))
 		{
-			AcceptEntityInput(iTFViewModel, "Kill");
+			SafeRemoveVMWearable(client, iTFViewModel);
 		}
+		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		
 		SetEntityModel(weapon, MODEL_PHYSICSGUNWM);
 		SetEntProp(weapon, Prop_Send, "m_iItemDefinitionIndex", g_iPhysicsGunWeaponIndex);
@@ -1097,6 +1098,16 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 	g_bBeamActive[client] = true;
 }
 
+void SafeRemoveVMWearable(int client, int vmEnt)
+{
+	if (vmEnt <= MaxClients || !IsValidEntity(vmEnt))
+		return;
+	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+		TF2_RemoveWearable(client, vmEnt);
+	if (IsValidEntity(vmEnt))
+		AcceptEntityInput(vmEnt, "Kill");
+}
+
 //Credits: FlaminSarge
 #define EF_BONEMERGE			(1 << 0)
 #define EF_BONEMERGE_FASTCULL	(1 << 7)
@@ -1311,7 +1322,7 @@ stock void ClientSettings(int client, int &buttons, int &impulse, float vel[3], 
 	//Remove client physics gun viewmodel
 	else if (!bHolding && EntRefToEntIndex(g_iClientVMRef[client]) != INVALID_ENT_REFERENCE)
 	{
-		AcceptEntityInput(EntRefToEntIndex(g_iClientVMRef[client]), "Kill");
+		SafeRemoveVMWearable(client, EntRefToEntIndex(g_iClientVMRef[client]));
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		if (IsValidEntity(iViewModel) && !IsClientInVehicle(client))
 		{

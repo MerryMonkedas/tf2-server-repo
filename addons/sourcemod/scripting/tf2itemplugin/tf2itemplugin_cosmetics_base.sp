@@ -85,8 +85,11 @@ stock void TF2ItemPlugin_Cosmetics_RegenerateLoadout(int client, bool autoSave =
 			if (TF2ItemPlugin_IsCosmeticWearableWeapon(itemDefIndex))
 				continue;
 
-			// Remove the cosmetic.
-			AcceptEntityInput(cosmetic, "Kill");
+			// Remove the cosmetic cleanly from m_hMyWearables.
+			if (IsClientInGame(client))
+				TF2_RemoveWearable(client, cosmetic);
+			if (IsValidEntity(cosmetic))
+				AcceptEntityInput(cosmetic, "Kill");
 		}
 	}
 

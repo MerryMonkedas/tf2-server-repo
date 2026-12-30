@@ -298,7 +298,12 @@ void AnyHat_RemoveSpawnedWearables(int client)
 		{
 			int ent = EntRefToEntIndex(ref);
 			if (ent > MaxClients && IsValidEntity(ent))
-				AcceptEntityInput(ent, "Kill");
+			{
+				if (IsClientInGame(client))
+					TF2_RemoveWearable(client, ent);
+				if (IsValidEntity(ent))
+					AcceptEntityInput(ent, "Kill");
+			}
 		}
 		g_iAnyHatEntRef[client][s] = INVALID_ENT_REFERENCE;
 	}
