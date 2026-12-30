@@ -555,6 +555,7 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 		g_iSearchingAnyHatSlot[client] = slot;
 		g_iSearchingAnyHatOrigDef[client] = origDef;
 		float timeout = g_cvar_cosmetics_searchTimeout.FloatValue;
+		g_fAnyHatSearchExpiresAt[client] = GetGameTime() + timeout;
 		CreateTimer(timeout, Timer_AnyHatSearchTimeout, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 		CPrintToChat(client, "%s Type part of a hat's name in chat (e.g. \x03backwards\x01) — you have %d second(s).", PLUGIN_CHATTAG, RoundToNearest(timeout));
 		return 0;
@@ -574,10 +575,14 @@ public int Handler_AnyHatPicker(Menu menu, MenuAction action, int client, int pa
 	return 0;
 }
 
+static float g_fAnyHatSearchExpiresAt[MAXPLAYERS + 1];
+
 public Action Timer_AnyHatSearchTimeout(Handle timer, int userId)
 {
 	int client = GetClientOfUserId(userId);
 	if (client <= 0 || !g_bSearchingAnyHat[client])
+		return Plugin_Stop;
+	if (GetGameTime() < g_fAnyHatSearchExpiresAt[client] - 0.1)
 		return Plugin_Stop;
 
 	g_bSearchingAnyHat[client] = false;

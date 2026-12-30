@@ -481,6 +481,7 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 
 				// Initiate a timer to timeout the user's search.
 				float timeOut		 = g_cvar_cosmetics_searchTimeout.FloatValue;
+				g_fUnusualSearchExpiresAt[client] = GetGameTime() + timeOut;
 				CreateTimer(timeOut, TF2ItemPlugin_UnusualSearchTimeoutHandler, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 
 				// Print a message to the player's chat to inform them of the search.
@@ -940,10 +941,14 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 	return Plugin_Handled;
 }
 
+static float g_fUnusualSearchExpiresAt[MAXPLAYERS + 1];
+
 public Action TF2ItemPlugin_UnusualSearchTimeoutHandler(Handle timer, int userId)
 {
 	int client = GetClientOfUserId(userId);
 	if (client <= 0 || !g_isSearchingForUnusual[client])
+		return Plugin_Stop;
+	if (GetGameTime() < g_fUnusualSearchExpiresAt[client] - 0.1)
 		return Plugin_Stop;
 
 	// Reset the player's search status and free DataPack.
