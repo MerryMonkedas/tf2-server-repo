@@ -279,14 +279,19 @@ bool IsEntInClientDim(int client, int ent)
 	return (eDim == Dim_GetClientDimension(client));
 }
 
-void EnsureEntityTargetname(int ent, char[] outName, int maxlen)
+void AssignTempConstraintName(int ent, char[] origName, int origMax, char[] tempName, int tempMax)
 {
-	GetEntPropString(ent, Prop_Data, "m_iName", outName, maxlen);
-	if (outName[0] == '\0')
+	GetEntPropString(ent, Prop_Data, "m_iName", origName, origMax);
+	g_iPropNameSerial++;
+	FormatEx(tempName, tempMax, "sbcon_tmp_%d_%d", ent, g_iPropNameSerial);
+	DispatchKeyValue(ent, "targetname", tempName);
+}
+
+void RestoreEntityName(int ent, const char[] origName)
+{
+	if (IsValidEntity(ent))
 	{
-		g_iPropNameSerial++;
-		FormatEx(outName, maxlen, "sbcon_ent_%d_%d", ent, g_iPropNameSerial);
-		DispatchKeyValue(ent, "targetname", outName);
+		SetEntPropString(ent, Prop_Data, "m_iName", origName);
 	}
 }
 
@@ -1066,9 +1071,12 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	float dist = GetVectorDistance(posA, posB);
 	if (dist < 16.0) dist = 16.0;
 
-	char nameA[64], nameB[64];
-	EnsureEntityTargetname(entA, nameA, sizeof(nameA));
-	EnsureEntityTargetname(ent, nameB, sizeof(nameB));
+	// Temporarily assign guaranteed-unique targetnames so Havok's FindEntityByName
+	// never confuses two identical TF2Sandbox props (which share display names like "Concrete Pipe 1"),
+	// then immediately restore their display names once ActivateEntity() binds the Havok pointers!
+	char origNameA[128], origNameB[128], nameA[64], nameB[64];
+	AssignTempConstraintName(entA, origNameA, sizeof(origNameA), nameA, sizeof(nameA));
+	AssignTempConstraintName(ent, origNameB, sizeof(origNameB), nameB, sizeof(nameB));
 
 	int con = -1;
 	if (kind == Constraint_Weld)
@@ -1119,13 +1127,16 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 			DispatchKeyValueVector(con, "origin", posA);
 			DispatchKeyValue(con, "springaxis", axisB);
 			DispatchKeyValue(con, "length", lenStr);
-			DispatchKeyValue(con, "constant", "180");
-			DispatchKeyValue(con, "damping", "1.8");
+			DispatchKeyValue(con, "constant", "260");
+			DispatchKeyValue(con, "damping", "2.0");
 			DispatchKeyValue(con, "breakforce", "0");
 			DispatchSpawn(con);
 			ActivateEntity(con);
 		}
 	}
+
+	RestoreEntityName(entA, origNameA);
+	RestoreEntityName(ent, origNameB);
 
 	if (con == -1)
 	{
@@ -1203,8 +1214,8 @@ public Action Command_Hinge(int client, int args)
 	if (ent == -1)
 		return Plugin_Handled;
 
-	char nameA[64], axisStr[64];
-	EnsureEntityTargetname(ent, nameA, sizeof(nameA));
+	char origNameA[128], nameA[64], axisStr[64];
+	AssignTempConstraintName(ent, origNameA, sizeof(origNameA), nameA, sizeof(nameA));
 	FormatEx(axisStr, sizeof(axisStr), "%.1f %.1f %.1f",
 		hitPos[0] + normal[0] * 32.0,
 		hitPos[1] + normal[1] * 32.0,
@@ -1213,6 +1224,7 @@ public Action Command_Hinge(int client, int args)
 	int con = CreateEntityByName("phys_hinge");
 	if (con == -1)
 	{
+		RestoreEntityName(ent, origNameA);
 		PrintToChat(client, "%s Failed to create Hinge constraint.", CON_TAG);
 		return Plugin_Handled;
 	}
@@ -1222,6 +1234,7 @@ public Action Command_Hinge(int client, int args)
 	DispatchKeyValue(con, "hingeaxis", axisStr);
 	DispatchSpawn(con);
 	ActivateEntity(con);
+	RestoreEntityName(ent, origNameA);
 
 	g_Constraints[client][slot].active = true;
 	g_Constraints[client][slot].kind = Constraint_Hinge;
@@ -1533,10 +1546,16 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
+			bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
+			bool bHeld = (HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1);
+			if (aHeld && !bHeld)
+				AcceptEntityInput(entB, "Wake");
+			else if (bHeld && !aHeld)
+				AcceptEntityInput(entA, "Wake");
+
 			if (g_Constraints[owner][c].kind == Constraint_Weld)
 			{
 				// Sync frozen state when Prop A is frozen/unfrozen with the Physics Gun
-				bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
 				if (!aHeld && hasVPhys && Phys_IsPhysicsObject(entA) && Phys_IsPhysicsObject(entB))
 				{
 					bool aFrozen = !Phys_IsMotionEnabled(entA);
