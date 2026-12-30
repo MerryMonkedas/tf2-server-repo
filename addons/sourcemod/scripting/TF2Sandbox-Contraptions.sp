@@ -1622,9 +1622,10 @@ public Action Timer_ContraptionTick(Handle timer)
 				// Smooth Havok PID hover + angular spin damping applied across the entire welded group!
 				float desiredZ = ClampFloat(zErr * 2.8, -135.0, 135.0);
 
-				char hCode[384];
+				// Keep each SetVariantString well under Source's 255-byte variant_t limit!
+				char hCode[200];
 				FormatEx(hCode, sizeof(hCode),
-					"local v=self.GetPhysVelocity();local a=self.GetPhysAngularVelocity();local dz=(%.1f-v.z)*0.65+42.0;if(dz>130.0)dz=130.0;else if(dz < -60.0)dz=-60.0;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,dz));self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.80))",
+					"local v=self.GetPhysVelocity();local d=(%.0f-v.z)*0.65+42;if(d>130)d=130;if(d < -60)d=-60;self.ApplyAbsVelocityImpulse(Vector(-v.x*0.08,-v.y*0.08,d))",
 					desiredZ);
 
 				for (int g = 0; g < wCount; g++)
@@ -1635,6 +1636,8 @@ public Action Timer_ContraptionTick(Handle timer)
 					{
 						AcceptEntityInput(ge, "Wake");
 						SetVariantString(hCode);
+						AcceptEntityInput(ge, "RunScriptCode");
+						SetVariantString("local a=self.GetPhysAngularVelocity();self.SetPhysAngularVelocity(Vector(a.x*0.65,a.y*0.65,a.z*0.8))");
 						AcceptEntityInput(ge, "RunScriptCode");
 					}
 				}
