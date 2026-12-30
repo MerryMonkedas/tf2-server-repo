@@ -68,6 +68,9 @@ int g_iRecentDeathDim[RECENT_DEATH_SLOTS];
 float g_fRecentDeathTime[RECENT_DEATH_SLOTS];
 int g_iRecentDeathCursor = 0;
 
+// Tracked entities whose C++ class re-sets FL_EDICT_ALWAYS (tf_ragdoll, tf_flame_manager, env_sniperdot, minigun, medigun)
+ArrayList g_aStripAlwaysEnts = null;
+
 static const char g_sHookedTempEnts[][] = {
 	"Fire Bullets",
 	"TFExplosion",
@@ -247,6 +250,7 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
 	g_hHudSync = CreateHudSynchronizer();
+	g_aStripAlwaysEnts = new ArrayList();
 	SetupCollisionDetour();
 
 	for (int i = 0; i <= 2048; i++)
@@ -302,6 +306,25 @@ public void OnPluginStart()
 		}
 	}
 
+	// Also hook any already-existing Sniper dots & Pyro flame managers on hot-reload
+	static const char dynEquipClasses[][] = { "env_sniperdot", "tf_flame_manager", "tf_flame" };
+	for (int c = 0; c < sizeof(dynEquipClasses); c++)
+	{
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, dynEquipClasses[c])) != -1)
+		{
+			if (ent <= MaxClients || ent >= 2048)
+				continue;
+			g_bEntityIsOwnedEquip[ent] = true;
+			if (!g_bEntityDimHooked[ent])
+			{
+				g_bEntityDimHooked[ent] = true;
+				SDKHook(ent, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+			}
+			TrackStripAlwaysEntity(ent);
+		}
+	}
+
 	g_hHudTimer = CreateTimer(1.0, Timer_DimensionHud, _, TIMER_REPEAT);
 }
 
@@ -316,14 +339,53 @@ public void OnPluginEnd()
 	}
 	delete g_hHudTimer;
 	delete g_hHudSync;
+	delete g_aStripAlwaysEnts;
 	delete g_hPassFilterDetour;
 	delete g_hVPhysCollideDetour;
 	delete g_hFwdClientDimChanged;
 }
 
+void TrackStripAlwaysEntity(int entity)
+{
+	if (g_aStripAlwaysEnts == null || entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
+		return;
+	if (IsValidEdict(entity))
+	{
+		int flags = GetEdictFlags(entity);
+		if (flags & FL_EDICT_ALWAYS)
+			SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
+	}
+	int ref = EntIndexToEntRef(entity);
+	if (g_aStripAlwaysEnts.FindValue(ref) == -1)
+		g_aStripAlwaysEnts.Push(ref);
+}
+
+void FlushStripAlwaysEntities()
+{
+	if (g_aStripAlwaysEnts == null)
+		return;
+	for (int i = g_aStripAlwaysEnts.Length - 1; i >= 0; i--)
+	{
+		int ent = EntRefToEntIndex(g_aStripAlwaysEnts.Get(i));
+		if (ent == INVALID_ENT_REFERENCE || ent <= MaxClients || ent >= 2048 || !IsValidEntity(ent))
+		{
+			g_aStripAlwaysEnts.Erase(i);
+			continue;
+		}
+		if (IsValidEdict(ent))
+		{
+			int flags = GetEdictFlags(ent);
+			if (flags & FL_EDICT_ALWAYS)
+				SetEdictFlags(ent, flags & ~FL_EDICT_ALWAYS);
+		}
+	}
+}
+
 public void OnMapStart()
 {
 	PrecacheSound(WARP_SOUND, true);
+	if (g_aStripAlwaysEnts != null)
+		g_aStripAlwaysEnts.Clear();
 
 	for (int i = 0; i <= 2048; i++)
 	{
@@ -380,6 +442,10 @@ public Action Event_PlayerDeathPre(Event event, const char[] name, bool dontBroa
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
 {
+	// Immediately strip FL_EDICT_ALWAYS from any newly spawned tf_ragdoll before CheckTransmit runs
+	if (g_bAnyNonDefaultDim)
+		FlushStripAlwaysEntities();
+
 	if (!g_cvEnabled.BoolValue)
 		return;
 
@@ -709,9 +775,9 @@ int GetEntityDimensionFast(int entity)
 
 	if (g_bEntityIsOwnedEquip[entity])
 	{
-		if (IsValidEntity(entity) && HasEntProp(entity, Prop_Send, "m_hOwnerEntity"))
+		if (IsValidEntity(entity))
 		{
-			int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
+			int owner = ResolveEquipOwnerClient(entity);
 			if (owner > 0 && owner <= MaxClients)
 				return g_iPlayerDim[owner];
 		}
@@ -730,11 +796,24 @@ public void OnEntityCreated(int entity, const char[] classname)
 	g_bEntityIsOwnedEquip[entity] = false;
 	g_bEntityIsProj[entity] = false;
 
-	if (StrContains(classname, "tf_wearable", false) == 0 || StrContains(classname, "tf_weapon_", false) == 0 || StrEqual(classname, "saxxy", false))
+	if (StrContains(classname, "tf_wearable", false) == 0
+		|| StrContains(classname, "tf_weapon_", false) == 0
+		|| StrEqual(classname, "saxxy", false)
+		|| StrEqual(classname, "env_sniperdot", false)
+		|| StrEqual(classname, "tf_flame_manager", false)
+		|| StrEqual(classname, "tf_flame", false))
 	{
 		g_bEntityIsOwnedEquip[entity] = true;
 		g_bEntityDimHooked[entity] = true;
 		SDKHook(entity, SDKHook_SetTransmit, Hook_EquipSetTransmit);
+		if (StrEqual(classname, "env_sniperdot", false)
+			|| StrEqual(classname, "tf_flame_manager", false)
+			|| StrEqual(classname, "tf_flame", false)
+			|| StrEqual(classname, "tf_weapon_minigun", false)
+			|| StrEqual(classname, "tf_weapon_medigun", false))
+		{
+			TrackStripAlwaysEntity(entity);
+		}
 		return;
 	}
 
@@ -747,7 +826,11 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	if (StrEqual(classname, "tf_ragdoll", false))
 	{
-		SDKHook(entity, SDKHook_SpawnPost, Hook_RagdollSpawnPost);
+		// CTFRagdoll sets FL_EDICT_ALWAYS and does NOT always fire SpawnPost before first transmit —
+		// hook SetTransmit immediately in OnEntityCreated and track for FL_EDICT_ALWAYS stripping!
+		g_bEntityDimHooked[entity] = true;
+		SDKHook(entity, SDKHook_SetTransmit, Hook_RagdollSetTransmit);
+		TrackStripAlwaysEntity(entity);
 		return;
 	}
 
@@ -852,39 +935,41 @@ int FindRecentDeathDim(const float pos[3], float maxDist = 160.0, float maxAge =
 	return bestDim;
 }
 
-public void Hook_RagdollSpawnPost(int entity)
+public Action Hook_RagdollSetTransmit(int entity, int client)
 {
-	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
-		return;
+	if (!g_bAnyNonDefaultDim)
+		return Plugin_Continue;
 
-	int dim = 0;
-	if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+	if (IsValidEdict(entity))
 	{
-		int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
-		if (victim > 0 && victim <= MaxClients)
-			dim = g_iPlayerDim[victim];
-	}
-	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecRagdollOrigin"))
-	{
-		float pos[3];
-		GetEntPropVector(entity, Prop_Send, "m_vecRagdollOrigin", pos);
-		dim = FindRecentDeathDim(pos);
-	}
-	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecOrigin"))
-	{
-		float pos[3];
-		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
-		dim = FindRecentDeathDim(pos);
+		int flags = GetEdictFlags(entity);
+		if (flags & FL_EDICT_ALWAYS)
+			SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 	}
 
-	if (dim > 0)
+	int dim = g_iEntityDim[entity];
+	if (dim <= 0)
 	{
-		TagAndHookPropDimension(entity, dim);
+		if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+		{
+			int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+			if (victim > 0 && victim <= MaxClients)
+				dim = g_iPlayerDim[victim];
+		}
+		if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecRagdollOrigin"))
+		{
+			float pos[3];
+			GetEntPropVector(entity, Prop_Send, "m_vecRagdollOrigin", pos);
+			dim = FindRecentDeathDim(pos, 220.0, 0.50);
+		}
+		if (dim > 0)
+			g_iEntityDim[entity] = dim;
 	}
-	else
-	{
-		RequestFrame(Frame_ResolveDeathDropDimension, EntIndexToEntRef(entity));
-	}
+
+	if (dim > 0 && dim != g_iPlayerDim[client])
+		return Plugin_Handled;
+
+	return Plugin_Continue;
 }
 
 public void Hook_DeathDropSpawnPost(int entity)
@@ -1074,6 +1159,50 @@ public void OnGameFrame()
 			}
 		}
 	}
+
+	// Also strip FL_EDICT_ALWAYS from tracked ragdolls, Sniper dots & Pyro flame managers
+	FlushStripAlwaysEntities();
+}
+
+int ResolveEquipOwnerClient(int entity)
+{
+	int owner = HasEntProp(entity, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") : -1;
+	if (owner > 0 && owner <= MaxClients)
+		return owner;
+
+	// tf_flame_manager / tf_flame may own via m_hOwnerEntity -> tf_weapon_flamethrower -> client, or m_hWeapon -> client
+	if (owner > MaxClients && owner < 2048 && IsValidEntity(owner) && HasEntProp(owner, Prop_Send, "m_hOwnerEntity"))
+	{
+		int grandOwner = GetEntPropEnt(owner, Prop_Send, "m_hOwnerEntity");
+		if (grandOwner > 0 && grandOwner <= MaxClients)
+			return grandOwner;
+	}
+
+	if (HasEntProp(entity, Prop_Send, "m_hWeapon"))
+	{
+		int wep = GetEntPropEnt(entity, Prop_Send, "m_hWeapon");
+		if (wep > MaxClients && wep < 2048 && IsValidEntity(wep) && HasEntProp(wep, Prop_Send, "m_hOwnerEntity"))
+		{
+			int wepOwner = GetEntPropEnt(wep, Prop_Send, "m_hOwnerEntity");
+			if (wepOwner > 0 && wepOwner <= MaxClients)
+				return wepOwner;
+		}
+	}
+
+	if (HasEntProp(entity, Prop_Data, "m_hMoveParent"))
+	{
+		int parent = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
+		if (parent > 0 && parent <= MaxClients)
+			return parent;
+		if (parent > MaxClients && parent < 2048 && IsValidEntity(parent) && HasEntProp(parent, Prop_Send, "m_hOwnerEntity"))
+		{
+			int pOwner = GetEntPropEnt(parent, Prop_Send, "m_hOwnerEntity");
+			if (pOwner > 0 && pOwner <= MaxClients)
+				return pOwner;
+		}
+	}
+
+	return -1;
 }
 
 public Action Hook_PlayerSetTransmit(int entity, int client)
@@ -1100,9 +1229,7 @@ public Action Hook_EquipSetTransmit(int entity, int client)
 	if (flags & FL_EDICT_ALWAYS)
 		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
-	int owner = HasEntProp(entity, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") : -1;
-	if ((owner <= 0 || owner > MaxClients) && HasEntProp(entity, Prop_Data, "m_hMoveParent"))
-		owner = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
+	int owner = ResolveEquipOwnerClient(entity);
 	if (owner > 0 && owner <= MaxClients && owner != client)
 	{
 		if (g_iPlayerDim[owner] != g_iPlayerDim[client])
@@ -1326,18 +1453,25 @@ int FindDimensionNearPoint(const float pos[3], bool allowPlayerFallback)
 
 bool TryReadTEOrigin(const char[] te_name, float pos[3])
 {
-	if (StrEqual(te_name, "TFExplosion") || StrEqual(te_name, "TFParticleEffect") || StrEqual(te_name, "TFBlood"))
+	if (StrEqual(te_name, "EffectDispatch"))
 	{
-		if (TE_IsValidProp("m_vecOrigin[0]") && TE_IsValidProp("m_vecOrigin[1]") && TE_IsValidProp("m_vecOrigin[2]"))
+		// In TF2 DT_EffectData, coordinates are named m_vOrigin.x/.y/.z and m_vStart.x/.y/.z
+		if (TE_IsValidProp("m_vOrigin.x") && TE_IsValidProp("m_vOrigin.y") && TE_IsValidProp("m_vOrigin.z"))
 		{
-			pos[0] = TE_ReadFloat("m_vecOrigin[0]");
-			pos[1] = TE_ReadFloat("m_vecOrigin[1]");
-			pos[2] = TE_ReadFloat("m_vecOrigin[2]");
-			return true;
+			pos[0] = TE_ReadFloat("m_vOrigin.x");
+			pos[1] = TE_ReadFloat("m_vOrigin.y");
+			pos[2] = TE_ReadFloat("m_vOrigin.z");
+			if (pos[0] != 0.0 || pos[1] != 0.0 || pos[2] != 0.0)
+				return true;
 		}
-	}
-	else if (StrEqual(te_name, "EffectDispatch"))
-	{
+		if (TE_IsValidProp("m_vStart.x") && TE_IsValidProp("m_vStart.y") && TE_IsValidProp("m_vStart.z"))
+		{
+			pos[0] = TE_ReadFloat("m_vStart.x");
+			pos[1] = TE_ReadFloat("m_vStart.y");
+			pos[2] = TE_ReadFloat("m_vStart.z");
+			if (pos[0] != 0.0 || pos[1] != 0.0 || pos[2] != 0.0)
+				return true;
+		}
 		if (TE_IsValidProp("m_vOrigin[0]") && TE_IsValidProp("m_vOrigin[1]") && TE_IsValidProp("m_vOrigin[2]"))
 		{
 			pos[0] = TE_ReadFloat("m_vOrigin[0]");
@@ -1345,47 +1479,37 @@ bool TryReadTEOrigin(const char[] te_name, float pos[3])
 			pos[2] = TE_ReadFloat("m_vOrigin[2]");
 			return true;
 		}
-		if (TE_IsValidProp("m_vStart[0]") && TE_IsValidProp("m_vStart[1]") && TE_IsValidProp("m_vStart[2]"))
-		{
-			pos[0] = TE_ReadFloat("m_vStart[0]");
-			pos[1] = TE_ReadFloat("m_vStart[1]");
-			pos[2] = TE_ReadFloat("m_vStart[2]");
-			return true;
-		}
+		return false;
 	}
-	else if (StrEqual(te_name, "BeamPoints"))
+
+	if (StrEqual(te_name, "BeamPoints") && TE_IsValidProp("m_vecStartPoint"))
 	{
-		if (TE_IsValidProp("m_vecStartPoint"))
-		{
-			TE_ReadVector("m_vecStartPoint", pos);
-			return true;
-		}
+		TE_ReadVector("m_vecStartPoint", pos);
+		return true;
 	}
-	else if (StrEqual(te_name, "BeamRingPoint"))
+	if (StrEqual(te_name, "BeamRingPoint") && TE_IsValidProp("m_vecCenter"))
 	{
-		if (TE_IsValidProp("m_vecCenter"))
-		{
-			TE_ReadVector("m_vecCenter", pos);
-			return true;
-		}
+		TE_ReadVector("m_vecCenter", pos);
+		return true;
 	}
-	else if (StrEqual(te_name, "Energy Splash") || StrEqual(te_name, "Metal Sparks"))
+	if ((StrEqual(te_name, "Energy Splash") || StrEqual(te_name, "Metal Sparks")) && TE_IsValidProp("m_vecPos"))
 	{
-		if (TE_IsValidProp("m_vecPos"))
-		{
-			TE_ReadVector("m_vecPos", pos);
-			return true;
-		}
+		TE_ReadVector("m_vecPos", pos);
+		return true;
 	}
-	else if (StrEqual(te_name, "Sparks"))
+	if (StrEqual(te_name, "Sparks") && TE_IsValidProp("m_vecOrigin[0]"))
 	{
-		if (TE_IsValidProp("m_vecOrigin[0]"))
-		{
-			TE_ReadVector("m_vecOrigin[0]", pos);
-			return true;
-		}
+		TE_ReadVector("m_vecOrigin[0]", pos);
+		return true;
 	}
-	else if (TE_IsValidProp("m_vecOrigin"))
+	if (TE_IsValidProp("m_vecOrigin[0]") && TE_IsValidProp("m_vecOrigin[1]") && TE_IsValidProp("m_vecOrigin[2]"))
+	{
+		pos[0] = TE_ReadFloat("m_vecOrigin[0]");
+		pos[1] = TE_ReadFloat("m_vecOrigin[1]");
+		pos[2] = TE_ReadFloat("m_vecOrigin[2]");
+		return true;
+	}
+	if (TE_IsValidProp("m_vecOrigin"))
 	{
 		TE_ReadVector("m_vecOrigin", pos);
 		return true;
@@ -1578,9 +1702,19 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 	}
 	else if (StrEqual(te_name, "TFBlood"))
 	{
-		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[0]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[1]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[2]"));
+		if (TE_IsValidProp("m_vecOrigin"))
+		{
+			SafeTEReadVec("m_vecOrigin", v1);
+			dp.WriteCell(1);
+			PackVec(dp, v1);
+		}
+		else
+		{
+			dp.WriteCell(0);
+			dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[0]"));
+			dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[1]"));
+			dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[2]"));
+		}
 		SafeTEReadVec("m_vecNormal", v2);
 		PackVec(dp, v2);
 		dp.WriteCell(SafeTEReadNum("entindex"));
@@ -1622,12 +1756,12 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 	}
 	else if (StrEqual(te_name, "EffectDispatch"))
 	{
-		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[0]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[1]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[2]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vStart[0]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vStart[1]"));
-		dp.WriteFloat(SafeTEReadFloat("m_vStart[2]"));
+		dp.WriteFloat(TE_IsValidProp("m_vOrigin.x") ? TE_ReadFloat("m_vOrigin.x") : SafeTEReadFloat("m_vOrigin[0]"));
+		dp.WriteFloat(TE_IsValidProp("m_vOrigin.y") ? TE_ReadFloat("m_vOrigin.y") : SafeTEReadFloat("m_vOrigin[1]"));
+		dp.WriteFloat(TE_IsValidProp("m_vOrigin.z") ? TE_ReadFloat("m_vOrigin.z") : SafeTEReadFloat("m_vOrigin[2]"));
+		dp.WriteFloat(TE_IsValidProp("m_vStart.x")  ? TE_ReadFloat("m_vStart.x")  : SafeTEReadFloat("m_vStart[0]"));
+		dp.WriteFloat(TE_IsValidProp("m_vStart.y")  ? TE_ReadFloat("m_vStart.y")  : SafeTEReadFloat("m_vStart[1]"));
+		dp.WriteFloat(TE_IsValidProp("m_vStart.z")  ? TE_ReadFloat("m_vStart.z")  : SafeTEReadFloat("m_vStart[2]"));
 		SafeTEReadVec("m_vAngles", v1);
 		SafeTEReadVec("m_vNormal", v2);
 		PackVec(dp, v1);
@@ -1893,9 +2027,17 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 	}
 	else if (StrEqual(te_name, "TFBlood"))
 	{
-		SafeTEWriteFloat("m_vecOrigin[0]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vecOrigin[1]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vecOrigin[2]", dp.ReadFloat());
+		if (dp.ReadCell() == 1)
+		{
+			UnpackVec(dp, v1);
+			SafeTEWriteVec("m_vecOrigin", v1);
+		}
+		else
+		{
+			SafeTEWriteFloat("m_vecOrigin[0]", dp.ReadFloat());
+			SafeTEWriteFloat("m_vecOrigin[1]", dp.ReadFloat());
+			SafeTEWriteFloat("m_vecOrigin[2]", dp.ReadFloat());
+		}
 		UnpackVec(dp, v2);
 		SafeTEWriteVec("m_vecNormal", v2);
 		SafeTEWriteNum("entindex", dp.ReadCell());
@@ -1937,12 +2079,32 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 	}
 	else if (StrEqual(te_name, "EffectDispatch"))
 	{
-		SafeTEWriteFloat("m_vOrigin[0]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vOrigin[1]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vOrigin[2]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vStart[0]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vStart[1]", dp.ReadFloat());
-		SafeTEWriteFloat("m_vStart[2]", dp.ReadFloat());
+		float ox = dp.ReadFloat(), oy = dp.ReadFloat(), oz = dp.ReadFloat();
+		float sx = dp.ReadFloat(), sy = dp.ReadFloat(), sz = dp.ReadFloat();
+		if (TE_IsValidProp("m_vOrigin.x"))
+		{
+			TE_WriteFloat("m_vOrigin.x", ox);
+			TE_WriteFloat("m_vOrigin.y", oy);
+			TE_WriteFloat("m_vOrigin.z", oz);
+		}
+		else
+		{
+			SafeTEWriteFloat("m_vOrigin[0]", ox);
+			SafeTEWriteFloat("m_vOrigin[1]", oy);
+			SafeTEWriteFloat("m_vOrigin[2]", oz);
+		}
+		if (TE_IsValidProp("m_vStart.x"))
+		{
+			TE_WriteFloat("m_vStart.x", sx);
+			TE_WriteFloat("m_vStart.y", sy);
+			TE_WriteFloat("m_vStart.z", sz);
+		}
+		else
+		{
+			SafeTEWriteFloat("m_vStart[0]", sx);
+			SafeTEWriteFloat("m_vStart[1]", sy);
+			SafeTEWriteFloat("m_vStart[2]", sz);
+		}
 		UnpackVec(dp, v1);
 		UnpackVec(dp, v2);
 		SafeTEWriteVec("m_vAngles", v1);
