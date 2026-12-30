@@ -1115,22 +1115,29 @@ any Native_GetPlayerFromSharedAddress(Handle plugin, int numParams) {
 	if (pShared == Address_Null) {
 		return -1;
 	}
-	static int s_offsShared = -1;
-	if (s_offsShared == -1) {
-		s_offsShared = FindSendPropInfo("CTFPlayer", "m_Shared");
+	// CTFPlayer::m_nPlayerCond lives inside CTFPlayerShared (offset ~0x08..0x40 from pShared).
+	// Matching against each in-game player's m_nPlayerCond address avoids relying on
+	// CTFPlayerShared::m_pOuter (which shifts across TF2 updates) and never reads invalid memory.
+	static int s_offsCond = -1;
+	if (s_offsCond == -1) {
+		s_offsCond = FindSendPropInfo("CTFPlayer", "m_nPlayerCond");
 	}
-	if (s_offsShared > 0) {
+	if (s_offsCond > 0) {
 		for (int i = 1; i <= MaxClients; i++) {
-			if (IsClientInGame(i) && GetEntityAddress(i) + view_as<Address>(s_offsShared) == pShared) {
+			if (!IsClientInGame(i)) {
+				continue;
+			}
+			Address entAddr = GetEntityAddress(i);
+			if (entAddr == Address_Null) {
+				continue;
+			}
+			int diff = view_as<int>((entAddr + view_as<Address>(s_offsCond)) - pShared);
+			if (diff >= 0 && diff < 512) {
 				return i;
 			}
 		}
 	}
-	Address pOuter = DereferencePointer(pShared + offs_CTFPlayerShared_pOuter);
-	if (pOuter == Address_Null) {
-		return -1;
-	}
-	return GetEntityFromAddress(pOuter);
+	return -1;
 }
 
 // void(int client);
