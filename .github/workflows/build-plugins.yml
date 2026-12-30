@@ -64,6 +64,7 @@ jobs:
               addons/sourcemod/gamedata/vphysics_x64.txt \
               addons/sourcemod/gamedata/accelerator.games.txt \
               addons/sourcemod/gamedata/tf2.utils.nosoop.txt \
+              addons/sourcemod/gamedata/tf2.attribute_support.txt \
               addons/sourcemod/translations/microtf2.phrases.txt \
               addons/sourcemod/configs/gamemodes.cfg \
               addons/sourcemod/configs/adminmenu_custom.txt \
@@ -116,6 +117,7 @@ jobs:
                 addons/sourcemod/gamedata/vphysics_x64.txt|\
                 addons/sourcemod/gamedata/accelerator.games.txt|\
                 addons/sourcemod/gamedata/tf2.utils.nosoop.txt|\
+                addons/sourcemod/gamedata/tf2.attribute_support.txt|\
                 addons/sourcemod/translations/microtf2.phrases.txt|\
                 addons/sourcemod/configs/gamemodes.cfg|\
                 addons/sourcemod/configs/adminmenu_custom.txt|\
