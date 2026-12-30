@@ -550,6 +550,10 @@ void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stri
 	TF2Attrib_RemoveByName(weapon, "speed_boost_on_kill");
 	TF2Attrib_RemoveByName(weapon, "projectile penetration");
 	TF2Attrib_RemoveByName(weapon, "mod see enemy health");
+	TF2Attrib_RemoveByName(weapon, "set turn to ice");
+	TF2Attrib_RemoveByName(weapon, "centerfire projectile");
+	TF2Attrib_RemoveByName(weapon, "use large smoke explosion");
+	TF2Attrib_RemoveByName(weapon, "move speed bonus");
 	TF2Attrib_ClearCache(weapon);
 }
 
@@ -616,6 +620,10 @@ void GetPerkLabel(int perk, char[] out, int maxlen)
 		case 7:  strcopy(out, maxlen, "See Enemy Health");
 		case 8:  strcopy(out, maxlen, "Super Jump on Kill (5s)");
 		case 9:  strcopy(out, maxlen, "+75 Max HP on Kill (8s)");
+		case 10: strcopy(out, maxlen, "Turn Victims to Ice");
+		case 11: strcopy(out, maxlen, "Center-Fire Projectiles");
+		case 12: strcopy(out, maxlen, "Giant Smoke Explosions");
+		case 13: strcopy(out, maxlen, "Speed Boost While Held (+30%)");
 		default: strcopy(out, maxlen, "None");
 	}
 }
@@ -842,6 +850,10 @@ void ApplyForgeToSlot(int client, int slot)
 			case 5: TF2Attrib_SetByName(wep, "speed_boost_on_kill", 4.0);
 			case 6: TF2Attrib_SetByName(wep, "projectile penetration", 1.0);
 			case 7: TF2Attrib_SetByName(wep, "mod see enemy health", 1.0);
+			case 10: TF2Attrib_SetByName(wep, "set turn to ice", 1.0);
+			case 11: TF2Attrib_SetByName(wep, "centerfire projectile", 1.0);
+			case 12: TF2Attrib_SetByName(wep, "use large smoke explosion", 1.0);
+			case 13: TF2Attrib_SetByName(wep, "move speed bonus", 1.30);
 		}
 	}
 
@@ -2858,6 +2870,11 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 		Format(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
 		menu.AddItem("pspeed", line);
 	}
+	else if (StrContains(wepCls, "jar", false) != -1)
+	{
+		Format(line, sizeof(line), "Splash Radius: %.1fx", r.blastMult);
+		menu.AddItem("blast", line);
+	}
 
 	Format(line, sizeof(line), "Knockback: %s", kb);
 	menu.AddItem("kb", line);
@@ -3030,7 +3047,7 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	}
 	else if (StrEqual(info, "perk"))
 	{
-		g_ClientForge[client][slot].perk = (g_ClientForge[client][slot].perk + 1) % 10;
+		g_ClientForge[client][slot].perk = (g_ClientForge[client][slot].perk + 1) % 14;
 	}
 
 	g_ClientForge[client][slot].active = true;
