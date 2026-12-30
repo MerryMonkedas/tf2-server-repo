@@ -307,7 +307,7 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// Handle the option.
@@ -490,7 +490,7 @@ public int UnusualMenuHandler(Menu menu, MenuAction action, int client, int para
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// Handle preset options first.
@@ -584,7 +584,7 @@ public int PaintMenuHandler(Menu menu, MenuAction action, int client, int param)
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// Handle preset options first.
@@ -655,7 +655,7 @@ public int PaintColorsMenuHandler(Menu menu, MenuAction action, int client, int 
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// If the clear option was selected, clear the paint override.
@@ -729,7 +729,7 @@ public int SpellPaintsMenuHandler(Menu menu, MenuAction action, int client, int 
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// If the clear option was selected, clear the paint override.
@@ -870,7 +870,7 @@ public int HalloweenFootprintsMenuHandler(Menu menu, MenuAction action, int clie
 		case MenuAction_Select:
 		{
 			// Obtain the selected option.
-			char option[12];
+			char option[24];
 			menu.GetItem(param, option, sizeof(option));
 
 			// If the clear option was selected, clear the paint override.
