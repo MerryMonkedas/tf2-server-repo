@@ -76,6 +76,9 @@ enum struct TFInventory_Cosmetics_Slot
 	/** Vertical (Z-axis) offset for the unusual effect (attribute 519). 0.0 = default. */
 	float								 unusualOffsetZ;
 
+	/** Cosmetic style override (attribute 542). -1 = default style, 0..N = specific style. */
+	int									 styleIndex;
+
 	/** Options to alter cosmetic paint values. */
 	TFInventory_Cosmetics_Slot_Paint	 paint;
 
@@ -98,6 +101,7 @@ enum struct TFInventory_Cosmetics_Slot
 			this.itemDefIndex						= -1;
 			this.unusualEffect						= -1;
 			this.unusualOffsetZ						= 0.0;
+			this.styleIndex							= -1;
 
 			// Reset paint values.
 			this.paint.isActiveOverride				= false;

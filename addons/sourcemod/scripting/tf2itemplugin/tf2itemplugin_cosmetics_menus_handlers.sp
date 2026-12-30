@@ -348,6 +348,13 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 				return 0;
 			}
 
+			if (StrEqual(option, "style"))
+			{
+				TF2ItemPlugin_Menus_StyleMenu(client, slot, cosmetic);
+
+				return 0;
+			}
+
 			if (StrEqual(option, "paint"))
 			{
 				// Open the paint menu.
@@ -372,6 +379,40 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 		}
 	}
 
+	return 0;
+}
+
+public int StyleMenuHandler(Menu menu, MenuAction action, int client, int param)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
+	int slot = -1, cosmetic = -1;
+	char slotStr[8], cosStr[16];
+	menu.GetItem(0, slotStr, sizeof(slotStr));
+	menu.GetItem(1, cosStr, sizeof(cosStr));
+	slot = StringToInt(slotStr);
+	cosmetic = StringToInt(cosStr);
+
+	if (action == MenuAction_Cancel)
+	{
+		if (param == MenuCancel_ExitBack && IsClientInGame(client))
+			TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+		return 0;
+	}
+
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char option[16];
+	menu.GetItem(param, option, sizeof(option));
+	int styleIdx = StringToInt(option);
+
+	TF2ItemPlugin_SetCosmeticSlotStyle(client, slot, styleIdx);
+	TF2ItemPlugin_Menus_StyleMenu(client, slot, cosmetic);
 	return 0;
 }
 

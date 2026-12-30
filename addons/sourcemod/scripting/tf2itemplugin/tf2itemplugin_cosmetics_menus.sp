@@ -226,6 +226,24 @@ void TF2ItemPlugin_Menus_CosmeticMenu(int client, int slot, int cosmetic)
 		strcopy(heightLabel, sizeof(heightLabel), "Adjust Unusual Height (Equip Unusual First)");
 	cosmeticMenu.AddItem("unusual_height", heightLabel, (canUnusual && inventory.isActiveOverride && inventory.unusualEffect != -1) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
+	// Add the Cosmetic Style option if this cosmetic has multiple styles.
+	int styleCount = TF2ItemPlugin_GetCosmeticStyleCount(itemDefIndex);
+	if (styleCount > 1)
+	{
+		char styleLine[80];
+		if (inventory.styleIndex >= 0 && inventory.styleIndex < styleCount)
+		{
+			char sLbl[64];
+			TF2ItemPlugin_GetCosmeticStyleLabel(itemDefIndex, inventory.styleIndex, sLbl, sizeof(sLbl));
+			Format(styleLine, sizeof(styleLine), "Cosmetic Style: %s", sLbl);
+		}
+		else
+		{
+			Format(styleLine, sizeof(styleLine), "Cosmetic Style (%d available)", styleCount);
+		}
+		cosmeticMenu.AddItem("style", styleLine, inventory.isActiveOverride ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	}
+
 	// Add the paint options.
 	bool canPaint = TF2ItemPlugin_CanCosmeticBePainted(itemDefIndex);
 	cosmeticMenu.AddItem("paint", canPaint ? "Paint Options" : "Cosmetic cannot be painted.", canPaint && inventory.isActiveOverride ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
@@ -249,6 +267,47 @@ void TF2ItemPlugin_Menus_CosmeticMenu(int client, int slot, int cosmetic)
  *
  * @return void
  */
+void TF2ItemPlugin_Menus_StyleMenu(int client, int slot, int cosmetic)
+{
+	Menu styleMenu = new Menu(StyleMenuHandler);
+
+	int class = TF2_GetPlayerClassInt(client);
+	int itemDefIndex = g_inventories[client][class][slot].itemDefIndex;
+	if (itemDefIndex <= 0 && cosmetic > MaxClients && IsValidEntity(cosmetic) && HasEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex"))
+		itemDefIndex = GetEntProp(cosmetic, Prop_Send, "m_iItemDefinitionIndex");
+
+	int curStyle = g_inventories[client][class][slot].styleIndex;
+	int styleCount = TF2ItemPlugin_GetCosmeticStyleCount(itemDefIndex);
+
+	char itemName[64];
+	if (itemDefIndex > 0) TF2Econ_GetItemName(itemDefIndex, itemName, sizeof(itemName));
+	else strcopy(itemName, sizeof(itemName), "Cosmetic");
+
+	styleMenu.SetTitle("Select Style — %s\n ", itemName);
+
+	char slotStr[8], cosStr[16];
+	IntToString(slot, slotStr, sizeof(slotStr));
+	IntToString(cosmetic, cosStr, sizeof(cosStr));
+	styleMenu.AddItem(slotStr, "slot", ITEMDRAW_IGNORE);
+	styleMenu.AddItem(cosStr, "cosmetic", ITEMDRAW_IGNORE);
+
+	styleMenu.AddItem("-1", curStyle == -1 ? "[X] Default Style" : "Default Style");
+	for (int s = 0; s < styleCount; s++)
+	{
+		char idxStr[8], lbl[80], disp[96];
+		IntToString(s, idxStr, sizeof(idxStr));
+		TF2ItemPlugin_GetCosmeticStyleLabel(itemDefIndex, s, lbl, sizeof(lbl));
+		if (curStyle == s)
+			Format(disp, sizeof(disp), "[X] %s", lbl);
+		else
+			strcopy(disp, sizeof(disp), lbl);
+		styleMenu.AddItem(idxStr, disp);
+	}
+
+	styleMenu.ExitBackButton = true;
+	styleMenu.Display(client, MENU_TIME_FOREVER);
+}
+
 void TF2ItemPlugin_Menus_UnusualHeightMenu(int client, int slot, int cosmetic)
 {
 	Menu heightMenu = new Menu(UnusualHeightMenuHandler);

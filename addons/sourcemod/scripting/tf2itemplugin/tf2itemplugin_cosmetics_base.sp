@@ -147,6 +147,85 @@ stock bool TF2ItemPlugin_CanCosmeticBeUnusual(int itemDefIndex)
  *
  * @return True if the item can be painted, false otherwise.
  */
+stock int TF2ItemPlugin_GetCosmeticStyleCount(int itemDefIndex)
+{
+	if (itemDefIndex <= 0)
+		return 0;
+
+	char key[64], val[64];
+	int count = 0;
+	for (int s = 0; s < 16; s++)
+	{
+		FormatEx(key, sizeof(key), "visuals/styles/%d/name", s);
+		val[0] = '\0';
+		if (TF2Econ_GetItemDefinitionString(itemDefIndex, key, val, sizeof(val)) && val[0] != '\0')
+		{
+			count = s + 1;
+			continue;
+		}
+		FormatEx(key, sizeof(key), "visuals/styles/%d/model_player", s);
+		val[0] = '\0';
+		if (TF2Econ_GetItemDefinitionString(itemDefIndex, key, val, sizeof(val)) && val[0] != '\0')
+		{
+			count = s + 1;
+			continue;
+		}
+		FormatEx(key, sizeof(key), "visuals/styles/%d/skin_red", s);
+		val[0] = '\0';
+		if (TF2Econ_GetItemDefinitionString(itemDefIndex, key, val, sizeof(val)) && val[0] != '\0')
+		{
+			count = s + 1;
+			continue;
+		}
+		break;
+	}
+	return count;
+}
+
+stock void TF2ItemPlugin_GetCosmeticStyleLabel(int itemDefIndex, int styleIndex, char[] out, int maxlen)
+{
+	char key[64], raw[96];
+	FormatEx(key, sizeof(key), "visuals/styles/%d/name", styleIndex);
+	raw[0] = '\0';
+	if (TF2Econ_GetItemDefinitionString(itemDefIndex, key, raw, sizeof(raw)) && raw[0] != '\0')
+	{
+		int start = 0;
+		if (strncmp(raw, "#TF_Style_", 10, false) == 0)       start = 10;
+		else if (strncmp(raw, "#TF_Item_", 9, false) == 0)     start = 9;
+		else if (strncmp(raw, "#TF_", 4, false) == 0)          start = 4;
+		else if (raw[0] == '#')                                start = 1;
+
+		char clean[96];
+		strcopy(clean, sizeof(clean), raw[start]);
+		ReplaceString(clean, sizeof(clean), "_", " ");
+		TrimString(clean);
+		if (clean[0] != '\0')
+		{
+			Format(out, maxlen, "Style %d: %s", styleIndex + 1, clean);
+			return;
+		}
+	}
+	Format(out, maxlen, "Style %d", styleIndex + 1);
+}
+
+stock void TF2ItemPlugin_SetCosmeticSlotStyle(int client, int slot, int styleIndex)
+{
+	int class = TF2_GetPlayerClassInt(client);
+	g_inventories[client][class][slot].styleIndex = styleIndex;
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
+}
+
+stock void TF2ItemPlugin_TF2Items_ApplyCosmeticSlotStyle(int client, int slot, Handle& hItem)
+{
+	int class = TF2_GetPlayerClassInt(client);
+	int styleIndex = g_inventories[client][class][slot].styleIndex;
+	if (styleIndex < 0)
+		return;
+
+	// Attribute 542 = "item style override"
+	TF2Items_SetAttribute(hItem, 8, 542, float(styleIndex));
+}
+
 stock bool TF2ItemPlugin_CanCosmeticBePainted(int itemDefIndex)
 {
 	char paintable[12];
@@ -776,14 +855,15 @@ stock Action TF2ItemPlugin_TF2Items_ApplyCosmeticPreferences(int client, int slo
 	TF2Items_SetItemIndex(hItem, itemDefinitionIndex);
 	TF2Items_SetLevel(hItem, level == -1 ? GetRandomInt(1, 80) : level);
 
-	// Set the maximum amount of attributes (0-1 Unusual, 2-3 Paint, 4 Spell Paint, 5-6 Halloween, 7 Unusual Z-Offset).
-	TF2Items_SetNumAttributes(hItem, 8);
+	// Set the maximum amount of attributes (0-1 Unusual, 2-3 Paint, 4 Spell Paint, 5-6 Halloween, 7 Unusual Z-Offset, 8 Style).
+	TF2Items_SetNumAttributes(hItem, 9);
 
 	// Apply user settings.
 	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(client, slot, hItem);
 	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotPaint(client, slot, hItem);
 	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenSpellPaint(client, slot, hItem);
 	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenOptions(client, slot, hItem);
+	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotStyle(client, slot, hItem);
 
 	// Set the item flags.
 	TF2Items_SetFlags(hItem, OVERRIDE_ALL | FORCE_GENERATION);

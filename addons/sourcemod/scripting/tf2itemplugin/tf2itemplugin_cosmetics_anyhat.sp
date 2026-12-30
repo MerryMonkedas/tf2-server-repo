@@ -400,11 +400,12 @@ int AnyHat_SpawnWearable(int client, int cls, int slot, int defIndex)
 
 	if (hasOverride)
 	{
-		TF2Items_SetNumAttributes(hItem, 8);
+		TF2Items_SetNumAttributes(hItem, 9);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(client, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotPaint(client, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenSpellPaint(client, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenOptions(client, slot, hItem);
+		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotStyle(client, slot, hItem);
 	}
 	else
 	{
@@ -443,6 +444,7 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex, int origDef = -1)
 		g_iAnyHatOrigDef[client][cls][slot] = -1;
 		if (restoredDef > 0)
 			g_inventories[client][cls][slot].itemDefIndex = restoredDef;
+		g_inventories[client][cls][slot].styleIndex = -1;
 		AnyHat_SaveClassCookie(client, cls);
 		TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 		CPrintToChat(client, "%s Restored original cosmetic in Slot %d.", PLUGIN_CHATTAG, slot + 1);
@@ -456,6 +458,7 @@ void AnyHat_SetSlotHat(int client, int slot, int defIndex, int origDef = -1)
 
 	g_iAnyHatDef[client][cls][slot] = defIndex;
 	g_inventories[client][cls][slot].itemDefIndex = defIndex;
+	g_inventories[client][cls][slot].styleIndex = -1;
 	// Auto-enable active changes so Unusuals & Paint are immediately unlocked on newly equipped hats!
 	g_inventories[client][cls][slot].isActiveOverride = true;
 	AnyHat_SaveClassCookie(client, cls);
