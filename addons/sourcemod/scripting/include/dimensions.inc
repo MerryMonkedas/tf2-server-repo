@@ -8,6 +8,15 @@ native int Dim_GetEntityDimension(int entity);
 native void Dim_SetClientDimension(int client, int dim, bool silent = false);
 native void Dim_SetEntityDimension(int entity, int dim);
 
+/**
+ * Fired whenever a player switches parallel dimensions.
+ *
+ * @param client    Client index.
+ * @param oldDim    Previous dimension ID.
+ * @param newDim    New dimension ID.
+ */
+forward void Dim_OnClientChanged(int client, int oldDim, int newDim);
+
 stock void Dim_TagEntityToClient(int entity, int client)
 {
 	if (!LibraryExists("dimensions") || client <= 0 || client > MaxClients)

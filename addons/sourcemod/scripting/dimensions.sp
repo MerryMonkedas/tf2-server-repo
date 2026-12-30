@@ -15,12 +15,13 @@
 // Optional TF2Sandbox prop-ownership native (declared directly for newdecls cleanliness)
 native int Build_ReturnEntityOwner(int entity);
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "2.0.0"
 #define DIM_TAG "\x07AA66FF[Dimensions]\x01"
 #define WARP_SOUND "misc/halloween/spell_teleport.wav"
 
 #define MAX_PUBLIC_DIMS 4
 #define PRIVATE_DIM_BASE 100
+#define RECENT_PROJ_SLOTS 24
 
 static const char g_sPublicDimNames[MAX_PUBLIC_DIMS + 1][] = {
 	"Shared",
@@ -34,13 +35,52 @@ static const char g_sPublicDimNames[MAX_PUBLIC_DIMS + 1][] = {
 ConVar g_cvEnabled;
 ConVar g_cvCollisionDetour;
 ConVar g_cvVPhysDetour;
+ConVar g_cvTempEntIsolation;
+ConVar g_cvVoiceIsolation;
+
+// Global Forward
+GlobalForward g_hFwdClientDimChanged = null;
 
 // State
 int g_iPlayerDim[MAXPLAYERS + 1];
 int g_iEntityDim[2049];              // 0 = shared world/map entity, >0 = dimension ID
 bool g_bEntityIsOwnedEquip[2049];    // true for wearables/weapons that dynamically follow owner's dim
 bool g_bEntityDimHooked[2049];       // prevents duplicate SDKHook_SetTransmit / OnTakeDamage stacking!
-bool g_bAnyNonDefaultDim = false;    // fast-path guard for hot hooks (PassServerEntityFilter / Sound)
+bool g_bEntityIsProj[2049];          // true for tf_projectile_* entities (for explosion origin tracking)
+bool g_bAnyNonDefaultDim = false;    // fast-path guard for hot hooks (PassServerEntityFilter / Sound / TE)
+
+// Voice chat isolation (respects admin mutes by tracking our own mute matrix)
+bool g_bGlobalVoice[MAXPLAYERS + 1];
+bool g_bDimVoiceMuted[MAXPLAYERS + 1][MAXPLAYERS + 1];
+
+// TempEnt & Ambient Sound rebroadcast recursion guards + recent projectile detonation ring buffer
+bool g_bRebroadcastingTE = false;
+bool g_bReemittingAmbient = false;
+float g_fLastClientShotTime[MAXPLAYERS + 1];
+float g_fRecentProjPos[RECENT_PROJ_SLOTS][3];
+int g_iRecentProjDim[RECENT_PROJ_SLOTS];
+float g_fRecentProjTime[RECENT_PROJ_SLOTS];
+int g_iRecentProjCursor = 0;
+
+static const char g_sHookedTempEnts[][] = {
+	"Fire Bullets",
+	"TFExplosion",
+	"TFBlood",
+	"TFParticleEffect",
+	"World Decal",
+	"Entity Decal",
+	"Energy Splash",
+	"Sparks",
+	"Metal Sparks",
+	"Dynamic Light",
+	"BeamPoints",
+	"BeamRingPoint",
+	"BeamEnts",
+	"BeamLaser",
+	"BeamFollow",
+	"GlowSprite",
+	"Smoke"
+};
 
 // Private dimension invites: g_iPendingInviteDim[target] = dimId, g_iPendingInviteFrom[target] = userid
 int g_iPendingInviteDim[MAXPLAYERS + 1];
@@ -81,6 +121,9 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	CreateNative("Dim_GetEntityDimension", Native_GetEntityDimension);
 	CreateNative("Dim_SetClientDimension", Native_SetClientDimension);
 	CreateNative("Dim_SetEntityDimension", Native_SetEntityDimension);
+	CreateNative("Dim_TagEntityToClient", Native_TagEntityToClient);
+	CreateNative("Dim_IsSameDimension", Native_IsSameDimension);
+	g_hFwdClientDimChanged = new GlobalForward("Dim_OnClientChanged", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
 	RegPluginLibrary("dimensions");
 	return APLRes_Success;
 }
@@ -119,6 +162,29 @@ public int Native_SetEntityDimension(Handle plugin, int numParams)
 	return 0;
 }
 
+public int Native_TagEntityToClient(Handle plugin, int numParams)
+{
+	int entity = GetNativeCell(1);
+	int client = GetNativeCell(2);
+	if (client > 0 && client <= MaxClients && entity > MaxClients && entity < 2048 && IsValidEntity(entity))
+	{
+		TagAndHookPropDimension(entity, g_iPlayerDim[client]);
+	}
+	return 0;
+}
+
+public int Native_IsSameDimension(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	int entity = GetNativeCell(2);
+	if (client <= 0 || client > MaxClients)
+		return true;
+	int eDim = GetEntityDimensionFast(entity);
+	if (eDim <= 0)
+		return true;
+	return (g_iPlayerDim[client] == eDim);
+}
+
 void TagAndHookPropDimension(int entity, int dim)
 {
 	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
@@ -151,12 +217,21 @@ public void OnPluginStart()
 	g_cvEnabled = CreateConVar("sm_dimensions_enabled", "1", "Enable Parallel Sandbox Dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvCollisionDetour = CreateConVar("sm_dimensions_collision_detour", "1", "Enable PassServerEntityFilter collision isolation (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVPhysDetour = CreateConVar("sm_dimensions_vphys_detour", "0", "Enable CCollisionEvent::ShouldCollide VPhysics detour (0=off/safe default, 1=on)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvTempEntIsolation = CreateConVar("sm_dimensions_te_isolation", "1", "Enable TempEnt visual/explosion/particle isolation across dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvVoiceIsolation = CreateConVar("sm_dimensions_voice_isolation", "1", "Enable microphone voice chat isolation across dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	g_cvVoiceIsolation.AddChangeHook(OnVoiceCvarChanged);
 
-	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | invite <player> | accept | list]");
+	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | invite <player> | accept | voice | list]");
 	RegConsoleCmd("sm_dimension", Command_Dim, "Switch parallel dimensions");
 	RegConsoleCmd("sm_dims", Command_Dim, "Switch parallel dimensions");
 
 	AddNormalSoundHook(Hook_NormalSound);
+	AddAmbientSoundHook(Hook_AmbientSound);
+	for (int i = 0; i < sizeof(g_sHookedTempEnts); i++)
+	{
+		AddTempEntHook(g_sHookedTempEnts[i], Hook_TempEnt);
+	}
+
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
@@ -168,11 +243,22 @@ public void OnPluginStart()
 		g_iEntityDim[i] = 0;
 		g_bEntityIsOwnedEquip[i] = false;
 		g_bEntityDimHooked[i] = false;
+		g_bEntityIsProj[i] = false;
+	}
+
+	for (int r = 0; r < RECENT_PROJ_SLOTS; r++)
+	{
+		g_iRecentProjDim[r] = 0;
+		g_fRecentProjTime[r] = 0.0;
 	}
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iPlayerDim[i] = 1;
+		g_bGlobalVoice[i] = false;
+		g_fLastClientShotTime[i] = 0.0;
+		for (int j = 1; j <= MaxClients; j++)
+			g_bDimVoiceMuted[i][j] = false;
 		ClearPendingInvite(i);
 		if (IsClientInGame(i))
 		{
@@ -180,8 +266,13 @@ public void OnPluginStart()
 		}
 	}
 
-	// Re-tag any already-spawned player props/vehicles (supports hot-reloading mid-map)
-	static const char scanClasses[][] = { "prop_dynamic*", "prop_physics*", "prop_vehicle*", "prop_ragdoll", "func_physbox", "obj_*" };
+	// Re-tag any already-spawned player props/vehicles/items/bosses (supports hot-reloading mid-map)
+	static const char scanClasses[][] = {
+		"prop_dynamic*", "prop_physics*", "prop_vehicle*", "prop_ragdoll", "func_physbox", "obj_*",
+		"tf_dropped_weapon", "tf_ammo_pack", "item_healthkit_*", "item_ammopack_*",
+		"tf_glow", "env_beam", "beam", "info_particle_system", "env_sprite*", "light_dynamic",
+		"headless_hatman", "eyeball_boss", "merasmus", "tf_zombie", "tank_boss"
+	};
 	for (int c = 0; c < sizeof(scanClasses); c++)
 	{
 		int ent = -1;
@@ -189,9 +280,9 @@ public void OnPluginStart()
 		{
 			if (ent <= MaxClients || ent >= 2048)
 				continue;
-			int owner = ResolvePropOwner(ent);
-			if (owner > 0 && owner <= MaxClients)
-				TagAndHookPropDimension(ent, g_iPlayerDim[owner]);
+			int dim = ResolveEntityDimensionFromOwners(ent);
+			if (dim > 0)
+				TagAndHookPropDimension(ent, dim);
 		}
 	}
 
@@ -200,10 +291,18 @@ public void OnPluginStart()
 
 public void OnPluginEnd()
 {
+	ClearAllDimensionVoiceMutes();
+	RemoveNormalSoundHook(Hook_NormalSound);
+	RemoveAmbientSoundHook(Hook_AmbientSound);
+	for (int i = 0; i < sizeof(g_sHookedTempEnts); i++)
+	{
+		RemoveTempEntHook(g_sHookedTempEnts[i], Hook_TempEnt);
+	}
 	delete g_hHudTimer;
 	delete g_hHudSync;
 	delete g_hPassFilterDetour;
 	delete g_hVPhysCollideDetour;
+	delete g_hFwdClientDimChanged;
 }
 
 public void OnMapStart()
@@ -215,14 +314,22 @@ public void OnMapStart()
 		g_iEntityDim[i] = 0;
 		g_bEntityIsOwnedEquip[i] = false;
 		g_bEntityDimHooked[i] = false;
+		g_bEntityIsProj[i] = false;
+	}
+	for (int r = 0; r < RECENT_PROJ_SLOTS; r++)
+	{
+		g_iRecentProjDim[r] = 0;
+		g_fRecentProjTime[r] = 0.0;
 	}
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iPlayerDim[i] = 1;
+		g_fLastClientShotTime[i] = 0.0;
 		ClearPendingInvite(i);
 		ResetPeaceTipState(i);
 	}
 	RecalcNonDefaultDimFlag();
+	RefreshAllVoiceIsolation();
 }
 
 void ResetPeaceTipState(int client)
@@ -287,16 +394,31 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 public void OnClientPutInServer(int client)
 {
 	g_iPlayerDim[client] = 1;
+	g_bGlobalVoice[client] = false;
+	g_fLastClientShotTime[client] = 0.0;
+	for (int j = 1; j <= MaxClients; j++)
+	{
+		g_bDimVoiceMuted[client][j] = false;
+		g_bDimVoiceMuted[j][client] = false;
+	}
 	ClearPendingInvite(client);
 	ResetPeaceTipState(client);
 	HookClientEntities(client);
 	RecalcNonDefaultDimFlag();
+	RefreshVoiceIsolationForClient(client);
 }
 
 public void OnClientDisconnect(int client)
 {
 	int privDim = PRIVATE_DIM_BASE + client;
 	g_iPlayerDim[client] = 1;
+	g_bGlobalVoice[client] = false;
+	g_fLastClientShotTime[client] = 0.0;
+	for (int j = 1; j <= MaxClients; j++)
+	{
+		g_bDimVoiceMuted[client][j] = false;
+		g_bDimVoiceMuted[j][client] = false;
+	}
 	ClearPendingInvite(client);
 
 	// Return any guests who were inside this player's private dimension back to Main Hub
@@ -310,6 +432,7 @@ public void OnClientDisconnect(int client)
 	}
 
 	RecalcNonDefaultDimFlag();
+	RefreshAllVoiceIsolation();
 }
 
 public void Core_OnModeChanged(const char[] oldMode, const char[] newMode, const char[] mapName)
@@ -560,6 +683,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	g_iEntityDim[entity] = 0;
 	g_bEntityIsOwnedEquip[entity] = false;
+	g_bEntityIsProj[entity] = false;
 
 	if (StrContains(classname, "tf_wearable", false) == 0 || StrContains(classname, "tf_weapon_", false) == 0 || StrEqual(classname, "saxxy", false))
 	{
@@ -571,6 +695,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	if (StrContains(classname, "tf_projectile_", false) == 0)
 	{
+		g_bEntityIsProj[entity] = true;
 		SDKHook(entity, SDKHook_SpawnPost, Hook_ProjectileSpawnPost);
 		return;
 	}
@@ -580,7 +705,22 @@ public void OnEntityCreated(int entity, const char[] classname)
 		|| StrContains(classname, "prop_vehicle", false) == 0
 		|| StrEqual(classname, "prop_ragdoll", false)
 		|| StrEqual(classname, "func_physbox", false)
-		|| StrContains(classname, "obj_", false) == 0)
+		|| StrContains(classname, "obj_", false) == 0
+		|| StrEqual(classname, "tf_dropped_weapon", false)
+		|| StrEqual(classname, "tf_ammo_pack", false)
+		|| StrContains(classname, "item_healthkit_", false) == 0
+		|| StrContains(classname, "item_ammopack_", false) == 0
+		|| StrEqual(classname, "tf_glow", false)
+		|| StrEqual(classname, "env_beam", false)
+		|| StrEqual(classname, "beam", false)
+		|| StrEqual(classname, "info_particle_system", false)
+		|| StrContains(classname, "env_sprite", false) == 0
+		|| StrEqual(classname, "light_dynamic", false)
+		|| StrEqual(classname, "headless_hatman", false)
+		|| StrEqual(classname, "eyeball_boss", false)
+		|| StrEqual(classname, "merasmus", false)
+		|| StrEqual(classname, "tf_zombie", false)
+		|| StrEqual(classname, "tank_boss", false))
 	{
 		SDKHook(entity, SDKHook_SpawnPost, Hook_WorldPropSpawnPost);
 	}
@@ -590,9 +730,21 @@ public void OnEntityDestroyed(int entity)
 {
 	if (entity > MaxClients && entity < 2048)
 	{
+		if (g_bEntityIsProj[entity] && g_iEntityDim[entity] > 0 && IsValidEntity(entity) && HasEntProp(entity, Prop_Send, "m_vecOrigin"))
+		{
+			float pos[3];
+			GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
+			int slot = g_iRecentProjCursor;
+			g_iRecentProjCursor = (g_iRecentProjCursor + 1) % RECENT_PROJ_SLOTS;
+			g_fRecentProjPos[slot] = pos;
+			g_iRecentProjDim[slot] = g_iEntityDim[entity];
+			g_fRecentProjTime[slot] = GetGameTime();
+		}
+
 		g_iEntityDim[entity] = 0;
 		g_bEntityIsOwnedEquip[entity] = false;
 		g_bEntityDimHooked[entity] = false;
+		g_bEntityIsProj[entity] = false;
 	}
 }
 
@@ -606,11 +758,22 @@ public void Hook_ProjectileSpawnPost(int entity)
 		owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
 	if ((owner <= 0 || owner > MaxClients) && HasEntProp(entity, Prop_Send, "m_hThrower"))
 		owner = GetEntPropEnt(entity, Prop_Send, "m_hThrower");
+	if ((owner <= 0 || owner > MaxClients) && HasEntProp(entity, Prop_Send, "m_hLauncher"))
+	{
+		int launcher = GetEntPropEnt(entity, Prop_Send, "m_hLauncher");
+		if (launcher > MaxClients && launcher < 2048 && IsValidEntity(launcher))
+			owner = ResolvePropOwner(launcher);
+	}
 
 	if (owner > 0 && owner <= MaxClients)
 	{
 		g_iEntityDim[entity] = g_iPlayerDim[owner];
-		SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+		g_fLastClientShotTime[owner] = GetGameTime();
+		if (!g_bEntityDimHooked[entity])
+		{
+			g_bEntityDimHooked[entity] = true;
+			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+		}
 	}
 }
 
@@ -619,7 +782,7 @@ public void Hook_WorldPropSpawnPost(int entity)
 	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
 		return;
 
-	// Defer 1 frame so TF2Sandbox's Build_RegisterEntityOwner has already registered the owner
+	// Defer 1 frame so TF2Sandbox's Build_RegisterEntityOwner, tf_glow target & parent attachments are assigned
 	RequestFrame(Frame_ResolvePropDimension, EntIndexToEntRef(entity));
 }
 
@@ -629,11 +792,62 @@ public void Frame_ResolvePropDimension(int entRef)
 	if (entity == INVALID_ENT_REFERENCE || entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
 		return;
 
+	// Respect explicit dimension already tagged via Dim_SetEntityDimension
+	if (g_iEntityDim[entity] > 0)
+		return;
+
+	int dim = ResolveEntityDimensionFromOwners(entity);
+	if (dim > 0)
+	{
+		TagAndHookPropDimension(entity, dim);
+	}
+}
+
+int ResolveEntityDimensionFromOwners(int entity, int depth = 0)
+{
+	if (depth > 3 || entity <= 0 || entity >= 2048 || !IsValidEntity(entity))
+		return 0;
+
+	if (entity <= MaxClients)
+		return g_iPlayerDim[entity];
+
+	if (g_iEntityDim[entity] > 0)
+		return g_iEntityDim[entity];
+
 	int owner = ResolvePropOwner(entity);
 	if (owner > 0 && owner <= MaxClients)
+		return g_iPlayerDim[owner];
+
+	// Follow parent / target / beam attachment chains (tf_glow -> prop, env_sprite -> rocket, beam -> player/prop)
+	if (HasEntProp(entity, Prop_Send, "m_hTarget"))
 	{
-		TagAndHookPropDimension(entity, g_iPlayerDim[owner]);
+		int target = GetEntPropEnt(entity, Prop_Send, "m_hTarget");
+		if (target > 0 && target != entity)
+		{
+			int d = ResolveEntityDimensionFromOwners(target, depth + 1);
+			if (d > 0) return d;
+		}
 	}
+	if (HasEntProp(entity, Prop_Data, "m_hMoveParent"))
+	{
+		int parent = GetEntPropEnt(entity, Prop_Data, "m_hMoveParent");
+		if (parent > 0 && parent != entity)
+		{
+			int d = ResolveEntityDimensionFromOwners(parent, depth + 1);
+			if (d > 0) return d;
+		}
+	}
+	if (HasEntProp(entity, Prop_Send, "m_hAttachEntity"))
+	{
+		int attach = GetEntPropEnt(entity, Prop_Send, "m_hAttachEntity", 0);
+		if (attach > 0 && attach != entity)
+		{
+			int d = ResolveEntityDimensionFromOwners(attach, depth + 1);
+			if (d > 0) return d;
+		}
+	}
+
+	return 0;
 }
 
 int ResolvePropOwner(int entity)
@@ -657,6 +871,13 @@ int ResolvePropOwner(int entity)
 		int owner = GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity");
 		if (owner > 0 && owner <= MaxClients)
 			return owner;
+	}
+
+	if (HasEntProp(entity, Prop_Send, "m_hThrower"))
+	{
+		int thrower = GetEntPropEnt(entity, Prop_Send, "m_hThrower");
+		if (thrower > 0 && thrower <= MaxClients)
+			return thrower;
 	}
 
 	return -1;
@@ -776,7 +997,11 @@ public Action Hook_TraceAttack(int victim, int &attacker, int &inflictor, float 
 
 public Action Hook_NormalSound(int clients[MAXPLAYERS], int &numClients, char sample[PLATFORM_MAX_PATH], int &entity, int &channel, float &volume, int &level, int &pitch, int &flags, char soundEntry[PLATFORM_MAX_PATH], int &seed)
 {
-	if (!g_bAnyNonDefaultDim || entity <= 0 || entity >= 2048)
+	if (g_bReemittingAmbient || !g_bAnyNonDefaultDim || entity <= 0 || entity >= 2048)
+		return Plugin_Continue;
+
+	// Always allow SND_STOP so looping sounds never get stuck on players who just warped
+	if ((flags & SND_STOP) != 0)
 		return Plugin_Continue;
 
 	int srcDim = GetEntityDimensionFast(entity);
@@ -805,6 +1030,869 @@ public Action Hook_NormalSound(int clients[MAXPLAYERS], int &numClients, char sa
 	}
 
 	return Plugin_Continue;
+}
+
+public Action Hook_AmbientSound(char sample[PLATFORM_MAX_PATH], int &entity, float &volume, int &level, int &pitch, float pos[3], int &flags, float &delay)
+{
+	if (g_bReemittingAmbient || !g_bAnyNonDefaultDim || entity <= 0 || entity >= 2048)
+		return Plugin_Continue;
+
+	// Never block stop signals so looping sounds terminate cleanly across dimensions
+	if ((flags & SND_STOP) != 0)
+		return Plugin_Continue;
+
+	int srcDim = GetEntityDimensionFast(entity);
+	if (srcDim <= 0)
+		return Plugin_Continue;
+
+	int targets[MAXPLAYERS];
+	int count = 0;
+	bool hasOtherDim = false;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (g_iPlayerDim[i] == srcDim)
+			targets[count++] = i;
+		else
+			hasOtherDim = true;
+	}
+
+	if (!hasOtherDim)
+		return Plugin_Continue;
+
+	if (count > 0)
+	{
+		g_bReemittingAmbient = true;
+		EmitSound(targets, count, sample, entity, SNDCHAN_STATIC, level, flags, volume, pitch, _, pos);
+		g_bReemittingAmbient = false;
+	}
+
+	return Plugin_Stop;
+}
+
+// =========================================================================
+// TempEnt Visual, Particle & Explosion Isolation (Dimensions 2.0)
+// =========================================================================
+
+int FindDimensionNearPoint(const float pos[3], bool allowPlayerFallback)
+{
+	float now = GetGameTime();
+	int bestDim = 0;
+	float bestDistSq = 160.0 * 160.0;
+
+	// 1. Check recent projectile detonation cache (0.25s window)
+	for (int r = 0; r < RECENT_PROJ_SLOTS; r++)
+	{
+		if (g_iRecentProjDim[r] <= 0 || (now - g_fRecentProjTime[r]) > 0.25)
+			continue;
+		float dSq = GetVectorDistance(pos, g_fRecentProjPos[r], true);
+		if (dSq < bestDistSq)
+		{
+			bestDistSq = dSq;
+			bestDim = g_iRecentProjDim[r];
+		}
+	}
+	if (bestDim > 0)
+		return bestDim;
+
+	// 2. Check active tagged projectiles still alive at detonation instant
+	for (int e = MaxClients + 1; e < 2048; e++)
+	{
+		if (!g_bEntityIsProj[e] || g_iEntityDim[e] <= 0 || !IsValidEntity(e))
+			continue;
+		if (!HasEntProp(e, Prop_Send, "m_vecOrigin"))
+			continue;
+		float ePos[3];
+		GetEntPropVector(e, Prop_Send, "m_vecOrigin", ePos);
+		float dSq = GetVectorDistance(pos, ePos, true);
+		if (dSq < bestDistSq)
+		{
+			bestDistSq = dSq;
+			bestDim = g_iEntityDim[e];
+		}
+	}
+	if (bestDim > 0)
+		return bestDim;
+
+	if (!allowPlayerFallback)
+		return 0;
+
+	// 3. Fallback: nearest alive player within 220 HU (preferring a player who just fired within 0.18s)
+	float pDistSq = 220.0 * 220.0;
+	float recentShotDistSq = 320.0 * 320.0;
+	int recentShotDim = 0;
+	float cPos[3];
+
+	for (int c = 1; c <= MaxClients; c++)
+	{
+		if (!IsClientInGame(c) || !IsPlayerAlive(c))
+			continue;
+		GetClientAbsOrigin(c, cPos);
+		cPos[2] += 36.0;
+		float dSq = GetVectorDistance(pos, cPos, true);
+		if ((now - g_fLastClientShotTime[c]) <= 0.18 && dSq < recentShotDistSq)
+		{
+			recentShotDistSq = dSq;
+			recentShotDim = g_iPlayerDim[c];
+		}
+		if (dSq < pDistSq)
+		{
+			pDistSq = dSq;
+			bestDim = g_iPlayerDim[c];
+		}
+	}
+
+	return (recentShotDim > 0) ? recentShotDim : bestDim;
+}
+
+bool TryReadTEOrigin(const char[] te_name, float pos[3])
+{
+	if (StrEqual(te_name, "TFExplosion") || StrEqual(te_name, "TFParticleEffect"))
+	{
+		if (TE_IsValidProp("m_vecOrigin[0]") && TE_IsValidProp("m_vecOrigin[1]") && TE_IsValidProp("m_vecOrigin[2]"))
+		{
+			pos[0] = TE_ReadFloat("m_vecOrigin[0]");
+			pos[1] = TE_ReadFloat("m_vecOrigin[1]");
+			pos[2] = TE_ReadFloat("m_vecOrigin[2]");
+			return true;
+		}
+	}
+	else if (StrEqual(te_name, "BeamPoints"))
+	{
+		if (TE_IsValidProp("m_vecStartPoint"))
+		{
+			TE_ReadVector("m_vecStartPoint", pos);
+			return true;
+		}
+	}
+	else if (StrEqual(te_name, "BeamRingPoint"))
+	{
+		if (TE_IsValidProp("m_vecCenter"))
+		{
+			TE_ReadVector("m_vecCenter", pos);
+			return true;
+		}
+	}
+	else if (StrEqual(te_name, "Energy Splash") || StrEqual(te_name, "Metal Sparks"))
+	{
+		if (TE_IsValidProp("m_vecPos"))
+		{
+			TE_ReadVector("m_vecPos", pos);
+			return true;
+		}
+	}
+	else if (StrEqual(te_name, "Sparks"))
+	{
+		if (TE_IsValidProp("m_vecOrigin[0]"))
+		{
+			TE_ReadVector("m_vecOrigin[0]", pos);
+			return true;
+		}
+	}
+	else if (TE_IsValidProp("m_vecOrigin"))
+	{
+		TE_ReadVector("m_vecOrigin", pos);
+		return true;
+	}
+	return false;
+}
+
+int ResolveTempEntDimension(const char[] te_name)
+{
+	if (StrEqual(te_name, "Fire Bullets"))
+	{
+		if (TE_IsValidProp("m_iPlayer"))
+		{
+			int p = TE_ReadNum("m_iPlayer") + 1; // 0-indexed in TF2 CTEFireBullets
+			if (p >= 1 && p <= MaxClients && IsClientInGame(p))
+			{
+				g_fLastClientShotTime[p] = GetGameTime();
+				return g_iPlayerDim[p];
+			}
+		}
+		return 0;
+	}
+
+	if (StrEqual(te_name, "TFBlood") || StrEqual(te_name, "TFParticleEffect"))
+	{
+		if (TE_IsValidProp("entindex"))
+		{
+			int ent = TE_ReadNum("entindex");
+			if (ent > 0 && ent < 2048)
+			{
+				int dim = GetEntityDimensionFast(ent);
+				if (dim > 0)
+					return dim;
+			}
+		}
+	}
+	else if (StrEqual(te_name, "Entity Decal"))
+	{
+		if (TE_IsValidProp("m_nEntity"))
+		{
+			int ent = TE_ReadNum("m_nEntity");
+			if (ent > 0 && ent < 2048)
+				return GetEntityDimensionFast(ent);
+		}
+		return 0;
+	}
+	else if (StrEqual(te_name, "BeamFollow"))
+	{
+		if (TE_IsValidProp("m_iEntIndex"))
+		{
+			int ent = TE_ReadNum("m_iEntIndex") & 0x0FFF;
+			if (ent > 0 && ent < 2048)
+				return GetEntityDimensionFast(ent);
+		}
+		return 0;
+	}
+	else if (StrEqual(te_name, "BeamEnts") || StrEqual(te_name, "BeamLaser"))
+	{
+		if (TE_IsValidProp("m_nStartEntity"))
+		{
+			int ent = TE_ReadNum("m_nStartEntity") & 0x0FFF;
+			int dim = GetEntityDimensionFast(ent);
+			if (dim > 0) return dim;
+		}
+		if (TE_IsValidProp("m_nEndEntity"))
+		{
+			int ent = TE_ReadNum("m_nEndEntity") & 0x0FFF;
+			int dim = GetEntityDimensionFast(ent);
+			if (dim > 0) return dim;
+		}
+		return 0;
+	}
+
+	float pos[3];
+	if (TryReadTEOrigin(te_name, pos))
+	{
+		return FindDimensionNearPoint(pos, true);
+	}
+	return 0;
+}
+
+void PackVec(DataPack dp, const float v[3])
+{
+	dp.WriteFloat(v[0]);
+	dp.WriteFloat(v[1]);
+	dp.WriteFloat(v[2]);
+}
+
+void UnpackVec(DataPack dp, float v[3])
+{
+	v[0] = dp.ReadFloat();
+	v[1] = dp.ReadFloat();
+	v[2] = dp.ReadFloat();
+}
+
+void SafeTEWriteNum(const char[] prop, int val)
+{
+	if (TE_IsValidProp(prop)) TE_WriteNum(prop, val);
+}
+
+void SafeTEWriteFloat(const char[] prop, float val)
+{
+	if (TE_IsValidProp(prop)) TE_WriteFloat(prop, val);
+}
+
+void SafeTEWriteVec(const char[] prop, const float v[3])
+{
+	if (TE_IsValidProp(prop)) TE_WriteVector(prop, v);
+}
+
+int SafeTEReadNum(const char[] prop)
+{
+	return TE_IsValidProp(prop) ? TE_ReadNum(prop) : 0;
+}
+
+float SafeTEReadFloat(const char[] prop)
+{
+	return TE_IsValidProp(prop) ? TE_ReadFloat(prop) : 0.0;
+}
+
+void SafeTEReadVec(const char[] prop, float v[3])
+{
+	if (TE_IsValidProp(prop)) TE_ReadVector(prop, v);
+	else { v[0] = 0.0; v[1] = 0.0; v[2] = 0.0; }
+}
+
+public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numClients, float delay)
+{
+	if (g_bRebroadcastingTE || !g_bAnyNonDefaultDim || !g_cvTempEntIsolation.BoolValue || numClients <= 0)
+		return Plugin_Continue;
+
+	int srcDim = ResolveTempEntDimension(te_name);
+	if (srcDim <= 0)
+		return Plugin_Continue;
+
+	int filteredUserIds[MAXPLAYERS];
+	int count = 0;
+	for (int i = 0; i < numClients; i++)
+	{
+		int p = Players[i];
+		if (p > 0 && p <= MaxClients && IsClientInGame(p) && g_iPlayerDim[p] == srcDim)
+		{
+			filteredUserIds[count++] = GetClientUserId(p);
+		}
+	}
+
+	// Fast path: all intended recipients are already in srcDim (e.g., already dimension-filtered by ToolGun/PhysGun)
+	if (count == numClients)
+		return Plugin_Continue;
+
+	// Nobody in the recipient list belongs to srcDim — drop cleanly
+	if (count == 0)
+		return Plugin_Stop;
+
+	// Mixed dimensions: pack properties & rebroadcast to filtered same-dimension recipients on the next frame
+	DataPack dp = new DataPack();
+	dp.WriteString(te_name);
+	dp.WriteCell(srcDim);
+	dp.WriteFloat(delay);
+	dp.WriteCell(count);
+	for (int i = 0; i < count; i++)
+		dp.WriteCell(filteredUserIds[i]);
+
+	float v1[3], v2[3];
+	if (StrEqual(te_name, "Fire Bullets"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		PackVec(dp, v1);
+		dp.WriteFloat(SafeTEReadFloat("m_vecAngles[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecAngles[1]"));
+		dp.WriteCell(SafeTEReadNum("m_iWeaponID"));
+		dp.WriteCell(SafeTEReadNum("m_iMode"));
+		dp.WriteCell(SafeTEReadNum("m_iSeed"));
+		dp.WriteCell(SafeTEReadNum("m_iPlayer"));
+		dp.WriteFloat(SafeTEReadFloat("m_flSpread"));
+		dp.WriteCell(SafeTEReadNum("m_bCritical"));
+	}
+	else if (StrEqual(te_name, "TFExplosion"))
+	{
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[2]"));
+		SafeTEReadVec("m_vecNormal", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("m_iWeaponID"));
+		dp.WriteCell(SafeTEReadNum("entindex"));
+		dp.WriteCell(SafeTEReadNum("m_nDefID"));
+		dp.WriteCell(SafeTEReadNum("m_nSound"));
+		dp.WriteCell(SafeTEReadNum("m_iCustomParticleIndex"));
+	}
+	else if (StrEqual(te_name, "TFBlood"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecNormal", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("entindex"));
+	}
+	else if (StrEqual(te_name, "TFParticleEffect"))
+	{
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[2]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecStart[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecStart[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecStart[2]"));
+		SafeTEReadVec("m_vecAngles", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("m_iParticleSystemIndex"));
+		dp.WriteCell(SafeTEReadNum("entindex"));
+		dp.WriteCell(SafeTEReadNum("m_iAttachType"));
+		dp.WriteCell(SafeTEReadNum("m_iAttachmentPointIndex"));
+		dp.WriteCell(SafeTEReadNum("m_bResetParticles"));
+		dp.WriteCell(SafeTEReadNum("m_bCustomColors"));
+		SafeTEReadVec("m_vecColor1", v1);
+		SafeTEReadVec("m_vecColor2", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_bControlPoint1"));
+		dp.WriteCell(SafeTEReadNum("m_ControlPoint1.m_eParticleAttachment"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[2]"));
+	}
+	else if (StrEqual(te_name, "World Decal"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("m_nIndex"));
+	}
+	else if (StrEqual(te_name, "Entity Decal"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecStart", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_nEntity"));
+		dp.WriteCell(SafeTEReadNum("m_nHitbox"));
+		dp.WriteCell(SafeTEReadNum("m_nIndex"));
+	}
+	else if (StrEqual(te_name, "Energy Splash"))
+	{
+		SafeTEReadVec("m_vecPos", v1);
+		SafeTEReadVec("m_vecDir", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_bExplosive"));
+	}
+	else if (StrEqual(te_name, "Metal Sparks"))
+	{
+		SafeTEReadVec("m_vecPos", v1);
+		SafeTEReadVec("m_vecDir", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+	}
+	else if (StrEqual(te_name, "Sparks"))
+	{
+		SafeTEReadVec("m_vecOrigin[0]", v1);
+		SafeTEReadVec("m_vecDir", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_nMagnitude"));
+		dp.WriteCell(SafeTEReadNum("m_nTrailLength"));
+	}
+	else if (StrEqual(te_name, "Dynamic Light"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("exponent"));
+		dp.WriteFloat(SafeTEReadFloat("m_fRadius"));
+		dp.WriteFloat(SafeTEReadFloat("m_fTime"));
+		dp.WriteFloat(SafeTEReadFloat("m_fDecay"));
+	}
+	else if (StrEqual(te_name, "BeamPoints"))
+	{
+		SafeTEReadVec("m_vecStartPoint", v1);
+		SafeTEReadVec("m_vecEndPoint", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nHaloIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nStartFrame"));
+		dp.WriteCell(SafeTEReadNum("m_nFrameRate"));
+		dp.WriteFloat(SafeTEReadFloat("m_fLife"));
+		dp.WriteFloat(SafeTEReadFloat("m_fWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fEndWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fAmplitude"));
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+		dp.WriteCell(SafeTEReadNum("m_nSpeed"));
+		dp.WriteCell(SafeTEReadNum("m_nFadeLength"));
+		dp.WriteCell(SafeTEReadNum("m_nFlags"));
+	}
+	else if (StrEqual(te_name, "BeamRingPoint"))
+	{
+		SafeTEReadVec("m_vecCenter", v1);
+		PackVec(dp, v1);
+		dp.WriteFloat(SafeTEReadFloat("m_flStartRadius"));
+		dp.WriteFloat(SafeTEReadFloat("m_flEndRadius"));
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nHaloIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nStartFrame"));
+		dp.WriteCell(SafeTEReadNum("m_nFrameRate"));
+		dp.WriteFloat(SafeTEReadFloat("m_fLife"));
+		dp.WriteFloat(SafeTEReadFloat("m_fWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fEndWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fAmplitude"));
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+		dp.WriteCell(SafeTEReadNum("m_nSpeed"));
+		dp.WriteCell(SafeTEReadNum("m_nFadeLength"));
+		dp.WriteCell(SafeTEReadNum("m_nFlags"));
+	}
+	else if (StrEqual(te_name, "BeamEnts") || StrEqual(te_name, "BeamLaser"))
+	{
+		dp.WriteCell(SafeTEReadNum("m_nStartEntity"));
+		dp.WriteCell(SafeTEReadNum("m_nEndEntity"));
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nHaloIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nStartFrame"));
+		dp.WriteCell(SafeTEReadNum("m_nFrameRate"));
+		dp.WriteFloat(SafeTEReadFloat("m_fLife"));
+		dp.WriteFloat(SafeTEReadFloat("m_fWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fEndWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fAmplitude"));
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+		dp.WriteCell(SafeTEReadNum("m_nSpeed"));
+		dp.WriteCell(SafeTEReadNum("m_nFadeLength"));
+		dp.WriteCell(SafeTEReadNum("m_nFlags"));
+	}
+	else if (StrEqual(te_name, "BeamFollow"))
+	{
+		dp.WriteCell(SafeTEReadNum("m_iEntIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nHaloIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nStartFrame"));
+		dp.WriteCell(SafeTEReadNum("m_nFrameRate"));
+		dp.WriteFloat(SafeTEReadFloat("m_fLife"));
+		dp.WriteFloat(SafeTEReadFloat("m_fWidth"));
+		dp.WriteFloat(SafeTEReadFloat("m_fEndWidth"));
+		dp.WriteCell(SafeTEReadNum("m_nFadeLength"));
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+	}
+	else if (StrEqual(te_name, "GlowSprite"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteFloat(SafeTEReadFloat("m_fScale"));
+		dp.WriteFloat(SafeTEReadFloat("m_fLife"));
+		dp.WriteCell(SafeTEReadNum("m_nBrightness"));
+	}
+	else if (StrEqual(te_name, "Smoke"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		PackVec(dp, v1);
+		dp.WriteCell(SafeTEReadNum("m_nModelIndex"));
+		dp.WriteFloat(SafeTEReadFloat("m_fScale"));
+		dp.WriteCell(SafeTEReadNum("m_nFrameRate"));
+	}
+
+	RequestFrame(Frame_RebroadcastTempEnt, dp);
+	return Plugin_Stop;
+}
+
+public void Frame_RebroadcastTempEnt(DataPack dp)
+{
+	dp.Reset();
+	char te_name[32];
+	dp.ReadString(te_name, sizeof(te_name));
+	int srcDim = dp.ReadCell();
+	float delay = dp.ReadFloat();
+	int count = dp.ReadCell();
+
+	int targets[MAXPLAYERS];
+	int outCount = 0;
+	for (int i = 0; i < count; i++)
+	{
+		int c = GetClientOfUserId(dp.ReadCell());
+		if (c > 0 && c <= MaxClients && IsClientInGame(c) && g_iPlayerDim[c] == srcDim)
+		{
+			targets[outCount++] = c;
+		}
+	}
+
+	if (outCount <= 0)
+	{
+		delete dp;
+		return;
+	}
+
+	g_bRebroadcastingTE = true;
+	TE_Start(te_name);
+
+	float v1[3], v2[3];
+	if (StrEqual(te_name, "Fire Bullets"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteFloat("m_vecAngles[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecAngles[1]", dp.ReadFloat());
+		SafeTEWriteNum("m_iWeaponID", dp.ReadCell());
+		SafeTEWriteNum("m_iMode", dp.ReadCell());
+		SafeTEWriteNum("m_iSeed", dp.ReadCell());
+		SafeTEWriteNum("m_iPlayer", dp.ReadCell());
+		SafeTEWriteFloat("m_flSpread", dp.ReadFloat());
+		SafeTEWriteNum("m_bCritical", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "TFExplosion"))
+	{
+		SafeTEWriteFloat("m_vecOrigin[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[2]", dp.ReadFloat());
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecNormal", v1);
+		SafeTEWriteNum("m_iWeaponID", dp.ReadCell());
+		SafeTEWriteNum("entindex", dp.ReadCell());
+		SafeTEWriteNum("m_nDefID", dp.ReadCell());
+		SafeTEWriteNum("m_nSound", dp.ReadCell());
+		SafeTEWriteNum("m_iCustomParticleIndex", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "TFBlood"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecNormal", v2);
+		SafeTEWriteNum("entindex", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "TFParticleEffect"))
+	{
+		SafeTEWriteFloat("m_vecOrigin[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[2]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecStart[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecStart[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecStart[2]", dp.ReadFloat());
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecAngles", v1);
+		SafeTEWriteNum("m_iParticleSystemIndex", dp.ReadCell());
+		SafeTEWriteNum("entindex", dp.ReadCell());
+		SafeTEWriteNum("m_iAttachType", dp.ReadCell());
+		SafeTEWriteNum("m_iAttachmentPointIndex", dp.ReadCell());
+		SafeTEWriteNum("m_bResetParticles", dp.ReadCell());
+		SafeTEWriteNum("m_bCustomColors", dp.ReadCell());
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecColor1", v1);
+		SafeTEWriteVec("m_vecColor2", v2);
+		SafeTEWriteNum("m_bControlPoint1", dp.ReadCell());
+		SafeTEWriteNum("m_ControlPoint1.m_eParticleAttachment", dp.ReadCell());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[2]", dp.ReadFloat());
+	}
+	else if (StrEqual(te_name, "World Decal"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteNum("m_nIndex", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Entity Decal"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecStart", v2);
+		SafeTEWriteNum("m_nEntity", dp.ReadCell());
+		SafeTEWriteNum("m_nHitbox", dp.ReadCell());
+		SafeTEWriteNum("m_nIndex", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Energy Splash"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecPos", v1);
+		SafeTEWriteVec("m_vecDir", v2);
+		SafeTEWriteNum("m_bExplosive", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Metal Sparks"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecPos", v1);
+		SafeTEWriteVec("m_vecDir", v2);
+	}
+	else if (StrEqual(te_name, "Sparks"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin[0]", v1);
+		SafeTEWriteVec("m_vecDir", v2);
+		SafeTEWriteNum("m_nMagnitude", dp.ReadCell());
+		SafeTEWriteNum("m_nTrailLength", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Dynamic Light"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("exponent", dp.ReadCell());
+		SafeTEWriteFloat("m_fRadius", dp.ReadFloat());
+		SafeTEWriteFloat("m_fTime", dp.ReadFloat());
+		SafeTEWriteFloat("m_fDecay", dp.ReadFloat());
+	}
+	else if (StrEqual(te_name, "BeamPoints"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecStartPoint", v1);
+		SafeTEWriteVec("m_vecEndPoint", v2);
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nHaloIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nStartFrame", dp.ReadCell());
+		SafeTEWriteNum("m_nFrameRate", dp.ReadCell());
+		SafeTEWriteFloat("m_fLife", dp.ReadFloat());
+		SafeTEWriteFloat("m_fWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fEndWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fAmplitude", dp.ReadFloat());
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+		SafeTEWriteNum("m_nSpeed", dp.ReadCell());
+		SafeTEWriteNum("m_nFadeLength", dp.ReadCell());
+		SafeTEWriteNum("m_nFlags", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "BeamRingPoint"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecCenter", v1);
+		SafeTEWriteFloat("m_flStartRadius", dp.ReadFloat());
+		SafeTEWriteFloat("m_flEndRadius", dp.ReadFloat());
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nHaloIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nStartFrame", dp.ReadCell());
+		SafeTEWriteNum("m_nFrameRate", dp.ReadCell());
+		SafeTEWriteFloat("m_fLife", dp.ReadFloat());
+		SafeTEWriteFloat("m_fWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fEndWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fAmplitude", dp.ReadFloat());
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+		SafeTEWriteNum("m_nSpeed", dp.ReadCell());
+		SafeTEWriteNum("m_nFadeLength", dp.ReadCell());
+		SafeTEWriteNum("m_nFlags", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "BeamEnts") || StrEqual(te_name, "BeamLaser"))
+	{
+		SafeTEWriteNum("m_nStartEntity", dp.ReadCell());
+		SafeTEWriteNum("m_nEndEntity", dp.ReadCell());
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nHaloIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nStartFrame", dp.ReadCell());
+		SafeTEWriteNum("m_nFrameRate", dp.ReadCell());
+		SafeTEWriteFloat("m_fLife", dp.ReadFloat());
+		SafeTEWriteFloat("m_fWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fEndWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fAmplitude", dp.ReadFloat());
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+		SafeTEWriteNum("m_nSpeed", dp.ReadCell());
+		SafeTEWriteNum("m_nFadeLength", dp.ReadCell());
+		SafeTEWriteNum("m_nFlags", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "BeamFollow"))
+	{
+		SafeTEWriteNum("m_iEntIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nHaloIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nStartFrame", dp.ReadCell());
+		SafeTEWriteNum("m_nFrameRate", dp.ReadCell());
+		SafeTEWriteFloat("m_fLife", dp.ReadFloat());
+		SafeTEWriteFloat("m_fWidth", dp.ReadFloat());
+		SafeTEWriteFloat("m_fEndWidth", dp.ReadFloat());
+		SafeTEWriteNum("m_nFadeLength", dp.ReadCell());
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "GlowSprite"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteFloat("m_fScale", dp.ReadFloat());
+		SafeTEWriteFloat("m_fLife", dp.ReadFloat());
+		SafeTEWriteNum("m_nBrightness", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Smoke"))
+	{
+		UnpackVec(dp, v1);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteNum("m_nModelIndex", dp.ReadCell());
+		SafeTEWriteFloat("m_fScale", dp.ReadFloat());
+		SafeTEWriteNum("m_nFrameRate", dp.ReadCell());
+	}
+
+	TE_Send(targets, outCount, delay);
+	g_bRebroadcastingTE = false;
+	delete dp;
+}
+
+// =========================================================================
+// Microphone Voice Chat Isolation (SetListenOverride — respects admin mutes)
+// =========================================================================
+
+public void OnVoiceCvarChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	RefreshAllVoiceIsolation();
+}
+
+void UpdateVoicePair(int listener, int speaker)
+{
+	if (listener == speaker || !IsClientInGame(listener) || !IsClientInGame(speaker) || IsFakeClient(listener) || IsFakeClient(speaker))
+		return;
+
+	bool shouldMute = (g_cvVoiceIsolation.BoolValue
+		&& g_bAnyNonDefaultDim
+		&& !g_bGlobalVoice[listener]
+		&& g_iPlayerDim[listener] != g_iPlayerDim[speaker]);
+
+	if (shouldMute)
+	{
+		if (!g_bDimVoiceMuted[listener][speaker])
+		{
+			SetListenOverride(listener, speaker, Listen_No);
+			g_bDimVoiceMuted[listener][speaker] = true;
+		}
+	}
+	else if (g_bDimVoiceMuted[listener][speaker])
+	{
+		SetListenOverride(listener, speaker, Listen_Default);
+		g_bDimVoiceMuted[listener][speaker] = false;
+	}
+}
+
+void RefreshVoiceIsolationForClient(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (i == client || !IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		UpdateVoicePair(client, i);
+		UpdateVoicePair(i, client);
+	}
+}
+
+void RefreshAllVoiceIsolation()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		for (int j = 1; j <= MaxClients; j++)
+		{
+			if (i == j || !IsClientInGame(j) || IsFakeClient(j))
+				continue;
+			UpdateVoicePair(i, j);
+		}
+	}
+}
+
+void ClearAllDimensionVoiceMutes()
+{
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		for (int j = 1; j <= MaxClients; j++)
+		{
+			if (i != j && g_bDimVoiceMuted[i][j] && IsClientInGame(j) && !IsFakeClient(j))
+			{
+				SetListenOverride(i, j, Listen_Default);
+				g_bDimVoiceMuted[i][j] = false;
+			}
+		}
+	}
 }
 
 // =========================================================================
@@ -843,18 +1931,36 @@ void RecalcNonDefaultDimFlag()
 	}
 }
 
+void FireDimChangedForward(int client, int oldDim, int newDim)
+{
+	if (g_hFwdClientDimChanged == null || oldDim == newDim)
+		return;
+
+	Call_StartForward(g_hFwdClientDimChanged);
+	Call_PushCell(client);
+	Call_PushCell(oldDim);
+	Call_PushCell(newDim);
+	Call_Finish();
+}
+
 void ResetAllClientsToMainHub()
 {
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (g_iPlayerDim[i] != 1)
 		{
+			int oldDim = g_iPlayerDim[i];
 			g_iPlayerDim[i] = 1;
 			if (IsClientInGame(i))
+			{
+				SyncClientEquipmentDimension(i, 1);
 				PrintToChat(i, "%s Dimensions disabled for this gamemode — returned to Main Hub.", DIM_TAG);
+				FireDimChangedForward(i, oldDim, 1);
+			}
 		}
 	}
 	g_bAnyNonDefaultDim = false;
+	RefreshAllVoiceIsolation();
 }
 
 void ClearPendingInvite(int client)
@@ -907,9 +2013,12 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 		return;
 	}
 
+	int oldDim = g_iPlayerDim[client];
 	g_iPlayerDim[client] = newDim;
 	SyncClientEquipmentDimension(client, newDim);
 	RecalcNonDefaultDimFlag();
+	RefreshVoiceIsolationForClient(client);
+	FireDimChangedForward(client, oldDim, newDim);
 
 	// Subtle warp audio + brief purple screen flash
 	EmitSoundToClient(client, WARP_SOUND, client, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.7);
@@ -1002,6 +2111,27 @@ public Action Command_Dim(int client, int args)
 			PrintDimensionList(client);
 			return Plugin_Handled;
 		}
+		if (StrEqual(arg1, "voice", false))
+		{
+			if (args >= 2)
+			{
+				char arg2[16];
+				GetCmdArg(2, arg2, sizeof(arg2));
+				if (StrEqual(arg2, "global", false) || StrEqual(arg2, "all", false) || StrEqual(arg2, "on", false))
+					g_bGlobalVoice[client] = true;
+				else if (StrEqual(arg2, "local", false) || StrEqual(arg2, "dim", false) || StrEqual(arg2, "off", false))
+					g_bGlobalVoice[client] = false;
+				else
+					g_bGlobalVoice[client] = !g_bGlobalVoice[client];
+			}
+			else
+			{
+				g_bGlobalVoice[client] = !g_bGlobalVoice[client];
+			}
+			RefreshVoiceIsolationForClient(client);
+			PrintToChat(client, "%s Voice chat mode set to \x07AA66FF%s\x01.", DIM_TAG, g_bGlobalVoice[client] ? "Global (hear all dimensions)" : "Dimension Only (isolated)");
+			return Plugin_Handled;
+		}
 		if (StrEqual(arg1, "kick", false))
 		{
 			if (args < 2)
@@ -1069,6 +2199,9 @@ void DisplayDimensionMenu(int client)
 	if (g_iPendingInviteDim[client] > 0 && GetGameTime() <= g_fPendingInviteExpires[client])
 		menu.AddItem("accept", "Accept Pending Dimension Invite!");
 
+	FormatEx(line, sizeof(line), "Voice Chat: %s", g_bGlobalVoice[client] ? "Global (All Dims)" : "Dimension Only");
+	menu.AddItem("voice", line);
+
 	menu.Display(client, MENU_TIME_FOREVER);
 }
 
@@ -1089,6 +2222,13 @@ public int Handler_DimMenu(Menu menu, MenuAction action, int client, int item)
 			DisplayInviteMenu(client);
 		else if (StrEqual(info, "accept"))
 			AcceptDimensionInvite(client);
+		else if (StrEqual(info, "voice"))
+		{
+			g_bGlobalVoice[client] = !g_bGlobalVoice[client];
+			RefreshVoiceIsolationForClient(client);
+			PrintToChat(client, "%s Voice chat mode set to \x07AA66FF%s\x01.", DIM_TAG, g_bGlobalVoice[client] ? "Global (hear all dimensions)" : "Dimension Only (isolated)");
+			DisplayDimensionMenu(client);
+		}
 		else
 		{
 			int dim = StringToInt(info);
