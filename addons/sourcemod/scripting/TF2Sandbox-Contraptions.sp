@@ -70,10 +70,10 @@ enum struct ConstraintEntry
 	ConstraintKind kind;
 	int entARef;
 	int entBRef;
-	int hingeEntRef;     // for native phys_hinge
+	int hingeEntRef;     // native phys_constraint / phys_lengthconstraint / phys_spring / phys_hinge
 	float restLen;       // for Rope / Spring
-	float localOffset[3];// for Rigid Weld: Prop B offset in Prop A's local frame
-	float angDelta[3];   // for Rigid Weld: Prop B relative angle to Prop A
+	bool weldTempParented; // true while one welded prop is held by PhysGun
+	bool weldChildIsB;     // true if entB is temporarily parented to entA
 	int dim;
 }
 
@@ -333,6 +333,42 @@ void RestoreEntityName(int ent, const char[] origName)
 	}
 }
 
+bool IsPropFrozen(int entity, bool hasVPhys)
+{
+	if (GetEntityMoveType(entity) != MOVETYPE_VPHYSICS)
+		return true;
+	if (!hasVPhys)
+		return false;
+	return (!Phys_IsPhysicsObject(entity) || !Phys_IsMotionEnabled(entity) || !Phys_IsGravityEnabled(entity));
+}
+
+int CreateHavokWeld(int entA, int entB)
+{
+	float posA[3];
+	GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+
+	char origNameA[128], origNameB[128], nameA[64], nameB[64];
+	AssignTempConstraintName(entA, origNameA, sizeof(origNameA), nameA, sizeof(nameA));
+	AssignTempConstraintName(entB, origNameB, sizeof(origNameB), nameB, sizeof(nameB));
+
+	int con = CreateEntityByName("phys_constraint");
+	if (con != -1)
+	{
+		DispatchKeyValue(con, "attach1", nameA);
+		DispatchKeyValue(con, "attach2", nameB);
+		DispatchKeyValue(con, "spawnflags", "1"); // SF_CONSTRAINT_DISABLE_COLLISION between the welded pair
+		DispatchKeyValue(con, "forcelimit", "0");
+		DispatchKeyValue(con, "torquelimit", "0");
+		DispatchKeyValueVector(con, "origin", posA);
+		DispatchSpawn(con);
+		ActivateEntity(con);
+	}
+
+	RestoreEntityName(entA, origNameA);
+	RestoreEntityName(entB, origNameB);
+	return con;
+}
+
 int ToEntRefSafe(int ent)
 {
 	if (ent == -1 || ent == INVALID_ENT_REFERENCE)
@@ -425,6 +461,8 @@ void ResetAllState()
 			g_Constraints[i][c].entARef = INVALID_ENT_REFERENCE;
 			g_Constraints[i][c].entBRef = INVALID_ENT_REFERENCE;
 			g_Constraints[i][c].hingeEntRef = INVALID_ENT_REFERENCE;
+			g_Constraints[i][c].weldTempParented = false;
+			g_Constraints[i][c].weldChildIsB = false;
 			g_Constraints[i][c].dim = 1;
 		}
 	}
@@ -461,15 +499,12 @@ void ClearConstraintSlot(int owner, int slot)
 	if (!g_Constraints[owner][slot].active)
 		return;
 
-	if (g_Constraints[owner][slot].kind == Constraint_Weld)
+	if (g_Constraints[owner][slot].kind == Constraint_Weld && g_Constraints[owner][slot].weldTempParented)
 	{
-		int entB = EntRefToEntIndex(g_Constraints[owner][slot].entBRef);
-		if (entB != INVALID_ENT_REFERENCE && entB > MaxClients && IsValidEntity(entB))
+		int child = EntRefToEntIndex(g_Constraints[owner][slot].weldChildIsB ? g_Constraints[owner][slot].entBRef : g_Constraints[owner][slot].entARef);
+		if (child != INVALID_ENT_REFERENCE && child > MaxClients && IsValidEntity(child))
 		{
-			SetEntityMoveType(entB, MOVETYPE_VPHYSICS);
-			SetEntProp(entB, Prop_Data, "m_CollisionGroup", 0);
-			AcceptEntityInput(entB, "EnableMotion");
-			AcceptEntityInput(entB, "Wake");
+			AcceptEntityInput(child, "ClearParent");
 		}
 	}
 
@@ -480,6 +515,8 @@ void ClearConstraintSlot(int owner, int slot)
 	g_Constraints[owner][slot].entARef = INVALID_ENT_REFERENCE;
 	g_Constraints[owner][slot].entBRef = INVALID_ENT_REFERENCE;
 	g_Constraints[owner][slot].hingeEntRef = INVALID_ENT_REFERENCE;
+	g_Constraints[owner][slot].weldTempParented = false;
+	g_Constraints[owner][slot].weldChildIsB = false;
 }
 
 void ClearHoverballSlot(int owner, int slot)
@@ -1109,74 +1146,66 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	float dist = GetVectorDistance(posA, posB);
 	if (dist < 16.0) dist = 16.0;
 
-	// Temporarily assign guaranteed-unique targetnames so Havok's FindEntityByName
-	// never confuses two identical TF2Sandbox props (which share display names like "Concrete Pipe 1"),
-	// then immediately restore their display names once ActivateEntity() binds the Havok pointers!
-	char origNameA[128], origNameB[128], nameA[64], nameB[64];
-	AssignTempConstraintName(entA, origNameA, sizeof(origNameA), nameA, sizeof(nameA));
-	AssignTempConstraintName(ent, origNameB, sizeof(origNameB), nameB, sizeof(nameB));
-
 	int con = -1;
 	if (kind == Constraint_Weld)
 	{
 		// Native Havok rigid weld (zero 66Hz velocity-chasing wobble, real shared inertia & collisions!)
-		con = CreateEntityByName("phys_constraint");
-		if (con != -1)
-		{
-			DispatchKeyValue(con, "attach1", nameA);
-			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValue(con, "spawnflags", "1"); // SF_CONSTRAINT_DISABLE_COLLISION between the welded pair
-			DispatchKeyValue(con, "forcelimit", "0");
-			DispatchKeyValue(con, "torquelimit", "0");
-			DispatchKeyValueVector(con, "origin", posA);
-			DispatchSpawn(con);
-			ActivateEntity(con);
-		}
+		con = CreateHavokWeld(entA, ent);
 	}
-	else if (kind == Constraint_Rope)
+	else
 	{
-		// Native Havok slack rope (real slack payout, pendulum swing, transfers torque from click points!)
-		con = CreateEntityByName("phys_lengthconstraint");
-		if (con != -1)
-		{
-			char ptB[64];
-			FormatEx(ptB, sizeof(ptB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
-			DispatchKeyValue(con, "attach1", nameA);
-			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
-			DispatchKeyValue(con, "attachpoint", ptB);
-			DispatchKeyValue(con, "addlength", "64");
-			DispatchKeyValue(con, "minlength", "0");
-			DispatchSpawn(con);
-			ActivateEntity(con);
-		}
-	}
-	else if (kind == Constraint_Spring)
-	{
-		// Native Havok elastic bungee spring (stretches & bounces instead of locking like a weld!)
-		con = CreateEntityByName("phys_spring");
-		if (con != -1)
-		{
-			char axisB[64], lenStr[16];
-			float springDist = GetVectorDistance(g_fPendingHitPos[client], hitPos);
-			if (springDist < 16.0) springDist = 16.0;
-			FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
-			FormatEx(lenStr, sizeof(lenStr), "%.1f", springDist);
-			DispatchKeyValue(con, "attach1", nameA);
-			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
-			DispatchKeyValue(con, "springaxis", axisB);
-			DispatchKeyValue(con, "length", lenStr);
-			DispatchKeyValue(con, "constant", "65");
-			DispatchKeyValue(con, "damping", "0.85");
-			DispatchKeyValue(con, "breakforce", "0");
-			DispatchSpawn(con);
-			ActivateEntity(con);
-		}
-	}
+		// Temporarily assign guaranteed-unique targetnames so Havok's FindEntityByName
+		// never confuses two identical TF2Sandbox props (which share display names like "Concrete Pipe 1"),
+		// then immediately restore their display names once ActivateEntity() binds the Havok pointers!
+		char origNameA[128], origNameB[128], nameA[64], nameB[64];
+		AssignTempConstraintName(entA, origNameA, sizeof(origNameA), nameA, sizeof(nameA));
+		AssignTempConstraintName(ent, origNameB, sizeof(origNameB), nameB, sizeof(nameB));
 
-	RestoreEntityName(entA, origNameA);
-	RestoreEntityName(ent, origNameB);
+		if (kind == Constraint_Rope)
+		{
+			// Native Havok slack rope (real slack payout, pendulum swing, transfers torque from click points!)
+			con = CreateEntityByName("phys_lengthconstraint");
+			if (con != -1)
+			{
+				char ptB[64];
+				FormatEx(ptB, sizeof(ptB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
+				DispatchKeyValue(con, "attach1", nameA);
+				DispatchKeyValue(con, "attach2", nameB);
+				DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
+				DispatchKeyValue(con, "attachpoint", ptB);
+				DispatchKeyValue(con, "addlength", "64");
+				DispatchKeyValue(con, "minlength", "0");
+				DispatchSpawn(con);
+				ActivateEntity(con);
+			}
+		}
+		else if (kind == Constraint_Spring)
+		{
+			// Native Havok elastic bungee spring (stretches & bounces instead of locking like a weld!)
+			con = CreateEntityByName("phys_spring");
+			if (con != -1)
+			{
+				char axisB[64], lenStr[16];
+				float springDist = GetVectorDistance(g_fPendingHitPos[client], hitPos);
+				if (springDist < 16.0) springDist = 16.0;
+				FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
+				FormatEx(lenStr, sizeof(lenStr), "%.1f", springDist);
+				DispatchKeyValue(con, "attach1", nameA);
+				DispatchKeyValue(con, "attach2", nameB);
+				DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
+				DispatchKeyValue(con, "springaxis", axisB);
+				DispatchKeyValue(con, "length", lenStr);
+				DispatchKeyValue(con, "constant", "65");
+				DispatchKeyValue(con, "damping", "0.85");
+				DispatchKeyValue(con, "breakforce", "0");
+				DispatchSpawn(con);
+				ActivateEntity(con);
+			}
+		}
+
+		RestoreEntityName(entA, origNameA);
+		RestoreEntityName(ent, origNameB);
+	}
 
 	if (con == -1)
 	{
@@ -1190,12 +1219,20 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_Constraints[client][slot].entBRef = EntIndexToEntRef(ent);
 	g_Constraints[client][slot].hingeEntRef = ToEntRefSafe(con);
 	g_Constraints[client][slot].restLen = dist;
+	g_Constraints[client][slot].weldTempParented = false;
+	g_Constraints[client][slot].weldChildIsB = false;
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
-	AcceptEntityInput(entA, "EnableMotion");
-	AcceptEntityInput(entA, "Wake");
-	AcceptEntityInput(ent, "EnableMotion");
-	AcceptEntityInput(ent, "Wake");
+	// Preserve frozen state on Welds so builders can assemble frozen structures cleanly;
+	// for Rope/Spring, wake unfrozen props so the constraint engages immediately.
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
+	if (kind != Constraint_Weld)
+	{
+		if (!IsPropFrozen(entA, hasVPhys))
+			AcceptEntityInput(entA, "Wake");
+		if (!IsPropFrozen(ent, hasVPhys))
+			AcceptEntityInput(ent, "Wake");
+	}
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
 
@@ -1416,7 +1453,7 @@ public Action Timer_ContraptionTick(Handle timer)
 			GetEntPropVector(target, Prop_Data, "m_vecAbsOrigin", posA);
 
 			bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
-			bool tgtFrozen = (GetEntityMoveType(target) != MOVETYPE_VPHYSICS) || (hasVPhys && (!Phys_IsPhysicsObject(target) || !Phys_IsMotionEnabled(target)));
+			bool tgtFrozen = IsPropFrozen(target, hasVPhys);
 
 			// Apply weight-scaled lift to unfrozen, unheld physics props ONCE per tick
 			bool alreadyLifted = false;
@@ -1507,7 +1544,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					hoveredTargets[hoveredCount++] = target;
 
 				bool tgtHeld = (HasEntProp(target, Prop_Send, "moveparent") && GetEntPropEnt(target, Prop_Send, "moveparent") != -1);
-				bool tgtFrozen = (GetEntityMoveType(target) != MOVETYPE_VPHYSICS) || (hasVPhys && (!Phys_IsPhysicsObject(target) || !Phys_IsMotionEnabled(target)));
+				bool tgtFrozen = IsPropFrozen(target, hasVPhys);
 				if (tgtHeld || tgtFrozen)
 					continue;
 
@@ -1597,7 +1634,8 @@ public Action Timer_ContraptionTick(Handle timer)
 
 			int entA = EntRefToEntIndex(g_Constraints[owner][c].entARef);
 			int conEnt = EntRefToEntIndex(g_Constraints[owner][c].hingeEntRef);
-			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || conEnt == INVALID_ENT_REFERENCE || !IsValidEntity(conEnt))
+			bool weldTemp = (g_Constraints[owner][c].kind == Constraint_Weld && g_Constraints[owner][c].weldTempParented);
+			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || (!weldTemp && (conEnt == INVALID_ENT_REFERENCE || !IsValidEntity(conEnt))))
 			{
 				ClearConstraintSlot(owner, c);
 				continue;
@@ -1615,32 +1653,113 @@ public Action Timer_ContraptionTick(Handle timer)
 
 			bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
 			bool bHeld = (HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1);
-			if (aHeld && !bHeld)
-				AcceptEntityInput(entB, "Wake");
-			else if (bHeld && !aHeld)
-				AcceptEntityInput(entA, "Wake");
 
 			if (g_Constraints[owner][c].kind == Constraint_Weld)
 			{
-				// Sync frozen state when Prop A is frozen/unfrozen with the Physics Gun
-				if (!aHeld && hasVPhys && Phys_IsPhysicsObject(entA) && Phys_IsPhysicsObject(entB))
+				if (weldTemp)
 				{
-					bool aFrozen = !Phys_IsMotionEnabled(entA);
-					bool bFrozen = !Phys_IsMotionEnabled(entB);
+					// While temporarily parented for PhysGun carry/rotate, watch until the held parent is released
+					int parentEnt = g_Constraints[owner][c].weldChildIsB ? entA : entB;
+					int childEnt  = g_Constraints[owner][c].weldChildIsB ? entB : entA;
+					bool parentStillHeld = (HasEntProp(parentEnt, Prop_Send, "moveparent") && GetEntPropEnt(parentEnt, Prop_Send, "moveparent") != -1);
+
+					if (!parentStillHeld)
+					{
+						AcceptEntityInput(childEnt, "ClearParent");
+						g_Constraints[owner][c].weldTempParented = false;
+
+						// Match child's frozen state to the released parent so MOUSE2-freezing freezes both cleanly
+						bool parentFrozen = IsPropFrozen(parentEnt, hasVPhys);
+						if (parentFrozen)
+						{
+							if (hasVPhys && Phys_IsPhysicsObject(childEnt))
+							{
+								Phys_EnableCollisions(childEnt, false);
+								Phys_EnableGravity(childEnt, false);
+								Phys_EnableDrag(childEnt, false);
+								Phys_EnableMotion(childEnt, false);
+							}
+							AcceptEntityInput(childEnt, "DisableMotion");
+						}
+						else
+						{
+							SetEntityMoveType(childEnt, MOVETYPE_VPHYSICS);
+							if (hasVPhys && Phys_IsPhysicsObject(childEnt))
+							{
+								Phys_EnableCollisions(childEnt, true);
+								Phys_EnableGravity(childEnt, true);
+								Phys_EnableDrag(childEnt, true);
+								Phys_EnableMotion(childEnt, true);
+							}
+							AcceptEntityInput(childEnt, "EnableMotion");
+							AcceptEntityInput(childEnt, "Wake");
+						}
+
+						// Re-bind fresh native Havok phys_constraint at the new relative position & rotation!
+						int newCon = CreateHavokWeld(entA, entB);
+						g_Constraints[owner][c].hingeEntRef = ToEntRefSafe(newCon);
+					}
+				}
+				else if (aHeld && !bHeld)
+				{
+					// Temporarily parent entB -> entA while PhysGun carries/rotates entA (zero ground clipping, never unwelds!)
+					SafeKillEntRef(g_Constraints[owner][c].hingeEntRef);
+					g_Constraints[owner][c].hingeEntRef = INVALID_ENT_REFERENCE;
+					if (hasVPhys && Phys_IsPhysicsObject(entB))
+						Phys_EnableMotion(entB, false);
+					AcceptEntityInput(entB, "DisableMotion");
+					SetVariantString("!activator");
+					AcceptEntityInput(entB, "SetParent", entA);
+					g_Constraints[owner][c].weldTempParented = true;
+					g_Constraints[owner][c].weldChildIsB = true;
+				}
+				else if (bHeld && !aHeld)
+				{
+					// Temporarily parent entA -> entB while PhysGun carries/rotates entB
+					SafeKillEntRef(g_Constraints[owner][c].hingeEntRef);
+					g_Constraints[owner][c].hingeEntRef = INVALID_ENT_REFERENCE;
+					if (hasVPhys && Phys_IsPhysicsObject(entA))
+						Phys_EnableMotion(entA, false);
+					AcceptEntityInput(entA, "DisableMotion");
+					SetVariantString("!activator");
+					AcceptEntityInput(entA, "SetParent", entB);
+					g_Constraints[owner][c].weldTempParented = true;
+					g_Constraints[owner][c].weldChildIsB = false;
+				}
+				else if (!aHeld && !bHeld && hasVPhys && Phys_IsPhysicsObject(entA) && Phys_IsPhysicsObject(entB))
+				{
+					// Sync frozen state if Prop A is frozen/unfrozen while not held
+					bool aFrozen = IsPropFrozen(entA, hasVPhys);
+					bool bFrozen = IsPropFrozen(entB, hasVPhys);
 					if (aFrozen && !bFrozen)
 					{
-						AcceptEntityInput(entB, "DisableMotion");
+						Phys_EnableCollisions(entB, false);
+						Phys_EnableGravity(entB, false);
+						Phys_EnableDrag(entB, false);
 						Phys_EnableMotion(entB, false);
+						AcceptEntityInput(entB, "DisableMotion");
 					}
 					else if (!aFrozen && bFrozen)
 					{
-						AcceptEntityInput(entB, "EnableMotion");
+						SetEntityMoveType(entB, MOVETYPE_VPHYSICS);
+						Phys_EnableCollisions(entB, true);
+						Phys_EnableGravity(entB, true);
+						Phys_EnableDrag(entB, true);
 						Phys_EnableMotion(entB, true);
-						Phys_Wake(entB);
+						AcceptEntityInput(entB, "EnableMotion");
+						AcceptEntityInput(entB, "Wake");
 					}
 				}
 			}
-			else if (g_Constraints[owner][c].kind == Constraint_Rope)
+			else
+			{
+				if (aHeld && !bHeld && !IsPropFrozen(entB, hasVPhys))
+					AcceptEntityInput(entB, "Wake");
+				else if (bHeld && !aHeld && !IsPropFrozen(entA, hasVPhys))
+					AcceptEntityInput(entA, "Wake");
+			}
+
+			if (g_Constraints[owner][c].kind == Constraint_Rope)
 			{
 				if (drawBeams && g_iBeamSprite != -1)
 				{
@@ -1828,12 +1947,16 @@ public Action Command_Hoverball(int client, int args)
 	g_Hoverballs[client][slot].active = true;
 	g_Hoverballs[client][slot].targetRef = EntIndexToEntRef(target);
 	g_Hoverballs[client][slot].visualRef = (vis != -1) ? EntIndexToEntRef(vis) : INVALID_ENT_REFERENCE;
-	g_Hoverballs[client][slot].targetZ = propPos[2] + 48.0;
+	g_Hoverballs[client][slot].targetZ = propPos[2];
 	g_Hoverballs[client][slot].dim = GetClientDimSafe(client);
 	g_bHoverballsActive[client] = true;
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.85, 135);
-	PrintToChat(client, "%s Attached \x0733EEFFHoverball\x01! Use \x03!hoverup\x01 / \x03!hoverdown\x01 (or \x03!contraption\x01) to adjust altitude.", CON_TAG);
+	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
+	if (IsPropFrozen(target, hasVPhys))
+		PrintToChat(client, "%s Attached \x0733EEFFHoverball\x01 (prop is frozen — unfreeze with Physics Gun when ready to hover!).", CON_TAG);
+	else
+		PrintToChat(client, "%s Attached \x0733EEFFHoverball\x01! Use \x03!hoverup\x01 / \x03!hoverdown\x01 (or Right-Click) to adjust altitude.", CON_TAG);
 	return Plugin_Handled;
 }
 
