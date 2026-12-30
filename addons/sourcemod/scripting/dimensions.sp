@@ -22,6 +22,7 @@ native int Build_ReturnEntityOwner(int entity);
 #define MAX_PUBLIC_DIMS 4
 #define PRIVATE_DIM_BASE 100
 #define RECENT_PROJ_SLOTS 24
+#define RECENT_DEATH_SLOTS 24
 
 static const char g_sPublicDimNames[MAX_PUBLIC_DIMS + 1][] = {
 	"Shared",
@@ -53,7 +54,7 @@ bool g_bAnyNonDefaultDim = false;    // fast-path guard for hot hooks (PassServe
 bool g_bGlobalVoice[MAXPLAYERS + 1];
 bool g_bDimVoiceMuted[MAXPLAYERS + 1][MAXPLAYERS + 1];
 
-// TempEnt & Ambient Sound rebroadcast recursion guards + recent projectile detonation ring buffer
+// TempEnt & Ambient Sound rebroadcast recursion guards + recent projectile/death caches
 bool g_bRebroadcastingTE = false;
 bool g_bReemittingAmbient = false;
 float g_fLastClientShotTime[MAXPLAYERS + 1];
@@ -62,11 +63,20 @@ int g_iRecentProjDim[RECENT_PROJ_SLOTS];
 float g_fRecentProjTime[RECENT_PROJ_SLOTS];
 int g_iRecentProjCursor = 0;
 
+float g_fRecentDeathPos[RECENT_DEATH_SLOTS][3];
+int g_iRecentDeathDim[RECENT_DEATH_SLOTS];
+float g_fRecentDeathTime[RECENT_DEATH_SLOTS];
+int g_iRecentDeathCursor = 0;
+
 static const char g_sHookedTempEnts[][] = {
 	"Fire Bullets",
 	"TFExplosion",
 	"TFBlood",
 	"TFParticleEffect",
+	"EffectDispatch",
+	"Blood Sprite",
+	"Blood Stream",
+	"Impact",
 	"World Decal",
 	"Entity Decal",
 	"Energy Splash",
@@ -233,6 +243,7 @@ public void OnPluginStart()
 	}
 
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
+	HookEvent("player_death", Event_PlayerDeathPre, EventHookMode_Pre);
 	HookEvent("player_death", Event_PlayerDeath, EventHookMode_Post);
 
 	g_hHudSync = CreateHudSynchronizer();
@@ -250,6 +261,11 @@ public void OnPluginStart()
 	{
 		g_iRecentProjDim[r] = 0;
 		g_fRecentProjTime[r] = 0.0;
+	}
+	for (int r = 0; r < RECENT_DEATH_SLOTS; r++)
+	{
+		g_iRecentDeathDim[r] = 0;
+		g_fRecentDeathTime[r] = 0.0;
 	}
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -321,6 +337,11 @@ public void OnMapStart()
 		g_iRecentProjDim[r] = 0;
 		g_fRecentProjTime[r] = 0.0;
 	}
+	for (int r = 0; r < RECENT_DEATH_SLOTS; r++)
+	{
+		g_iRecentDeathDim[r] = 0;
+		g_fRecentDeathTime[r] = 0.0;
+	}
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iPlayerDim[i] = 1;
@@ -339,6 +360,22 @@ void ResetPeaceTipState(int client)
 	g_iPeaceTipsShown[client] = 0;
 	for (int k = 0; k < 3; k++)
 		g_fPvpDeathTimes[client][k] = 0.0;
+}
+
+public Action Event_PlayerDeathPre(Event event, const char[] name, bool dontBroadcast)
+{
+	int victim = GetClientOfUserId(event.GetInt("userid"));
+	if (victim > 0 && victim <= MaxClients && IsClientInGame(victim))
+	{
+		float pos[3];
+		GetClientAbsOrigin(victim, pos);
+		int slot = g_iRecentDeathCursor;
+		g_iRecentDeathCursor = (g_iRecentDeathCursor + 1) % RECENT_DEATH_SLOTS;
+		g_fRecentDeathPos[slot] = pos;
+		g_iRecentDeathDim[slot] = g_iPlayerDim[victim];
+		g_fRecentDeathTime[slot] = GetGameTime();
+	}
+	return Plugin_Continue;
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
@@ -526,13 +563,21 @@ public void Hook_PlayerPostThinkPost(int client)
 	if (!g_bAnyNonDefaultDim)
 		return;
 
-	// Runs AFTER CTFPlayer::PostThink (right before CheckTransmit), so disguised Spies (including
-	// Your Eternal Reward) and glowing/resized players cannot re-enable FL_EDICT_ALWAYS to bypass SetTransmit.
+	// Runs AFTER CTFPlayer::PostThink & ItemPostFrame (right before CheckTransmit), so disguised Spies,
+	// glowing/resized players, AND tf_weapon_minigun / tf_weapon_medigun cannot re-enable FL_EDICT_ALWAYS!
 	if (IsValidEdict(client))
 	{
 		int flags = GetEdictFlags(client);
 		if (flags & FL_EDICT_ALWAYS)
 			SetEdictFlags(client, flags & ~FL_EDICT_ALWAYS);
+	}
+
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (activeWep > MaxClients && activeWep < 2048 && IsValidEdict(activeWep))
+	{
+		int wFlags = GetEdictFlags(activeWep);
+		if (wFlags & FL_EDICT_ALWAYS)
+			SetEdictFlags(activeWep, wFlags & ~FL_EDICT_ALWAYS);
 	}
 }
 
@@ -700,14 +745,24 @@ public void OnEntityCreated(int entity, const char[] classname)
 		return;
 	}
 
+	if (StrEqual(classname, "tf_ragdoll", false))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_RagdollSpawnPost);
+		return;
+	}
+
+	if (StrEqual(classname, "tf_dropped_weapon", false) || StrEqual(classname, "tf_ammo_pack", false))
+	{
+		SDKHook(entity, SDKHook_SpawnPost, Hook_DeathDropSpawnPost);
+		return;
+	}
+
 	if (StrContains(classname, "prop_dynamic", false) == 0
 		|| StrContains(classname, "prop_physics", false) == 0
 		|| StrContains(classname, "prop_vehicle", false) == 0
 		|| StrEqual(classname, "prop_ragdoll", false)
 		|| StrEqual(classname, "func_physbox", false)
 		|| StrContains(classname, "obj_", false) == 0
-		|| StrEqual(classname, "tf_dropped_weapon", false)
-		|| StrEqual(classname, "tf_ammo_pack", false)
 		|| StrContains(classname, "item_healthkit_", false) == 0
 		|| StrContains(classname, "item_ammopack_", false) == 0
 		|| StrEqual(classname, "tf_glow", false)
@@ -775,6 +830,108 @@ public void Hook_ProjectileSpawnPost(int entity)
 			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
 		}
 	}
+}
+
+int FindRecentDeathDim(const float pos[3], float maxDist = 160.0, float maxAge = 0.35)
+{
+	float now = GetGameTime();
+	int bestDim = 0;
+	float bestDistSq = maxDist * maxDist;
+
+	for (int r = 0; r < RECENT_DEATH_SLOTS; r++)
+	{
+		if (g_iRecentDeathDim[r] <= 0 || (now - g_fRecentDeathTime[r]) > maxAge)
+			continue;
+		float dSq = GetVectorDistance(pos, g_fRecentDeathPos[r], true);
+		if (dSq < bestDistSq)
+		{
+			bestDistSq = dSq;
+			bestDim = g_iRecentDeathDim[r];
+		}
+	}
+	return bestDim;
+}
+
+public void Hook_RagdollSpawnPost(int entity)
+{
+	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
+		return;
+
+	int dim = 0;
+	if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+	{
+		int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+		if (victim > 0 && victim <= MaxClients)
+			dim = g_iPlayerDim[victim];
+	}
+	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecRagdollOrigin"))
+	{
+		float pos[3];
+		GetEntPropVector(entity, Prop_Send, "m_vecRagdollOrigin", pos);
+		dim = FindRecentDeathDim(pos);
+	}
+	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecOrigin"))
+	{
+		float pos[3];
+		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
+		dim = FindRecentDeathDim(pos);
+	}
+
+	if (dim > 0)
+	{
+		TagAndHookPropDimension(entity, dim);
+	}
+	else
+	{
+		RequestFrame(Frame_ResolveDeathDropDimension, EntIndexToEntRef(entity));
+	}
+}
+
+public void Hook_DeathDropSpawnPost(int entity)
+{
+	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
+		return;
+
+	int dim = ResolveEntityDimensionFromOwners(entity);
+	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecOrigin"))
+	{
+		float pos[3];
+		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
+		if (pos[0] != 0.0 || pos[1] != 0.0 || pos[2] != 0.0)
+			dim = FindRecentDeathDim(pos);
+	}
+
+	if (dim > 0)
+		TagAndHookPropDimension(entity, dim);
+	else
+		RequestFrame(Frame_ResolveDeathDropDimension, EntIndexToEntRef(entity));
+}
+
+public void Frame_ResolveDeathDropDimension(int entRef)
+{
+	int entity = EntRefToEntIndex(entRef);
+	if (entity == INVALID_ENT_REFERENCE || entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
+		return;
+	if (g_iEntityDim[entity] > 0)
+		return;
+
+	int dim = 0;
+	if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+	{
+		int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+		if (victim > 0 && victim <= MaxClients)
+			dim = g_iPlayerDim[victim];
+	}
+	if (dim <= 0)
+		dim = ResolveEntityDimensionFromOwners(entity);
+	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecOrigin"))
+	{
+		float pos[3];
+		GetEntPropVector(entity, Prop_Send, "m_vecOrigin", pos);
+		dim = FindRecentDeathDim(pos, 220.0, 0.50);
+	}
+	if (dim > 0)
+		TagAndHookPropDimension(entity, dim);
 }
 
 public void Hook_WorldPropSpawnPost(int entity)
@@ -892,14 +1049,29 @@ public void OnGameFrame()
 	if (!g_bAnyNonDefaultDim)
 		return;
 
-	// Strip FL_EDICT_ALWAYS from alive players so resized/glowing/noclipping players can NEVER bypass Hook_PlayerSetTransmit
+	// Strip FL_EDICT_ALWAYS from alive players AND their weapons (tf_weapon_minigun / tf_weapon_medigun)
+	// so they can NEVER bypass SetTransmit or force-transmit their owner across dimensions!
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsPlayerAlive(i) && IsValidEdict(i))
+		if (!IsClientInGame(i) || !IsPlayerAlive(i))
+			continue;
+
+		if (IsValidEdict(i))
 		{
 			int flags = GetEdictFlags(i);
 			if (flags & FL_EDICT_ALWAYS)
 				SetEdictFlags(i, flags & ~FL_EDICT_ALWAYS);
+		}
+
+		for (int s = 0; s < 3; s++)
+		{
+			int wep = GetPlayerWeaponSlot(i, s);
+			if (wep > MaxClients && wep < 2048 && IsValidEdict(wep))
+			{
+				int wFlags = GetEdictFlags(wep);
+				if (wFlags & FL_EDICT_ALWAYS)
+					SetEdictFlags(wep, wFlags & ~FL_EDICT_ALWAYS);
+			}
 		}
 	}
 }
@@ -1116,6 +1288,11 @@ int FindDimensionNearPoint(const float pos[3], bool allowPlayerFallback)
 	if (bestDim > 0)
 		return bestDim;
 
+	// 2.5 Check recent player death cache (death blood/gore/gibs/effect splashes)
+	int deathDim = FindRecentDeathDim(pos, 180.0, 0.35);
+	if (deathDim > 0)
+		return deathDim;
+
 	if (!allowPlayerFallback)
 		return 0;
 
@@ -1149,13 +1326,30 @@ int FindDimensionNearPoint(const float pos[3], bool allowPlayerFallback)
 
 bool TryReadTEOrigin(const char[] te_name, float pos[3])
 {
-	if (StrEqual(te_name, "TFExplosion") || StrEqual(te_name, "TFParticleEffect"))
+	if (StrEqual(te_name, "TFExplosion") || StrEqual(te_name, "TFParticleEffect") || StrEqual(te_name, "TFBlood"))
 	{
 		if (TE_IsValidProp("m_vecOrigin[0]") && TE_IsValidProp("m_vecOrigin[1]") && TE_IsValidProp("m_vecOrigin[2]"))
 		{
 			pos[0] = TE_ReadFloat("m_vecOrigin[0]");
 			pos[1] = TE_ReadFloat("m_vecOrigin[1]");
 			pos[2] = TE_ReadFloat("m_vecOrigin[2]");
+			return true;
+		}
+	}
+	else if (StrEqual(te_name, "EffectDispatch"))
+	{
+		if (TE_IsValidProp("m_vOrigin[0]") && TE_IsValidProp("m_vOrigin[1]") && TE_IsValidProp("m_vOrigin[2]"))
+		{
+			pos[0] = TE_ReadFloat("m_vOrigin[0]");
+			pos[1] = TE_ReadFloat("m_vOrigin[1]");
+			pos[2] = TE_ReadFloat("m_vOrigin[2]");
+			return true;
+		}
+		if (TE_IsValidProp("m_vStart[0]") && TE_IsValidProp("m_vStart[1]") && TE_IsValidProp("m_vStart[2]"))
+		{
+			pos[0] = TE_ReadFloat("m_vStart[0]");
+			pos[1] = TE_ReadFloat("m_vStart[1]");
+			pos[2] = TE_ReadFloat("m_vStart[2]");
 			return true;
 		}
 	}
@@ -1215,7 +1409,7 @@ int ResolveTempEntDimension(const char[] te_name)
 		return 0;
 	}
 
-	if (StrEqual(te_name, "TFBlood") || StrEqual(te_name, "TFParticleEffect"))
+	if (StrEqual(te_name, "TFBlood") || StrEqual(te_name, "TFParticleEffect") || StrEqual(te_name, "EffectDispatch"))
 	{
 		if (TE_IsValidProp("entindex"))
 		{
@@ -1384,11 +1578,82 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 	}
 	else if (StrEqual(te_name, "TFBlood"))
 	{
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vecOrigin[2]"));
+		SafeTEReadVec("m_vecNormal", v2);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("entindex"));
+	}
+	else if (StrEqual(te_name, "Blood Sprite"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecDirection", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+		dp.WriteCell(SafeTEReadNum("m_nSize"));
+		dp.WriteCell(SafeTEReadNum("m_nSprayModel"));
+		dp.WriteCell(SafeTEReadNum("m_nDropModel"));
+	}
+	else if (StrEqual(te_name, "Blood Stream"))
+	{
+		SafeTEReadVec("m_vecOrigin", v1);
+		SafeTEReadVec("m_vecDirection", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("r"));
+		dp.WriteCell(SafeTEReadNum("g"));
+		dp.WriteCell(SafeTEReadNum("b"));
+		dp.WriteCell(SafeTEReadNum("a"));
+		dp.WriteCell(SafeTEReadNum("m_nAmount"));
+	}
+	else if (StrEqual(te_name, "Impact"))
+	{
 		SafeTEReadVec("m_vecOrigin", v1);
 		SafeTEReadVec("m_vecNormal", v2);
 		PackVec(dp, v1);
 		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_iType"));
+		dp.WriteCell(SafeTEReadNum("ucFlags"));
+	}
+	else if (StrEqual(te_name, "EffectDispatch"))
+	{
+		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vOrigin[2]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vStart[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vStart[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_vStart[2]"));
+		SafeTEReadVec("m_vAngles", v1);
+		SafeTEReadVec("m_vNormal", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_fFlags"));
+		dp.WriteFloat(SafeTEReadFloat("m_flMagnitude"));
+		dp.WriteFloat(SafeTEReadFloat("m_flScale"));
+		dp.WriteCell(SafeTEReadNum("m_nAttachmentIndex"));
+		dp.WriteCell(SafeTEReadNum("m_nSurfaceProp"));
+		dp.WriteCell(SafeTEReadNum("m_iEffectName"));
+		dp.WriteCell(SafeTEReadNum("m_nMaterial"));
+		dp.WriteCell(SafeTEReadNum("m_nDamageType"));
+		dp.WriteCell(SafeTEReadNum("m_nHitBox"));
 		dp.WriteCell(SafeTEReadNum("entindex"));
+		dp.WriteCell(SafeTEReadNum("m_nColor"));
+		dp.WriteFloat(SafeTEReadFloat("m_flRadius"));
+		dp.WriteCell(SafeTEReadNum("m_bCustomColors"));
+		SafeTEReadVec("m_CustomColors.m_vecColor1", v1);
+		SafeTEReadVec("m_CustomColors.m_vecColor2", v2);
+		PackVec(dp, v1);
+		PackVec(dp, v2);
+		dp.WriteCell(SafeTEReadNum("m_bControlPoint1"));
+		dp.WriteCell(SafeTEReadNum("m_ControlPoint1.m_eParticleAttachment"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[0]"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[1]"));
+		dp.WriteFloat(SafeTEReadFloat("m_ControlPoint1.m_vecOffset[2]"));
 	}
 	else if (StrEqual(te_name, "TFParticleEffect"))
 	{
@@ -1628,11 +1893,82 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 	}
 	else if (StrEqual(te_name, "TFBlood"))
 	{
+		SafeTEWriteFloat("m_vecOrigin[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vecOrigin[2]", dp.ReadFloat());
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecNormal", v2);
+		SafeTEWriteNum("entindex", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Blood Sprite"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecDirection", v2);
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+		SafeTEWriteNum("m_nSize", dp.ReadCell());
+		SafeTEWriteNum("m_nSprayModel", dp.ReadCell());
+		SafeTEWriteNum("m_nDropModel", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Blood Stream"))
+	{
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vecOrigin", v1);
+		SafeTEWriteVec("m_vecDirection", v2);
+		SafeTEWriteNum("r", dp.ReadCell());
+		SafeTEWriteNum("g", dp.ReadCell());
+		SafeTEWriteNum("b", dp.ReadCell());
+		SafeTEWriteNum("a", dp.ReadCell());
+		SafeTEWriteNum("m_nAmount", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "Impact"))
+	{
 		UnpackVec(dp, v1);
 		UnpackVec(dp, v2);
 		SafeTEWriteVec("m_vecOrigin", v1);
 		SafeTEWriteVec("m_vecNormal", v2);
+		SafeTEWriteNum("m_iType", dp.ReadCell());
+		SafeTEWriteNum("ucFlags", dp.ReadCell());
+	}
+	else if (StrEqual(te_name, "EffectDispatch"))
+	{
+		SafeTEWriteFloat("m_vOrigin[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vOrigin[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vOrigin[2]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vStart[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vStart[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_vStart[2]", dp.ReadFloat());
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_vAngles", v1);
+		SafeTEWriteVec("m_vNormal", v2);
+		SafeTEWriteNum("m_fFlags", dp.ReadCell());
+		SafeTEWriteFloat("m_flMagnitude", dp.ReadFloat());
+		SafeTEWriteFloat("m_flScale", dp.ReadFloat());
+		SafeTEWriteNum("m_nAttachmentIndex", dp.ReadCell());
+		SafeTEWriteNum("m_nSurfaceProp", dp.ReadCell());
+		SafeTEWriteNum("m_iEffectName", dp.ReadCell());
+		SafeTEWriteNum("m_nMaterial", dp.ReadCell());
+		SafeTEWriteNum("m_nDamageType", dp.ReadCell());
+		SafeTEWriteNum("m_nHitBox", dp.ReadCell());
 		SafeTEWriteNum("entindex", dp.ReadCell());
+		SafeTEWriteNum("m_nColor", dp.ReadCell());
+		SafeTEWriteFloat("m_flRadius", dp.ReadFloat());
+		SafeTEWriteNum("m_bCustomColors", dp.ReadCell());
+		UnpackVec(dp, v1);
+		UnpackVec(dp, v2);
+		SafeTEWriteVec("m_CustomColors.m_vecColor1", v1);
+		SafeTEWriteVec("m_CustomColors.m_vecColor2", v2);
+		SafeTEWriteNum("m_bControlPoint1", dp.ReadCell());
+		SafeTEWriteNum("m_ControlPoint1.m_eParticleAttachment", dp.ReadCell());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[0]", dp.ReadFloat());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[1]", dp.ReadFloat());
+		SafeTEWriteFloat("m_ControlPoint1.m_vecOffset[2]", dp.ReadFloat());
 	}
 	else if (StrEqual(te_name, "TFParticleEffect"))
 	{
