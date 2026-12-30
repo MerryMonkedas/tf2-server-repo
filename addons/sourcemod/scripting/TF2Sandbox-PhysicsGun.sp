@@ -72,8 +72,7 @@ enum PhysicsGunSequence
 	CHARGEUP
 }
 
-#define BEAM_SEGMENTS 6
-#define BEAM_NODES (BEAM_SEGMENTS - 1)
+#define BEAM_SPLINE_NODES 2
 
 Handle g_hSyncHints;
 Handle g_hCookieOutline = INVALID_HANDLE;
@@ -123,8 +122,7 @@ float g_fNextGizmoTime[MAXPLAYERS + 1];
 
 int g_iBeamFPRef[MAXPLAYERS + 1];
 int g_iBeamTPRef[MAXPLAYERS + 1];
-int g_iBeamSegRef[MAXPLAYERS + 1][BEAM_SEGMENTS];
-int g_iBeamNodeRef[MAXPLAYERS + 1][BEAM_NODES];
+int g_iBeamNodeRef[MAXPLAYERS + 1][BEAM_SPLINE_NODES];
 int g_iBeamOwner[2049];
 bool g_bBeamModeCurved[MAXPLAYERS + 1];
 bool g_bBeamActive[MAXPLAYERS + 1];
@@ -154,8 +152,8 @@ public void OnPluginStart()
 	
 	g_cvbCanGrabBuild = CreateConVar("sm_tf2sb_physgun_cangrabbuild", "0", "Enable/disable grabbing buildings", 0, true, 0.0, true, 1.0);
 	g_cvbFullDuplicate = CreateConVar("sm_tf2sb_physgun_fullduplicate", "0", "Enable/disable full duplicate feature - Disable = Only prop_dynamic", 0, true, 0.0, true, 1.0);
-	g_cvbOutlineDefault = CreateConVar("sm_tf2sb_physgun_outline", "0", "Default state for Physics Gun prop see-through outline (0 = off, 1 = on)", 0, true, 0.0, true, 1.0);
-	g_cvbCurvedBeam = CreateConVar("sm_tf2sb_physgun_curvedbeam", "0", "Enable/disable legacy multi-segment curved Physics Gun beam (0 = crisp 2-edict beam)", 0, true, 0.0, true, 1.0);
+	g_cvbOutlineDefault = CreateConVar("sm_tf2sb_physgun_outline", "1", "Default state for Physics Gun prop highlight outline (0 = off, 1 = on)", 0, true, 0.0, true, 1.0);
+	g_cvbCurvedBeam = CreateConVar("sm_tf2sb_physgun_curvedbeam", "0", "Enable/disable single-edict GPU spline curved Physics Gun beam (0 = straight, 1 = spline curve)", 0, true, 0.0, true, 1.0);
 	g_cvbGrabLight = CreateConVar("sm_tf2sb_physgun_light", "0", "Enable/disable dynamic light around player while grabbing a prop", 0, true, 0.0, true, 1.0);
 	
 	g_hCookieOutline = RegClientCookie("tf2sb_physgun_outline", "Physics Gun prop see-through outline", CookieAccess_Protected);
@@ -303,8 +301,7 @@ public void OnMapStart()
 		g_iClientVMRef[client] = INVALID_ENT_REFERENCE;
 		g_iBeamFPRef[client] = INVALID_ENT_REFERENCE;
 		g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
-		for (int s = 0; s < BEAM_SEGMENTS; s++) g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
-		for (int n = 0; n < BEAM_NODES; n++) g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
+		for (int n = 0; n < BEAM_SPLINE_NODES; n++) g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
 
 		if (IsClientInGame(client))
 		{
@@ -338,11 +335,7 @@ public void OnClientPutInServer(int client)
 	g_fLastPhysTick[client] = 0.0;
 	g_iBeamFPRef[client] = INVALID_ENT_REFERENCE;
 	g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
-	for (int s = 0; s < BEAM_SEGMENTS; s++)
-	{
-		g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
-	}
-	for (int n = 0; n < BEAM_NODES; n++)
+	for (int n = 0; n < BEAM_SPLINE_NODES; n++)
 	{
 		g_iBeamNodeRef[client][n] = INVALID_ENT_REFERENCE;
 	}
@@ -818,17 +811,6 @@ stock void TE_SetupBeamEnts(int ent1, int ent2, int ModelIndex, int HaloIndex, i
 	TE_WriteNum("m_nFlags", flags);
 }
 
-void EvaluateQuadBezier(const float p0[3], const float p1[3], const float p2[3], float t, float out[3])
-{
-	float u = 1.0 - t;
-	float uu = u * u;
-	float twoUT = 2.0 * u * t;
-	float tt = t * t;
-	out[0] = uu * p0[0] + twoUT * p1[0] + tt * p2[0];
-	out[1] = uu * p0[1] + twoUT * p1[1] + tt * p2[1];
-	out[2] = uu * p0[2] + twoUT * p1[2] + tt * p2[2];
-}
-
 int CreateBeamNode()
 {
 	int node = CreateEntityByName("prop_dynamic_override");
@@ -853,9 +835,30 @@ public Action Hook_BeamTransmitFP(int entity, int client)
 
 public Action Hook_BeamTransmitTP(int entity, int client)
 {
-	if (entity > 0 && entity < sizeof(g_iBeamOwner) && client != g_iBeamOwner[entity])
-		return Plugin_Continue;
+	if (entity > 0 && entity < sizeof(g_iBeamOwner))
+	{
+		int owner = g_iBeamOwner[entity];
+		if (client != owner && owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+		{
+			if (!LibraryExists("dimensions") || Dim_IsSameDimension(owner, client))
+				return Plugin_Continue;
+		}
+	}
 	return Plugin_Handled;
+}
+
+public Action Hook_OutlineTransmit(int entity, int client)
+{
+	if (entity > 0 && entity < sizeof(g_iBeamOwner))
+	{
+		int owner = g_iBeamOwner[entity];
+		if (owner > 0 && owner <= MaxClients && IsClientInGame(owner))
+		{
+			if (LibraryExists("dimensions") && !Dim_IsSameDimension(owner, client))
+				return Plugin_Handled;
+		}
+	}
+	return Plugin_Continue;
 }
 
 int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart, float widthEnd, float speed, const int color[4], int transmitMode)
@@ -919,17 +922,7 @@ void KillClientPhysBeams(int client)
 	}
 	g_iBeamTPRef[client] = INVALID_ENT_REFERENCE;
 
-	for (int s = 0; s < BEAM_SEGMENTS; s++)
-	{
-		ent = EntRefToEntIndex(g_iBeamSegRef[client][s]);
-		if (ent != INVALID_ENT_REFERENCE && ent > 0)
-		{
-			AcceptEntityInput(ent, "Kill");
-		}
-		g_iBeamSegRef[client][s] = INVALID_ENT_REFERENCE;
-	}
-
-	for (int n = 0; n < BEAM_NODES; n++)
+	for (int n = 0; n < BEAM_SPLINE_NODES; n++)
 	{
 		ent = EntRefToEntIndex(g_iBeamNodeRef[client][n]);
 		if (ent != INVALID_ENT_REFERENCE && ent > 0)
@@ -962,11 +955,30 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 	int color[4];
 	color = GetPhysGunColor(client);
 	float speed = bGrabbing ? 36.0 : 16.0;
+	float wStart = bGrabbing ? 2.6 : 0.7;
+	float wEnd   = bGrabbing ? 1.3 : 0.5;
+
+	// Third-person onlookers always see a clean, single straight beam (zero curve clutter)
+	int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
+	if (beamTP == INVALID_ENT_REFERENCE)
+	{
+		beamTP = CreatePhysBeamSegment(client, iTPStart, iGrabPoint, wStart, wEnd, speed, color, 2);
+		if (beamTP != -1)
+			g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
+	}
+	if (beamTP != INVALID_ENT_REFERENCE && beamTP != -1)
+	{
+		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
+		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
+		SetEntPropFloat(beamTP, Prop_Send, "m_fWidth", wStart);
+		SetEntPropFloat(beamTP, Prop_Send, "m_fEndWidth", wEnd);
+		SetEntPropFloat(beamTP, Prop_Send, "m_fSpeed", speed);
+		TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
+		SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", fEnd);
+	}
 
 	if (!bWantCurved)
 	{
-		float wStart = bGrabbing ? 2.6 : 0.7;
-		float wEnd   = bGrabbing ? 1.3 : 0.5;
 		int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
 		if (beamFP == INVALID_ENT_REFERENCE)
 		{
@@ -986,85 +998,51 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 			SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", fEnd);
 		}
 
-		int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
-		if (beamTP == INVALID_ENT_REFERENCE)
-		{
-			beamTP = CreatePhysBeamSegment(client, iTPStart, iGrabPoint, wStart, wEnd, speed, color, 2);
-			if (beamTP != -1)
-				g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
-		}
-		if (beamTP != INVALID_ENT_REFERENCE && beamTP != -1)
-		{
-			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
-			SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iGrabPoint, 1);
-			SetEntPropFloat(beamTP, Prop_Send, "m_fWidth", wStart);
-			SetEntPropFloat(beamTP, Prop_Send, "m_fEndWidth", wEnd);
-			SetEntPropFloat(beamTP, Prop_Send, "m_fSpeed", speed);
-			TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
-			SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", fEnd);
-		}
-
 		g_bBeamModeCurved[client] = false;
 		g_bBeamActive[client] = true;
 		return;
 	}
 
-	// Curved Garry's Mod / HL2 style persistent spline chain (zero temp-entity lag)
-	// Align p0 with the viewmodel muzzle's projected screen ray (scaled by world FOV vs
-	// viewmodel FOV and cl_flipviewmodels), and aim p1 strictly forward from p0 along vFwd
-	// so the beam leaves the barrel cleanly with no mid-beam kink when stationary or turning.
-	float worldFov = float(GetEntProp(client, Prop_Send, "m_iFOV"));
-	if (worldFov < 54.0 || worldFov > 120.0)
-	{
-		worldFov = float(GetEntProp(client, Prop_Send, "m_iDefaultFOV"));
-	}
-	if (worldFov < 54.0 || worldFov > 120.0)
-	{
-		worldFov = 90.0;
-	}
-	float vmFov = g_fClientVMFov[client];
-	if (vmFov < 40.0 || vmFov > 110.0)
-	{
-		vmFov = 70.0;
-	}
-	float fovRatio = Tangent(DegToRad(worldFov * 0.5)) / Tangent(DegToRad(vmFov * 0.5));
+	// Single-edict GPU Catmull-Rom spline (BEAM_SPLINEONLY = 4) for first-person view:
+	// Control points: [0] clientvm muzzle (attach 1) -> [1] node0 -> [2] node1 -> [3] iGrabPoint
+	float dist = GetVectorDistance(vEyePos, fEnd);
 	float rightSign = g_bClientFlipVM[client] ? -1.0 : 1.0;
 
-	float dist = GetVectorDistance(vEyePos, fEnd);
-	float z0 = dist * 0.35;
-	if (z0 < 8.0) z0 = 8.0;
-	if (z0 > 20.0) z0 = 20.0;
-
-	float muzzleRight = rightSign * z0 * 0.0933 * fovRatio;
-	float muzzleUp = -z0 * 0.2100 * fovRatio;
-
-	float p0[3], p1[3];
+	float vStart[3];
 	for (int k = 0; k < 3; k++)
 	{
-		p0[k] = vEyePos[k] + vFwd[k] * z0 + vRight[k] * muzzleRight + vUp[k] * muzzleUp;
+		vStart[k] = vEyePos[k] + vFwd[k] * 18.0 + vRight[k] * (rightSign * 4.5) - vUp[k] * 4.5;
 	}
 
-	float ctrlDist = (dist - z0) * 0.48;
-	if (ctrlDist < 8.0) ctrlDist = 8.0;
-	for (int k = 0; k < 3; k++)
-	{
-		p1[k] = p0[k] + vFwd[k] * ctrlDist;
-	}
+	float maxFlex = dist * 0.16;
+	if (maxFlex > 48.0) maxFlex = 48.0;
 
-	// Perspective-weighted blended harmonic spacing keeps the first joint close to the
-	// muzzle in screen space instead of halfway down the beam, while preserving smooth
-	// subdivision along the full curve.
-	float z1 = dist;
-	if (z1 < z0 + 5.0) z1 = z0 + 5.0;
+	float pts[BEAM_SPLINE_NODES][3];
+	int nodes[BEAM_SPLINE_NODES];
+	static const float frac[BEAM_SPLINE_NODES]   = { 0.35, 0.68 };
+	static const float weight[BEAM_SPLINE_NODES] = { 0.75, 0.45 };
 
-	float pts[BEAM_NODES][3];
-	int nodes[BEAM_NODES];
-	for (int n = 0; n < BEAM_NODES; n++)
+	for (int n = 0; n < BEAM_SPLINE_NODES; n++)
 	{
-		float u = float(n + 1) / float(BEAM_SEGMENTS);
-		float tHarmonic = (u * z0) / (z1 - u * (z1 - z0));
-		float t = 0.45 * u + 0.55 * tHarmonic;
-		EvaluateQuadBezier(p0, p1, fEnd, t, pts[n]);
+		float t = frac[n];
+		float aimPt[3], chordPt[3], delta[3];
+		for (int k = 0; k < 3; k++)
+		{
+			aimPt[k]   = vEyePos[k] + vFwd[k] * (dist * t);
+			chordPt[k] = vStart[k] + (fEnd[k] - vStart[k]) * t;
+			delta[k]   = aimPt[k] - chordPt[k];
+		}
+
+		float dLen = GetVectorLength(delta);
+		if (dLen > maxFlex && dLen > 0.001)
+		{
+			ScaleVector(delta, maxFlex / dLen);
+		}
+
+		for (int k = 0; k < 3; k++)
+		{
+			pts[n][k] = chordPt[k] + delta[k] * weight[n];
+		}
 
 		int node = EntRefToEntIndex(g_iBeamNodeRef[client][n]);
 		if (node == INVALID_ENT_REFERENCE)
@@ -1080,77 +1058,37 @@ void UpdatePhysBeam(int client, int clientvm, int iGrabPoint, bool bGrabbing, co
 		nodes[n] = node;
 	}
 
-	if (nodes[0] == INVALID_ENT_REFERENCE || nodes[0] == -1)
+	if (nodes[0] == INVALID_ENT_REFERENCE || nodes[0] == -1 || nodes[1] == INVALID_ENT_REFERENCE || nodes[1] == -1)
 		return;
-
-	// Segment 0: Viewmodel (FP) / Worldmodel (TP) -> Node 0
-	float w0 = 2.6;
-	float w1 = 2.6 - 1.3 * (1.0 / float(BEAM_SEGMENTS));
 
 	int beamFP = EntRefToEntIndex(g_iBeamFPRef[client]);
 	if (beamFP == INVALID_ENT_REFERENCE)
 	{
-		beamFP = CreatePhysBeamSegment(client, clientvm, nodes[0], w0, w1, speed, color, 1);
+		beamFP = CreatePhysBeamSegment(client, clientvm, iGrabPoint, wStart, wEnd, speed, color, 1);
 		if (beamFP != -1)
+		{
+			SetEntProp(beamFP, Prop_Send, "m_nBeamType", 4); // BEAM_SPLINEONLY
+			SetEntProp(beamFP, Prop_Send, "m_nNumBeamEnts", 4);
 			g_iBeamFPRef[client] = EntIndexToEntRef(beamFP);
+		}
 	}
 	if (beamFP != INVALID_ENT_REFERENCE && beamFP != -1)
 	{
+		SetEntProp(beamFP, Prop_Send, "m_nBeamType", 4);
+		SetEntProp(beamFP, Prop_Send, "m_nNumBeamEnts", 4);
 		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", clientvm, 0);
 		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", nodes[0], 1);
+		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", nodes[1], 2);
+		SetEntPropEnt(beamFP, Prop_Send, "m_hAttachEntity", iGrabPoint, 3);
+		SetEntProp(beamFP, Prop_Send, "m_nAttachIndex", 1, _, 0);
+		SetEntProp(beamFP, Prop_Send, "m_nAttachIndex", 0, _, 1);
+		SetEntProp(beamFP, Prop_Send, "m_nAttachIndex", 0, _, 2);
+		SetEntProp(beamFP, Prop_Send, "m_nAttachIndex", 0, _, 3);
+		SetEntPropFloat(beamFP, Prop_Send, "m_fWidth", wStart);
+		SetEntPropFloat(beamFP, Prop_Send, "m_fEndWidth", wEnd);
+		SetEntPropFloat(beamFP, Prop_Send, "m_fSpeed", speed);
 		TeleportEntity(beamFP, vEyePos, NULL_VECTOR, NULL_VECTOR);
-		SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", pts[0]);
-	}
-
-	int beamTP = EntRefToEntIndex(g_iBeamTPRef[client]);
-	if (beamTP == INVALID_ENT_REFERENCE)
-	{
-		beamTP = CreatePhysBeamSegment(client, iTPStart, nodes[0], w0, w1, speed, color, 2);
-		if (beamTP != -1)
-			g_iBeamTPRef[client] = EntIndexToEntRef(beamTP);
-	}
-	if (beamTP != INVALID_ENT_REFERENCE && beamTP != -1)
-	{
-		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", iTPStart, 0);
-		SetEntPropEnt(beamTP, Prop_Send, "m_hAttachEntity", nodes[0], 1);
-		TeleportEntity(beamTP, vEyePos, NULL_VECTOR, NULL_VECTOR);
-		SetEntPropVector(beamTP, Prop_Send, "m_vecEndPos", pts[0]);
-	}
-
-	// Segments 1 .. BEAM_SEGMENTS-1: Node[s-1] -> Node[s] (or iGrabPoint for the last segment)
-	for (int s = 1; s < BEAM_SEGMENTS; s++)
-	{
-		int entA = nodes[s - 1];
-		int entB = (s < BEAM_NODES) ? nodes[s] : iGrabPoint;
-		if (entA == INVALID_ENT_REFERENCE || entA == -1 || entB == INVALID_ENT_REFERENCE || entB == -1)
-			continue;
-
-		float u0 = float(s) / float(BEAM_SEGMENTS);
-		float u1 = float(s + 1) / float(BEAM_SEGMENTS);
-		float segW0 = 2.6 - 1.3 * u0;
-		float segW1 = 2.6 - 1.3 * u1;
-
-		int seg = EntRefToEntIndex(g_iBeamSegRef[client][s]);
-		if (seg == INVALID_ENT_REFERENCE)
-		{
-			seg = CreatePhysBeamSegment(client, entA, entB, segW0, segW1, speed, color, 0);
-			if (seg != -1)
-				g_iBeamSegRef[client][s] = EntIndexToEntRef(seg);
-		}
-		if (seg != INVALID_ENT_REFERENCE && seg != -1)
-		{
-			SetEntPropEnt(seg, Prop_Send, "m_hAttachEntity", entA, 0);
-			SetEntPropEnt(seg, Prop_Send, "m_hAttachEntity", entB, 1);
-			TeleportEntity(seg, pts[s - 1], NULL_VECTOR, NULL_VECTOR);
-			if (s < BEAM_NODES)
-			{
-				SetEntPropVector(seg, Prop_Send, "m_vecEndPos", pts[s]);
-			}
-			else
-			{
-				SetEntPropVector(seg, Prop_Send, "m_vecEndPos", fEnd);
-			}
-		}
+		SetEntPropVector(beamFP, Prop_Send, "m_vecEndPos", fEnd);
 	}
 
 	g_bBeamModeCurved[client] = true;
@@ -1224,11 +1162,11 @@ int CreateOutline(int client, int entity)
 		
 		if (GetPhysGunWorldModelSkin(client))
 		{
-			DispatchKeyValue(ent, "GlowColor", "135 224 230 255"); 
+			DispatchKeyValue(ent, "GlowColor", "0 210 255 255"); 
 		}
 		else
 		{
-			DispatchKeyValue(ent, "GlowColor", "255 170 0 255"); 
+			DispatchKeyValue(ent, "GlowColor", "255 135 20 255"); 
 		}
 		
 		DispatchSpawn(ent);
@@ -1236,6 +1174,12 @@ int CreateOutline(int client, int entity)
 		AcceptEntityInput(ent, "Enable");
 		
 		SetEntPropString(entity, Prop_Data, "m_iName", oldEntName);
+
+		if (ent > 0 && ent < sizeof(g_iBeamOwner))
+		{
+			g_iBeamOwner[ent] = client;
+			SDKHook(ent, SDKHook_SetTransmit, Hook_OutlineTransmit);
+		}
 		
 		return ent;
 	}
@@ -1613,7 +1557,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 				g_fLastPhysTick[client] = now;
 				if (dt < 0.001) dt = 0.001;
 				if (dt > 0.1) dt = 0.1;
-				float lerp = 1.0 - Pow(2.7182818, -14.0 * dt);
+				float lerp = 1.0 - Pow(2.7182818, -18.0 * dt);
 				g_fSmoothedGrabPos[client][0] += (fAimpos[0] - g_fSmoothedGrabPos[client][0]) * lerp;
 				g_fSmoothedGrabPos[client][1] += (fAimpos[1] - g_fSmoothedGrabPos[client][1]) * lerp;
 				g_fSmoothedGrabPos[client][2] += (fAimpos[2] - g_fSmoothedGrabPos[client][2]) * lerp;
@@ -1901,22 +1845,14 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 				UpdatePhysBeam(client, clientvm, iGrabPoint, bGrabbing, fBeamEnd);
 			}
 
-			// 0-edict glowing anchor orb at grab point + client-only CAD gizmo while rotating (holding R)
-			if (bGrabbing && iEntity > MaxClients && IsValidEntity(iEntity))
+			// Client-only CAD wireframe + RGB orientation axes while rotating (holding R)
+			if (bGrabbing && (buttons & IN_RELOAD) && iEntity > MaxClients && IsValidEntity(iEntity))
 			{
 				float nowG = GetGameTime();
 				if (nowG >= g_fNextGizmoTime[client])
 				{
 					g_fNextGizmoTime[client] = nowG + 0.08;
-					if (g_iGlowSprite > 0)
-					{
-						TE_SetupGlowSprite(fBeamEnd, g_iGlowSprite, 0.10, 0.35, 220);
-						TE_SendToSameDim(client);
-					}
-					if (buttons & IN_RELOAD)
-					{
-						TE_DrawPropCADGizmo(client, iEntity, true);
-					}
+					TE_DrawPropCADGizmo(client, iEntity, true);
 				}
 			}
 			
