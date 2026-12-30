@@ -290,12 +290,19 @@ void EnsureEntityTargetname(int ent, char[] outName, int maxlen)
 	}
 }
 
+int ToEntRefSafe(int ent)
+{
+	if (ent == -1 || ent == INVALID_ENT_REFERENCE)
+		return INVALID_ENT_REFERENCE;
+	return (ent < 0) ? ent : EntIndexToEntRef(ent);
+}
+
 void SafeKillEntRef(int entRef)
 {
 	if (entRef == INVALID_ENT_REFERENCE)
 		return;
 	int ent = EntRefToEntIndex(entRef);
-	if (ent != INVALID_ENT_REFERENCE && ent > MaxClients && IsValidEntity(ent))
+	if (ent != INVALID_ENT_REFERENCE && (ent < 0 || ent > MaxClients) && IsValidEntity(ent))
 		AcceptEntityInput(ent, "Kill");
 }
 
@@ -1112,8 +1119,8 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 			DispatchKeyValueVector(con, "origin", posA);
 			DispatchKeyValue(con, "springaxis", axisB);
 			DispatchKeyValue(con, "length", lenStr);
-			DispatchKeyValue(con, "constant", "45");
-			DispatchKeyValue(con, "damping", "2.5");
+			DispatchKeyValue(con, "constant", "180");
+			DispatchKeyValue(con, "damping", "1.8");
 			DispatchKeyValue(con, "breakforce", "0");
 			DispatchSpawn(con);
 			ActivateEntity(con);
@@ -1130,7 +1137,7 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	g_Constraints[client][slot].kind = kind;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(entA);
 	g_Constraints[client][slot].entBRef = EntIndexToEntRef(ent);
-	g_Constraints[client][slot].hingeEntRef = EntIndexToEntRef(con);
+	g_Constraints[client][slot].hingeEntRef = ToEntRefSafe(con);
 	g_Constraints[client][slot].restLen = dist;
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
@@ -1220,7 +1227,7 @@ public Action Command_Hinge(int client, int args)
 	g_Constraints[client][slot].kind = Constraint_Hinge;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(ent);
 	g_Constraints[client][slot].entBRef = INVALID_ENT_REFERENCE;
-	g_Constraints[client][slot].hingeEntRef = EntIndexToEntRef(con);
+	g_Constraints[client][slot].hingeEntRef = ToEntRefSafe(con);
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 95);
@@ -1288,7 +1295,7 @@ public Action Timer_ContraptionTick(Handle timer)
 				float step = g_cvThrustForce.FloatValue * 0.05;
 				// Apply real Havok velocity impulse via VScript so thrusters stack cleanly with welds, ropes & collisions
 				char vCode[128];
-				FormatEx(vCode, sizeof(vCode), "self.PhysWake(); self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+				FormatEx(vCode, sizeof(vCode), "self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
 					worldDir[0] * step, worldDir[1] * step, worldDir[2] * step);
 				SetVariantString(vCode);
 				AcceptEntityInput(target, "RunScriptCode");
@@ -1864,6 +1871,11 @@ public Action Command_ToggleTurrets(int client, int args)
 	return Plugin_Handled;
 }
 
+public bool TraceFilter_ExcludeClient(int entity, int contentsMask, any client)
+{
+	return (entity != client && IsEntInClientDim(client, entity));
+}
+
 void FirePropTurretRocket(int owner, int target, int slot)
 {
 	if (!IsClientInGame(owner))
@@ -1874,18 +1886,42 @@ void FirePropTurretRocket(int owner, int target, int slot)
 	GetEntPropVector(target, Prop_Data, "m_angAbsRotation", propAng);
 	GetAngleVectors(propAng, fFwd, fRight, fUp);
 
-	float lp[3], ld[3], worldPos[3], worldDir[3], fireAng[3], vel[3];
+	float lp[3], basePos[3], worldPos[3], worldDir[3], fireAng[3], vel[3];
 	lp = g_Turrets[owner][slot].localPos;
-	ld = g_Turrets[owner][slot].localDir;
 
-	worldDir[0] = ld[0] * fFwd[0] + ld[1] * fRight[0] + ld[2] * fUp[0];
-	worldDir[1] = ld[0] * fFwd[1] + ld[1] * fRight[1] + ld[2] * fUp[1];
-	worldDir[2] = ld[0] * fFwd[2] + ld[1] * fRight[2] + ld[2] * fUp[2];
+	basePos[0] = propPos[0] + lp[0] * fFwd[0] + lp[1] * fRight[0] + lp[2] * fUp[0];
+	basePos[1] = propPos[1] + lp[0] * fFwd[1] + lp[1] * fRight[1] + lp[2] * fUp[1];
+	basePos[2] = propPos[2] + lp[0] * fFwd[2] + lp[1] * fRight[2] + lp[2] * fUp[2] + 18.0;
+
+	// Actively track the owner's live crosshair aim point!
+	float eyePos[3], eyeAng[3], aimEnd[3];
+	GetClientEyePosition(owner, eyePos);
+	GetClientEyeAngles(owner, eyeAng);
+	Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_ExcludeClient, owner);
+	if (TR_DidHit(tr))
+	{
+		TR_GetEndPosition(aimEnd, tr);
+	}
+	else
+	{
+		float eyeFwd[3];
+		GetAngleVectors(eyeAng, eyeFwd, NULL_VECTOR, NULL_VECTOR);
+		aimEnd[0] = eyePos[0] + eyeFwd[0] * 4096.0;
+		aimEnd[1] = eyePos[1] + eyeFwd[1] * 4096.0;
+		aimEnd[2] = eyePos[2] + eyeFwd[2] * 4096.0;
+	}
+	delete tr;
+
+	SubtractVectors(aimEnd, basePos, worldDir);
+	if (GetVectorLength(worldDir) < 8.0)
+	{
+		GetAngleVectors(eyeAng, worldDir, NULL_VECTOR, NULL_VECTOR);
+	}
 	NormalizeVector(worldDir, worldDir);
 
-	worldPos[0] = propPos[0] + lp[0] * fFwd[0] + lp[1] * fRight[0] + lp[2] * fUp[0] + worldDir[0] * 32.0;
-	worldPos[1] = propPos[1] + lp[0] * fFwd[1] + lp[1] * fRight[1] + lp[2] * fUp[1] + worldDir[1] * 32.0;
-	worldPos[2] = propPos[2] + lp[0] * fFwd[2] + lp[1] * fRight[2] + lp[2] * fUp[2] + worldDir[2] * 32.0 + 16.0;
+	worldPos[0] = basePos[0] + worldDir[0] * 34.0;
+	worldPos[1] = basePos[1] + worldDir[1] * 34.0;
+	worldPos[2] = basePos[2] + worldDir[2] * 34.0;
 
 	GetVectorAngles(worldDir, fireAng);
 	vel[0] = worldDir[0] * 1350.0;

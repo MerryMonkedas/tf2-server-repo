@@ -721,7 +721,7 @@ void TryPunt(int client)
 
 			// Real HL2-style end-over-end Havok tumble on punt
 			char spinCode[128];
-			FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+			FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
 				GetRandomFloat(-380.0, 380.0), GetRandomFloat(240.0, 460.0), GetRandomFloat(-280.0, 280.0));
 			SetVariantString(spinCode);
 			AcceptEntityInput(held, "RunScriptCode");
@@ -789,7 +789,7 @@ void TryPunt(int client)
 				TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
 
 				char spinCode[128];
-				FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+				FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
 					GetRandomFloat(-320.0, 320.0), GetRandomFloat(200.0, 400.0), GetRandomFloat(-240.0, 240.0));
 				SetVariantString(spinCode);
 				AcceptEntityInput(ent, "RunScriptCode");

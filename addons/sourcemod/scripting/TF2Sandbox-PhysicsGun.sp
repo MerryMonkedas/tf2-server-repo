@@ -1923,7 +1923,7 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 					float spinScale = throwSpd * 0.18;
 					if (spinScale > 260.0) spinScale = 260.0;
 					char spinCode[128];
-					FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+					FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
 						GetRandomFloat(-spinScale, spinScale), GetRandomFloat(-spinScale, spinScale), GetRandomFloat(-spinScale * 0.6, spinScale * 0.6));
 					SetVariantString(spinCode);
 					AcceptEntityInput(entity, "RunScriptCode");

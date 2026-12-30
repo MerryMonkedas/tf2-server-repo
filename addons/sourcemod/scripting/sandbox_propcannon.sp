@@ -826,7 +826,7 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 		}
 	}
 	char spinCode[128];
-	FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))", spinX, spinY, spinZ);
+	FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))", spinX, spinY, spinZ);
 	SetVariantString(spinCode);
 	AcceptEntityInput(prop, "RunScriptCode");
 

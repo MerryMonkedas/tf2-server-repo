@@ -1031,7 +1031,7 @@ void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool
 	float spinMag = speed * 0.16;
 	if (spinMag > 340.0) spinMag = 340.0;
 	char pCode[128];
-	FormatEx(pCode, sizeof(pCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+	FormatEx(pCode, sizeof(pCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
 		GetRandomFloat(-spinMag, spinMag), GetRandomFloat(spinMag * 0.5, spinMag), GetRandomFloat(-spinMag * 0.6, spinMag * 0.6));
 	SetVariantString(pCode);
 	AcceptEntityInput(prop, "RunScriptCode");
