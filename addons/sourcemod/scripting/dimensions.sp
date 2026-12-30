@@ -82,8 +82,8 @@ static const char g_sHookedTempEnts[][] = {
 	"Impact",
 	"Armor Ricochet",
 	"Dust",
-	"PhysicsProp",
-	"BreakModel",
+	"physicsprop",
+	"breakmodel",
 	"World Decal",
 	"Entity Decal",
 	"Energy Splash",
@@ -1882,7 +1882,7 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 		dp.WriteFloat(SafeTEReadFloat("m_flSize"));
 		dp.WriteFloat(SafeTEReadFloat("m_flSpeed"));
 	}
-	else if (StrEqual(te_name, "PhysicsProp"))
+	else if (StrEqual(te_name, "physicsprop"))
 	{
 		SafeTEReadVec("m_vecOrigin", v1);
 		SafeTEReadVec("m_vecVelocity", v2);
@@ -1896,7 +1896,7 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 		dp.WriteCell(SafeTEReadNum("m_nSkin"));
 		dp.WriteCell(SafeTEReadNum("m_nEffects"));
 	}
-	else if (StrEqual(te_name, "BreakModel"))
+	else if (StrEqual(te_name, "breakmodel"))
 	{
 		SafeTEReadVec("m_vecOrigin", v1);
 		SafeTEReadVec("m_vecSize", v2);
@@ -2265,7 +2265,7 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 		SafeTEWriteFloat("m_flSize", dp.ReadFloat());
 		SafeTEWriteFloat("m_flSpeed", dp.ReadFloat());
 	}
-	else if (StrEqual(te_name, "PhysicsProp"))
+	else if (StrEqual(te_name, "physicsprop"))
 	{
 		UnpackVec(dp, v1);
 		UnpackVec(dp, v2);
@@ -2279,7 +2279,7 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 		SafeTEWriteNum("m_nSkin", dp.ReadCell());
 		SafeTEWriteNum("m_nEffects", dp.ReadCell());
 	}
-	else if (StrEqual(te_name, "BreakModel"))
+	else if (StrEqual(te_name, "breakmodel"))
 	{
 		UnpackVec(dp, v1);
 		UnpackVec(dp, v2);
