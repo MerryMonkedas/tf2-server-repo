@@ -400,7 +400,7 @@ int AnyHat_SpawnWearable(int client, int cls, int slot, int defIndex)
 
 	if (hasOverride)
 	{
-		TF2Items_SetNumAttributes(hItem, 7);
+		TF2Items_SetNumAttributes(hItem, 8);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(client, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotPaint(client, slot, hItem);
 		TF2ItemPlugin_TF2Items_ApplyCosmeticSlotHalloweenSpellPaint(client, slot, hItem);

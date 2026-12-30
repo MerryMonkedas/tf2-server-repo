@@ -135,10 +135,9 @@ stock bool TF2ItemPlugin_IsCosmeticWearableWeapon(int itemDefIndex)
  */
 stock bool TF2ItemPlugin_CanCosmeticBeUnusual(int itemDefIndex)
 {
-	// Obtain the region equip bits for this specific cosmetic directly
-	// (avoids TF2Econ_GetEquipRegionGroups which crashes on 32-bit Linux tf_econ_data).
-	int regionBits = TF2Econ_GetItemEquipRegionGroupBits(itemDefIndex);
-	return (regionBits & TFEquip_Unusual) != 0;
+	// All cosmetics (hats, torso, back, feet, miscs) can equip Unusual effects now that players
+	// can adjust vertical height (attribute 519) to position the effect anywhere on their merc!
+	return (itemDefIndex > 0 && !TF2ItemPlugin_IsCosmeticWearableWeapon(itemDefIndex));
 }
 
 /**
@@ -633,6 +632,23 @@ stock void TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(int client, int
 
 	// Make sure to set the "particle effect use head origin" attribute for the effect to show up correctly.
 	TF2Items_SetAttribute(hItem, 1, 520, 1.0);
+
+	// Apply custom vertical (Z-axis) height offset if set ("particle effect vertical offset" = attr 519).
+	float offsetZ = g_inventories[client][class][slot].unusualOffsetZ;
+	if (offsetZ != 0.0)
+	{
+		TF2Items_SetAttribute(hItem, 7, 519, offsetZ);
+	}
+}
+
+stock void TF2ItemPlugin_SetCosmeticSlotUnusualOffset(int client, int slot, float offsetZ)
+{
+	if (offsetZ < -70.0) offsetZ = -70.0;
+	if (offsetZ > 60.0)  offsetZ = 60.0;
+
+	int class = TF2_GetPlayerClassInt(client);
+	g_inventories[client][class][slot].unusualOffsetZ = offsetZ;
+	TF2ItemPlugin_Cosmetics_RegenerateLoadout(client);
 }
 
 /**
@@ -760,8 +776,8 @@ stock Action TF2ItemPlugin_TF2Items_ApplyCosmeticPreferences(int client, int slo
 	TF2Items_SetItemIndex(hItem, itemDefinitionIndex);
 	TF2Items_SetLevel(hItem, level == -1 ? GetRandomInt(1, 80) : level);
 
-	// Set the maximum amount of attributes.
-	TF2Items_SetNumAttributes(hItem, 7);
+	// Set the maximum amount of attributes (0-1 Unusual, 2-3 Paint, 4 Spell Paint, 5-6 Halloween, 7 Unusual Z-Offset).
+	TF2Items_SetNumAttributes(hItem, 8);
 
 	// Apply user settings.
 	TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(client, slot, hItem);

@@ -218,6 +218,14 @@ void TF2ItemPlugin_Menus_CosmeticMenu(int client, int slot, int cosmetic)
 	bool canUnusual = TF2ItemPlugin_CanCosmeticBeUnusual(itemDefIndex);
 	cosmeticMenu.AddItem("unusual", canUnusual ? currentUnusualEffectName : "Cosmetic cannot equip Unusual effects.", canUnusual && inventory.isActiveOverride ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 
+	// Add the Unusual vertical height offset option.
+	char heightLabel[64];
+	if (inventory.unusualEffect != -1)
+		Format(heightLabel, sizeof(heightLabel), "Adjust Unusual Height (Z): %+.0f", inventory.unusualOffsetZ);
+	else
+		strcopy(heightLabel, sizeof(heightLabel), "Adjust Unusual Height (Equip Unusual First)");
+	cosmeticMenu.AddItem("unusual_height", heightLabel, (canUnusual && inventory.isActiveOverride && inventory.unusualEffect != -1) ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+
 	// Add the paint options.
 	bool canPaint = TF2ItemPlugin_CanCosmeticBePainted(itemDefIndex);
 	cosmeticMenu.AddItem("paint", canPaint ? "Paint Options" : "Cosmetic cannot be painted.", canPaint && inventory.isActiveOverride ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
@@ -241,6 +249,35 @@ void TF2ItemPlugin_Menus_CosmeticMenu(int client, int slot, int cosmetic)
  *
  * @return void
  */
+void TF2ItemPlugin_Menus_UnusualHeightMenu(int client, int slot, int cosmetic)
+{
+	Menu heightMenu = new Menu(UnusualHeightMenuHandler);
+
+	int class = TF2_GetPlayerClassInt(client);
+	float curZ = g_inventories[client][class][slot].unusualOffsetZ;
+
+	heightMenu.SetTitle("Adjust Unusual Height (Z-Axis)\nCurrent Offset: %+.0f (Range: -70 to +60)\n ", curZ);
+
+	char slotStr[8], cosStr[16];
+	IntToString(slot, slotStr, sizeof(slotStr));
+	IntToString(cosmetic, cosStr, sizeof(cosStr));
+	heightMenu.AddItem(slotStr, "slot", ITEMDRAW_IGNORE);
+	heightMenu.AddItem(cosStr, "cosmetic", ITEMDRAW_IGNORE);
+
+	heightMenu.AddItem("add_5",   "Raise (+5)");
+	heightMenu.AddItem("sub_5",   "Lower (-5)");
+	heightMenu.AddItem("add_15",  "Raise (+15)");
+	heightMenu.AddItem("sub_15",  "Lower (-15)");
+	heightMenu.AddItem("set_0",   "Reset to Default (0 — Head)");
+	heightMenu.AddItem("set_20",  "Preset: Above Head (+20)");
+	heightMenu.AddItem("set_-15", "Preset: Chest / Torso (-15)");
+	heightMenu.AddItem("set_-30", "Preset: Waist / Belt (-30)");
+	heightMenu.AddItem("set_-55", "Preset: Feet / Ground (-55)");
+
+	heightMenu.ExitBackButton = true;
+	heightMenu.Display(client, MENU_TIME_FOREVER);
+}
+
 void TF2ItemPlugin_Menus_UnusualMenu(int client, int slot, int cosmetic)
 {
 	// Create a new menu instance.

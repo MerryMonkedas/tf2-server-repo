@@ -17,6 +17,7 @@ static const char sqlite_schema_tf2itemplugin_cosmetics[2048] =
     "isActiveOverride INTEGER NOT NULL," ...
     "itemDefIndex INTEGER NOT NULL," ...
     "unusualEffect INTEGER NOT NULL," ...
+    "unusualOffsetZ REAL NOT NULL DEFAULT 0.0," ...
     "paintIsActiveOverride INTEGER NOT NULL," ...
     "paintIndex INTEGER NOT NULL," ...
     "paintColor1 INTEGER NOT NULL," ...
@@ -43,8 +44,9 @@ public void TF2ItemPlugin_SQL_ConnectToDatabase(Database db, const char[] error,
 	g_db_cosmetics = db;
 	g_isConnected  = true;
 
-	// Make sure schemas are created.
+	// Make sure schemas are created and migrate existing tables to include unusualOffsetZ.
 	g_db_cosmetics.Query(TF2ItemPlugin_SQLCallback_NullQueryResults, sqlite_schema_tf2itemplugin_cosmetics);
+	g_db_cosmetics.Query(TF2ItemPlugin_SQLCallback_SilentMigration, "ALTER TABLE tf2itemplugin_cosmetics ADD COLUMN unusualOffsetZ REAL NOT NULL DEFAULT 0.0;");
 
 	// Load preferences for any players already connected (e.g. after a plugin reload).
 	for (int i = 1; i <= MaxClients; i++)
@@ -70,6 +72,11 @@ public void TF2ItemPlugin_SQLCallback_NullQueryResults(Database db, DBResultSet 
 	}
 
 	LogMessage("Query has been executed successfully.");
+}
+
+public void TF2ItemPlugin_SQLCallback_SilentMigration(Database db, DBResultSet results, const char[] error, any data)
+{
+	// Ignore duplicate-column errors on already-migrated databases.
 }
 
 /**
@@ -165,6 +172,11 @@ public void TF2ItemPlugin_SQLCallback_PreferenceSearch(Database db, DBResultSet 
 
 		results.FieldNameToNum("unusualEffect", temp);
 		inventory.unusualEffect = results.FetchInt(temp);
+
+		if (results.FieldNameToNum("unusualOffsetZ", temp))
+			inventory.unusualOffsetZ = results.FetchFloat(temp);
+		else
+			inventory.unusualOffsetZ = 0.0;
 
 		results.FieldNameToNum("paintIsActiveOverride", temp);
 		inventory.paint.isActiveOverride = view_as<bool>(results.FetchInt(temp));
@@ -262,8 +274,8 @@ stock void TF2ItemPlugin_SQL_SavePlayerPreferences(int client, bool silent = fal
 
 			// Build a query to insert the client's preferences.
 			g_db_cosmetics.Format(query, sizeof(query),
-								  "INSERT INTO tf2itemplugin_cosmetics (steam_id, class, slotId, isActiveOverride, itemDefIndex, unusualEffect, paintIsActiveOverride, paintIndex, paintColor1, paintColor2, halloweenIsActiveOverride, halloweenFootstepsIndex, halloweenFootsteps, halloweenVoiceModulation) VALUES ('%s', %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d)",
-								  steamId, class, slot, inventory.isActiveOverride, inventory.itemDefIndex, inventory.unusualEffect, inventory.paint.isActiveOverride, inventory.paint.paintIndex, inventory.paint.paintColor1, inventory.paint.paintColor2, inventory.halloween.isActiveOverride, inventory.halloween.halloweenFootstepsIndex, inventory.halloween.halloweenFootsteps, inventory.halloween.halloweenVoiceModulation);
+								  "INSERT INTO tf2itemplugin_cosmetics (steam_id, class, slotId, isActiveOverride, itemDefIndex, unusualEffect, unusualOffsetZ, paintIsActiveOverride, paintIndex, paintColor1, paintColor2, halloweenIsActiveOverride, halloweenFootstepsIndex, halloweenFootsteps, halloweenVoiceModulation) VALUES ('%s', %d, %d, %d, %d, %d, %.1f, %d, %d, %d, %d, %d, %d, %d, %d)",
+								  steamId, class, slot, inventory.isActiveOverride, inventory.itemDefIndex, inventory.unusualEffect, inventory.unusualOffsetZ, inventory.paint.isActiveOverride, inventory.paint.paintIndex, inventory.paint.paintColor1, inventory.paint.paintColor2, inventory.halloween.isActiveOverride, inventory.halloween.halloweenFootstepsIndex, inventory.halloween.halloweenFootsteps, inventory.halloween.halloweenVoiceModulation);
 
 			txn.AddQuery(query);
 		}

@@ -341,6 +341,13 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 				return 0;
 			}
 
+			if (StrEqual(option, "unusual_height"))
+			{
+				TF2ItemPlugin_Menus_UnusualHeightMenu(client, slot, cosmetic);
+
+				return 0;
+			}
+
 			if (StrEqual(option, "paint"))
 			{
 				// Open the paint menu.
@@ -365,6 +372,53 @@ public int CosmeticMenuHandler(Menu menu, MenuAction action, int client, int par
 		}
 	}
 
+	return 0;
+}
+
+public int UnusualHeightMenuHandler(Menu menu, MenuAction action, int client, int param)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+
+	int slot = -1, cosmetic = -1;
+	char slotStr[8], cosStr[16];
+	menu.GetItem(0, slotStr, sizeof(slotStr));
+	menu.GetItem(1, cosStr, sizeof(cosStr));
+	slot = StringToInt(slotStr);
+	cosmetic = StringToInt(cosStr);
+
+	if (action == MenuAction_Cancel)
+	{
+		if (param == MenuCancel_ExitBack && IsClientInGame(client))
+			TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+		return 0;
+	}
+
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char option[16];
+	menu.GetItem(param, option, sizeof(option));
+
+	int class = TF2_GetPlayerClassInt(client);
+	float curZ = g_inventories[client][class][slot].unusualOffsetZ;
+	float newZ = curZ;
+
+	if (StrEqual(option, "add_5"))       newZ = curZ + 5.0;
+	else if (StrEqual(option, "sub_5"))  newZ = curZ - 5.0;
+	else if (StrEqual(option, "add_15")) newZ = curZ + 15.0;
+	else if (StrEqual(option, "sub_15")) newZ = curZ - 15.0;
+	else if (StrEqual(option, "set_0"))  newZ = 0.0;
+	else if (StrEqual(option, "set_20")) newZ = 20.0;
+	else if (StrEqual(option, "set_-15")) newZ = -15.0;
+	else if (StrEqual(option, "set_-30")) newZ = -30.0;
+	else if (StrEqual(option, "set_-55")) newZ = -55.0;
+
+	TF2ItemPlugin_SetCosmeticSlotUnusualOffset(client, slot, newZ);
+	TF2ItemPlugin_Menus_UnusualHeightMenu(client, slot, cosmetic);
 	return 0;
 }
 
