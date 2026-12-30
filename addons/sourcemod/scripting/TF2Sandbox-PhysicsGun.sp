@@ -882,7 +882,7 @@ int CreatePhysBeamSegment(int owner, int entStart, int entEnd, float widthStart,
 	SetEntPropFloat(beam, Prop_Send, "m_flFrameRate", 10.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fStartFrame", 0.0);
 	SetEntPropFloat(beam, Prop_Send, "m_fSpeed", speed);
-	SetEntProp(beam, Prop_Send, "m_nBeamFlags", FBEAM_SHADEIN | FBEAM_SHADEOUT | FBEAM_HALOBEAM);
+	SetEntProp(beam, Prop_Send, "m_nBeamFlags", 0);
 	SetEntityRenderMode(beam, RENDER_TRANSADD);
 	SetEntityRenderColor(beam, color[0], color[1], color[2], color[3]);
 
@@ -1893,14 +1893,15 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 				UpdatePhysBeam(client, clientvm, iGrabPoint, bGrabbing, fBeamEnd);
 			}
 
-			// 0-edict client-only 3D CAD wireframe box + RGB X/Y/Z rotation axes while holding a prop
-			if (bGrabbing && iEntity > MaxClients && IsValidEntity(iEntity))
+			// 0-edict client-only 3D CAD wireframe box + RGB X/Y/Z rotation axes while rotating (holding R)
+			// (Only drawn during Rotate mode so fast prop movement never leaves lagging 10Hz world-space trails)
+			if (bGrabbing && (buttons & IN_RELOAD) && iEntity > MaxClients && IsValidEntity(iEntity))
 			{
 				float nowG = GetGameTime();
 				if (nowG >= g_fNextGizmoTime[client])
 				{
-					g_fNextGizmoTime[client] = nowG + 0.10;
-					TE_DrawPropCADGizmo(client, iEntity, (buttons & IN_RELOAD) != 0);
+					g_fNextGizmoTime[client] = nowG + 0.08;
+					TE_DrawPropCADGizmo(client, iEntity, true);
 				}
 			}
 			
@@ -2214,7 +2215,7 @@ void TE_SendCADLineToClient(int client, const float pA[3], const float pB[3], fl
 	TE_WriteNum("m_nHaloIndex", 0);
 	TE_WriteNum("m_nStartFrame", 0);
 	TE_WriteNum("m_nFrameRate", 0);
-	TE_WriteFloat("m_fLife", 0.12);
+	TE_WriteFloat("m_fLife", 0.10);
 	TE_WriteFloat("m_fWidth", width);
 	TE_WriteFloat("m_fEndWidth", width);
 	TE_WriteFloat("m_fAmplitude", 0.0);

@@ -1203,7 +1203,7 @@ public Action Timer_ContraptionTick(Handle timer)
 
 	static int s_beamTick = 0;
 	s_beamTick++;
-	bool drawBeams = (s_beamTick % 3 == 0);
+	bool drawBeams = (s_beamTick % 2 == 0);
 
 	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3], curVel[3], velB[3], delta[3];
 
@@ -1279,15 +1279,21 @@ public Action Timer_ContraptionTick(Handle timer)
 						TE_SendToDim(tDim);
 					}
 
+					if (g_iGlowSprite > 0)
+					{
+						TE_SetupGlowSprite(visPos, g_iGlowSprite, 0.16, 0.75, 255);
+						TE_SendToDim(tDim);
+					}
+
 					TE_Start("Dynamic Light");
 					TE_WriteVector("m_vecOrigin", visPos);
 					TE_WriteNum("r", 255);
-					TE_WriteNum("g", 135);
-					TE_WriteNum("b", 35);
-					TE_WriteNum("exponent", 4);
-					TE_WriteFloat("m_fRadius", 110.0);
-					TE_WriteFloat("m_fTime", 0.20);
-					TE_WriteFloat("m_fDecay", 500.0);
+					TE_WriteNum("g", 125);
+					TE_WriteNum("b", 20);
+					TE_WriteNum("exponent", 7);
+					TE_WriteFloat("m_fRadius", 220.0);
+					TE_WriteFloat("m_fTime", 0.25);
+					TE_WriteFloat("m_fDecay", 350.0);
 					TE_SendToDim(tDim);
 				}
 			}
@@ -1542,7 +1548,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					TE_WriteNum("m_nHaloIndex", 0);
 					TE_WriteNum("m_nStartFrame", 0);
 					TE_WriteNum("m_nFrameRate", 0);
-					TE_WriteFloat("m_fLife", 0.24);
+					TE_WriteFloat("m_fLife", 0.20);
 					TE_WriteFloat("m_fWidth", 2.0);
 					TE_WriteFloat("m_fEndWidth", 2.0);
 					TE_WriteFloat("m_fAmplitude", 0.0);
@@ -1552,7 +1558,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					TE_WriteNum("a", col[3]);
 					TE_WriteNum("m_nSpeed", 0);
 					TE_WriteNum("m_nFadeLength", 0);
-					TE_WriteNum("m_nFlags", FBEAM_SOLID | FBEAM_SHADEIN | FBEAM_SHADEOUT);
+					TE_WriteNum("m_nFlags", FBEAM_SOLID);
 					TE_SendToDim(g_Constraints[owner][c].dim);
 				}
 			}
@@ -1609,7 +1615,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					TE_WriteNum("m_nHaloIndex", g_iHaloSprite);
 					TE_WriteNum("m_nStartFrame", 0);
 					TE_WriteNum("m_nFrameRate", 15);
-					TE_WriteFloat("m_fLife", 0.24);
+					TE_WriteFloat("m_fLife", 0.20);
 					TE_WriteFloat("m_fWidth", 2.2);
 					TE_WriteFloat("m_fEndWidth", 2.2);
 					TE_WriteFloat("m_fAmplitude", 3.0);
@@ -1619,7 +1625,7 @@ public Action Timer_ContraptionTick(Handle timer)
 					TE_WriteNum("a", col[3]);
 					TE_WriteNum("m_nSpeed", 12);
 					TE_WriteNum("m_nFadeLength", 0);
-					TE_WriteNum("m_nFlags", FBEAM_SINENOISE | FBEAM_SHADEIN | FBEAM_SHADEOUT | FBEAM_HALOBEAM);
+					TE_WriteNum("m_nFlags", FBEAM_SINENOISE);
 					TE_SendToDim(g_Constraints[owner][c].dim);
 				}
 			}
