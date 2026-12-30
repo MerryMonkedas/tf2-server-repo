@@ -1572,14 +1572,28 @@ public void Frame_OnProjectileSpawned(int entRef)
 
 	// Apply custom stock-TF2 projectile model directly on the spawned entity so it works on ALL projectiles
 	// (TF2's "custom projectile model" attribute is ignored by most launchers and overridden projectiles)
+	// Preserve original m_vecMins / m_vecMaxs so large models (Boulder, Propane Tank, Barrel) never expand
+	// the rocket's collision hull and detonate in the shooter's face!
 	if (r.projModel > 0 && GetGameTime() > g_fLastAbilityProj[owner] + 0.15)
 	{
 		char mdlPath[96];
 		GetCustomProjModelPath(r.projModel, mdlPath, sizeof(mdlPath));
 		if (mdlPath[0] != '\0')
 		{
+			float origMins[3], origMaxs[3];
+			bool hasBounds = (HasEntProp(entity, Prop_Send, "m_vecMins") && HasEntProp(entity, Prop_Send, "m_vecMaxs"));
+			if (hasBounds)
+			{
+				GetEntPropVector(entity, Prop_Send, "m_vecMins", origMins);
+				GetEntPropVector(entity, Prop_Send, "m_vecMaxs", origMaxs);
+			}
 			PrecacheModel(mdlPath, true);
 			SetEntityModel(entity, mdlPath);
+			if (hasBounds)
+			{
+				SetEntPropVector(entity, Prop_Send, "m_vecMins", origMins);
+				SetEntPropVector(entity, Prop_Send, "m_vecMaxs", origMaxs);
+			}
 		}
 	}
 
