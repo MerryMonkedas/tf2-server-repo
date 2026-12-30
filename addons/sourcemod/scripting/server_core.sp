@@ -716,10 +716,9 @@ void ClampLightGlow(int entity)
 	}
 }
 
-public void Frame_ClampLightGlow(int entRef)
+public void Hook_LightGlowSpawnPost(int entity)
 {
-	int entity = EntRefToEntIndex(entRef);
-	if (entity != INVALID_ENT_REFERENCE && IsValidEntity(entity))
+	if (IsValidEntity(entity))
 		ClampLightGlow(entity);
 }
 
@@ -732,7 +731,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 	}
 	else if (StrEqual(classname, "env_lightglow", false))
 	{
-		RequestFrame(Frame_ClampLightGlow, EntIndexToEntRef(entity));
+		SDKHook(entity, SDKHook_SpawnPost, Hook_LightGlowSpawnPost);
 	}
 	else if (entity > MaxClients && StrContains(classname, "tf_projectile_", false) == 0 && !StrEqual(classname, "tf_projectile_grapplinghook", false))
 	{
