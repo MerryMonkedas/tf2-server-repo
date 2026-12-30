@@ -260,7 +260,7 @@ public void OnMapStart()
 {
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
-	PrecacheModel("models/props_badlands/barrel01.mdl", true);
+	PrecacheModel("models/props_2fort/oildrum.mdl", true);
 	PrecacheModel("models/props_gameplay/ball001.mdl", true);
 	PrecacheModel("models/items/plate.mdl", true);
 	PrecacheModel("models/items/medkit_medium.mdl", true);
@@ -581,7 +581,7 @@ void GetCustomProjModelPath(int modelIdx, char[] out, int maxlen)
 {
 	switch (modelIdx)
 	{
-		case 1:  strcopy(out, maxlen, "models/props_badlands/barrel01.mdl");
+		case 1:  strcopy(out, maxlen, "models/props_2fort/oildrum.mdl");
 		case 2:  strcopy(out, maxlen, "models/props_gameplay/ball001.mdl");
 		case 3:  strcopy(out, maxlen, "models/items/plate.mdl");
 		case 4:  strcopy(out, maxlen, "models/items/medkit_medium.mdl");
@@ -1562,6 +1562,19 @@ public void Frame_OnProjectileSpawned(int entRef)
 		if (GetGameTime() > g_fLastAbilityProj[owner] + 0.15)
 			AcceptEntityInput(entity, "Kill");
 		return;
+	}
+
+	// Apply custom stock-TF2 projectile model directly on the spawned entity so it works on ALL projectiles
+	// (TF2's "custom projectile model" attribute is ignored by most launchers and overridden projectiles)
+	if (r.projModel > 0 && GetGameTime() > g_fLastAbilityProj[owner] + 0.15)
+	{
+		char mdlPath[96];
+		GetCustomProjModelPath(r.projModel, mdlPath, sizeof(mdlPath));
+		if (mdlPath[0] != '\0')
+		{
+			PrecacheModel(mdlPath, true);
+			SetEntityModel(entity, mdlPath);
+		}
 	}
 
 	// Track homing projectile if enabled on this forged slot (VIP+ only), capped at 64 active entries
