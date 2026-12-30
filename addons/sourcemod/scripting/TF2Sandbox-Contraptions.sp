@@ -185,8 +185,45 @@ public void OnPluginStart()
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 	HookEvent("arena_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
 
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i))
+			SDKHook(i, SDKHook_OnTakeDamage, Hook_PlayerTakeDamage);
+	}
+
 	ResetAllState();
 	g_hTickTimer = CreateTimer(0.05, Timer_ContraptionTick, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public void OnClientPutInServer(int client)
+{
+	SDKHook(client, SDKHook_OnTakeDamage, Hook_PlayerTakeDamage);
+}
+
+bool IsHoverballTarget(int entity)
+{
+	if (entity <= MaxClients || !IsValidEntity(entity))
+		return false;
+
+	int ref = EntIndexToEntRef(entity);
+	for (int owner = 1; owner <= MaxClients; owner++)
+	{
+		if (!g_bHoverballsActive[owner])
+			continue;
+		for (int h = 0; h < MAX_HOVERBALLS_PER_PLAYER; h++)
+		{
+			if (g_Hoverballs[owner][h].active && g_Hoverballs[owner][h].targetRef == ref)
+				return true;
+		}
+	}
+	return false;
+}
+
+public Action Hook_PlayerTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	if ((damagetype & DMG_CRUSH) && (IsHoverballTarget(inflictor) || IsHoverballTarget(attacker)))
+		return Plugin_Handled;
+	return Plugin_Continue;
 }
 
 public void OnPluginEnd()
@@ -1097,17 +1134,17 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	}
 	else if (kind == Constraint_Rope)
 	{
-		// Native Havok taut rope (real pendulum swing, zero stretch, transfers real torque!)
+		// Native Havok slack rope (real slack payout, pendulum swing, transfers torque from click points!)
 		con = CreateEntityByName("phys_lengthconstraint");
 		if (con != -1)
 		{
 			char ptB[64];
-			FormatEx(ptB, sizeof(ptB), "%.2f %.2f %.2f", posB[0], posB[1], posB[2]);
+			FormatEx(ptB, sizeof(ptB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
 			DispatchKeyValue(con, "attach1", nameA);
 			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
 			DispatchKeyValue(con, "attachpoint", ptB);
-			DispatchKeyValue(con, "addlength", "0");
+			DispatchKeyValue(con, "addlength", "64");
 			DispatchKeyValue(con, "minlength", "0");
 			DispatchSpawn(con);
 			ActivateEntity(con);
@@ -1115,20 +1152,22 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	}
 	else if (kind == Constraint_Spring)
 	{
-		// Native Havok harmonic bungee spring (real damped oscillation & angular tumble!)
+		// Native Havok elastic bungee spring (stretches & bounces instead of locking like a weld!)
 		con = CreateEntityByName("phys_spring");
 		if (con != -1)
 		{
 			char axisB[64], lenStr[16];
-			FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", posB[0], posB[1], posB[2]);
-			FormatEx(lenStr, sizeof(lenStr), "%.1f", dist);
+			float springDist = GetVectorDistance(g_fPendingHitPos[client], hitPos);
+			if (springDist < 16.0) springDist = 16.0;
+			FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", hitPos[0], hitPos[1], hitPos[2]);
+			FormatEx(lenStr, sizeof(lenStr), "%.1f", springDist);
 			DispatchKeyValue(con, "attach1", nameA);
 			DispatchKeyValue(con, "attach2", nameB);
-			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValueVector(con, "origin", g_fPendingHitPos[client]);
 			DispatchKeyValue(con, "springaxis", axisB);
 			DispatchKeyValue(con, "length", lenStr);
-			DispatchKeyValue(con, "constant", "260");
-			DispatchKeyValue(con, "damping", "2.0");
+			DispatchKeyValue(con, "constant", "65");
+			DispatchKeyValue(con, "damping", "0.85");
 			DispatchKeyValue(con, "breakforce", "0");
 			DispatchSpawn(con);
 			ActivateEntity(con);
@@ -1476,11 +1515,38 @@ public Action Timer_ContraptionTick(Handle timer)
 
 				float zErr = g_Hoverballs[owner][h].targetZ - posA[2];
 				AcceptEntityInput(target, "Wake");
-				curVel[2] = ClampFloat(zErr * 4.5 + 32.0, -260.0, 260.0);
-				// Gentle horizontal damping so hover-platforms feel stable
-				curVel[0] *= 0.96;
-				curVel[1] *= 0.96;
-				TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+
+				// Smooth Havok impulse (plays nicely with welded multi-prop hover platforms & never slams riders!)
+				float desiredZ = ClampFloat(zErr * 2.8, -135.0, 135.0);
+				// Counteract 20Hz gravity (~40 HU/s) + smoothly approach desiredZ
+				float dvZ = ClampFloat((desiredZ - curVel[2]) * 0.65 + 40.0, -55.0, 85.0);
+				float dvX = -curVel[0] * 0.06;
+				float dvY = -curVel[1] * 0.06;
+
+				char hCode[128];
+				FormatEx(hCode, sizeof(hCode), "self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))", dvX, dvY, dvZ);
+				SetVariantString(hCode);
+				AcceptEntityInput(target, "RunScriptCode");
+
+				// Smoothly lift any player standing on top of a rising hoverball platform so they never clip/get stuck
+				if (desiredZ > 8.0)
+				{
+					for (int p = 1; p <= MaxClients; p++)
+					{
+						if (!IsClientInGame(p) || !IsPlayerAlive(p))
+							continue;
+						if (GetEntPropEnt(p, Prop_Send, "m_hGroundEntity") == target)
+						{
+							float pVel[3];
+							GetEntPropVector(p, Prop_Data, "m_vecAbsVelocity", pVel);
+							if (pVel[2] < desiredZ)
+							{
+								pVel[2] = desiredZ;
+								TeleportEntity(p, NULL_VECTOR, NULL_VECTOR, pVel);
+							}
+						}
+					}
+				}
 
 				// 0-edict cyan repulsor pulse ring under active hoverball
 				if (drawBeams && g_iBeamSprite != -1)
