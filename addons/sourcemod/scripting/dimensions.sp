@@ -800,6 +800,7 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 	g_iEntityDim[entity] = 0;
 	g_bEntityIsOwnedEquip[entity] = false;
+	g_bEntityDimHooked[entity] = false;
 	g_bEntityIsProj[entity] = false;
 
 	if (StrContains(classname, "tf_wearable", false) == 0
@@ -2729,6 +2730,24 @@ public Action Command_Dim(int client, int args)
 		if (StrEqual(arg1, "list", false))
 		{
 			PrintDimensionList(client);
+			return Plugin_Handled;
+		}
+		if (StrEqual(arg1, "debug", false) && CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+		{
+			int target = GetClientAimTarget(client, false);
+			if (target > MaxClients && target < 2048 && IsValidEntity(target))
+			{
+				char cls[64];
+				GetEntityClassname(target, cls, sizeof(cls));
+				int owner = ResolvePropOwner(target);
+				int eFlags = IsValidEdict(target) ? GetEdictFlags(target) : -1;
+				PrintToChat(client, "%s Ent #%d (%s) | entDim=%d | yourDim=%d | owner=%d | hooked=%d | nonDef=%d | flags=0x%X",
+					DIM_TAG, target, cls, g_iEntityDim[target], g_iPlayerDim[client], owner, g_bEntityDimHooked[target] ? 1 : 0, g_bAnyNonDefaultDim ? 1 : 0, eFlags);
+			}
+			else
+			{
+				PrintToChat(client, "%s yourDim=%d | nonDef=%d (aim at a prop and run !dim debug)", DIM_TAG, g_iPlayerDim[client], g_bAnyNonDefaultDim ? 1 : 0);
+			}
 			return Plugin_Handled;
 		}
 		if (StrEqual(arg1, "voice", false))

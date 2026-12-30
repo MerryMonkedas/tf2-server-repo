@@ -736,6 +736,8 @@ public int Native_RegisterOwner(Handle hPlugin, int iNumParams)
 			g_bEntIsDoll[iEnt] = bIsDoll;
 			g_bEntIsPhys[iEnt] = (!bIsDoll && bIsPhys);
 			g_iServerCurrent += 1;
+			if (LibraryExists("dimensions"))
+				Dim_TagEntityToClient(iEnt, client);
 			return true;
 		} 
 		else 
