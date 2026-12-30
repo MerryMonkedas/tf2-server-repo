@@ -255,7 +255,8 @@ public void OnMapStart()
 
 public void OnMapEnd()
 {
-	ClearAllClients();
+	// Do not fire Kill inputs on Havok constraints mid-map-teardown; engine destroys them safely.
+	ResetAllState();
 	g_hTickTimer = null;
 }
 
