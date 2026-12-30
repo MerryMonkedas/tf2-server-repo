@@ -755,12 +755,18 @@ void ApplyForgeToSlot(int client, int slot)
 
 	if (!isUtility && r.clipMult != 1.0)
 	{
-		TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
-		// Sniper Rifles, Flamethrowers, and Miniguns have no clip and draw from reserve ammo!
+		// Only apply clip size bonus to weapons that actually have a clip (avoids Medic HUD overflow on clip-less weapons)
+		bool hasClip = (HasEntProp(wep, Prop_Send, "m_iClip1") && GetEntProp(wep, Prop_Send, "m_iClip1") >= 0);
+		if (hasClip)
+			TF2Attrib_SetByName(wep, "clip size bonus", r.clipMult);
+
+		// Cap reserve ammo multiplier at 2.4x so 200-ammo weapons (Minigun, Flamethrower, Engie Pistol)
+		// stay at <= 480 and never trigger TF2's "Heal Target: ClipSize Data Limit Exceeded (max 500)" spam
+		float reserveMult = (r.clipMult > 2.4) ? 2.4 : r.clipMult;
 		if (slot == 0)
-			TF2Attrib_SetByName(wep, "maxammo primary increased", r.clipMult);
+			TF2Attrib_SetByName(wep, "maxammo primary increased", reserveMult);
 		else if (slot == 1)
-			TF2Attrib_SetByName(wep, "maxammo secondary increased", r.clipMult);
+			TF2Attrib_SetByName(wep, "maxammo secondary increased", reserveMult);
 	}
 
 	if (r.reloadMult != 1.0)
