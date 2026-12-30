@@ -5,6 +5,10 @@
 #include <SteamWorks>
 #include <smjansson>
 
+#undef REQUIRE_EXTENSIONS
+#include <accelerator>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #define REQUIRE_PLUGIN
@@ -38,6 +42,7 @@ bool g_bCheckedBz2 = false;
 bool g_bPollInFlight = false;
 bool g_bStatusInFlight = false;
 float g_fLastStatusPush = -999.0;
+bool g_bReportedCrashesThisBoot = false;
 
 public Plugin myinfo =
 {
@@ -99,6 +104,10 @@ public void OnConfigsExecuted()
 	if (FileExists("cfg/sourcemod/server_webhooks.cfg"))
 	{
 		ServerCommand("exec sourcemod/server_webhooks.cfg");
+	}
+	if (!g_bReportedCrashesThisBoot)
+	{
+		CreateTimer(4.0, Timer_CheckAcceleratorCrashes, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
 
@@ -934,4 +943,91 @@ int CountHumanPlayers()
 			count++;
 	}
 	return count;
+}
+
+// =========================================================================
+// Accelerator Crash Report -> #admin-alerts Discord Webhook
+// =========================================================================
+
+public void Accelerator_OnDoneUploadingCrashes()
+{
+	if (!g_bReportedCrashesThisBoot)
+	{
+		CreateTimer(2.0, Timer_CheckAcceleratorCrashes, _, TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public Action Timer_CheckAcceleratorCrashes(Handle timer)
+{
+	TryReportAcceleratorCrashes();
+	return Plugin_Stop;
+}
+
+void TryReportAcceleratorCrashes()
+{
+	if (g_bReportedCrashesThisBoot)
+		return;
+
+	if (GetFeatureStatus(FeatureType_Native, "Accelerator_IsDoneUploadingCrashes") != FeatureStatus_Available)
+		return;
+
+	if (!Accelerator_IsDoneUploadingCrashes())
+		return;
+
+	int count = Accelerator_GetUploadedCrashCount();
+	if (count <= 0)
+	{
+		g_bReportedCrashesThisBoot = true;
+		return;
+	}
+
+	// Wait if server_webhooks.cfg hasn't populated the admin webhook yet
+	char url[64];
+	if (g_cvWebhookAdmin == null)
+		return;
+	g_cvWebhookAdmin.GetString(url, sizeof(url));
+	TrimString(url);
+	if (url[0] == '\0')
+		return;
+
+	g_bReportedCrashesThisBoot = true;
+
+	char desc[1024], resp[256], line[320], crashId[64];
+	FormatEx(desc, sizeof(desc), "**Accelerator uploaded %d crash dump(s) on server startup:**\n", count);
+
+	for (int i = 0; i < count; i++)
+	{
+		resp[0] = '\0';
+		Accelerator_GetCrashHTTPResponse(i, resp, sizeof(resp));
+		TrimString(resp);
+
+		// Throttle returns e.g. "Crash ID: XXXX-XXXX-XXXX" or a raw ID / URL
+		crashId[0] = '\0';
+		int idPos = StrContains(resp, "Crash ID:", false);
+		if (idPos != -1)
+		{
+			strcopy(crashId, sizeof(crashId), resp[idPos + 9]);
+			TrimString(crashId);
+			int sp = FindCharInString(crashId, ' ');
+			if (sp != -1) crashId[sp] = '\0';
+			int nl = FindCharInString(crashId, '\n');
+			if (nl != -1) crashId[nl] = '\0';
+			int cr = FindCharInString(crashId, '\r');
+			if (cr != -1) crashId[cr] = '\0';
+		}
+
+		if (crashId[0] != '\0')
+			FormatEx(line, sizeof(line), "\n• **Crash #%d:** https://crash.limetech.org/%s", i + 1, crashId);
+		else if (StrContains(resp, "http", false) == 0)
+			FormatEx(line, sizeof(line), "\n• **Crash #%d:** %s", i + 1, resp);
+		else if (resp[0] != '\0')
+			FormatEx(line, sizeof(line), "\n• **Crash #%d:** `%s` (https://crash.limetech.org/)", i + 1, resp);
+		else
+			FormatEx(line, sizeof(line), "\n• **Crash #%d:** Uploaded (check https://crash.limetech.org/)", i + 1);
+
+		StrCat(desc, sizeof(desc), line);
+	}
+
+	SendEmbedToConVar(g_cvWebhookAdmin, "Server Crash Report (Accelerator)", desc, 0xE74C3C);
+	LogMessage("[Discord] Forwarded %d Accelerator crash report(s) to #admin-alerts.", count);
 }

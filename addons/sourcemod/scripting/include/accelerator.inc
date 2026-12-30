@@ -58,7 +58,7 @@ public Extension __ext_accelerator =
 };
 
 #if !defined REQUIRE_EXTENSIONS
-public __ext_accelerator_SetNTVOptional()
+public void __ext_accelerator_SetNTVOptional()
 {
 	MarkNativeAsOptional("Accelerator_GetUploadedCrashCount");
 	MarkNativeAsOptional("Accelerator_IsDoneUploadingCrashes");
