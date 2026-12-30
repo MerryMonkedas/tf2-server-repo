@@ -408,7 +408,12 @@ public int StyleMenuHandler(Menu menu, MenuAction action, int client, int param)
 	if (action == MenuAction_Cancel)
 	{
 		if (param == MenuCancel_ExitBack && IsClientInGame(client))
-			TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+		{
+			if (TF2ItemPlugin_Menus_ValidateMenuAction(client, slot, cosmetic))
+				TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+			else
+				TF2ItemPlugin_Menus_MainMenu(client);
+		}
 		return 0;
 	}
 
@@ -442,7 +447,12 @@ public int UnusualHeightMenuHandler(Menu menu, MenuAction action, int client, in
 	if (action == MenuAction_Cancel)
 	{
 		if (param == MenuCancel_ExitBack && IsClientInGame(client))
-			TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+		{
+			if (TF2ItemPlugin_Menus_ValidateMenuAction(client, slot, cosmetic))
+				TF2ItemPlugin_Menus_CosmeticMenu(client, slot, cosmetic);
+			else
+				TF2ItemPlugin_Menus_MainMenu(client);
+		}
 		return 0;
 	}
 
