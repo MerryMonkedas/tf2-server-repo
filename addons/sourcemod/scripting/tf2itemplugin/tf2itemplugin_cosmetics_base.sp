@@ -722,8 +722,8 @@ stock void TF2ItemPlugin_TF2Items_ApplyCosmeticSlotUnusualEffect(int client, int
 
 stock void TF2ItemPlugin_SetCosmeticSlotUnusualOffset(int client, int slot, float offsetZ)
 {
-	if (offsetZ < -70.0) offsetZ = -70.0;
-	if (offsetZ > 60.0)  offsetZ = 60.0;
+	if (offsetZ < -120.0) offsetZ = -120.0;
+	if (offsetZ > 150.0)  offsetZ = 150.0;
 
 	int class = TF2_GetPlayerClassInt(client);
 	g_inventories[client][class][slot].unusualOffsetZ = offsetZ;

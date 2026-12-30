@@ -315,7 +315,7 @@ void TF2ItemPlugin_Menus_UnusualHeightMenu(int client, int slot, int cosmetic)
 	int class = TF2_GetPlayerClassInt(client);
 	float curZ = g_inventories[client][class][slot].unusualOffsetZ;
 
-	heightMenu.SetTitle("Adjust Unusual Height (Z-Axis)\nCurrent Offset: %+.0f (Range: -70 to +60)\n ", curZ);
+	heightMenu.SetTitle("Adjust Unusual Height (Z-Axis)\nCurrent Offset: %+.0f (Range: -120 to +150)\n ", curZ);
 
 	char slotStr[8], cosStr[16];
 	IntToString(slot, slotStr, sizeof(slotStr));
@@ -327,7 +327,10 @@ void TF2ItemPlugin_Menus_UnusualHeightMenu(int client, int slot, int cosmetic)
 	heightMenu.AddItem("sub_5",   "Lower (-5)");
 	heightMenu.AddItem("add_15",  "Raise (+15)");
 	heightMenu.AddItem("sub_15",  "Lower (-15)");
-	heightMenu.AddItem("set_0",   "Reset to Default (0 — Head)");
+	heightMenu.AddItem("add_30",  "Raise (+30)");
+	heightMenu.AddItem("sub_30",  "Lower (-30)");
+	heightMenu.AddItem("set_0",   "Reset to Default (0)");
+	heightMenu.AddItem("set_75",  "Preset: Feet -> Head (+75)");
 	heightMenu.AddItem("set_20",  "Preset: Above Head (+20)");
 	heightMenu.AddItem("set_-15", "Preset: Chest / Torso (-15)");
 	heightMenu.AddItem("set_-30", "Preset: Waist / Belt (-30)");

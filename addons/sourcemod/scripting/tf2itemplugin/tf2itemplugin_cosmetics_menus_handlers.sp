@@ -452,7 +452,10 @@ public int UnusualHeightMenuHandler(Menu menu, MenuAction action, int client, in
 	else if (StrEqual(option, "sub_5"))  newZ = curZ - 5.0;
 	else if (StrEqual(option, "add_15")) newZ = curZ + 15.0;
 	else if (StrEqual(option, "sub_15")) newZ = curZ - 15.0;
+	else if (StrEqual(option, "add_30")) newZ = curZ + 30.0;
+	else if (StrEqual(option, "sub_30")) newZ = curZ - 30.0;
 	else if (StrEqual(option, "set_0"))  newZ = 0.0;
+	else if (StrEqual(option, "set_75")) newZ = 75.0;
 	else if (StrEqual(option, "set_20")) newZ = 20.0;
 	else if (StrEqual(option, "set_-15")) newZ = -15.0;
 	else if (StrEqual(option, "set_-30")) newZ = -30.0;
