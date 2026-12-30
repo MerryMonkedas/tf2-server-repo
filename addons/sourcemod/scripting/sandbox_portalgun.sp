@@ -1022,14 +1022,19 @@ void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool
 	outVel[1] = exNorm[1] * speed;
 	outVel[2] = exNorm[2] * speed;
 
-	float spin[3] = { 0.0, 0.0, 0.0 };
 	TeleportEntity(prop, outPos, NULL_VECTOR, outVel);
 	if (hasVPhys && Phys_IsPhysicsObject(prop))
 	{
 		Phys_Wake(prop);
-		if (GetFeatureStatus(FeatureType_Native, "Phys_SetVelocity") == FeatureStatus_Available)
-			Phys_SetVelocity(prop, outVel, spin, true);
 	}
+	// Preserve kinetic energy & impart dynamic exit spin via native TF2 VScript Havok API
+	float spinMag = speed * 0.16;
+	if (spinMag > 340.0) spinMag = 340.0;
+	char pCode[128];
+	FormatEx(pCode, sizeof(pCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+		GetRandomFloat(-spinMag, spinMag), GetRandomFloat(spinMag * 0.5, spinMag), GetRandomFloat(-spinMag * 0.6, spinMag * 0.6));
+	SetVariantString(pCode);
+	AcceptEntityInput(prop, "RunScriptCode");
 
 	int dim = g_Portals[owner][exitIdx].dim;
 	EmitAmbientToDim(dim, g_bHasPortalSounds ? SND_EXIT_2 : FALLBACK_TELE, outPos, 0.70);

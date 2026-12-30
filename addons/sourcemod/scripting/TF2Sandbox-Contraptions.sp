@@ -1052,56 +1052,92 @@ Action HandleTwoPointConstraint(int client, ConstraintKind kind, const char[] la
 	if (slot == -1)
 		return Plugin_Handled;
 
-	float posA[3], posB[3], angA[3], angB[3];
-	GetEntPropVector(entA, Prop_Send, "m_vecOrigin", posA);
-	GetEntPropVector(ent, Prop_Send, "m_vecOrigin", posB);
-	GetEntPropVector(entA, Prop_Send, "m_angRotation", angA);
-	GetEntPropVector(ent, Prop_Send, "m_angRotation", angB);
+	float posA[3], posB[3];
+	GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
+	GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", posB);
 
 	float dist = GetVectorDistance(posA, posB);
 	if (dist < 16.0) dist = 16.0;
+
+	char nameA[64], nameB[64];
+	EnsureEntityTargetname(entA, nameA, sizeof(nameA));
+	EnsureEntityTargetname(ent, nameB, sizeof(nameB));
+
+	int con = -1;
+	if (kind == Constraint_Weld)
+	{
+		// Native Havok rigid weld (zero 66Hz velocity-chasing wobble, real shared inertia & collisions!)
+		con = CreateEntityByName("phys_constraint");
+		if (con != -1)
+		{
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValue(con, "spawnflags", "1"); // SF_CONSTRAINT_DISABLE_COLLISION between the welded pair
+			DispatchKeyValue(con, "forcelimit", "0");
+			DispatchKeyValue(con, "torquelimit", "0");
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
+	else if (kind == Constraint_Rope)
+	{
+		// Native Havok taut rope (real pendulum swing, zero stretch, transfers real torque!)
+		con = CreateEntityByName("phys_lengthconstraint");
+		if (con != -1)
+		{
+			char ptB[64];
+			FormatEx(ptB, sizeof(ptB), "%.2f %.2f %.2f", posB[0], posB[1], posB[2]);
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValue(con, "attachpoint", ptB);
+			DispatchKeyValue(con, "addlength", "0");
+			DispatchKeyValue(con, "minlength", "0");
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
+	else if (kind == Constraint_Spring)
+	{
+		// Native Havok harmonic bungee spring (real damped oscillation & angular tumble!)
+		con = CreateEntityByName("phys_spring");
+		if (con != -1)
+		{
+			char axisB[64], lenStr[16];
+			FormatEx(axisB, sizeof(axisB), "%.2f %.2f %.2f", posB[0], posB[1], posB[2]);
+			FormatEx(lenStr, sizeof(lenStr), "%.1f", dist);
+			DispatchKeyValue(con, "attach1", nameA);
+			DispatchKeyValue(con, "attach2", nameB);
+			DispatchKeyValueVector(con, "origin", posA);
+			DispatchKeyValue(con, "springaxis", axisB);
+			DispatchKeyValue(con, "length", lenStr);
+			DispatchKeyValue(con, "constant", "45");
+			DispatchKeyValue(con, "damping", "2.5");
+			DispatchKeyValue(con, "breakforce", "0");
+			DispatchSpawn(con);
+			ActivateEntity(con);
+		}
+	}
+
+	if (con == -1)
+	{
+		PrintToChat(client, "%s Failed to create physics constraint.", CON_TAG);
+		return Plugin_Handled;
+	}
 
 	g_Constraints[client][slot].active = true;
 	g_Constraints[client][slot].kind = kind;
 	g_Constraints[client][slot].entARef = EntIndexToEntRef(entA);
 	g_Constraints[client][slot].entBRef = EntIndexToEntRef(ent);
-	g_Constraints[client][slot].hingeEntRef = INVALID_ENT_REFERENCE;
+	g_Constraints[client][slot].hingeEntRef = EntIndexToEntRef(con);
 	g_Constraints[client][slot].restLen = dist;
 	g_Constraints[client][slot].dim = GetClientDimSafe(client);
 
-	if (kind == Constraint_Weld)
-	{
-		// Compute Prop B's exact offset in Prop A's local world frame (using AbsOrigin/AbsRotation)
-		GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
-		GetEntPropVector(ent, Prop_Data, "m_vecAbsOrigin", posB);
-		GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angA);
-		GetEntPropVector(ent, Prop_Data, "m_angAbsRotation", angB);
-
-		float worldDiff[3], aFwd[3], aRight[3], aUp[3];
-		SubtractVectors(posB, posA, worldDiff);
-		GetAngleVectors(angA, aFwd, aRight, aUp);
-
-		g_Constraints[client][slot].localOffset[0] = GetVectorDotProduct(worldDiff, aFwd);
-		g_Constraints[client][slot].localOffset[1] = GetVectorDotProduct(worldDiff, aRight);
-		g_Constraints[client][slot].localOffset[2] = GetVectorDotProduct(worldDiff, aUp);
-
-		g_Constraints[client][slot].angDelta[0] = angB[0] - angA[0];
-		g_Constraints[client][slot].angDelta[1] = angB[1] - angA[1];
-		g_Constraints[client][slot].angDelta[2] = angB[2] - angA[2];
-
-		// Keep BOTH props real, solid VPhysics objects so players & floors collide with both!
-		AcceptEntityInput(entA, "EnableMotion");
-		AcceptEntityInput(entA, "Wake");
-		AcceptEntityInput(ent, "EnableMotion");
-		AcceptEntityInput(ent, "Wake");
-	}
-	else
-	{
-		AcceptEntityInput(entA, "EnableMotion");
-		AcceptEntityInput(entA, "Wake");
-		AcceptEntityInput(ent, "EnableMotion");
-		AcceptEntityInput(ent, "Wake");
-	}
+	AcceptEntityInput(entA, "EnableMotion");
+	AcceptEntityInput(entA, "Wake");
+	AcceptEntityInput(ent, "EnableMotion");
+	AcceptEntityInput(ent, "Wake");
 
 	EmitSoundToClient(client, SOUND_ATTACH, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.9, 100);
 
@@ -1205,7 +1241,7 @@ public Action Timer_ContraptionTick(Handle timer)
 	s_beamTick++;
 	bool drawBeams = (s_beamTick % 2 == 0);
 
-	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3], curVel[3], velB[3], delta[3];
+	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3], curVel[3];
 
 	// Track which target props already had balloon lift applied this tick (so multi-balloon math runs once per prop)
 	int liftedTargets[64];
@@ -1246,16 +1282,17 @@ public Action Timer_ContraptionTick(Handle timer)
 			NormalizeVector(worldDir, worldDir);
 
 			GetEntPropVector(target, Prop_Data, "m_vecAbsVelocity", curVel);
-			float step = g_cvThrustForce.FloatValue * 0.05;
-			curVel[0] += worldDir[0] * step;
-			curVel[1] += worldDir[1] * step;
-			curVel[2] += worldDir[2] * step;
-
 			float spd = GetVectorLength(curVel);
-			if (spd > 1800.0)
-				ScaleVector(curVel, 1800.0 / spd);
-
-			TeleportEntity(target, NULL_VECTOR, NULL_VECTOR, curVel);
+			if (spd < 1800.0)
+			{
+				float step = g_cvThrustForce.FloatValue * 0.05;
+				// Apply real Havok velocity impulse via VScript so thrusters stack cleanly with welds, ropes & collisions
+				char vCode[128];
+				FormatEx(vCode, sizeof(vCode), "self.PhysWake(); self.ApplyAbsVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+					worldDir[0] * step, worldDir[1] * step, worldDir[2] * step);
+				SetVariantString(vCode);
+				AcceptEntityInput(target, "RunScriptCode");
+			}
 
 			// 0-edict TempEnt thruster flame exhaust (sparks + smoke + orange afterburner dlight)
 			if (drawBeams)
@@ -1465,14 +1502,15 @@ public Action Timer_ContraptionTick(Handle timer)
 			}
 		}
 
-		// 3. RIGID WELDS, REAL TAUT ROPES, AND BUNGEE SPRINGS
+		// 3. NATIVE HAVOK CONSTRAINTS (Welds, Ropes, Springs, Hinges) — visuals & freeze-sync only!
 		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
 		{
 			if (!g_Constraints[owner][c].active)
 				continue;
 
 			int entA = EntRefToEntIndex(g_Constraints[owner][c].entARef);
-			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA))
+			int conEnt = EntRefToEntIndex(g_Constraints[owner][c].hingeEntRef);
+			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || conEnt == INVALID_ENT_REFERENCE || !IsValidEntity(conEnt))
 			{
 				ClearConstraintSlot(owner, c);
 				continue;
@@ -1488,55 +1526,29 @@ public Action Timer_ContraptionTick(Handle timer)
 				continue;
 			}
 
-			GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
-			GetEntPropVector(entB, Prop_Data, "m_vecAbsOrigin", posB);
-
 			if (g_Constraints[owner][c].kind == Constraint_Weld)
 			{
-				// Welds are solved at full 66.7 Hz tickrate in OnGameFrame() using solid Havok velocities!
-				continue;
+				// Sync frozen state when Prop A is frozen/unfrozen with the Physics Gun
+				bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
+				if (!aHeld && hasVPhys && Phys_IsPhysicsObject(entA) && Phys_IsPhysicsObject(entB))
+				{
+					bool aFrozen = !Phys_IsMotionEnabled(entA);
+					bool bFrozen = !Phys_IsMotionEnabled(entB);
+					if (aFrozen && !bFrozen)
+					{
+						AcceptEntityInput(entB, "DisableMotion");
+						Phys_EnableMotion(entB, false);
+					}
+					else if (!aFrozen && bFrozen)
+					{
+						AcceptEntityInput(entB, "EnableMotion");
+						Phys_EnableMotion(entB, true);
+						Phys_Wake(entB);
+					}
+				}
 			}
 			else if (g_Constraints[owner][c].kind == Constraint_Rope)
 			{
-				float dist = GetVectorDistance(posA, posB);
-				float maxLen = g_Constraints[owner][c].restLen;
-
-				bool aMovable = !(HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1)
-					&& (!hasVPhys || (Phys_IsPhysicsObject(entA) && Phys_IsMotionEnabled(entA)));
-				bool bMovable = !(HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1)
-					&& (!hasVPhys || (Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB)));
-
-				if (dist > maxLen + 4.0 && (aMovable || bMovable))
-				{
-					SubtractVectors(posB, posA, delta);
-					NormalizeVector(delta, delta);
-					float stretch = dist - maxLen;
-					float pull = ClampFloat(stretch * 5.0, 30.0, 480.0);
-
-					GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", curVel);
-					GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
-
-					float shareA = (aMovable && bMovable) ? 0.5 : (aMovable ? 1.0 : 0.0);
-					float shareB = (aMovable && bMovable) ? 0.5 : (bMovable ? 1.0 : 0.0);
-
-					if (aMovable)
-					{
-						AcceptEntityInput(entA, "Wake");
-						curVel[0] = ClampFloat(curVel[0] * 0.78 + delta[0] * pull * shareA, -650.0, 650.0);
-						curVel[1] = ClampFloat(curVel[1] * 0.78 + delta[1] * pull * shareA, -650.0, 650.0);
-						curVel[2] = ClampFloat(curVel[2] * 0.78 + delta[2] * pull * shareA, -650.0, 650.0);
-						TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
-					}
-					if (bMovable)
-					{
-						AcceptEntityInput(entB, "Wake");
-						velB[0] = ClampFloat(velB[0] * 0.78 - delta[0] * pull * shareB, -650.0, 650.0);
-						velB[1] = ClampFloat(velB[1] * 0.78 - delta[1] * pull * shareB, -650.0, 650.0);
-						velB[2] = ClampFloat(velB[2] * 0.78 - delta[2] * pull * shareB, -650.0, 650.0);
-						TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
-					}
-				}
-
 				if (drawBeams && g_iBeamSprite != -1)
 				{
 					// Client-interpolated BeamEnts tracks both moving props smoothly at 144+ FPS!
@@ -1564,46 +1576,6 @@ public Action Timer_ContraptionTick(Handle timer)
 			}
 			else if (g_Constraints[owner][c].kind == Constraint_Spring)
 			{
-				float dist = GetVectorDistance(posA, posB);
-				float restLen = g_Constraints[owner][c].restLen;
-				float diff = dist - restLen;
-
-				bool aMovable = !(HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1)
-					&& (!hasVPhys || (Phys_IsPhysicsObject(entA) && Phys_IsMotionEnabled(entA)));
-				bool bMovable = !(HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1)
-					&& (!hasVPhys || (Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB)));
-
-				if (FloatAbs(diff) > 8.0 && dist > 1.0 && (aMovable || bMovable))
-				{
-					SubtractVectors(posB, posA, delta);
-					NormalizeVector(delta, delta);
-					// Critically damped spring so props bounce smoothly and settle at restLen (no infinite sky-dance!)
-					float springVel = ClampFloat(diff * 3.2, -450.0, 450.0);
-
-					GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", curVel);
-					GetEntPropVector(entB, Prop_Data, "m_vecAbsVelocity", velB);
-
-					float shareA = (aMovable && bMovable) ? 0.5 : (aMovable ? 1.0 : 0.0);
-					float shareB = (aMovable && bMovable) ? 0.5 : (bMovable ? 1.0 : 0.0);
-
-					if (aMovable)
-					{
-						AcceptEntityInput(entA, "Wake");
-						curVel[0] = ClampFloat(curVel[0] * 0.76 + delta[0] * springVel * shareA, -600.0, 600.0);
-						curVel[1] = ClampFloat(curVel[1] * 0.76 + delta[1] * springVel * shareA, -600.0, 600.0);
-						curVel[2] = ClampFloat(curVel[2] * 0.76 + delta[2] * springVel * shareA, -600.0, 600.0);
-						TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, curVel);
-					}
-					if (bMovable)
-					{
-						AcceptEntityInput(entB, "Wake");
-						velB[0] = ClampFloat(velB[0] * 0.76 - delta[0] * springVel * shareB, -600.0, 600.0);
-						velB[1] = ClampFloat(velB[1] * 0.76 - delta[1] * springVel * shareB, -600.0, 600.0);
-						velB[2] = ClampFloat(velB[2] * 0.76 - delta[2] * springVel * shareB, -600.0, 600.0);
-						TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
-					}
-				}
-
 				if (drawBeams && g_iBeamSprite != -1)
 				{
 					// Client-interpolated BeamEnts with smooth sinusoidal wave for Bungee Springs!
@@ -1636,7 +1608,7 @@ public Action Timer_ContraptionTick(Handle timer)
 }
 
 // =========================================================================
-// 66.7 Hz Solid Havok Weld Solver (keeps both props solid, floor-colliding, and PhysGun-safe)
+// 66.7 Hz Smooth Balloon Tracking (Welds/Ropes/Springs are now native Havok!)
 // =========================================================================
 
 public void OnGameFrame()
@@ -1644,10 +1616,8 @@ public void OnGameFrame()
 	if (!AreContraptionsAllowed())
 		return;
 
-	bool hasVPhys = (GetFeatureStatus(FeatureType_Native, "Phys_IsMotionEnabled") == FeatureStatus_Available);
 	float nowTime = GetGameTime();
-	float posA[3], posB[3], angA[3], fFwd[3], fRight[3], fUp[3];
-	float velA[3], velB[3], targetPosB[3], targetAngB[3], err[3];
+	float posA[3], angA[3], fFwd[3], fRight[3], fUp[3];
 
 	for (int owner = 1; owner <= MaxClients; owner++)
 	{
@@ -1686,87 +1656,6 @@ public void OnGameFrame()
 			smoothBal[2] = curBal[2] + (desiredBal[2] - curBal[2]) * 0.35;
 
 			TeleportEntity(bal, smoothBal, NULL_VECTOR, NULL_VECTOR);
-		}
-
-		for (int c = 0; c < MAX_CONSTRAINTS_PER_PLAYER; c++)
-		{
-			if (!g_Constraints[owner][c].active || g_Constraints[owner][c].kind != Constraint_Weld)
-				continue;
-
-			int entA = EntRefToEntIndex(g_Constraints[owner][c].entARef);
-			int entB = EntRefToEntIndex(g_Constraints[owner][c].entBRef);
-			if (entA == INVALID_ENT_REFERENCE || !IsValidEntity(entA) || entB == INVALID_ENT_REFERENCE || !IsValidEntity(entB))
-			{
-				ClearConstraintSlot(owner, c);
-				continue;
-			}
-
-			// Always use AbsOrigin / AbsRotation so parenting to Physics Gun NEVER returns (0,0,0)!
-			GetEntPropVector(entA, Prop_Data, "m_vecAbsOrigin", posA);
-			GetEntPropVector(entB, Prop_Data, "m_vecAbsOrigin", posB);
-			GetEntPropVector(entA, Prop_Data, "m_angAbsRotation", angA);
-			GetAngleVectors(angA, fFwd, fRight, fUp);
-
-			float lo[3];
-			lo = g_Constraints[owner][c].localOffset;
-			targetPosB[0] = posA[0] + lo[0] * fFwd[0] + lo[1] * fRight[0] + lo[2] * fUp[0];
-			targetPosB[1] = posA[1] + lo[0] * fFwd[1] + lo[1] * fRight[1] + lo[2] * fUp[1];
-			targetPosB[2] = posA[2] + lo[0] * fFwd[2] + lo[1] * fRight[2] + lo[2] * fUp[2];
-
-			targetAngB[0] = angA[0] + g_Constraints[owner][c].angDelta[0];
-			targetAngB[1] = angA[1] + g_Constraints[owner][c].angDelta[1];
-			targetAngB[2] = angA[2] + g_Constraints[owner][c].angDelta[2];
-
-			SubtractVectors(targetPosB, posB, err);
-			float errLen = GetVectorLength(err);
-
-			bool aHeld = (HasEntProp(entA, Prop_Send, "moveparent") && GetEntPropEnt(entA, Prop_Send, "moveparent") != -1);
-			bool bHeld = (HasEntProp(entB, Prop_Send, "moveparent") && GetEntPropEnt(entB, Prop_Send, "moveparent") != -1);
-
-			// If Prop B is grabbed by Physics Gun, drive Prop A smoothly toward Prop B
-			if (bHeld && !aHeld)
-			{
-				if (errLen > 2.0)
-				{
-					AcceptEntityInput(entA, "EnableMotion");
-					AcceptEntityInput(entA, "Wake");
-					velA[0] = ClampFloat(-err[0] * 10.0, -700.0, 700.0);
-					velA[1] = ClampFloat(-err[1] * 10.0, -700.0, 700.0);
-					velA[2] = ClampFloat(-err[2] * 10.0, -700.0, 700.0);
-					TeleportEntity(entA, NULL_VECTOR, NULL_VECTOR, velA);
-				}
-				continue;
-			}
-
-			// If Prop A is frozen in place (not held), freeze Prop B in place too so frozen welds stay rock-solid
-			bool aFrozen = (!aHeld && hasVPhys && Phys_IsPhysicsObject(entA) && !Phys_IsMotionEnabled(entA));
-			if (aFrozen)
-			{
-				if (hasVPhys && Phys_IsPhysicsObject(entB) && Phys_IsMotionEnabled(entB))
-					AcceptEntityInput(entB, "DisableMotion");
-				continue;
-			}
-
-			GetEntPropVector(entA, Prop_Data, "m_vecAbsVelocity", velA);
-			float spdA = GetVectorLength(velA);
-
-			// Let resting welds sleep naturally (prevents upward bootstrap levitation!)
-			if (!aHeld && spdA < 8.0 && errLen < 3.0)
-				continue;
-
-			// Pure capped Havok velocity on Prop B only (never pump reaction force into Prop A — zero self-levitation!)
-			AcceptEntityInput(entB, "EnableMotion");
-			AcceptEntityInput(entB, "Wake");
-
-			float gain = aHeld ? 10.0 : 7.0;
-			velB[0] = ClampFloat(velA[0] * 0.90 + err[0] * gain, -700.0, 700.0);
-			velB[1] = ClampFloat(velA[1] * 0.90 + err[1] * gain, -700.0, 700.0);
-			velB[2] = ClampFloat(velA[2] * 0.90 + err[2] * gain, -700.0, 700.0);
-
-			if (errLen < 24.0)
-				TeleportEntity(entB, NULL_VECTOR, targetAngB, velB);
-			else
-				TeleportEntity(entB, NULL_VECTOR, NULL_VECTOR, velB);
 		}
 	}
 }

@@ -799,6 +799,37 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 	AcceptEntityInput(prop, "Wake");
 	TeleportEntity(prop, spawnPos, eyeAng, launchVel);
 
+	// Real Havok 3D tumbling spin via native TF2 VScript (zero vtable risk!)
+	float spinX = 0.0, spinY = 0.0, spinZ = 0.0;
+	switch (ammo)
+	{
+		case Ammo_PropaneMissile:
+		{
+			// Fast aerodynamic rifle-spin along barrel axis
+			spinX = 560.0;
+			spinY = GetRandomFloat(-55.0, 55.0);
+			spinZ = GetRandomFloat(-55.0, 55.0);
+		}
+		case Ammo_ConcretePipe:
+		{
+			// Heavy end-over-end rolling momentum
+			spinX = GetRandomFloat(-160.0, 160.0);
+			spinY = GetRandomFloat(140.0, 240.0);
+			spinZ = GetRandomFloat(-120.0, 120.0);
+		}
+		default:
+		{
+			// Lively chaotic tumble for Barrels, Spytech TVs & Giant Medkits
+			spinX = GetRandomFloat(-360.0, 360.0);
+			spinY = GetRandomFloat(220.0, 420.0);
+			spinZ = GetRandomFloat(-260.0, 260.0);
+		}
+	}
+	char spinCode[128];
+	FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))", spinX, spinY, spinZ);
+	SetVariantString(spinCode);
+	AcceptEntityInput(prop, "RunScriptCode");
+
 	g_FiredProps[slot].active = true;
 	g_FiredProps[slot].entRef = EntIndexToEntRef(prop);
 	g_FiredProps[slot].ownerUserId = GetClientUserId(client);

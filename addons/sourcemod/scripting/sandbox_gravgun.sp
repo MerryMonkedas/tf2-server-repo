@@ -644,6 +644,8 @@ void TryGrabOrDrop(int client)
 	}
 
 	AcceptEntityInput(target, "Wake");
+	SetVariantString("self.SetPhysAngularVelocity(Vector(0, 0, 0))");
+	AcceptEntityInput(target, "RunScriptCode");
 	g_iHeldEntRef[client] = tgtRef;
 	g_iActiveHeldCount++;
 	g_bHeldIsProjectile[client] = false;
@@ -716,6 +718,14 @@ void TryPunt(int client)
 			launchVel[1] = fwd[1] * puntSpeed;
 			launchVel[2] = fwd[2] * puntSpeed + 160.0;
 			TeleportEntity(held, NULL_VECTOR, NULL_VECTOR, launchVel);
+
+			// Real HL2-style end-over-end Havok tumble on punt
+			char spinCode[128];
+			FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+				GetRandomFloat(-380.0, 380.0), GetRandomFloat(240.0, 460.0), GetRandomFloat(-280.0, 280.0));
+			SetVariantString(spinCode);
+			AcceptEntityInput(held, "RunScriptCode");
+
 			TrackLethalPuntedProp(held, client, dim);
 		}
 
@@ -777,6 +787,13 @@ void TryPunt(int client)
 				launchVel[1] = fwd[1] * (puntSpeed * 0.92);
 				launchVel[2] = fwd[2] * (puntSpeed * 0.92) + 210.0;
 				TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
+
+				char spinCode[128];
+				FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+					GetRandomFloat(-320.0, 320.0), GetRandomFloat(200.0, 400.0), GetRandomFloat(-240.0, 240.0));
+				SetVariantString(spinCode);
+				AcceptEntityInput(ent, "RunScriptCode");
+
 				TrackLethalPuntedProp(ent, client, dim);
 			}
 		}

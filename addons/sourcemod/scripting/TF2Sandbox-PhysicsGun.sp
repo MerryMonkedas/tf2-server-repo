@@ -1905,11 +1905,29 @@ stock void PhysGunSettings(int client, int &buttons, int &impulse, float vel[3],
 
 				float vector[3];
 				MakeVectorFromPoints(g_oldfEntityPos[client], g_fEntityPos[client], vector);
-				
-				//TODO: ScaleVector base on their mass!
-				ScaleVector(vector, StrEqual(szClass, "prop_physics") ? 30.0 : 30.0);
+				ScaleVector(vector, 30.0);
+
+				// Clamp throw speed so fast mouse flicks never clip props through walls or out of the map
+				float throwSpd = GetVectorLength(vector);
+				if (throwSpd > 1350.0)
+				{
+					ScaleVector(vector, 1350.0 / throwSpd);
+					throwSpd = 1350.0;
+				}
 				
 				TeleportEntity(entity, NULL_VECTOR, NULL_VECTOR, vector);
+
+				// Impart natural speed-scaled Havok tumble when throwing unfrozen physics props
+				if (throwSpd > 180.0 && StrContains(szClass, "prop_physics", false) == 0 && Phys_IsPhysicsObject(entity) && Phys_IsMotionEnabled(entity))
+				{
+					float spinScale = throwSpd * 0.18;
+					if (spinScale > 260.0) spinScale = 260.0;
+					char spinCode[128];
+					FormatEx(spinCode, sizeof(spinCode), "self.PhysWake(); self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+						GetRandomFloat(-spinScale, spinScale), GetRandomFloat(-spinScale, spinScale), GetRandomFloat(-spinScale * 0.6, spinScale * 0.6));
+					SetVariantString(spinCode);
+					AcceptEntityInput(entity, "RunScriptCode");
+				}
 			}
 
 			if (Phys_IsPhysicsObject(entity) && Phys_IsMotionEnabled(entity))
