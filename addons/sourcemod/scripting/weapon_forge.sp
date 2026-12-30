@@ -132,6 +132,9 @@ enum struct PendingPublishInfo
 
 ForgeRecipe g_ClientForge[MAXPLAYERS + 1][MAX_SLOTS];
 int g_iEditSlot[MAXPLAYERS + 1];
+int g_iPickerReturnCat[MAXPLAYERS + 1]; // 1 = Core, 2 = Projectiles, 3 = Effects, 4 = Hub
+float g_fPublishPromptUntil[MAXPLAYERS + 1];
+int g_iPublishPromptSlot[MAXPLAYERS + 1];
 PendingPublishInfo g_PendingPublish[MAXPLAYERS + 1];
 PendingRecipeChoice g_PendingChoice[MAXPLAYERS + 1];
 float g_fNextPublish[MAXPLAYERS + 1];
@@ -155,6 +158,7 @@ enum struct CustomProjData
 	float damage;
 	float blastRadius;
 	bool ignite;
+	bool healAllies;
 	bool exploded;
 }
 
@@ -283,6 +287,9 @@ public void OnMapStart()
 {
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
+	PrecacheModel("models/weapons/w_models/w_arrow.mdl", true);
+	PrecacheModel("models/weapons/w_models/w_syringe_proj.mdl", true);
+	PrecacheModel("models/weapons/w_models/w_repair_claw.mdl", true);
 	PrecacheModel("models/props_2fort/oildrum.mdl", true);
 	PrecacheModel("models/props_gameplay/ball001.mdl", true);
 	PrecacheModel("models/items/plate.mdl", true);
@@ -296,6 +303,7 @@ public void OnMapStart()
 	PrecacheSound("weapons/flaregun_shoot.wav", true);
 	PrecacheSound("weapons/shotgun_shoot.wav", true);
 	PrecacheSound("weapons/explode1.wav", true);
+	PrecacheSound("items/medshot4.wav", true);
 
 	if (g_aHomingProjs != null)
 		g_aHomingProjs.Clear();
@@ -305,6 +313,8 @@ public void OnMapStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_fNextPublish[i] = 0.0;
+		g_fPublishPromptUntil[i] = 0.0;
+		g_iPublishPromptSlot[i] = 0;
 		g_fNextLifesteal[i] = 0.0;
 		g_fNextAmmoGain[i] = 0.0;
 		g_fNextAbility[i] = 0.0;
@@ -336,6 +346,9 @@ public void OnClientPutInServer(int client)
 {
 	ResetAllClientSlots(client);
 	g_iEditSlot[client] = 0;
+	g_iPickerReturnCat[client] = 1;
+	g_fPublishPromptUntil[client] = 0.0;
+	g_iPublishPromptSlot[client] = 0;
 	g_PendingPublish[client].valid = false;
 	g_PendingChoice[client].valid = false;
 	g_fNextPublish[client] = 0.0;
@@ -360,6 +373,7 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
 	ResetAllClientSlots(client);
+	g_fPublishPromptUntil[client] = 0.0;
 	g_PendingChoice[client].valid = false;
 	g_iForgeKillCount[client] = 0;
 	g_fForgeTimeoutUntil[client] = 0.0;
@@ -1265,7 +1279,7 @@ void TriggerForgeAbility(int client, int slot, ForgeAbility ab)
 	}
 }
 
-void RegisterCustomForgeProjectile(int proj, int owner, int kind, float dmg, float blastRad, bool ignite)
+void RegisterCustomForgeProjectile(int proj, int owner, int kind, float dmg, float blastRad, bool ignite, bool healAllies = false)
 {
 	if (g_aCustomProjs == null || proj <= MaxClients || !IsValidEntity(proj))
 		return;
@@ -1289,10 +1303,27 @@ void RegisterCustomForgeProjectile(int proj, int owner, int kind, float dmg, flo
 	cp.damage = dmg;
 	cp.blastRadius = blastRad;
 	cp.ignite = ignite;
+	cp.healAllies = healAllies;
 	cp.exploded = false;
 	g_aCustomProjs.PushArray(cp);
 
 	SDKHook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
+	if (kind == 4)
+	{
+		CreateTimer(6.0, Timer_CleanupCustomProj, cp.entRef, TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+public Action Timer_CleanupCustomProj(Handle timer, int entRef)
+{
+	int idx = FindCustomProjIndex(entRef);
+	if (idx != -1)
+		g_aCustomProjs.Erase(idx);
+
+	int proj = EntRefToEntIndex(entRef);
+	if (proj != INVALID_ENT_REFERENCE && IsValidEntity(proj))
+		RemoveEntity(proj);
+	return Plugin_Stop;
 }
 
 int FindCustomProjIndex(int entRef)
@@ -1405,8 +1436,36 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 	int owner = GetClientOfUserId(cp.ownerUserId);
 	if (other == owner)
 		return Plugin_Continue;
-	if (other > 0 && other <= MaxClients && IsClientInGame(other) && GetClientTeam(other) == cp.ownerTeam)
+
+	bool isAllyPlayer = (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && GetClientTeam(other) == cp.ownerTeam);
+	if (isAllyPlayer)
+	{
+		if (cp.kind == 4 && cp.healAllies)
+		{
+			bool sameDim = true;
+			if (owner > 0 && IsClientInGame(owner) && GetFeatureStatus(FeatureType_Native, "Dim_IsSameDimension") == FeatureStatus_Available)
+				sameDim = Dim_IsSameDimension(owner, other);
+
+			if (sameDim)
+			{
+				int curHp = GetClientHealth(other);
+				int maxHp = GetEntProp(other, Prop_Data, "m_iMaxHealth");
+				if (curHp < maxHp)
+				{
+					int newHp = curHp + RoundToNearest(cp.damage * 1.25);
+					if (newHp > maxHp)
+						newHp = maxHp;
+					SetEntityHealth(other, newHp);
+					EmitSoundToAll("items/medshot4.wav", other, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75);
+				}
+			}
+			SDKUnhook(proj, SDKHook_StartTouch, Hook_CustomForgeProjTouch);
+			g_aCustomProjs.Erase(idx);
+			RemoveEntity(proj);
+			return Plugin_Handled;
+		}
 		return Plugin_Continue;
+	}
 
 	bool isEnemyPlayer = (other > 0 && other <= MaxClients && IsClientInGame(other) && IsPlayerAlive(other) && GetClientTeam(other) != cp.ownerTeam);
 
@@ -1466,6 +1525,14 @@ public Action Hook_CustomForgeProjTouch(int proj, int other)
 				if (cp.ignite && att > 0)
 					TF2_IgnitePlayer(other, att, 5.5);
 			}
+		}
+		else if (other == 0 || other > MaxClients)
+		{
+			float hitPos[3];
+			GetEntPropVector(proj, Prop_Send, "m_vecOrigin", hitPos);
+			float upDir[3] = { 0.0, 0.0, 1.0 };
+			TE_SetupMetalSparks(hitPos, upDir);
+			TE_SendToAll();
 		}
 		RemoveEntity(proj);
 		return Plugin_Handled;
@@ -2121,7 +2188,7 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		case 8:  { strcopy(cls, sizeof(cls), "tf_projectile_arrow");        baseSpeed = 2300.0; upArc = 40.0;  baseDmg = 85.0; }
 		case 11: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 65.0; }
 		case 17: { strcopy(cls, sizeof(cls), "tf_projectile_pipe");         baseSpeed = 1450.0; upArc = 160.0; baseDmg = 100.0; }
-		case 18: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 55.0; }
+		case 18: { strcopy(cls, sizeof(cls), "tf_projectile_arrow");        baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 55.0; }
 		default: return;
 	}
 
@@ -2130,6 +2197,7 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		return;
 
 	int team = GetClientTeam(client);
+	int meleeWep = GetPlayerWeaponSlot(client, 2);
 	float eyePos[3], eyeAng[3], fwd[3], spawnPos[3], vel[3];
 	GetClientEyePosition(client, eyePos);
 	GetClientEyeAngles(client, eyeAng);
@@ -2137,13 +2205,15 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 	NormalizeVector(fwd, fwd);
 
 	float speedMult = (r.projSpeed > 0.1) ? r.projSpeed : 1.0;
-	spawnPos[0] = eyePos[0] + fwd[0] * 52.0;
-	spawnPos[1] = eyePos[1] + fwd[1] * 52.0;
-	spawnPos[2] = eyePos[2] + fwd[2] * 52.0;
+	spawnPos[0] = eyePos[0] + fwd[0] * 48.0;
+	spawnPos[1] = eyePos[1] + fwd[1] * 48.0;
+	spawnPos[2] = eyePos[2] + fwd[2] * 48.0;
 
 	vel[0] = fwd[0] * (baseSpeed * speedMult);
 	vel[1] = fwd[1] * (baseSpeed * speedMult);
 	vel[2] = fwd[2] * (baseSpeed * speedMult) + upArc;
+
+	bool isBoltOrArrow = (r.projType == 8 || r.projType == 11 || r.projType == 18);
 
 	if (HasEntProp(proj, Prop_Send, "m_CollisionGroup"))
 		SetEntProp(proj, Prop_Send, "m_CollisionGroup", 24); // TFCOLLISION_GROUP_ROCKETS
@@ -2154,6 +2224,8 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		SetEntPropEnt(proj, Prop_Send, "m_hOwnerEntity", client);
 	if (HasEntProp(proj, Prop_Send, "m_hThrower"))
 		SetEntPropEnt(proj, Prop_Send, "m_hThrower", client);
+	if (meleeWep > MaxClients && IsValidEntity(meleeWep) && HasEntProp(proj, Prop_Send, "m_hLauncher"))
+		SetEntPropEnt(proj, Prop_Send, "m_hLauncher", meleeWep);
 	if (HasEntProp(proj, Prop_Data, "m_flDamage"))
 		SetEntPropFloat(proj, Prop_Data, "m_flDamage", baseDmg * r.dmgMult);
 	if (HasEntProp(proj, Prop_Send, "m_flDamage"))
@@ -2166,6 +2238,9 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		SetEntProp(proj, Prop_Send, "m_iType", 0);
 
 	DispatchSpawn(proj);
+
+	// Bare CreateEntityByName("tf_projectile_arrow" / "tf_projectile_healing_bolt") skips TF2's InitArrow(),
+	// leaving them model-less (invisible) and SOLID_NONE (passing through map geometry). Initialize both explicitly!
 	if (r.projType == 6)
 	{
 		PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
@@ -2174,14 +2249,70 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		SetEntityRenderColor(proj, 255, 110, 20, 255);
 		IgniteEntity(proj, 4.0);
 	}
+	else if (isBoltOrArrow)
+	{
+		int skin = (team == 3) ? 1 : 0;
+		if (r.projType == 8)
+		{
+			SetEntityModel(proj, "models/weapons/w_models/w_arrow.mdl");
+			SetEntityGravity(proj, 0.25);
+		}
+		else if (r.projType == 11)
+		{
+			SetEntityModel(proj, "models/weapons/w_models/w_syringe_proj.mdl");
+			if (HasEntProp(proj, Prop_Send, "m_flModelScale"))
+				SetEntPropFloat(proj, Prop_Send, "m_flModelScale", 1.9);
+			SetEntityGravity(proj, 0.20);
+		}
+		else if (r.projType == 18)
+		{
+			SetEntityModel(proj, "models/weapons/w_models/w_repair_claw.mdl");
+			SetEntityGravity(proj, 0.15);
+		}
+
+		if (HasEntProp(proj, Prop_Send, "m_nSkin"))
+			SetEntProp(proj, Prop_Send, "m_nSkin", skin);
+
+		SetEntityMoveType(proj, MOVETYPE_FLYGRAVITY);
+		SetEntProp(proj, Prop_Send, "m_nSolidType", 2);    // SOLID_BBOX
+		SetEntProp(proj, Prop_Send, "m_usSolidFlags", 12); // FSOLID_NOT_SOLID | FSOLID_TRIGGER
+		float mins[3] = { -2.0, -2.0, -2.0 };
+		float maxs[3] = {  2.0,  2.0,  2.0 };
+		SetEntPropVector(proj, Prop_Send, "m_vecMins", mins);
+		SetEntPropVector(proj, Prop_Send, "m_vecMaxs", maxs);
+
+		// Crisp 0-edict tracer trail so arrows, Crossbow bolts & Rescue Ranger claws read clearly in flight
+		if (g_iBeamSprite != -1)
+		{
+			int trailCol[4];
+			if (r.projType == 8)
+			{
+				trailCol = { 245, 235, 200, 175 };
+			}
+			else if (r.projType == 11)
+			{
+				if (team == 3) trailCol = { 80, 185, 255, 225 };
+				else           trailCol = { 255, 90, 90, 225 };
+			}
+			else
+			{
+				if (team == 3) trailCol = { 65, 225, 255, 235 };
+				else           trailCol = { 255, 165, 50, 235 };
+			}
+			TE_SetupBeamFollow(proj, g_iBeamSprite, 0, 0.28, (r.projType == 8) ? 1.8 : 2.6, 0.4, 1, trailCol);
+			TE_SendToAll();
+		}
+	}
+
 	if (HasEntProp(proj, Prop_Send, "m_vInitialVelocity"))
 		SetEntPropVector(proj, Prop_Send, "m_vInitialVelocity", vel);
 	TeleportEntity(proj, spawnPos, eyeAng, vel);
 
-	// Register impact damage handler so melee-fired projectiles (e.g. Third Degree) and flares always deal real damage & ignite!
+	// Register impact damage handler so melee-fired projectiles (e.g. Third Degree), flares, arrows & bolts always deal real damage / heal!
 	float blastRad = (r.projType == 2 || r.projType == 3 || r.projType == 17) ? (160.0 * r.blastMult) : 0.0;
 	bool ignite = (r.projType == 6);
-	RegisterCustomForgeProjectile(proj, client, 4, baseDmg * r.dmgMult, blastRad, ignite);
+	bool healAllies = (r.projType == 11);
+	RegisterCustomForgeProjectile(proj, client, 4, baseDmg * r.dmgMult, blastRad, ignite, healAllies);
 }
 
 public void Hook_OnTakeDamagePost(int victim, int attacker, int inflictor, float damage, int damagetype, int weapon, const float damageForce[3], const float damagePosition[3])
@@ -2718,6 +2849,50 @@ void GetAbilityLabel(int ab, char[] out, int maxlen)
 	}
 }
 
+void GetFireRateLabel(float val, char[] out, int maxlen)
+{
+	if (FloatAbs(val - 0.20) < 0.02)      strcopy(out, maxlen, "5.0x Faster (Hyper)");
+	else if (FloatAbs(val - 0.33) < 0.02) strcopy(out, maxlen, "3.0x Faster (Rapid)");
+	else if (FloatAbs(val - 0.50) < 0.02) strcopy(out, maxlen, "2.0x Faster");
+	else if (FloatAbs(val - 0.75) < 0.02) strcopy(out, maxlen, "1.3x Faster");
+	else if (FloatAbs(val - 1.00) < 0.02) strcopy(out, maxlen, "Normal (1.0x)");
+	else if (FloatAbs(val - 1.50) < 0.02) strcopy(out, maxlen, "1.5x Slower");
+	else if (FloatAbs(val - 2.00) < 0.02) strcopy(out, maxlen, "2.0x Slower");
+	else if (FloatAbs(val - 3.00) < 0.02) strcopy(out, maxlen, "3.0x Slower");
+	else if (val < 1.0 && val > 0.01)     FormatEx(out, maxlen, "%.1fx Faster", 1.0 / val);
+	else                                  FormatEx(out, maxlen, "%.1fx Slower", val);
+}
+
+void GetReloadLabel(float val, char[] out, int maxlen)
+{
+	if (FloatAbs(val - 0.15) < 0.02)      strcopy(out, maxlen, "Instant (6.5x Faster)");
+	else if (FloatAbs(val - 0.25) < 0.02) strcopy(out, maxlen, "4.0x Faster");
+	else if (FloatAbs(val - 0.35) < 0.02) strcopy(out, maxlen, "3.0x Faster");
+	else if (FloatAbs(val - 0.60) < 0.02) strcopy(out, maxlen, "1.7x Faster");
+	else if (FloatAbs(val - 0.80) < 0.02) strcopy(out, maxlen, "1.25x Faster");
+	else if (FloatAbs(val - 1.00) < 0.02) strcopy(out, maxlen, "Normal (1.0x)");
+	else if (FloatAbs(val - 1.50) < 0.02) strcopy(out, maxlen, "1.5x Slower");
+	else if (FloatAbs(val - 2.00) < 0.02) strcopy(out, maxlen, "2.0x Slower");
+	else if (FloatAbs(val - 3.00) < 0.02) strcopy(out, maxlen, "3.0x Slower");
+	else if (val < 1.0 && val > 0.01)     FormatEx(out, maxlen, "%.1fx Faster", 1.0 / val);
+	else                                  FormatEx(out, maxlen, "%.1fx Slower", val);
+}
+
+void GetSpreadLabel(float val, char[] out, int maxlen)
+{
+	if (val <= 0.05)      strcopy(out, maxlen, "Pinpoint (OFF)");
+	else if (val < 0.95)  FormatEx(out, maxlen, "Tight (%.1fx)", val);
+	else if (val <= 1.05) strcopy(out, maxlen, "Normal (1.0x)");
+	else                  FormatEx(out, maxlen, "Wide (%.1fx)", val);
+}
+
+void AddMarkedOption(Menu menu, const char[] info, const char[] label, bool selected)
+{
+	char line[96];
+	FormatEx(line, sizeof(line), "%s %s", selected ? "[X]" : "[ ]", label);
+	menu.AddItem(info, line);
+}
+
 void GetSlotWeaponDisplayTitle(int client, int slot, char[] out, int maxlen)
 {
 	char slotName[16];
@@ -2742,6 +2917,97 @@ void GetSlotWeaponDisplayTitle(int client, int slot, char[] out, int maxlen)
 	strcopy(out, maxlen, slotName);
 }
 
+void StartInMenuPublishPrompt(int client, int slot)
+{
+	if (g_hDB == null)
+	{
+		PrintToChat(client, "%s Community recipe database is not ready yet.", FORGE_TAG);
+		return;
+	}
+
+	if (slot < 0 || slot >= MAX_SLOTS || !g_ClientForge[client][slot].active)
+	{
+		PrintToChat(client, "%s This slot has no active Forge modifiers yet. Customize it first!", FORGE_TAG);
+		ShowCustomizeMenu(client);
+		return;
+	}
+
+	float now = GetGameTime();
+	if (now < g_fNextPublish[client])
+	{
+		PrintToChat(client, "%s Please wait %.0fs before publishing another recipe.", FORGE_TAG, g_fNextPublish[client] - now);
+		return;
+	}
+
+	g_fPublishPromptUntil[client] = now + 20.0;
+	g_iPublishPromptSlot[client] = slot;
+	PrintToChat(client, "%s Type a name for your recipe in chat within \x0320 seconds\x01 (2-40 chars, or type \x03cancel\x01).", FORGE_TAG);
+}
+
+public Action OnClientSayCommand(int client, const char[] command, const char[] sArgs)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Continue;
+
+	if (g_fPublishPromptUntil[client] <= 0.0)
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	if (now > g_fPublishPromptUntil[client])
+	{
+		g_fPublishPromptUntil[client] = 0.0;
+		return Plugin_Continue;
+	}
+
+	g_fPublishPromptUntil[client] = 0.0;
+
+	char rawName[64];
+	strcopy(rawName, sizeof(rawName), sArgs);
+	TrimString(rawName);
+	StripQuotes(rawName);
+
+	if (rawName[0] == '!' || rawName[0] == '/')
+	{
+		return Plugin_Continue;
+	}
+
+	if (StrEqual(rawName, "cancel", false))
+	{
+		PrintToChat(client, "%s Recipe publish cancelled.", FORGE_TAG);
+		ShowForgeMainMenu(client);
+		return Plugin_Handled;
+	}
+
+	if (strlen(rawName) < 2 || strlen(rawName) > 40)
+	{
+		g_fPublishPromptUntil[client] = now + 20.0;
+		PrintToChat(client, "%s Recipe name must be between 2 and 40 characters. Try again in chat (or type \x03cancel\x01).", FORGE_TAG);
+		return Plugin_Handled;
+	}
+
+	if (!IsForgeAllowed(client, true))
+		return Plugin_Handled;
+
+	PromptPublishWithWeaponChoice(client, 0, g_iPublishPromptSlot[client], rawName);
+	return Plugin_Handled;
+}
+
+void ResetClientForgeSlot(int client, int slot)
+{
+	bool hadSpec = (g_ClientForge[client][slot].specDefIndex > 0);
+	int wep = GetPlayerWeaponSlot(client, slot);
+	if (wep != -1 && IsValidEntity(wep))
+		StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
+	ResetRecipe(g_ClientForge[client][slot]);
+	SaveClientForgeSlot(client, slot);
+	if (hadSpec && IsPlayerAlive(client))
+		TF2_RegeneratePlayer(client);
+
+	char slotName[16];
+	GetSlotLabel(slot, slotName, sizeof(slotName));
+	PrintToChat(client, "%s Reset %s slot to stock.", FORGE_TAG, slotName);
+}
+
 void ShowForgeMainMenu(int client)
 {
 	int slot = g_iEditSlot[client];
@@ -2752,21 +3018,23 @@ void ShowForgeMainMenu(int client)
 	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
 
 	Menu menu = new Menu(Handler_ForgeMain);
-	menu.SetTitle("Live Weapon Forge — %s\n(Use !forgepublish <name> to share)", slotTitle);
+	menu.SetTitle("Live Weapon Forge\nTarget: %s", slotTitle);
 
-	menu.AddItem("reset_all", "Reset ALL Slots to Stock");
-	menu.AddItem("reset_slot", "Reset This Slot to Stock");
-	menu.AddItem("customize", "Customize Active Weapon Stats");
-	menu.AddItem("presets", "Built-In Fun Presets");
-	menu.AddItem("community", "Browse Community Recipes");
+	menu.AddItem("customize",   "Customize Active Weapon");
+	menu.AddItem("summary",     "View Weapon Summary Card");
+	menu.AddItem("publish",     "Publish Current Weapon");
+	menu.AddItem("presets",     "Built-In Fun Presets");
+	menu.AddItem("community",   "Browse Community Recipes");
 	menu.AddItem("manage_mine", "Manage My Published Recipes");
 
 	char switchLabel[64];
 	int nextSlot = (slot + 1) % MAX_SLOTS;
 	char nextSlotName[16];
 	GetSlotLabel(nextSlot, nextSlotName, sizeof(nextSlotName));
-	Format(switchLabel, sizeof(switchLabel), "Switch Target Slot -> %s", nextSlotName);
+	FormatEx(switchLabel, sizeof(switchLabel), "Switch Target Slot -> %s", nextSlotName);
 	menu.AddItem("switch_slot", switchLabel);
+
+	menu.AddItem("reset_menu",  "Reset Weapon(s) to Stock...");
 
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -2792,6 +3060,14 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 	{
 		ShowCustomizeMenu(client);
 	}
+	else if (StrEqual(info, "summary"))
+	{
+		ShowWeaponSummaryCard(client);
+	}
+	else if (StrEqual(info, "publish"))
+	{
+		StartInMenuPublishPrompt(client, g_iEditSlot[client]);
+	}
 	else if (StrEqual(info, "presets"))
 	{
 		ShowPresetsMenu(client);
@@ -2809,21 +3085,52 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 		g_iEditSlot[client] = (g_iEditSlot[client] + 1) % MAX_SLOTS;
 		ShowForgeMainMenu(client);
 	}
-	else if (StrEqual(info, "reset_slot"))
+	else if (StrEqual(info, "reset_menu"))
 	{
-		int slot = g_iEditSlot[client];
-		bool hadSpec = (g_ClientForge[client][slot].specDefIndex > 0);
-		int wep = GetPlayerWeaponSlot(client, slot);
-		if (wep != -1 && IsValidEntity(wep))
-			StripWeaponForgeAttributes(wep, g_ClientForge[client][slot].touchedFireRate, g_ClientForge[client][slot].touchedProjSpeed);
-		ResetRecipe(g_ClientForge[client][slot]);
-		SaveClientForgeSlot(client, slot);
-		if (hadSpec && IsPlayerAlive(client))
-			TF2_RegeneratePlayer(client);
+		ShowResetConfirmMenu(client);
+	}
 
-		char slotName[16];
-		GetSlotLabel(slot, slotName, sizeof(slotName));
-		PrintToChat(client, "%s Reset %s slot to stock.", FORGE_TAG, slotName);
+	return 0;
+}
+
+void ShowResetConfirmMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	char slotTitle[64], line[96];
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
+
+	Menu menu = new Menu(Handler_ResetConfirmMenu);
+	menu.SetTitle("Reset Forged Weapons\nCurrent Target: %s", slotTitle);
+
+	FormatEx(line, sizeof(line), "Reset This Slot (%s) to Stock", slotTitle);
+	menu.AddItem("reset_slot", line);
+	menu.AddItem("reset_all",  "Reset ALL Slots to Stock");
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_ResetConfirmMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowForgeMainMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "reset_slot"))
+	{
+		ResetClientForgeSlot(client, g_iEditSlot[client]);
 		ShowForgeMainMenu(client);
 	}
 	else if (StrEqual(info, "reset_all"))
@@ -2842,21 +3149,21 @@ public int Handler_ForgeMain(Menu menu, MenuAction action, int client, int item)
 		PrintToChat(client, "%s Reset all weapon slots to stock.", FORGE_TAG);
 		ShowForgeMainMenu(client);
 	}
-
 	return 0;
 }
 
-void ShowCustomizeMenu(int client, int firstItem = 0)
+// =========================================================================
+// 5-Category Customize Hub & Weapon Summary Card
+// =========================================================================
+
+void ShowCustomizeMenu(int client)
 {
 	int slot = g_iEditSlot[client];
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char slotName[16], proj[32], kb[32], eff[32], abil[40], line[96];
-	GetSlotLabel(slot, slotName, sizeof(slotName));
-	GetProjectileLabel(r.projType, proj, sizeof(proj));
-	GetKBLabel(r.kbMode, kb, sizeof(kb));
-	GetOnHitLabel(r.onHitEffect, eff, sizeof(eff));
+	char slotTitle[64], abil[40], line[96];
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
 	GetAbilityLabel(r.ability, abil, sizeof(abil));
 
 	int wep = GetPlayerWeaponSlot(client, slot);
@@ -2865,173 +3172,49 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	if (wep > MaxClients && IsValidEntity(wep))
 		GetEntityClassname(wep, wepCls, sizeof(wepCls));
 
-	bool isUtility      = IsUtilityOrNonCombatWeapon(wep);
-	bool isMedigun      = (StrContains(wepCls, "medigun", false) != -1);
-	bool isRecharge     = IsRechargeUtilityWeapon(wepCls);
-	bool isMelee        = (slot == 2);
-	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
-	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
-	bool isMinigun      = (StrContains(wepCls, "minigun", false) != -1);
-	bool isNativeProj   = (!isMelee && !isUtility && !isFlamethrower && IsNativeProjectileWeapon(wep, slot));
-	bool hasProjActive  = (isNativeProj || r.projType >= 2);
+	bool isUtility  = IsUtilityOrNonCombatWeapon(wep);
+	bool isMedigun  = (StrContains(wepCls, "medigun", false) != -1);
+	bool isRecharge = IsRechargeUtilityWeapon(wepCls);
 
-	Menu menu = new Menu(Handler_CustomizeMenu);
-	if (isMedigun)
-		menu.SetTitle("Weapon Forge — %s Slot (Medigun)", slotName);
-	else if (isUtility)
-		menu.SetTitle("Weapon Forge — %s Slot (Utility / Support)", slotName);
-	else if (isFlamethrower)
-		menu.SetTitle("Weapon Forge — %s Slot (Flamethrower)", slotName);
-	else if (isMelee)
-		menu.SetTitle("Weapon Forge — %s Slot (Melee)", slotName);
-	else
-		menu.SetTitle("Weapon Forge — %s Slot", slotName);
+	Menu menu = new Menu(Handler_CustomizeHub);
+	menu.SetTitle("Customize — %s", slotTitle);
 
 	if (isUtility)
 	{
 		if (isMedigun)
 		{
-			Format(line, sizeof(line), "Heal & Uber Rate: %.1fx", r.specialStat);
-			menu.AddItem("special", line);
+			FormatEx(line, sizeof(line), "Heal & Uber Rate: %.1fx", r.specialStat);
+			menu.AddItem("util_special", line);
 		}
 		else if (isRecharge)
 		{
-			Format(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
-			menu.AddItem("special", line);
+			FormatEx(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
+			menu.AddItem("util_special", line);
 		}
-		Format(line, sizeof(line), "Active Ability: %s", abil);
-		menu.AddItem("ability", line);
+		FormatEx(line, sizeof(line), "Active Ability: %s", abil);
+		menu.AddItem("cat_ability", line);
+		menu.AddItem("summary",     "View Weapon Summary Card");
+		menu.AddItem("publish",     "Publish Current Weapon");
 		menu.ExitBackButton = true;
-		menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
+		menu.Display(client, MENU_TIME_FOREVER);
 		return;
 	}
 
-	if (!isFlamethrower && !isSniperRifle)
-	{
-		Format(line, sizeof(line), "Projectile: %s", proj);
-		menu.AddItem("proj", line);
-	}
+	menu.AddItem("cat_core",    "Core Stats (Damage, Fire Rate, Reload, Clip)");
+	menu.AddItem("cat_proj",    "Projectiles & Ballistics (Override, Model, Homing)");
+	menu.AddItem("cat_fx",      "Effects & Perks (On-Hit, Perks, Lifesteal, KB)");
 
-	if (hasProjActive && !isFlamethrower)
-	{
-		char mdlLabel[32];
-		GetCustomProjModelLabel(r.projModel, mdlLabel, sizeof(mdlLabel));
-		Format(line, sizeof(line), "Projectile Model: %s", mdlLabel);
-		menu.AddItem("pmodel", line);
+	FormatEx(line, sizeof(line), "Active Ability: %s", abil);
+	menu.AddItem("cat_ability", line);
 
-		if (IsVipOrAdmin(client))
-			Format(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
-		else
-			strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
-		menu.AddItem("homing", line);
-	}
-
-	if (isFlamethrower)
-	{
-		Format(line, sizeof(line), "Airblast & Flame Boost: %.1fx", r.specialStat);
-		menu.AddItem("special", line);
-	}
-	else if (isSniperRifle)
-	{
-		Format(line, sizeof(line), "Sniper Charge Rate: %.1fx", r.specialStat);
-		menu.AddItem("special", line);
-	}
-	else if (isRecharge)
-	{
-		Format(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
-		menu.AddItem("special", line);
-	}
-
-	Format(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
-	menu.AddItem("dmg", line);
-
-	if (!isMelee && !isFlamethrower)
-	{
-		Format(line, sizeof(line), "Damage Falloff: %s", r.noFalloff ? "OFF (No Falloff)" : "Default");
-		menu.AddItem("falloff", line);
-	}
-
-	if (!isMelee && !isFlamethrower)
-	{
-		char spreadLabel[32];
-		if (r.spreadMult <= 0.05)
-			strcopy(spreadLabel, sizeof(spreadLabel), "OFF (Pinpoint)");
-		else if (r.spreadMult < 0.95)
-			Format(spreadLabel, sizeof(spreadLabel), "Tight (%.1fx)", r.spreadMult);
-		else if (r.spreadMult <= 1.05)
-			strcopy(spreadLabel, sizeof(spreadLabel), "Default (1.0x)");
-		else
-			Format(spreadLabel, sizeof(spreadLabel), "Wide (%.1fx)", r.spreadMult);
-		Format(line, sizeof(line), "Weapon Spread: %s", spreadLabel);
-		menu.AddItem("spread", line);
-
-		Format(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
-		menu.AddItem("pellets", line);
-	}
-
-	if (!isFlamethrower)
-	{
-		Format(line, sizeof(line), "Fire Rate: %.2fx (lower = faster)", r.fireRate);
-		menu.AddItem("fire", line);
-	}
-
-	if (!isMelee)
-	{
-		Format(line, sizeof(line), "Clip / Ammo Size: %.1fx", r.clipMult);
-		menu.AddItem("clip", line);
-	}
-
-	if (!isMelee && !isFlamethrower && !isMinigun)
-	{
-		Format(line, sizeof(line), "Reload Speed: %.2fx (lower = faster)", r.reloadMult);
-		menu.AddItem("reload", line);
-	}
-
-	if (hasProjActive && !isFlamethrower)
-	{
-		Format(line, sizeof(line), "Blast Radius: %.1fx", r.blastMult);
-		menu.AddItem("blast", line);
-
-		Format(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
-		menu.AddItem("pspeed", line);
-	}
-	else if (StrContains(wepCls, "jar", false) != -1)
-	{
-		Format(line, sizeof(line), "Splash Radius: %.1fx", r.blastMult);
-		menu.AddItem("blast", line);
-	}
-
-	Format(line, sizeof(line), "Knockback: %s", kb);
-	menu.AddItem("kb", line);
-
-	Format(line, sizeof(line), "Vampire Lifesteal: +%d HP/hit", r.lifesteal);
-	menu.AddItem("vamp", line);
-
-	Format(line, sizeof(line), "Ammo / Metal On Hit: +%d/hit", r.ammoOnHit);
-	menu.AddItem("ammo_hit", line);
-
-	Format(line, sizeof(line), "On-Hit Effect: %s", eff);
-	menu.AddItem("onhit", line);
-
-	char perkLabel[32];
-	GetPerkLabel(r.perk, perkLabel, sizeof(perkLabel));
-	Format(line, sizeof(line), "Passive / On-Kill Perk: %s", perkLabel);
-	menu.AddItem("perk", line);
-
-	Format(line, sizeof(line), "Active Ability: %s", abil);
-	menu.AddItem("ability", line);
-
-	if (isMelee)
-	{
-		Format(line, sizeof(line), "Melee Range: %.1fx", r.meleeRange);
-		menu.AddItem("mrange", line);
-	}
+	menu.AddItem("summary",     "View Weapon Summary Card");
+	menu.AddItem("publish",     "Publish Current Weapon");
 
 	menu.ExitBackButton = true;
-	menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
+	menu.Display(client, MENU_TIME_FOREVER);
 }
 
-public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int item)
+public int Handler_CustomizeHub(Menu menu, MenuAction action, int client, int item)
 {
 	if (action == MenuAction_End)
 	{
@@ -3050,165 +3233,977 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 	if (!IsForgeAllowed(client, true))
 		return 0;
 
+	char info[24];
+	menu.GetItem(item, info, sizeof(info));
+
+	if (StrEqual(info, "cat_core"))
+	{
+		ShowCoreStatsMenu(client);
+	}
+	else if (StrEqual(info, "cat_proj"))
+	{
+		ShowProjectilesMenu(client);
+	}
+	else if (StrEqual(info, "cat_fx"))
+	{
+		ShowEffectsPerksMenu(client);
+	}
+	else if (StrEqual(info, "cat_ability"))
+	{
+		g_iPickerReturnCat[client] = 4;
+		ShowAbilityPicker(client);
+	}
+	else if (StrEqual(info, "util_special"))
+	{
+		g_iPickerReturnCat[client] = 4;
+		ShowSpecialStatPicker(client);
+	}
+	else if (StrEqual(info, "summary"))
+	{
+		ShowWeaponSummaryCard(client);
+	}
+	else if (StrEqual(info, "publish"))
+	{
+		StartInMenuPublishPrompt(client, g_iEditSlot[client]);
+	}
+
+	return 0;
+}
+
+void ShowWeaponSummaryCard(int client)
+{
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	char slotTitle[64];
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
+
+	char body[512];
+	FormatEx(body, sizeof(body), "Weapon Summary — %s\n--------------------------------", slotTitle);
+
+	bool anyMod = false;
+	if (r.active)
+	{
+		char tmp[96];
+		if (r.projType > 0)
+		{
+			char pLbl[32];
+			GetProjectileLabel(r.projType, pLbl, sizeof(pLbl));
+			FormatEx(tmp, sizeof(tmp), "\nProjectile: %s", pLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.projModel > 0)
+		{
+			char mLbl[32];
+			GetCustomProjModelLabel(r.projModel, mLbl, sizeof(mLbl));
+			FormatEx(tmp, sizeof(tmp), "\nProj Model: %s", mLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.homing)
+		{
+			StrCat(body, sizeof(body), "\nHoming: ON [VIP]");
+			anyMod = true;
+		}
+		if (FloatAbs(r.dmgMult - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nDamage: %.2fx", r.dmgMult);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.fireRate - 1.0) > 0.02)
+		{
+			char fLbl[32];
+			GetFireRateLabel(r.fireRate, fLbl, sizeof(fLbl));
+			FormatEx(tmp, sizeof(tmp), "\nFire Rate: %s", fLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.reloadMult - 1.0) > 0.02)
+		{
+			char rLbl[32];
+			GetReloadLabel(r.reloadMult, rLbl, sizeof(rLbl));
+			FormatEx(tmp, sizeof(tmp), "\nReload: %s", rLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.clipMult - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nClip / Ammo: %.1fx", r.clipMult);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.pelletsMult - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nMultishot: %.1fx", r.pelletsMult);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.spreadMult - 1.0) > 0.02)
+		{
+			char sLbl[32];
+			GetSpreadLabel(r.spreadMult, sLbl, sizeof(sLbl));
+			FormatEx(tmp, sizeof(tmp), "\nSpread: %s", sLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.noFalloff)
+		{
+			StrCat(body, sizeof(body), "\nDamage Falloff: OFF");
+			anyMod = true;
+		}
+		if (FloatAbs(r.projSpeed - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nProj Speed: %.1fx", r.projSpeed);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.blastMult - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nBlast Radius: %.1fx", r.blastMult);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.meleeRange - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nMelee Range: %.1fx", r.meleeRange);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (FloatAbs(r.specialStat - 1.0) > 0.02)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nClass Boost: %.1fx", r.specialStat);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.onHitEffect > 0)
+		{
+			char eLbl[32];
+			GetOnHitLabel(r.onHitEffect, eLbl, sizeof(eLbl));
+			FormatEx(tmp, sizeof(tmp), "\nOn-Hit: %s", eLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.perk > 0)
+		{
+			char pkLbl[40];
+			GetPerkLabel(r.perk, pkLbl, sizeof(pkLbl));
+			FormatEx(tmp, sizeof(tmp), "\nPerk: %s", pkLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.kbMode > 0)
+		{
+			char kLbl[32];
+			GetKBLabel(r.kbMode, kLbl, sizeof(kLbl));
+			FormatEx(tmp, sizeof(tmp), "\nKnockback: %s", kLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.lifesteal > 0)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nLifesteal: +%d HP/hit", r.lifesteal);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.ammoOnHit > 0)
+		{
+			FormatEx(tmp, sizeof(tmp), "\nAmmo/Metal On Hit: +%d", r.ammoOnHit);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+		if (r.ability > 0)
+		{
+			char aLbl[40];
+			GetAbilityLabel(r.ability, aLbl, sizeof(aLbl));
+			FormatEx(tmp, sizeof(tmp), "\nAbility: %s", aLbl);
+			StrCat(body, sizeof(body), tmp);
+			anyMod = true;
+		}
+	}
+
+	if (!anyMod)
+	{
+		StrCat(body, sizeof(body), "\n(Stock — no modifiers active)");
+	}
+
+	Menu menu = new Menu(Handler_WeaponSummaryCard);
+	menu.SetTitle("%s\n--------------------------------", body);
+	menu.AddItem("customize", "Edit This Weapon");
+	menu.AddItem("publish",   "Publish This Weapon", anyMod ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("reset",     "Reset This Slot to Stock", anyMod ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_WeaponSummaryCard(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowCustomizeMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
 	char info[16];
 	menu.GetItem(item, info, sizeof(info));
 
-	int slot = g_iEditSlot[client];
-
-	if (StrEqual(info, "proj"))
+	if (StrEqual(info, "customize"))
+		ShowCustomizeMenu(client);
+	else if (StrEqual(info, "publish"))
+		StartInMenuPublishPrompt(client, g_iEditSlot[client]);
+	else if (StrEqual(info, "reset"))
 	{
-		ShowProjectileSubMenu(client);
+		ResetClientForgeSlot(client, g_iEditSlot[client]);
+		ShowWeaponSummaryCard(client);
+	}
+	return 0;
+}
+
+// =========================================================================
+// Category 1: Core Stats
+// =========================================================================
+
+void ShowCoreStatsMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	int wep = GetPlayerWeaponSlot(client, slot);
+	char wepCls[64], slotTitle[64], line[96], tmp[40];
+	wepCls[0] = '\0';
+	if (wep > MaxClients && IsValidEntity(wep))
+		GetEntityClassname(wep, wepCls, sizeof(wepCls));
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
+
+	bool isMelee        = (slot == 2);
+	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
+	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
+	bool isMinigun      = (StrContains(wepCls, "minigun", false) != -1);
+	bool isRecharge     = IsRechargeUtilityWeapon(wepCls);
+
+	Menu menu = new Menu(Handler_CoreStatsMenu);
+	menu.SetTitle("Core Stats — %s", slotTitle);
+
+	FormatEx(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
+	menu.AddItem("dmg", line);
+
+	if (!isFlamethrower)
+	{
+		GetFireRateLabel(r.fireRate, tmp, sizeof(tmp));
+		FormatEx(line, sizeof(line), "Fire Rate: %s", tmp);
+		menu.AddItem("fire", line);
+	}
+
+	if (!isMelee && !isFlamethrower && !isMinigun)
+	{
+		GetReloadLabel(r.reloadMult, tmp, sizeof(tmp));
+		FormatEx(line, sizeof(line), "Reload Speed: %s", tmp);
+		menu.AddItem("reload", line);
+	}
+
+	if (!isMelee)
+	{
+		FormatEx(line, sizeof(line), "Clip / Ammo Size: %.1fx", r.clipMult);
+		menu.AddItem("clip", line);
+	}
+
+	if (!isMelee && !isFlamethrower)
+	{
+		GetSpreadLabel(r.spreadMult, tmp, sizeof(tmp));
+		FormatEx(line, sizeof(line), "Weapon Spread: %s", tmp);
+		menu.AddItem("spread", line);
+
+		FormatEx(line, sizeof(line), "Damage Falloff: %s", r.noFalloff ? "OFF (No Falloff)" : "Default");
+		menu.AddItem("falloff", line);
+	}
+
+	if (isMelee)
+	{
+		FormatEx(line, sizeof(line), "Melee Range: %.1fx", r.meleeRange);
+		menu.AddItem("mrange", line);
+	}
+
+	if (isFlamethrower)
+	{
+		FormatEx(line, sizeof(line), "Airblast & Flame Boost: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
+	}
+	else if (isSniperRifle)
+	{
+		FormatEx(line, sizeof(line), "Sniper Charge Rate: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
+	}
+	else if (isRecharge)
+	{
+		FormatEx(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_CoreStatsMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
 		return 0;
 	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowCustomizeMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	int slot = g_iEditSlot[client];
+	g_iPickerReturnCat[client] = 1;
+
+	if (StrEqual(info, "dmg"))
+		ShowDamagePicker(client);
+	else if (StrEqual(info, "fire"))
+		ShowFireRatePicker(client);
+	else if (StrEqual(info, "reload"))
+		ShowReloadPicker(client);
+	else if (StrEqual(info, "clip"))
+		ShowClipPicker(client);
+	else if (StrEqual(info, "spread"))
+		ShowSpreadPicker(client);
+	else if (StrEqual(info, "mrange"))
+		ShowMeleeRangePicker(client);
+	else if (StrEqual(info, "special"))
+		ShowSpecialStatPicker(client);
+	else if (StrEqual(info, "falloff"))
+	{
+		g_ClientForge[client][slot].noFalloff = !g_ClientForge[client][slot].noFalloff;
+		g_ClientForge[client][slot].active = true;
+		ApplyForgeToSlot(client, slot);
+		SaveClientForgeSlot(client, slot);
+		ShowCoreStatsMenu(client);
+	}
+
+	return 0;
+}
+
+// =========================================================================
+// Category 2: Projectiles & Ballistics
+// =========================================================================
+
+void ShowProjectilesMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	int wep = GetPlayerWeaponSlot(client, slot);
+	char wepCls[64], slotTitle[64], line[96], tmp[40];
+	wepCls[0] = '\0';
+	if (wep > MaxClients && IsValidEntity(wep))
+		GetEntityClassname(wep, wepCls, sizeof(wepCls));
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
+
+	bool isMelee        = (slot == 2);
+	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
+	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
+	bool isNativeProj   = (!isMelee && !isFlamethrower && IsNativeProjectileWeapon(wep, slot));
+	bool hasProjActive  = (isNativeProj || r.projType >= 2);
+
+	Menu menu = new Menu(Handler_ProjectilesMenu);
+	menu.SetTitle("Projectiles & Ballistics — %s", slotTitle);
+
+	if (isFlamethrower)
+	{
+		menu.AddItem("none", "(Flamethrowers use Core Stats & Effects instead)", ITEMDRAW_DISABLED);
+		menu.ExitBackButton = true;
+		menu.Display(client, MENU_TIME_FOREVER);
+		return;
+	}
+
+	if (!isSniperRifle)
+	{
+		GetProjectileLabel(r.projType, tmp, sizeof(tmp));
+		FormatEx(line, sizeof(line), "Projectile Override: %s", tmp);
+		menu.AddItem("proj", line);
+	}
+
+	if (hasProjActive)
+	{
+		GetCustomProjModelLabel(r.projModel, tmp, sizeof(tmp));
+		FormatEx(line, sizeof(line), "Custom Projectile Model: %s", tmp);
+		menu.AddItem("pmodel", line);
+
+		if (IsVipOrAdmin(client))
+			FormatEx(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
+		else
+			strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
+		menu.AddItem("homing", line);
+
+		FormatEx(line, sizeof(line), "Projectile Speed: %.1fx", r.projSpeed);
+		menu.AddItem("pspeed", line);
+
+		FormatEx(line, sizeof(line), "Blast Radius: %.1fx", r.blastMult);
+		menu.AddItem("blast", line);
+	}
+	else if (StrContains(wepCls, "jar", false) != -1)
+	{
+		FormatEx(line, sizeof(line), "Splash Radius: %.1fx", r.blastMult);
+		menu.AddItem("blast", line);
+	}
+
+	if (!isMelee)
+	{
+		FormatEx(line, sizeof(line), "Bullets / Pellets Per Shot: %.1fx", r.pelletsMult);
+		menu.AddItem("pellets", line);
+	}
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_ProjectilesMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowCustomizeMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	int slot = g_iEditSlot[client];
+	g_iPickerReturnCat[client] = 2;
+
+	if (StrEqual(info, "proj"))
+		ShowProjectileSubMenu(client);
+	else if (StrEqual(info, "pmodel"))
+		ShowProjModelPicker(client);
+	else if (StrEqual(info, "pspeed"))
+		ShowProjSpeedPicker(client);
+	else if (StrEqual(info, "blast"))
+		ShowBlastPicker(client);
+	else if (StrEqual(info, "pellets"))
+		ShowPelletsPicker(client);
 	else if (StrEqual(info, "homing"))
 	{
 		if (!IsVipOrAdmin(client))
 		{
 			PrintToChat(client, "%s Homing Projectiles is restricted to \x03VIP+\x01.", FORGE_TAG);
-			ShowCustomizeMenu(client, menu.Selection);
+			ShowProjectilesMenu(client);
 			return 0;
 		}
 		g_ClientForge[client][slot].homing = !g_ClientForge[client][slot].homing;
+		g_ClientForge[client][slot].active = true;
+		ApplyForgeToSlot(client, slot);
+		SaveClientForgeSlot(client, slot);
+		ShowProjectilesMenu(client);
 	}
-	else if (StrEqual(info, "dmg"))
+
+	return 0;
+}
+
+// =========================================================================
+// Category 3: Effects & Perks
+// =========================================================================
+
+void ShowEffectsPerksMenu(int client)
+{
+	int slot = g_iEditSlot[client];
+	ForgeRecipe r;
+	r = g_ClientForge[client][slot];
+
+	char slotTitle[64], line[96], tmp[40];
+	GetSlotWeaponDisplayTitle(client, slot, slotTitle, sizeof(slotTitle));
+
+	Menu menu = new Menu(Handler_EffectsPerksMenu);
+	menu.SetTitle("Effects & Perks — %s", slotTitle);
+
+	GetOnHitLabel(r.onHitEffect, tmp, sizeof(tmp));
+	FormatEx(line, sizeof(line), "On-Hit Effect: %s", tmp);
+	menu.AddItem("onhit", line);
+
+	GetPerkLabel(r.perk, tmp, sizeof(tmp));
+	FormatEx(line, sizeof(line), "Passive / On-Kill Perk: %s", tmp);
+	menu.AddItem("perk", line);
+
+	GetKBLabel(r.kbMode, tmp, sizeof(tmp));
+	FormatEx(line, sizeof(line), "Knockback: %s", tmp);
+	menu.AddItem("kb", line);
+
+	FormatEx(line, sizeof(line), "Vampire Lifesteal: +%d HP/hit", r.lifesteal);
+	menu.AddItem("vamp", line);
+
+	FormatEx(line, sizeof(line), "Ammo / Metal On Hit: +%d/hit", r.ammoOnHit);
+	menu.AddItem("ammo_hit", line);
+
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_EffectsPerksMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
 	{
-		static const float vals[] = { 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
-		g_ClientForge[client][slot].dmgMult = NextFloatOption(g_ClientForge[client][slot].dmgMult, vals, sizeof(vals));
+		delete menu;
+		return 0;
 	}
-	else if (StrEqual(info, "falloff"))
+	if (action == MenuAction_Cancel)
 	{
-		g_ClientForge[client][slot].noFalloff = !g_ClientForge[client][slot].noFalloff;
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowCustomizeMenu(client);
+		return 0;
 	}
-	else if (StrEqual(info, "spread"))
-	{
-		static const float vals[] = { 1.0, 0.0, 0.5, 2.0, 4.0 };
-		g_ClientForge[client][slot].spreadMult = NextFloatOption(g_ClientForge[client][slot].spreadMult, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "pellets"))
-	{
-		static const float vals[] = { 1.0, 2.0, 3.0, 5.0 };
-		g_ClientForge[client][slot].pelletsMult = NextFloatOption(g_ClientForge[client][slot].pelletsMult, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "fire"))
-	{
-		static const float vals[] = { 1.0, 0.75, 0.5, 0.33, 0.2, 1.5, 2.0, 3.0 };
-		g_ClientForge[client][slot].fireRate = NextFloatOption(g_ClientForge[client][slot].fireRate, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "clip"))
-	{
-		static const float vals[] = { 0.5, 1.0, 2.0, 3.0, 5.0 };
-		g_ClientForge[client][slot].clipMult = NextFloatOption(g_ClientForge[client][slot].clipMult, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "reload"))
-	{
-		static const float vals[] = { 0.15, 0.25, 0.35, 0.6, 0.8, 1.0, 1.5, 2.0, 3.0 };
-		g_ClientForge[client][slot].reloadMult = NextFloatOption(g_ClientForge[client][slot].reloadMult, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "blast"))
-	{
-		static const float vals[] = { 1.0, 1.5, 2.0, 2.5 };
-		g_ClientForge[client][slot].blastMult = NextFloatOption(g_ClientForge[client][slot].blastMult, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "pspeed"))
-	{
-		static const float vals[] = { 1.0, 1.5, 2.0, 0.5 };
-		g_ClientForge[client][slot].projSpeed = NextFloatOption(g_ClientForge[client][slot].projSpeed, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "kb"))
-	{
-		g_ClientForge[client][slot].kbMode = (g_ClientForge[client][slot].kbMode + 1) % 4;
-	}
-	else if (StrEqual(info, "vamp"))
-	{
-		static const int vals[] = { 0, 10, 25, 50 };
-		int cur = g_ClientForge[client][slot].lifesteal;
-		int next = vals[0];
-		for (int i = 0; i < sizeof(vals); i++)
-		{
-			if (vals[i] == cur)
-			{
-				next = vals[(i + 1) % sizeof(vals)];
-				break;
-			}
-		}
-		g_ClientForge[client][slot].lifesteal = next;
-	}
-	else if (StrEqual(info, "ammo_hit"))
-	{
-		static const int vals[] = { 0, 10, 25, 50 };
-		int cur = g_ClientForge[client][slot].ammoOnHit;
-		int next = vals[0];
-		for (int i = 0; i < sizeof(vals); i++)
-		{
-			if (vals[i] == cur)
-			{
-				next = vals[(i + 1) % sizeof(vals)];
-				break;
-			}
-		}
-		g_ClientForge[client][slot].ammoOnHit = next;
-	}
-	else if (StrEqual(info, "onhit"))
-	{
-		g_ClientForge[client][slot].onHitEffect = (g_ClientForge[client][slot].onHitEffect + 1) % 7;
-	}
-	else if (StrEqual(info, "ability"))
-	{
-		g_ClientForge[client][slot].ability = (g_ClientForge[client][slot].ability + 1) % 5;
-	}
-	else if (StrEqual(info, "mrange"))
-	{
-		static const float vals[] = { 1.0, 1.5, 2.0, 3.0 };
-		g_ClientForge[client][slot].meleeRange = NextFloatOption(g_ClientForge[client][slot].meleeRange, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "special"))
-	{
-		static const float vals[] = { 1.0, 1.5, 2.0, 3.0, 4.0 };
-		g_ClientForge[client][slot].specialStat = NextFloatOption(g_ClientForge[client][slot].specialStat, vals, sizeof(vals));
-	}
-	else if (StrEqual(info, "pmodel"))
-	{
-		g_ClientForge[client][slot].projModel = (g_ClientForge[client][slot].projModel + 1) % 8;
-	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	g_iPickerReturnCat[client] = 3;
+
+	if (StrEqual(info, "onhit"))
+		ShowOnHitPicker(client);
 	else if (StrEqual(info, "perk"))
+		ShowPerkPicker(client);
+	else if (StrEqual(info, "kb"))
+		ShowKBPicker(client);
+	else if (StrEqual(info, "vamp"))
+		ShowLifestealPicker(client);
+	else if (StrEqual(info, "ammo_hit"))
+		ShowAmmoOnHitPicker(client);
+
+	return 0;
+}
+
+// =========================================================================
+// Direct-Pick Submenus (Zero Cycling — [X] Active Markers)
+// =========================================================================
+
+void ShowReturnCategoryMenu(int client)
+{
+	switch (g_iPickerReturnCat[client])
 	{
-		g_ClientForge[client][slot].perk = (g_ClientForge[client][slot].perk + 1) % 14;
+		case 1:  ShowCoreStatsMenu(client);
+		case 2:  ShowProjectilesMenu(client);
+		case 3:  ShowEffectsPerksMenu(client);
+		default: ShowCustomizeMenu(client);
 	}
+}
+
+public int Handler_ForgeDirectPicker(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End)
+	{
+		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel)
+	{
+		if (item == MenuCancel_ExitBack && IsClientInGame(client))
+			ShowReturnCategoryMenu(client);
+		return 0;
+	}
+	if (action != MenuAction_Select || !IsClientInGame(client))
+		return 0;
+
+	if (!IsForgeAllowed(client, true))
+		return 0;
+
+	char info[32];
+	menu.GetItem(item, info, sizeof(info));
+
+	int colon = FindCharInString(info, ':');
+	if (colon == -1)
+		return 0;
+
+	char field[16], valStr[16];
+	strcopy(field, colon + 1, info);
+	strcopy(valStr, sizeof(valStr), info[colon + 1]);
+
+	int slot = g_iEditSlot[client];
+
+	if (StrEqual(field, "dmg"))         g_ClientForge[client][slot].dmgMult = StringToFloat(valStr);
+	else if (StrEqual(field, "fire"))   g_ClientForge[client][slot].fireRate = StringToFloat(valStr);
+	else if (StrEqual(field, "reload")) g_ClientForge[client][slot].reloadMult = StringToFloat(valStr);
+	else if (StrEqual(field, "clip"))   g_ClientForge[client][slot].clipMult = StringToFloat(valStr);
+	else if (StrEqual(field, "spread")) g_ClientForge[client][slot].spreadMult = StringToFloat(valStr);
+	else if (StrEqual(field, "mrange")) g_ClientForge[client][slot].meleeRange = StringToFloat(valStr);
+	else if (StrEqual(field, "spec"))   g_ClientForge[client][slot].specialStat = StringToFloat(valStr);
+	else if (StrEqual(field, "pell"))   g_ClientForge[client][slot].pelletsMult = StringToFloat(valStr);
+	else if (StrEqual(field, "pspd"))   g_ClientForge[client][slot].projSpeed = StringToFloat(valStr);
+	else if (StrEqual(field, "blast"))  g_ClientForge[client][slot].blastMult = StringToFloat(valStr);
+	else if (StrEqual(field, "pmdl"))   g_ClientForge[client][slot].projModel = StringToInt(valStr);
+	else if (StrEqual(field, "onhit"))  g_ClientForge[client][slot].onHitEffect = StringToInt(valStr);
+	else if (StrEqual(field, "perk"))   g_ClientForge[client][slot].perk = StringToInt(valStr);
+	else if (StrEqual(field, "kb"))     g_ClientForge[client][slot].kbMode = StringToInt(valStr);
+	else if (StrEqual(field, "vamp"))   g_ClientForge[client][slot].lifesteal = StringToInt(valStr);
+	else if (StrEqual(field, "ammo"))   g_ClientForge[client][slot].ammoOnHit = StringToInt(valStr);
+	else if (StrEqual(field, "abil"))   g_ClientForge[client][slot].ability = StringToInt(valStr);
 
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
 	SaveClientForgeSlot(client, slot);
-	ShowCustomizeMenu(client, menu.Selection);
+	ShowReturnCategoryMenu(client);
 	return 0;
 }
 
-float NextFloatOption(float current, const float[] options, int count)
+void ShowDamagePicker(int client)
 {
-	for (int i = 0; i < count; i++)
+	float cur = g_ClientForge[client][g_iEditSlot[client]].dmgMult;
+	static const float vals[] = { 0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0 };
+	static const char labels[][] = { "0.10x (Tickle)", "0.25x (Quarter)", "0.50x (Half)", "0.75x", "1.00x (Default)", "1.50x", "2.00x (Double)", "3.00x (Triple)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Damage Multiplier");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
 	{
-		if (FloatAbs(current - options[i]) < 0.02)
-		{
-			return options[(i + 1) % count];
-		}
+		FormatEx(info, sizeof(info), "dmg:%.2f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
 	}
-	return options[0];
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowFireRatePicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].fireRate;
+	static const float vals[] = { 0.20, 0.33, 0.50, 0.75, 1.00, 1.50, 2.00, 3.00 };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Fire Rate");
+	char info[24], lbl[40];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "fire:%.2f", vals[i]);
+		GetFireRateLabel(vals[i], lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowReloadPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].reloadMult;
+	static const float vals[] = { 0.15, 0.25, 0.35, 0.60, 0.80, 1.00, 1.50, 2.00, 3.00 };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Reload Speed");
+	char info[24], lbl[40];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "reload:%.2f", vals[i]);
+		GetReloadLabel(vals[i], lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowClipPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].clipMult;
+	static const float vals[] = { 0.5, 1.0, 2.0, 3.0, 5.0 };
+	static const char labels[][] = { "0.5x (Half Clip)", "1.0x (Default)", "2.0x (Double)", "3.0x (Triple)", "5.0x (Mega Clip)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Clip / Ammo Size");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "clip:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowSpreadPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].spreadMult;
+	static const float vals[] = { 0.0, 0.5, 1.0, 2.0, 4.0 };
+	static const char labels[][] = { "Pinpoint (OFF)", "Tight (0.5x)", "Normal (1.0x)", "Wide (2.0x)", "Scatter (4.0x)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Weapon Spread");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "spread:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowMeleeRangePicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].meleeRange;
+	static const float vals[] = { 1.0, 1.5, 2.0, 3.0 };
+	static const char labels[][] = { "1.0x (Default)", "1.5x (Extended)", "2.0x (Long Reach)", "3.0x (Sniper Melee)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Melee Range");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "mrange:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowSpecialStatPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].specialStat;
+	static const float vals[] = { 1.0, 1.5, 2.0, 3.0, 4.0 };
+	static const char labels[][] = { "1.0x (Default)", "1.5x", "2.0x", "3.0x", "4.0x (Max)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Class Utility Boost");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "spec:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowPelletsPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].pelletsMult;
+	static const float vals[] = { 1.0, 2.0, 3.0, 5.0 };
+	static const char labels[][] = { "1.0x (Default)", "2.0x (Double Volley)", "3.0x (Hitscan Triple)", "5.0x (Hitscan Scatter)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Bullets / Pellets Per Shot\n(Projectiles cap at 2.0x for server stability)");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "pell:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowProjSpeedPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].projSpeed;
+	static const float vals[] = { 0.5, 1.0, 1.5, 2.0 };
+	static const char labels[][] = { "0.5x (Slow Motion)", "1.0x (Default)", "1.5x (Fast)", "2.0x (Blazing)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Projectile Speed");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "pspd:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowBlastPicker(int client)
+{
+	float cur = g_ClientForge[client][g_iEditSlot[client]].blastMult;
+	static const float vals[] = { 1.0, 1.5, 2.0, 2.5 };
+	static const char labels[][] = { "1.0x (Default)", "1.5x (Wide)", "2.0x (Huge)", "2.5x (Massive)" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Blast / Splash Radius");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "blast:%.1f", vals[i]);
+		AddMarkedOption(menu, info, labels[i], FloatAbs(cur - vals[i]) < 0.02);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowProjModelPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].projModel;
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Custom Projectile Model");
+	char info[24], lbl[40];
+	for (int i = 0; i < 8; i++)
+	{
+		FormatEx(info, sizeof(info), "pmdl:%d", i);
+		GetCustomProjModelLabel(i, lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, cur == i);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowOnHitPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].onHitEffect;
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select On-Hit Effect");
+	char info[24], lbl[40];
+	for (int i = 0; i < 7; i++)
+	{
+		FormatEx(info, sizeof(info), "onhit:%d", i);
+		GetOnHitLabel(i, lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, cur == i);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowPerkPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].perk;
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Passive / On-Kill Perk");
+	char info[24], lbl[48];
+	for (int i = 0; i < 14; i++)
+	{
+		FormatEx(info, sizeof(info), "perk:%d", i);
+		GetPerkLabel(i, lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, cur == i);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowKBPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].kbMode;
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Knockback Mode");
+	char info[24], lbl[40];
+	for (int i = 0; i < 4; i++)
+	{
+		FormatEx(info, sizeof(info), "kb:%d", i);
+		GetKBLabel(i, lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, cur == i);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowLifestealPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].lifesteal;
+	static const int vals[] = { 0, 10, 25, 50 };
+	static const char labels[][] = { "Off", "+10 HP/hit", "+25 HP/hit", "+50 HP/hit" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Vampire Lifesteal");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "vamp:%d", vals[i]);
+		AddMarkedOption(menu, info, labels[i], cur == vals[i]);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowAmmoOnHitPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].ammoOnHit;
+	static const int vals[] = { 0, 10, 25, 50 };
+	static const char labels[][] = { "Off", "+10 Ammo & Metal/hit", "+25 Ammo & Metal/hit", "+50 Ammo & Metal/hit" };
+
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Ammo / Metal On Hit");
+	char info[24];
+	for (int i = 0; i < sizeof(vals); i++)
+	{
+		FormatEx(info, sizeof(info), "ammo:%d", vals[i]);
+		AddMarkedOption(menu, info, labels[i], cur == vals[i]);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+void ShowAbilityPicker(int client)
+{
+	int cur = g_ClientForge[client][g_iEditSlot[client]].ability;
+	Menu menu = new Menu(Handler_ForgeDirectPicker);
+	menu.SetTitle("Select Active Ability (MOUSE3 / Special Attack)");
+	char info[24], lbl[48];
+	for (int i = 0; i < 5; i++)
+	{
+		FormatEx(info, sizeof(info), "abil:%d", i);
+		GetAbilityLabel(i, lbl, sizeof(lbl));
+		AddMarkedOption(menu, info, lbl, cur == i);
+	}
+	menu.ExitBackButton = true;
+	menu.Display(client, MENU_TIME_FOREVER);
 }
 
 void ShowProjectileSubMenu(int client)
 {
+	int cur = g_ClientForge[client][g_iEditSlot[client]].projType;
+	static const int ids[] = { 0, 2, 3, 8, 11, 17, 6, 5, 18, 1 };
+	static const char labels[][] =
+	{
+		"Default (Weapon Stock)",
+		"Rockets",
+		"Grenade Pills",
+		"Huntsman Arrows",
+		"Medic Crossbow Bolts (Heals Allies!)",
+		"Loose Cannonballs",
+		"Flare Gun Flares",
+		"Syringes",
+		"Rescue Ranger Bolts",
+		"Bullets (Instant Hit)"
+	};
+
 	Menu menu = new Menu(Handler_ProjectileSubMenu);
 	menu.SetTitle("Select Projectile Override");
 
-	menu.AddItem("0",  "Default (Weapon Stock)");
-	menu.AddItem("2",  "Rockets");
-	menu.AddItem("3",  "Grenade Pills");
-	menu.AddItem("8",  "Huntsman Arrows");
-	menu.AddItem("11", "Medic Crossbow Bolts (Heals Allies!)");
-	menu.AddItem("17", "Loose Cannonballs");
-	menu.AddItem("6",  "Flare Gun Flares");
-	menu.AddItem("5",  "Syringes");
-	menu.AddItem("18", "Rescue Ranger Bolts");
-	menu.AddItem("1",  "Bullets (Instant Hit)");
+	char info[8];
+	for (int i = 0; i < sizeof(ids); i++)
+	{
+		IntToString(ids[i], info, sizeof(info));
+		AddMarkedOption(menu, info, labels[i], cur == ids[i]);
+	}
 
 	menu.ExitBackButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
@@ -3224,7 +4219,7 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 	if (action == MenuAction_Cancel)
 	{
 		if (item == MenuCancel_ExitBack && IsClientInGame(client))
-			ShowCustomizeMenu(client);
+			ShowProjectilesMenu(client);
 		return 0;
 	}
 	if (action != MenuAction_Select || !IsClientInGame(client))
@@ -3257,7 +4252,7 @@ public int Handler_ProjectileSubMenu(Menu menu, MenuAction action, int client, i
 		}
 	}
 
-	ShowCustomizeMenu(client, menu.Selection);
+	ShowProjectilesMenu(client);
 	return 0;
 }
 

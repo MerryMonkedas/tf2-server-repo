@@ -394,6 +394,9 @@ void AnyWep_ApplyClientWeapons(int client, bool wearablesOnly = false)
 		if (def <= 0)
 			continue;
 
+		if (s < 3 && GetFeatureStatus(FeatureType_Native, "Forge_HasSpecWeapon") == FeatureStatus_Available && Forge_HasSpecWeapon(client, s))
+			continue;
+
 		if (wearablesOnly)
 		{
 			if (!TF2Econ_GetItemClassName(def, clsName, sizeof(clsName)))

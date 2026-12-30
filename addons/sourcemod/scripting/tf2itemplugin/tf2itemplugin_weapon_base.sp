@@ -1264,7 +1264,8 @@ public Action TF2Items_OnGiveNamedItem(int client, char[] classname, int iItemDe
 	{
 		int lSlot = TF2Econ_GetItemLoadoutSlot(iItemDefinitionIndex, view_as<TFClassType>(class));
 		int anySlot = AnyWep_MapLoadoutToWeaponSlot(class, lSlot);
-		if (anySlot >= 0 && anySlot < MAX_ANYWEP_SLOTS && g_iAnyWepDef[client][class][anySlot] > 0)
+		bool forgeOwnsSlot = (anySlot >= 0 && anySlot < 3 && GetFeatureStatus(FeatureType_Native, "Forge_HasSpecWeapon") == FeatureStatus_Available && Forge_HasSpecWeapon(client, anySlot));
+		if (!forgeOwnsSlot && anySlot >= 0 && anySlot < MAX_ANYWEP_SLOTS && g_iAnyWepDef[client][class][anySlot] > 0)
 		{
 			int overrideDef = g_iAnyWepDef[client][class][anySlot];
 			int strangeDef = TF2ItemPlugin_GetStrangeVariant(overrideDef);

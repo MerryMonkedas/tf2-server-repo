@@ -8,6 +8,7 @@
 #include <SteamWorks>
 #undef REQUIRE_PLUGIN
 #include <server_core>
+#include <weapon_forge>
 #define REQUIRE_PLUGIN
 
 native void Cosmetics_OpenMainMenu(int client);
