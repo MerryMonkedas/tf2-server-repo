@@ -72,6 +72,9 @@ enum struct ForgeRecipe
 	float pelletsMult;  // 1.0 = default, >1.0 = multishot
 	int ability;        // ForgeAbility (triggered via MOUSE3 / Special Attack)
 	float meleeRange;   // 1.0 = default, >1.0 = extended melee reach
+	float specialStat;  // 1.0 = default (Airblast/Flame, Medigun Heal/Uber, Sniper Charge, Utility Recharge)
+	int projModel;      // 0 = default, 1..7 = stock TF2 custom projectile model
+	int perk;           // 0 = none, 1..9 = native TF2 passive / on-kill perk
 	bool touchedFireRate;
 	bool touchedProjSpeed;
 	int specDefIndex;        // >0 when a community recipe's specified weapon is equipped in this slot (sticks on respawn until reset)
@@ -180,6 +183,8 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("TF2Attrib_SetByName");
 	MarkNativeAsOptional("TF2Attrib_RemoveByName");
 	MarkNativeAsOptional("TF2Attrib_ClearCache");
+	MarkNativeAsOptional("TF2Attrib_SetFromStringValue");
+	MarkNativeAsOptional("TF2Attrib_AddCustomPlayerAttribute");
 	MarkNativeAsOptional("TF2Items_CreateItem");
 	MarkNativeAsOptional("TF2Items_SetClassname");
 	MarkNativeAsOptional("TF2Items_SetItemIndex");
@@ -255,6 +260,13 @@ public void OnMapStart()
 {
 	g_iBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	PrecacheModel("models/weapons/w_models/w_flaregun_shell.mdl", true);
+	PrecacheModel("models/props_badlands/barrel01.mdl", true);
+	PrecacheModel("models/props_gameplay/ball001.mdl", true);
+	PrecacheModel("models/items/plate.mdl", true);
+	PrecacheModel("models/items/medkit_medium.mdl", true);
+	PrecacheModel("models/weapons/c_models/c_frying_pan/c_frying_pan.mdl", true);
+	PrecacheModel("models/props_coalmines/boulder1.mdl", true);
+	PrecacheModel("models/props_2fort/propane_tank_tall01.mdl", true);
 	PrecacheSound("weapons/cow_mangler_main_shot.wav", true);
 	PrecacheSound("weapons/grenade_launcher_shoot.wav", true);
 	PrecacheSound("weapons/cleaver_throw.wav", true);
@@ -457,6 +469,9 @@ void ResetRecipe(ForgeRecipe recipe)
 	recipe.pelletsMult = 1.0;
 	recipe.ability = view_as<int>(Ability_None);
 	recipe.meleeRange = 1.0;
+	recipe.specialStat = 1.0;
+	recipe.projModel = 0;
+	recipe.perk = 0;
 	recipe.touchedFireRate = false;
 	recipe.touchedProjSpeed = false;
 	recipe.specDefIndex = -1;
@@ -518,6 +533,23 @@ void StripWeaponForgeAttributes(int weapon, bool stripFireRate = true, bool stri
 	TF2Attrib_RemoveByName(weapon, "bullets per shot bonus");
 	TF2Attrib_RemoveByName(weapon, "melee range multiplier");
 	TF2Attrib_RemoveByName(weapon, "melee bounds multiplier");
+	TF2Attrib_RemoveByName(weapon, "airblast pushback scale");
+	TF2Attrib_RemoveByName(weapon, "mult airblast refire time");
+	TF2Attrib_RemoveByName(weapon, "flame_speed");
+	TF2Attrib_RemoveByName(weapon, "weapon burn dmg increased");
+	TF2Attrib_RemoveByName(weapon, "heal rate bonus");
+	TF2Attrib_RemoveByName(weapon, "ubercharge rate bonus");
+	TF2Attrib_RemoveByName(weapon, "overheal bonus");
+	TF2Attrib_RemoveByName(weapon, "SRifle Charge rate increased");
+	TF2Attrib_RemoveByName(weapon, "effect bar recharge rate increased");
+	TF2Attrib_RemoveByName(weapon, "custom projectile model");
+	TF2Attrib_RemoveByName(weapon, "critboost on kill");
+	TF2Attrib_RemoveByName(weapon, "crit vs burning players");
+	TF2Attrib_RemoveByName(weapon, "crit vs wet players");
+	TF2Attrib_RemoveByName(weapon, "restore health on kill");
+	TF2Attrib_RemoveByName(weapon, "speed_boost_on_kill");
+	TF2Attrib_RemoveByName(weapon, "projectile penetration");
+	TF2Attrib_RemoveByName(weapon, "mod see enemy health");
 	TF2Attrib_ClearCache(weapon);
 }
 
@@ -535,10 +567,67 @@ int SanitizeProjType(int projType)
 {
 	switch (projType)
 	{
-		case 0, 1, 2, 3, 5, 6, 8, 17, 18: return projType;
+		case 0, 1, 2, 3, 5, 6, 8, 11, 17, 18: return projType;
 		case 12, 13: return 18; // Safe Rescue Ranger Bolts (replaces crashing Energy Bolts / Plasma)
 		default: return 0;
 	}
+}
+
+void GetCustomProjModelPath(int modelIdx, char[] out, int maxlen)
+{
+	switch (modelIdx)
+	{
+		case 1:  strcopy(out, maxlen, "models/props_badlands/barrel01.mdl");
+		case 2:  strcopy(out, maxlen, "models/props_gameplay/ball001.mdl");
+		case 3:  strcopy(out, maxlen, "models/items/plate.mdl");
+		case 4:  strcopy(out, maxlen, "models/items/medkit_medium.mdl");
+		case 5:  strcopy(out, maxlen, "models/weapons/c_models/c_frying_pan/c_frying_pan.mdl");
+		case 6:  strcopy(out, maxlen, "models/props_coalmines/boulder1.mdl");
+		case 7:  strcopy(out, maxlen, "models/props_2fort/propane_tank_tall01.mdl");
+		default: out[0] = '\0';
+	}
+}
+
+void GetCustomProjModelLabel(int modelIdx, char[] out, int maxlen)
+{
+	switch (modelIdx)
+	{
+		case 1:  strcopy(out, maxlen, "Explosive Barrel");
+		case 2:  strcopy(out, maxlen, "Beach Ball");
+		case 3:  strcopy(out, maxlen, "Sandvich");
+		case 4:  strcopy(out, maxlen, "Medkit");
+		case 5:  strcopy(out, maxlen, "Frying Pan");
+		case 6:  strcopy(out, maxlen, "Boulder");
+		case 7:  strcopy(out, maxlen, "Propane Tank");
+		default: strcopy(out, maxlen, "Default");
+	}
+}
+
+void GetPerkLabel(int perk, char[] out, int maxlen)
+{
+	switch (perk)
+	{
+		case 1:  strcopy(out, maxlen, "Crits on Kill (3s)");
+		case 2:  strcopy(out, maxlen, "Crit vs Burning");
+		case 3:  strcopy(out, maxlen, "Crit vs Wet / Milked");
+		case 4:  strcopy(out, maxlen, "Heal +50 on Kill");
+		case 5:  strcopy(out, maxlen, "Speed Boost on Kill (4s)");
+		case 6:  strcopy(out, maxlen, "Piercing Shots");
+		case 7:  strcopy(out, maxlen, "See Enemy Health");
+		case 8:  strcopy(out, maxlen, "Super Jump on Kill (5s)");
+		case 9:  strcopy(out, maxlen, "+75 Max HP on Kill (8s)");
+		default: strcopy(out, maxlen, "None");
+	}
+}
+
+bool IsRechargeUtilityWeapon(const char[] wepCls)
+{
+	return (StrContains(wepCls, "lunchbox", false) != -1
+		|| StrContains(wepCls, "jar", false) != -1
+		|| StrContains(wepCls, "cleaver", false) != -1
+		|| StrContains(wepCls, "bat_wood", false) != -1
+		|| StrContains(wepCls, "bat_giftwrap", false) != -1
+		|| StrContains(wepCls, "rocketpack", false) != -1);
 }
 
 bool IsSpecWeaponCompatibleWithClient(int client, int defIndex, const char[] classname)
@@ -701,6 +790,61 @@ void ApplyForgeToSlot(int client, int slot)
 		TF2Attrib_SetByName(wep, "melee bounds multiplier", 1.0 + (r.meleeRange - 1.0) * 0.5);
 	}
 
+	// Class / special weapon native attributes (Flamethrower, Medigun, Sniper Rifle, Recharge Utilities)
+	if (r.specialStat != 1.0)
+	{
+		char wepCls[64];
+		GetEntityClassname(wep, wepCls, sizeof(wepCls));
+		if (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1)
+		{
+			TF2Attrib_SetByName(wep, "airblast pushback scale", r.specialStat);
+			TF2Attrib_SetByName(wep, "mult airblast refire time", 1.0 / r.specialStat);
+			TF2Attrib_SetByName(wep, "flame_speed", r.specialStat);
+			TF2Attrib_SetByName(wep, "weapon burn dmg increased", r.specialStat);
+		}
+		else if (StrContains(wepCls, "medigun", false) != -1)
+		{
+			TF2Attrib_SetByName(wep, "heal rate bonus", r.specialStat);
+			TF2Attrib_SetByName(wep, "ubercharge rate bonus", r.specialStat);
+			TF2Attrib_SetByName(wep, "overheal bonus", 1.0 + (r.specialStat - 1.0) * 0.5);
+		}
+		else if (StrContains(wepCls, "sniperrifle", false) != -1)
+		{
+			TF2Attrib_SetByName(wep, "SRifle Charge rate increased", r.specialStat);
+		}
+		else if (IsRechargeUtilityWeapon(wepCls))
+		{
+			TF2Attrib_SetByName(wep, "effect bar recharge rate increased", 1.0 / r.specialStat);
+		}
+	}
+
+	// Custom stock-TF2 projectile model (server-read string attribute — 100% crash-free!)
+	if (!isUtility && r.projModel > 0 && GetFeatureStatus(FeatureType_Native, "TF2Attrib_SetFromStringValue") == FeatureStatus_Available)
+	{
+		char mdlPath[96];
+		GetCustomProjModelPath(r.projModel, mdlPath, sizeof(mdlPath));
+		if (mdlPath[0] != '\0')
+		{
+			PrecacheModel(mdlPath, true);
+			TF2Attrib_SetFromStringValue(wep, "custom projectile model", mdlPath);
+		}
+	}
+
+	// Native passive / on-kill weapon perks (zero SDKHooks overhead!)
+	if (!isUtility)
+	{
+		switch (r.perk)
+		{
+			case 1: TF2Attrib_SetByName(wep, "critboost on kill", 3.0);
+			case 2: TF2Attrib_SetByName(wep, "crit vs burning players", 1.0);
+			case 3: TF2Attrib_SetByName(wep, "crit vs wet players", 1.0);
+			case 4: TF2Attrib_SetByName(wep, "restore health on kill", 50.0);
+			case 5: TF2Attrib_SetByName(wep, "speed_boost_on_kill", 4.0);
+			case 6: TF2Attrib_SetByName(wep, "projectile penetration", 1.0);
+			case 7: TF2Attrib_SetByName(wep, "mod see enemy health", 1.0);
+		}
+	}
+
 	TF2Attrib_ClearCache(wep);
 
 	// Immediately top up clip & reserve ammo when clipMult is increased so players don't need to hit resupply
@@ -780,6 +924,18 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 		return;
 	if (!HasAnyActiveForge(attacker))
 		return;
+
+	// Apply native timed player buffs on kill via TF2Attrib_AddCustomPlayerAttribute (auto-expires via TF2 engine!)
+	int killSlot = GetActiveWeaponSlot(attacker);
+	if (killSlot >= 0 && killSlot < MAX_SLOTS && g_ClientForge[attacker][killSlot].active && IsPlayerAlive(attacker)
+		&& GetFeatureStatus(FeatureType_Native, "TF2Attrib_AddCustomPlayerAttribute") == FeatureStatus_Available)
+	{
+		int perk = g_ClientForge[attacker][killSlot].perk;
+		if (perk == 8)
+			TF2Attrib_AddCustomPlayerAttribute(attacker, "increased jump height", 1.75, 5.0);
+		else if (perk == 9)
+			TF2Attrib_AddCustomPlayerAttribute(attacker, "hidden maxhealth non buffed", 75.0, 8.0);
+	}
 	if (CheckCommandAccess(attacker, "sm_admin", ADMFLAG_GENERIC, true))
 		return;
 
@@ -1640,7 +1796,7 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 			switch (projType)
 			{
 				case 2, 3, 8, 17: baseFloor = 85.0; // Rockets, Pills, Arrows, Cannonballs
-				case 6, 13, 18:   baseFloor = 40.0; // Flares, Energy Bolts, Rescue Bolts
+				case 6, 11, 13, 18: baseFloor = 45.0; // Flares, Crossbow Bolts, Rescue Bolts
 				case 12:          baseFloor = 30.0; // Festive Ornaments
 				case 5:           baseFloor = 15.0; // Syringes
 			}
@@ -1850,6 +2006,7 @@ void FireMeleeOverrideProjectile(int client, ForgeRecipe r)
 		case 5:  { strcopy(cls, sizeof(cls), "tf_projectile_syringe");      baseSpeed = 1000.0; upArc = 60.0;  baseDmg = 20.0; }
 		case 6:  { strcopy(cls, sizeof(cls), "tf_projectile_rocket");       baseSpeed = 1900.0; upArc = 25.0;  baseDmg = 45.0; }
 		case 8:  { strcopy(cls, sizeof(cls), "tf_projectile_arrow");        baseSpeed = 2300.0; upArc = 40.0;  baseDmg = 85.0; }
+		case 11: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 65.0; }
 		case 17: { strcopy(cls, sizeof(cls), "tf_projectile_pipe");         baseSpeed = 1450.0; upArc = 160.0; baseDmg = 100.0; }
 		case 18: { strcopy(cls, sizeof(cls), "tf_projectile_healing_bolt"); baseSpeed = 2400.0; upArc = 0.0;   baseDmg = 55.0; }
 		default: return;
@@ -2309,11 +2466,13 @@ void ExecutePendingPublish(int client, bool attachWeapon)
 			... "proj_type = %d, dmg_mult = %.2f, fire_rate = %.2f, clip_mult = %.2f, reload_mult = %.2f, "
 			... "blast_mult = %.2f, proj_speed = %.2f, kb_mode = %d, lifesteal = %d, ammo_on_hit = %d, onhit_effect = %d, "
 			... "homing = %d, spread_mult = %.2f, no_falloff = %d, pellets_mult = %.2f, ability = %d, melee_range = %.2f, "
+			... "special_stat = %.2f, proj_model = %d, perk = %d, "
 			... "spec_defindex = %d, spec_classname = '%s', spec_wepname = '%s' "
 			... "WHERE id = %d AND author_steamid = '%s';",
 			r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult,
 			r.blastMult, r.projSpeed, r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect,
 			r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
+			r.specialStat, r.projModel, r.perk,
 			specDef, escSpecCls, escSpecWepName, p.updateRecipeId, escSteam);
 		g_hDB.Query(SQL_OnGenericResult, query);
 		PrintToChat(client, "%s Updated your published recipe \x03%s\x01 with your current active weapon build!", FORGE_TAG, p.name);
@@ -2331,12 +2490,12 @@ void ExecutePendingPublish(int client, bool attachWeapon)
 	char query[1280];
 	Format(query, sizeof(query),
 		"INSERT INTO weapon_forge_recipes "
-		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, created_at) "
-		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f, %d, '%s', '%s', %d);",
+		... "(name, author_name, author_steamid, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, special_stat, proj_model, perk, created_at) "
+		... "VALUES ('%s', '%s', '%s', 0, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f, %d, '%s', '%s', %.2f, %d, %d, %d);",
 		escName, escAuthor, escSteam,
 		r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
 		r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange,
-		specDef, escSpecCls, escSpecWepName, GetTime());
+		specDef, escSpecCls, escSpecWepName, r.specialStat, r.projModel, r.perk, GetTime());
 
 	DataPack dp = new DataPack();
 	dp.WriteCell(GetClientUserId(client));
@@ -2397,6 +2556,7 @@ void GetProjectileLabel(int projType, char[] out, int maxlen)
 		case 5:  strcopy(out, maxlen, "Syringes");
 		case 6:  strcopy(out, maxlen, "Flares");
 		case 8:  strcopy(out, maxlen, "Huntsman Arrows");
+		case 11: strcopy(out, maxlen, "Crossbow Bolts");
 		case 12: strcopy(out, maxlen, "Cow Mangler Plasma");
 		case 13: strcopy(out, maxlen, "Energy Bolts");
 		case 17: strcopy(out, maxlen, "Cannonballs");
@@ -2569,6 +2729,8 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 		GetEntityClassname(wep, wepCls, sizeof(wepCls));
 
 	bool isUtility      = IsUtilityOrNonCombatWeapon(wep);
+	bool isMedigun      = (StrContains(wepCls, "medigun", false) != -1);
+	bool isRecharge     = IsRechargeUtilityWeapon(wepCls);
 	bool isMelee        = (slot == 2);
 	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
 	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
@@ -2577,8 +2739,10 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 	bool hasProjActive  = (isNativeProj || r.projType >= 2);
 
 	Menu menu = new Menu(Handler_CustomizeMenu);
-	if (isUtility)
-		menu.SetTitle("Weapon Forge — %s Slot\n(Utility / Support item — Active Ability only)", slotName);
+	if (isMedigun)
+		menu.SetTitle("Weapon Forge — %s Slot (Medigun)", slotName);
+	else if (isUtility)
+		menu.SetTitle("Weapon Forge — %s Slot (Utility / Support)", slotName);
 	else if (isFlamethrower)
 		menu.SetTitle("Weapon Forge — %s Slot (Flamethrower)", slotName);
 	else if (isMelee)
@@ -2588,6 +2752,16 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 
 	if (isUtility)
 	{
+		if (isMedigun)
+		{
+			Format(line, sizeof(line), "Heal & Uber Rate: %.1fx", r.specialStat);
+			menu.AddItem("special", line);
+		}
+		else if (isRecharge)
+		{
+			Format(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
+			menu.AddItem("special", line);
+		}
 		Format(line, sizeof(line), "Active Ability: %s", abil);
 		menu.AddItem("ability", line);
 		menu.ExitBackButton = true;
@@ -2603,11 +2777,32 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 
 	if (hasProjActive && !isFlamethrower)
 	{
+		char mdlLabel[32];
+		GetCustomProjModelLabel(r.projModel, mdlLabel, sizeof(mdlLabel));
+		Format(line, sizeof(line), "Projectile Model: %s", mdlLabel);
+		menu.AddItem("pmodel", line);
+
 		if (IsVipOrAdmin(client))
 			Format(line, sizeof(line), "Homing Projectiles [VIP]: %s", r.homing ? "ON" : "OFF");
 		else
 			strcopy(line, sizeof(line), "Homing Projectiles [VIP Only]");
 		menu.AddItem("homing", line);
+	}
+
+	if (isFlamethrower)
+	{
+		Format(line, sizeof(line), "Airblast & Flame Boost: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
+	}
+	else if (isSniperRifle)
+	{
+		Format(line, sizeof(line), "Sniper Charge Rate: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
+	}
+	else if (isRecharge)
+	{
+		Format(line, sizeof(line), "Item Recharge Speed: %.1fx", r.specialStat);
+		menu.AddItem("special", line);
 	}
 
 	Format(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
@@ -2675,6 +2870,11 @@ void ShowCustomizeMenu(int client, int firstItem = 0)
 
 	Format(line, sizeof(line), "On-Hit Effect: %s", eff);
 	menu.AddItem("onhit", line);
+
+	char perkLabel[32];
+	GetPerkLabel(r.perk, perkLabel, sizeof(perkLabel));
+	Format(line, sizeof(line), "Passive / On-Kill Perk: %s", perkLabel);
+	menu.AddItem("perk", line);
 
 	Format(line, sizeof(line), "Active Ability: %s", abil);
 	menu.AddItem("ability", line);
@@ -2819,6 +3019,19 @@ public int Handler_CustomizeMenu(Menu menu, MenuAction action, int client, int i
 		static const float vals[] = { 1.0, 1.5, 2.0, 3.0 };
 		g_ClientForge[client][slot].meleeRange = NextFloatOption(g_ClientForge[client][slot].meleeRange, vals, sizeof(vals));
 	}
+	else if (StrEqual(info, "special"))
+	{
+		static const float vals[] = { 1.0, 1.5, 2.0, 3.0, 4.0 };
+		g_ClientForge[client][slot].specialStat = NextFloatOption(g_ClientForge[client][slot].specialStat, vals, sizeof(vals));
+	}
+	else if (StrEqual(info, "pmodel"))
+	{
+		g_ClientForge[client][slot].projModel = (g_ClientForge[client][slot].projModel + 1) % 8;
+	}
+	else if (StrEqual(info, "perk"))
+	{
+		g_ClientForge[client][slot].perk = (g_ClientForge[client][slot].perk + 1) % 10;
+	}
 
 	g_ClientForge[client][slot].active = true;
 	ApplyForgeToSlot(client, slot);
@@ -2848,6 +3061,7 @@ void ShowProjectileSubMenu(int client)
 	menu.AddItem("2",  "Rockets");
 	menu.AddItem("3",  "Grenade Pills");
 	menu.AddItem("8",  "Huntsman Arrows");
+	menu.AddItem("11", "Medic Crossbow Bolts (Heals Allies!)");
 	menu.AddItem("17", "Loose Cannonballs");
 	menu.AddItem("6",  "Flare Gun Flares");
 	menu.AddItem("5",  "Syringes");
@@ -3070,6 +3284,9 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_defindex INTEGER DEFAULT -1;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_classname TEXT DEFAULT '';");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN spec_wepname TEXT DEFAULT '';");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN special_stat REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN proj_model INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_recipes ADD COLUMN perk INTEGER DEFAULT 0;");
 
 	char autoQuery[1024];
 	Format(autoQuery, sizeof(autoQuery),
@@ -3098,6 +3315,9 @@ public void SQL_OnDatabaseConnect(Database db, const char[] error, any data)
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN ability INTEGER DEFAULT 0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN melee_range REAL DEFAULT 1.0;");
 	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN ammo_on_hit INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN special_stat REAL DEFAULT 1.0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN proj_model INTEGER DEFAULT 0;");
+	g_hDB.Query(SQL_OnSilentMigration, "ALTER TABLE weapon_forge_autosave ADD COLUMN perk INTEGER DEFAULT 0;");
 
 	// Restore autosaved forge loadouts for any players already connected on late load
 	for (int i = 1; i <= MaxClients; i++)
@@ -3122,13 +3342,13 @@ void SaveClientForgeSlot(int client, int slot)
 	ForgeRecipe r;
 	r = g_ClientForge[client][slot];
 
-	char query[864];
+	char query[1024];
 	Format(query, sizeof(query),
 		"INSERT OR REPLACE INTO weapon_forge_autosave "
-		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range) "
-		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f);",
+		... "(steamid, slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, special_stat, proj_model, perk) "
+		... "VALUES ('%s', %d, %d, %d, %.2f, %.2f, %.2f, %.2f, %.2f, %.2f, %d, %d, %d, %d, %d, %.2f, %d, %.2f, %d, %.2f, %.2f, %d, %d);",
 		escSteam, slot, r.active ? 1 : 0, r.projType, r.dmgMult, r.fireRate, r.clipMult, r.reloadMult, r.blastMult, r.projSpeed,
-		r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange);
+		r.kbMode, r.lifesteal, r.ammoOnHit, r.onHitEffect, r.homing ? 1 : 0, r.spreadMult, r.noFalloff ? 1 : 0, r.pelletsMult, r.ability, r.meleeRange, r.specialStat, r.projModel, r.perk);
 
 	g_hDB.Query(SQL_OnGenericResult, query);
 }
@@ -3149,9 +3369,9 @@ void LoadClientForgeAutosave(int client)
 		return;
 	g_hDB.Escape(steamId, escSteam, sizeof(escSteam));
 
-	char query[416];
+	char query[512];
 	Format(query, sizeof(query),
-		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range "
+		"SELECT slot, active, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, special_stat, proj_model, perk "
 		... "FROM weapon_forge_autosave WHERE steamid = '%s';", escSteam);
 
 	g_hDB.Query(SQL_OnLoadAutosave, query, GetClientUserId(client));
@@ -3198,6 +3418,11 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 		r.meleeRange = results.FetchFloat(18);
 		if (r.meleeRange < 0.5)
 			r.meleeRange = 1.0;
+		r.specialStat = (results.FieldCount > 19 && !results.IsFieldNull(19)) ? results.FetchFloat(19) : 1.0;
+		if (r.specialStat < 0.5)
+			r.specialStat = 1.0;
+		r.projModel = (results.FieldCount > 20 && !results.IsFieldNull(20)) ? results.FetchInt(20) : 0;
+		r.perk = (results.FieldCount > 21 && !results.IsFieldNull(21)) ? results.FetchInt(21) : 0;
 
 		g_ClientForge[client][slot] = r;
 		restoredAny = true;
@@ -3375,7 +3600,7 @@ public int Handler_CommunityList(Menu menu, MenuAction action, int client, int i
 
 	char query[448];
 	Format(query, sizeof(query),
-		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname "
+		"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, special_stat, proj_model, perk "
 		... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 	DataPack dp = new DataPack();
@@ -3511,6 +3736,11 @@ public void SQL_OnLoadRecipe(Database db, DBResultSet results, const char[] erro
 		results.FetchString(20, specCls, sizeof(specCls));
 	if (results.FieldCount > 21 && !results.IsFieldNull(21))
 		results.FetchString(21, specWepName, sizeof(specWepName));
+	r.specialStat = (results.FieldCount > 22 && !results.IsFieldNull(22)) ? results.FetchFloat(22) : 1.0;
+	if (r.specialStat < 0.5)
+		r.specialStat = 1.0;
+	r.projModel = (results.FieldCount > 23 && !results.IsFieldNull(23)) ? results.FetchInt(23) : 0;
+	r.perk = (results.FieldCount > 24 && !results.IsFieldNull(24)) ? results.FetchInt(24) : 0;
 
 	g_PendingChoice[client].valid = true;
 	g_PendingChoice[client].recipeId = id;
@@ -3684,7 +3914,7 @@ public int Handler_ManageRecipeAction(Menu menu, MenuAction action, int client, 
 
 		char query[448];
 		Format(query, sizeof(query),
-			"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname "
+			"SELECT name, author_name, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, blast_mult, proj_speed, kb_mode, lifesteal, ammo_on_hit, onhit_effect, homing, spread_mult, no_falloff, pellets_mult, ability, melee_range, spec_defindex, spec_classname, spec_wepname, special_stat, proj_model, perk "
 			... "FROM weapon_forge_recipes WHERE id = %d;", id);
 
 		DataPack dp = new DataPack();
