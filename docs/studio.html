@@ -443,6 +443,48 @@
       return "head";
     }
 
+    // Compact RFC 1321 MD5 for deterministic TF2 Wiki MediaWiki thumbnail URLs (zero redirects, HTTP 200!)
+    function md5hex(str) {
+      const utf8 = unescape(encodeURIComponent(str));
+      const len = utf8.length;
+      const words = [];
+      for (let i = 0; i < len; i++) words[i >> 2] |= (utf8.charCodeAt(i) & 0xff) << ((i % 4) * 8);
+      words[len >> 2] |= 0x80 << ((len % 4) * 8);
+      words[(((len + 8) >> 6) << 4) + 14] = len * 8;
+      let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
+      const K = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0);
+      const S = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22, 5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+                 4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23, 6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21];
+      for (let i = 0; i < words.length; i += 16) {
+        let A = a, B = b, C = c, D = d;
+        for (let j = 0; j < 64; j++) {
+          let f, g;
+          if (j < 16)      { f = (B & C) | ((~B) & D); g = j; }
+          else if (j < 32) { f = (D & B) | ((~D) & C); g = (5 * j + 1) % 16; }
+          else if (j < 48) { f = B ^ C ^ D;            g = (3 * j + 5) % 16; }
+          else             { f = C ^ (B | (~D));       g = (7 * j) % 16; }
+          const tmp = D;
+          D = C; C = B;
+          const x = (A + f + K[j] + (words[i + g] >>> 0)) >>> 0;
+          B = (B + (((x << S[j]) | (x >>> (32 - S[j]))) >>> 0)) >>> 0;
+          A = tmp;
+        }
+        a = (a + A) >>> 0; b = (b + B) >>> 0; c = (c + C) >>> 0; d = (d + D) >>> 0;
+      }
+      return [a, b, c, d].map(v => {
+        let s = "";
+        for (let k = 0; k < 4; k++) s += ((v >> (k * 8)) & 0xff).toString(16).padStart(2, "0");
+        return s;
+      }).join("");
+    }
+
+    function wikiUnusualThumbUrl(name) {
+      const fn = "Unusual_" + String(name || "").trim().replace(/ /g, "_") + ".png";
+      const h = md5hex(fn);
+      const encFn = encodeURIComponent(fn);
+      return `https://wiki.teamfortress.com/w/images/thumb/${h[0]}/${h.slice(0, 2)}/${encFn}/120px-${encFn}`;
+    }
+
     function makeUnusualImg(id, name, sizePx) {
       const img = document.createElement("img");
       img.loading = "lazy";
@@ -456,7 +498,7 @@
         );
         return img;
       }
-      img.src = `https://backpack.tf/images/440/particles/${id}_94x94.png`;
+      img.src = wikiUnusualThumbUrl(name);
       img.onerror = function () {
         this.onerror = null;
         const hue = (id * 47) % 360;
@@ -701,7 +743,8 @@
           aura.style.background = auraForUnusual(st.unusual);
           ped.appendChild(aura);
 
-          const pImg = makeUnusualImg(st.unusual, "Unusual", 90);
+          const uObj = UNUSUALS.find(x => x.id === st.unusual);
+          const pImg = makeUnusualImg(st.unusual, uObj ? uObj.name : "", 90);
           pImg.className = "ped-particle-img";
           ped.appendChild(pImg);
         }
