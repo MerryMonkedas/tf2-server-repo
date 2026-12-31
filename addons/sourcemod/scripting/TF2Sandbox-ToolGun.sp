@@ -406,7 +406,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 	return Plugin_Stop;
 }
 
-#define MAX_TOOLS 18
+#define MAX_TOOLS 21
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
@@ -877,6 +877,30 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 					FakeClientCommand(client, "sm_eyedrop");
 				else if (buttons & IN_ATTACK2)
 					FakeClientCommand(client, "sm_eyedrop phys");
+			}
+			//Forge Native Weight (Havok Mass)
+			case (19):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_weight");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_weight 2000");
+			}
+			//Forge Native Physical Material
+			case (20):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_physmat ice");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_physmat");
+			}
+			//Forge Native Buoyancy
+			case (21):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_buoyancy 1.5");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_buoyancy");
 			}
 		}
 	}
@@ -1443,6 +1467,9 @@ char[] GetToolDisplay(int tool, int client)
 		case (16):toolname = "     Hoverball      ";
 		case (17):toolname = "  Prop Rocket Pod   ";
 		case (18):toolname = "  World Eyedropper  ";
+		case (19):toolname = "    Prop Weight     ";
+		case (20):toolname = " Physical Material  ";
+		case (21):toolname = "   Water Buoyancy   ";
 	}
 	
 	Format(toolname, sizeof(toolname), "%s%s%s", SPACE, toolname, SPACE);
@@ -1490,6 +1517,9 @@ char[] GetToolMouse1(int tool)
 		case (16): mouse1 = "Attach Hoverball";
 		case (17): mouse1 = "Mount Rocket Pod";
 		case (18): mouse1 = "Clone Static Prop";
+		case (19): mouse1 = "Weight Menu";
+		case (20): mouse1 = "Apply Ice Surface";
+		case (21): mouse1 = "Make Float (1.5)";
 	}
 	
 	return mouse1;
@@ -1519,6 +1549,9 @@ char[] GetToolMouse2(int tool)
 		case (16): mouse2 = "Raise Hoverballs (+80)";
 		case (17): mouse2 = "Toggle Rocket Pods";
 		case (18): mouse2 = "Clone Physics Prop";
+		case (19): mouse2 = "Set Heavy (2000kg)";
+		case (20): mouse2 = "Material Menu";
+		case (21): mouse2 = "Buoyancy Menu";
 	}
 	
 	return mouse2;

@@ -7,6 +7,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
@@ -717,14 +721,26 @@ void TryPunt(int client)
 			launchVel[0] = fwd[0] * puntSpeed;
 			launchVel[1] = fwd[1] * puntSpeed;
 			launchVel[2] = fwd[2] * puntSpeed + 160.0;
-			TeleportEntity(held, NULL_VECTOR, NULL_VECTOR, launchVel);
 
-			// Real HL2-style end-over-end Havok tumble on punt
-			char spinCode[128];
-			FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
-				GetRandomFloat(-380.0, 380.0), GetRandomFloat(240.0, 460.0), GetRandomFloat(-280.0, 280.0));
-			SetVariantString(spinCode);
-			AcceptEntityInput(held, "RunScriptCode");
+			float spin[3];
+			spin[0] = GetRandomFloat(-380.0, 380.0);
+			spin[1] = GetRandomFloat(240.0, 460.0);
+			spin[2] = GetRandomFloat(-280.0, 280.0);
+
+			if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(held))
+			{
+				ForgePhys_Wake(held);
+				ForgePhys_SetVelocityInstantaneous(held, launchVel, spin);
+			}
+			else
+			{
+				TeleportEntity(held, NULL_VECTOR, NULL_VECTOR, launchVel);
+				char spinCode[128];
+				FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+					spin[0], spin[1], spin[2]);
+				SetVariantString(spinCode);
+				AcceptEntityInput(held, "RunScriptCode");
+			}
 
 			TrackLethalPuntedProp(held, client, dim);
 		}
@@ -786,13 +802,26 @@ void TryPunt(int client)
 				launchVel[0] = fwd[0] * (puntSpeed * 0.92);
 				launchVel[1] = fwd[1] * (puntSpeed * 0.92);
 				launchVel[2] = fwd[2] * (puntSpeed * 0.92) + 210.0;
-				TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
 
-				char spinCode[128];
-				FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
-					GetRandomFloat(-320.0, 320.0), GetRandomFloat(200.0, 400.0), GetRandomFloat(-240.0, 240.0));
-				SetVariantString(spinCode);
-				AcceptEntityInput(ent, "RunScriptCode");
+				float spin[3];
+				spin[0] = GetRandomFloat(-320.0, 320.0);
+				spin[1] = GetRandomFloat(200.0, 400.0);
+				spin[2] = GetRandomFloat(-240.0, 240.0);
+
+				if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(ent))
+				{
+					ForgePhys_Wake(ent);
+					ForgePhys_SetVelocityInstantaneous(ent, launchVel, spin);
+				}
+				else
+				{
+					TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, launchVel);
+					char spinCode[128];
+					FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+						spin[0], spin[1], spin[2]);
+					SetVariantString(spinCode);
+					AcceptEntityInput(ent, "RunScriptCode");
+				}
 
 				TrackLethalPuntedProp(ent, client, dim);
 			}

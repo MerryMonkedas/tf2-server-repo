@@ -7,6 +7,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
@@ -1027,14 +1031,27 @@ void TeleportPropThroughPortal(int prop, int owner, int exitIdx, float now, bool
 	{
 		Phys_Wake(prop);
 	}
-	// Preserve kinetic energy & impart dynamic exit spin via native TF2 VScript Havok API
+	// Preserve kinetic energy & impart dynamic exit spin via native ForgePhys C++ API (or VScript fallback)
 	float spinMag = speed * 0.16;
 	if (spinMag > 340.0) spinMag = 340.0;
-	char pCode[128];
-	FormatEx(pCode, sizeof(pCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
-		GetRandomFloat(-spinMag, spinMag), GetRandomFloat(spinMag * 0.5, spinMag), GetRandomFloat(-spinMag * 0.6, spinMag * 0.6));
-	SetVariantString(pCode);
-	AcceptEntityInput(prop, "RunScriptCode");
+	float spin[3];
+	spin[0] = GetRandomFloat(-spinMag, spinMag);
+	spin[1] = GetRandomFloat(spinMag * 0.5, spinMag);
+	spin[2] = GetRandomFloat(-spinMag * 0.6, spinMag * 0.6);
+
+	if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(prop))
+	{
+		ForgePhys_Wake(prop);
+		ForgePhys_SetVelocityInstantaneous(prop, outVel, spin);
+	}
+	else
+	{
+		char pCode[128];
+		FormatEx(pCode, sizeof(pCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))",
+			spin[0], spin[1], spin[2]);
+		SetVariantString(pCode);
+		AcceptEntityInput(prop, "RunScriptCode");
+	}
 
 	int dim = g_Portals[owner][exitIdx].dim;
 	EmitAmbientToDim(dim, g_bHasPortalSounds ? SND_EXIT_2 : FALLBACK_TELE, outPos, 0.70);

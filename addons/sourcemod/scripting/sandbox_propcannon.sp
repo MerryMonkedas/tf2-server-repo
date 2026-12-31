@@ -7,6 +7,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
@@ -825,10 +829,20 @@ void TryFirePropCannon(int client, PropAmmoType ammo)
 			spinZ = GetRandomFloat(-260.0, 260.0);
 		}
 	}
-	char spinCode[128];
-	FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))", spinX, spinY, spinZ);
-	SetVariantString(spinCode);
-	AcceptEntityInput(prop, "RunScriptCode");
+	if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(prop))
+	{
+		float fSpin[3];
+		fSpin[0] = spinX; fSpin[1] = spinY; fSpin[2] = spinZ;
+		ForgePhys_Wake(prop);
+		ForgePhys_SetVelocityInstantaneous(prop, launchVel, fSpin);
+	}
+	else
+	{
+		char spinCode[128];
+		FormatEx(spinCode, sizeof(spinCode), "self.ApplyLocalAngularVelocityImpulse(Vector(%.1f, %.1f, %.1f))", spinX, spinY, spinZ);
+		SetVariantString(spinCode);
+		AcceptEntityInput(prop, "RunScriptCode");
+	}
 
 	g_FiredProps[slot].active = true;
 	g_FiredProps[slot].entRef = EntIndexToEntRef(prop);

@@ -17,10 +17,10 @@
 
 native int Build_ReturnEntityOwner(int entity);
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define FN_TAG "\x0700E5FF[Forge Native]\x01"
+#define SOUND_APPLY "buttons/button14.wav"
 
-bool g_bHasForgeNative = false;
 bool g_bHasBuild = false;
 float g_fClientRenderDist[MAXPLAYERS + 1];
 
@@ -61,58 +61,69 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	return APLRes_Success;
 }
 
+bool IsForgeNativeReady()
+{
+	return (GetFeatureStatus(FeatureType_Native, "ForgePhys_IsValid") == FeatureStatus_Available);
+}
+
 public void OnPluginStart()
 {
 	CreateConVar("sm_forge_native_tools_version", PLUGIN_VERSION, "Forge Native Tools version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 
 	RegConsoleCmd("sm_renderdist", Command_RenderDist, "Set your personal prop render distance for higher FPS: !renderdist [distance|off]");
-	RegConsoleCmd("sm_weight", Command_Weight, "Set the real Havok mass (kg) of the physics prop you aim at: !weight <1-5000>");
+	RegConsoleCmd("sm_weight", Command_Weight, "Set the real Havok mass (kg) of the physics prop you aim at: !weight [1-5000]");
 	RegConsoleCmd("sm_physmat", Command_PhysMat, "Set the physical surface material of the prop you aim at: !physmat [ice|rubber|metal|...]");
-	RegConsoleCmd("sm_buoyancy", Command_Buoyancy, "Set the water buoyancy ratio of the prop you aim at: !buoyancy <0.0-2.0>");
+	RegConsoleCmd("sm_buoyancy", Command_Buoyancy, "Set the water buoyancy ratio of the prop you aim at: !buoyancy [0.0-2.0]");
 
-	g_bHasForgeNative = (GetFeatureStatus(FeatureType_Native, "ForgeNative_GetVersion") == FeatureStatus_Available);
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+	PrecacheSound(SOUND_APPLY, true);
 
 	for (int i = 1; i <= MaxClients; i++)
 		g_fClientRenderDist[i] = 0.0;
 
-	if (g_bHasForgeNative)
+	if (IsForgeNativeReady())
 		TagAllExistingPropsCullable();
 }
 
 public void OnAllPluginsLoaded()
 {
-	g_bHasForgeNative = (GetFeatureStatus(FeatureType_Native, "ForgeNative_GetVersion") == FeatureStatus_Available);
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
-	if (g_bHasForgeNative)
+	if (IsForgeNativeReady())
+		TagAllExistingPropsCullable();
+}
+
+public void OnLibraryAdded(const char[] name)
+{
+	if (StrEqual(name, "forge_native", false))
 		TagAllExistingPropsCullable();
 }
 
 public void OnMapStart()
 {
+	PrecacheSound(SOUND_APPLY, true);
 	for (int i = 1; i <= MaxClients; i++)
 		g_fClientRenderDist[i] = 0.0;
-	if (g_bHasForgeNative)
+	if (IsForgeNativeReady())
 		ForgeNative_ResetTransmitState();
 }
 
 public void OnClientPutInServer(int client)
 {
 	g_fClientRenderDist[client] = 0.0;
-	if (g_bHasForgeNative)
+	if (IsForgeNativeReady())
 		ForgeNative_SetClientRenderDist(client, 0.0);
 }
 
 public void OnClientDisconnect(int client)
 {
 	g_fClientRenderDist[client] = 0.0;
-	if (g_bHasForgeNative)
+	if (IsForgeNativeReady())
 		ForgeNative_SetClientRenderDist(client, 0.0);
 }
 
 public void OnEntityCreated(int entity, const char[] classname)
 {
-	if (!g_bHasForgeNative || entity <= MaxClients || entity >= 2048)
+	if (!IsForgeNativeReady() || entity <= MaxClients || entity >= 2048)
 		return;
 
 	if (StrContains(classname, "prop_dynamic", false) == 0 || StrContains(classname, "prop_physics", false) == 0)
@@ -123,20 +134,19 @@ public void OnEntityCreated(int entity, const char[] classname)
 
 public void Frame_CheckPropCullable(int ref)
 {
-	if (!g_bHasForgeNative)
+	if (!IsForgeNativeReady())
 		return;
 	int ent = EntRefToEntIndex(ref);
 	if (ent == INVALID_ENT_REFERENCE || ent <= MaxClients || ent >= 2048 || !IsValidEntity(ent))
 		return;
 
-	// Only cull player-spawned Sandbox props so map geometry/doors never disappear
 	if (!g_bHasBuild || Build_ReturnEntityOwner(ent) > 0)
 		ForgeNative_SetEntityCullable(ent, true);
 }
 
 public void OnEntityDestroyed(int entity)
 {
-	if (g_bHasForgeNative && entity > MaxClients && entity < 2048)
+	if (IsForgeNativeReady() && entity > MaxClients && entity < 2048)
 		ForgeNative_SetEntityCullable(entity, false);
 }
 
@@ -167,21 +177,49 @@ bool IsSandboxAllowed()
 	return (StrEqual(mode, "sandbox", false) || StrEqual(mode, "trade", false) || StrEqual(mode, "idle", false));
 }
 
+public bool TraceFilter_IgnorePlayers(int entity, int contentsMask, any data)
+{
+	return (entity > MaxClients || entity == 0);
+}
+
 int TraceAimPhysicsProp(int client)
 {
-	int ent = GetClientAimTarget(client, false);
+	float eyePos[3], eyeAng[3], hitPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+
+	Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_IgnorePlayers, client);
+	if (!TR_DidHit(tr))
+	{
+		delete tr;
+		PrintToChat(client, "%s Aim directly at a physics prop first!", FN_TAG);
+		return -1;
+	}
+
+	int ent = TR_GetEntityIndex(tr);
+	TR_GetEndPosition(hitPos, tr);
+	delete tr;
+
 	if (ent <= MaxClients || !IsValidEntity(ent))
 	{
-		PrintToChat(client, "%s Aim at a physics prop first!", FN_TAG);
+		PrintToChat(client, "%s Aim directly at a physics prop first!", FN_TAG);
+		return -1;
+	}
+	if (GetVectorDistance(eyePos, hitPos) > 650.0)
+	{
+		PrintToChat(client, "%s Move closer to the physics prop!", FN_TAG);
+		return -1;
+	}
+	if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, ent))
+	{
+		PrintToChat(client, "%s That prop is in another dimension!", FN_TAG);
 		return -1;
 	}
 	if (!ForgePhys_IsValid(ent))
 	{
-		PrintToChat(client, "%s That prop does not have a live physics body (unfreeze it or spawn a physics prop).", FN_TAG);
+		PrintToChat(client, "%s That prop has no live physics body (spawn a Physics Prop or unfreeze it first).", FN_TAG);
 		return -1;
 	}
-	if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, ent))
-		return -1;
 	return ent;
 }
 
@@ -194,9 +232,9 @@ public Action Command_RenderDist(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
 
-	if (!g_bHasForgeNative)
+	if (!IsForgeNativeReady())
 	{
-		PrintToChat(client, "%s forge_native extension is not loaded yet.", FN_TAG);
+		PrintToChat(client, "%s Forge Native extension is not loaded.", FN_TAG);
 		return Plugin_Handled;
 	}
 
@@ -260,37 +298,80 @@ public Action Command_Weight(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
-	if (!IsSandboxAllowed() || !g_bHasForgeNative)
-		return Plugin_Handled;
-
-	int ent = TraceAimPhysicsProp(client);
-	if (ent == -1)
-		return Plugin_Handled;
-
-	if (args < 1)
+	if (!IsSandboxAllowed())
 	{
-		PrintToChat(client, "%s Current prop mass: \x03%.1f kg\x01. Usage: \x03!weight <1-5000>\x01", FN_TAG, ForgePhys_GetMass(ent));
+		PrintToChat(client, "%s Weight tool is only available in Sandbox and Trade.", FN_TAG);
+		return Plugin_Handled;
+	}
+	if (!IsForgeNativeReady())
+	{
+		PrintToChat(client, "%s Forge Native extension is not loaded.", FN_TAG);
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
-	float mass = StringToFloat(arg);
-	if (mass < 1.0) mass = 1.0;
-	if (mass > 5000.0) mass = 5000.0;
+	if (args >= 1)
+	{
+		int ent = TraceAimPhysicsProp(client);
+		if (ent == -1)
+			return Plugin_Handled;
 
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		float mass = StringToFloat(arg);
+		if (mass < 1.0) mass = 1.0;
+		if (mass > 5000.0) mass = 5000.0;
+
+		ForgePhys_SetMass(ent, mass);
+		ForgePhys_Wake(ent);
+		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 110);
+		PrintToChat(client, "%s Set prop mass to \x03%.1f kg\x01!", FN_TAG, mass);
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(Handler_WeightMenu);
+	menu.SetTitle("Prop Weight (Havok Mass)\nAim at a physics prop & pick:");
+	menu.AddItem("5",    "5 kg (Featherweight)");
+	menu.AddItem("25",   "25 kg (Light)");
+	menu.AddItem("100",  "100 kg (Standard)");
+	menu.AddItem("500",  "500 kg (Heavy)");
+	menu.AddItem("2000", "2000 kg (Wrecking Ball)");
+	menu.AddItem("5000", "5000 kg (Juggernaut)");
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int Handler_WeightMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
+
+	int ent = TraceAimPhysicsProp(client);
+	if (ent == -1) return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	float mass = StringToFloat(info);
 	ForgePhys_SetMass(ent, mass);
 	ForgePhys_Wake(ent);
+	EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 110);
 	PrintToChat(client, "%s Set prop mass to \x03%.1f kg\x01!", FN_TAG, mass);
-	return Plugin_Handled;
+	return 0;
 }
 
 public Action Command_PhysMat(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
-	if (!IsSandboxAllowed() || !g_bHasForgeNative)
+	if (!IsSandboxAllowed())
+	{
+		PrintToChat(client, "%s Physical Material tool is only available in Sandbox and Trade.", FN_TAG);
 		return Plugin_Handled;
+	}
+	if (!IsForgeNativeReady())
+	{
+		PrintToChat(client, "%s Forge Native extension is not loaded.", FN_TAG);
+		return Plugin_Handled;
+	}
 
 	if (args >= 1)
 	{
@@ -302,6 +383,7 @@ public Action Command_PhysMat(int client, int args)
 		if (ForgePhys_SetMaterialName(ent, mat))
 		{
 			ForgePhys_Wake(ent);
+			EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
 			PrintToChat(client, "%s Applied physical surface material \x03%s\x01!", FN_TAG, mat);
 		}
 		else
@@ -332,6 +414,7 @@ public int Handler_PhysMat(Menu menu, MenuAction action, int client, int item)
 	if (ForgePhys_SetMaterialName(ent, mat))
 	{
 		ForgePhys_Wake(ent);
+		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
 		PrintToChat(client, "%s Set prop material to \x03%s\x01!", FN_TAG, disp);
 	}
 	return 0;
@@ -341,27 +424,61 @@ public Action Command_Buoyancy(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
 		return Plugin_Handled;
-	if (!IsSandboxAllowed() || !g_bHasForgeNative)
-		return Plugin_Handled;
-
-	int ent = TraceAimPhysicsProp(client);
-	if (ent == -1)
-		return Plugin_Handled;
-
-	if (args < 1)
+	if (!IsSandboxAllowed())
 	{
-		PrintToChat(client, "%s Usage: \x03!buoyancy <0.0 - 2.0>\x01 (0.0 = sink, 1.0 = float, 2.0 = super buoyant)", FN_TAG);
+		PrintToChat(client, "%s Buoyancy tool is only available in Sandbox and Trade.", FN_TAG);
+		return Plugin_Handled;
+	}
+	if (!IsForgeNativeReady())
+	{
+		PrintToChat(client, "%s Forge Native extension is not loaded.", FN_TAG);
 		return Plugin_Handled;
 	}
 
-	char arg[16];
-	GetCmdArg(1, arg, sizeof(arg));
-	float ratio = StringToFloat(arg);
-	if (ratio < 0.0) ratio = 0.0;
-	if (ratio > 2.0) ratio = 2.0;
+	if (args >= 1)
+	{
+		int ent = TraceAimPhysicsProp(client);
+		if (ent == -1)
+			return Plugin_Handled;
 
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		float ratio = StringToFloat(arg);
+		if (ratio < 0.0) ratio = 0.0;
+		if (ratio > 2.0) ratio = 2.0;
+
+		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		ForgePhys_Wake(ent);
+		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
+		PrintToChat(client, "%s Set prop water buoyancy ratio to \x03%.2f\x01!", FN_TAG, ratio);
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(Handler_BuoyancyMenu);
+	menu.SetTitle("Prop Water Buoyancy\nAim at a physics prop & pick:");
+	menu.AddItem("0.0", "0.00 (Sink Like a Rock)");
+	menu.AddItem("0.5", "0.50 (Half Submerged)");
+	menu.AddItem("1.0", "1.00 (Float on Water)");
+	menu.AddItem("1.5", "1.50 (Buoyant Boat)");
+	menu.AddItem("2.0", "2.00 (Super Buoyant)");
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int Handler_BuoyancyMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
+
+	int ent = TraceAimPhysicsProp(client);
+	if (ent == -1) return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	float ratio = StringToFloat(info);
 	ForgePhys_SetBuoyancyRatio(ent, ratio);
 	ForgePhys_Wake(ent);
+	EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
 	PrintToChat(client, "%s Set prop water buoyancy ratio to \x03%.2f\x01!", FN_TAG, ratio);
-	return Plugin_Handled;
+	return 0;
 }
