@@ -360,9 +360,9 @@ int AddPiece(int s, int client, const char[] model, const float pos[3], const fl
 		ForgePhys_SetDamping(ent, 0.25, 0.40);
 	}
 
-	// Pin ground foundation anchors initially so the standing structure is rock-solid until damaged or rammed!
-	if (role == Role_Foundation)
-		AcceptEntityInput(ent, "DisableMotion");
+	// Pin ALL pieces initially so multi-story towers/bridges/forts stand 100% dead-still like real buildings
+	// (ZERO Havok chain jitter & 0.00ms idle physics cost!) — EnableMotion fires dynamically on shatter or collapse!
+	AcceptEntityInput(ent, "DisableMotion");
 
 	TagClientDim(client, ent);
 	SDKHook(ent, SDKHook_OnTakeDamage, Hook_PieceDamaged);
@@ -498,66 +498,67 @@ void SpawnWatchtower(int client)
 	ResetStructSlot(s);
 	g_Structs[s].active = true;
 	g_Structs[s].ownerUserId = GetClientUserId(client);
-	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "3-Story Watchtower");
+	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "4-Story Mega Watchtower");
 
 	float basePos[3], yaw;
-	GetBuildOrigin(client, 300.0, basePos, yaw);
+	GetBuildOrigin(client, 440.0, basePos, yaw);
 
 	float ang[3];
 	ang[0] = 0.0; ang[1] = yaw; ang[2] = 0.0;
 
 	static const float corners[4][2] = {
-		{  52.0,  52.0 },
-		{  52.0, -52.0 },
-		{ -52.0,  52.0 },
-		{ -52.0, -52.0 }
+		{  96.0,  96.0 },
+		{  96.0, -96.0 },
+		{ -96.0,  96.0 },
+		{ -96.0, -96.0 }
 	};
 
 	int prevDeck = -1;
-	int pillars[3][4];
-	int decks[3];
+	int pillars[4][4];
+	int decks[4];
 
-	for (int f = 0; f < 3; f++)
+	// 4 massive stories (~540 HU tall, wide 220x220 decks — true BigCity skyline scale!)
+	for (int f = 0; f < 4; f++)
 	{
-		float zPillar = f * 84.0 + 36.0;
-		float zDeck   = (f + 1) * 84.0;
+		float zPillar = f * 130.0 + 56.0;
+		float zDeck   = (f + 1) * 130.0;
 		PieceRole pRole = (f == 0) ? Role_Foundation : Role_Pillar;
-		float pHp = (f == 0) ? 160.0 : 120.0;
+		float pHp = (f == 0) ? 200.0 : 140.0;
 
 		for (int c = 0; c < 4; c++)
 		{
 			float pPos[3];
 			LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], zPillar, pPos);
-			pillars[f][c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, pRole, f, pHp, 110.0, 175, 170, 160, 1.0);
+			pillars[f][c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, pRole, f, pHp, 160.0, 175, 170, 160, 1.65);
 			if (prevDeck != -1)
-				WeldPieces(s, prevDeck, pillars[f][c], 52000.0);
+				WeldPieces(s, prevDeck, pillars[f][c], 65000.0);
 		}
 
 		float dPos[3];
 		LocalToWorld(basePos, yaw, 0.0, 0.0, zDeck, dPos);
-		decks[f] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, f + 1, 220.0, 180.0, 185, 130, 82, 1.55);
+		decks[f] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, f + 1, 280.0, 240.0, 185, 130, 82, 2.50);
 
 		for (int c = 0; c < 4; c++)
-			WeldPieces(s, pillars[f][c], decks[f], 58000.0);
+			WeldPieces(s, pillars[f][c], decks[f], 70000.0);
 
 		prevDeck = decks[f];
 	}
 
-	// Crown barrels on top roof so they rain down dramatically when it topples!
-	for (int b = 0; b < 3; b++)
+	// Crown barrels on the top deck (545 HU high!) that rain down when the tower topples
+	for (int b = 0; b < 4; b++)
 	{
 		float bPos[3];
-		LocalToWorld(basePos, yaw, -24.0 + b * 24.0, 0.0, 274.0, bPos);
-		int barrel = AddPiece(s, client, MDL_BARREL, bPos, ang, Role_Wall, 3, 60.0, 45.0, 215, 70, 58, 1.0);
-		WeldPieces(s, decks[2], barrel, 18000.0);
+		LocalToWorld(basePos, yaw, -54.0 + b * 36.0, 0.0, 548.0, bPos);
+		int barrel = AddPiece(s, client, MDL_BARREL, bPos, ang, Role_Wall, 4, 65.0, 55.0, 220, 68, 55, 1.35);
+		WeldPieces(s, decks[3], barrel, 20000.0);
 	}
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD7003-Story Destructible Watchtower\x01! Shoot out the bottom pillars or ram it with \x03!truck\x01!", DEST_TAG, client);
+	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD7004-Story Mega Watchtower\x01! Blow out the base pillars to watch it topple!", DEST_TAG, client);
 }
 
 // =========================================================================
-// Preset 2: Destructible Suspension Bridge
+// Preset 2: Destructible Highway Overpass Bridge
 // =========================================================================
 
 void SpawnBridge(int client)
@@ -566,45 +567,45 @@ void SpawnBridge(int client)
 	ResetStructSlot(s);
 	g_Structs[s].active = true;
 	g_Structs[s].ownerUserId = GetClientUserId(client);
-	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "Destructible Bridge");
+	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "Highway Overpass Bridge");
 
 	float basePos[3], yaw;
-	GetBuildOrigin(client, 340.0, basePos, yaw);
+	GetBuildOrigin(client, 480.0, basePos, yaw);
 
 	float ang[3];
 	ang[0] = 0.0; ang[1] = yaw; ang[2] = 0.0;
 
-	// 3 spans x 2 piers = 6 ground pillars supporting 3 linked bridge deck slabs
-	int piers[3][2];
-	int spans[3];
+	// 4 massive spans (~880 HU long, wide enough to drive !truck across!) on 8 tall concrete piers
+	int piers[4][2];
+	int spans[4];
 
-	for (int k = 0; k < 3; k++)
+	for (int k = 0; k < 4; k++)
 	{
-		float lx = -130.0 + k * 130.0;
+		float lx = -315.0 + k * 210.0;
 		for (int side = 0; side < 2; side++)
 		{
-			float ly = (side == 0) ? 56.0 : -56.0;
+			float ly = (side == 0) ? 95.0 : -95.0;
 			float pPos[3];
-			LocalToWorld(basePos, yaw, lx, ly, 36.0, pPos);
-			piers[k][side] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 150.0, 130.0, 155, 162, 170, 1.0);
+			LocalToWorld(basePos, yaw, lx, ly, 62.0, pPos);
+			piers[k][side] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 180.0, 180.0, 155, 162, 170, 1.80);
 		}
 
 		float dPos[3];
-		LocalToWorld(basePos, yaw, lx, 0.0, 82.0, dPos);
-		spans[k] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, 1, 220.0, 170.0, 175, 125, 76, 1.65);
+		LocalToWorld(basePos, yaw, lx, 0.0, 142.0, dPos);
+		spans[k] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, 1, 280.0, 240.0, 165, 122, 78, 2.65);
 
-		WeldPieces(s, piers[k][0], spans[k], 55000.0);
-		WeldPieces(s, piers[k][1], spans[k], 55000.0);
+		WeldPieces(s, piers[k][0], spans[k], 65000.0);
+		WeldPieces(s, piers[k][1], spans[k], 65000.0);
 		if (k > 0)
-			WeldPieces(s, spans[k - 1], spans[k], 42000.0);
+			WeldPieces(s, spans[k - 1], spans[k], 48000.0);
 	}
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD700Destructible Bridge\x01! Blow out the support piers to watch the span snap!", DEST_TAG, client);
+	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD700Highway Overpass Bridge\x01! Blow out the piers to collapse the roadway!", DEST_TAG, client);
 }
 
 // =========================================================================
-// Preset 3: Destructible Bunker Fort
+// Preset 3: 2-Story Armored Compound Fort
 // =========================================================================
 
 void SpawnBunkerFort(int client)
@@ -613,54 +614,64 @@ void SpawnBunkerFort(int client)
 	ResetStructSlot(s);
 	g_Structs[s].active = true;
 	g_Structs[s].ownerUserId = GetClientUserId(client);
-	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "Destructible Bunker Fort");
+	strcopy(g_Structs[s].label, sizeof(g_Structs[].label), "2-Story Compound Fort");
 
 	float basePos[3], yaw;
-	GetBuildOrigin(client, 300.0, basePos, yaw);
+	GetBuildOrigin(client, 440.0, basePos, yaw);
 
 	float ang[3], sideAng[3];
 	ang[0] = 0.0; ang[1] = yaw; ang[2] = 0.0;
 	sideAng[0] = 0.0; sideAng[1] = yaw + 90.0; sideAng[2] = 0.0;
 
 	static const float corners[4][2] = {
-		{  64.0,  64.0 },
-		{  64.0, -64.0 },
-		{ -64.0,  64.0 },
-		{ -64.0, -64.0 }
+		{  118.0,  118.0 },
+		{  118.0, -118.0 },
+		{ -118.0,  118.0 },
+		{ -118.0, -118.0 }
 	};
 
 	int pillars[4];
 	for (int c = 0; c < 4; c++)
 	{
 		float pPos[3];
-		LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], 36.0, pPos);
-		pillars[c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 175.0, 140.0, 145, 152, 160, 1.0);
+		LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], 62.0, pPos);
+		pillars[c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 220.0, 190.0, 145, 152, 160, 1.80);
 	}
 
-	// 3 bunker walls (left, right, back — front open like a real pillbox!)
+	// Thick armored bunker walls (wide 240x240 compound with open front bay!)
 	float wPos[3];
-	LocalToWorld(basePos, yaw, 0.0, 64.0, 42.0, wPos);
-	int wallL = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 135.0, 120.0, 162, 156, 148, 1.0);
+	LocalToWorld(basePos, yaw, 0.0, 118.0, 68.0, wPos);
+	int wallL = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
 
-	LocalToWorld(basePos, yaw, 0.0, -64.0, 42.0, wPos);
-	int wallR = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 135.0, 120.0, 162, 156, 148, 1.0);
+	LocalToWorld(basePos, yaw, 0.0, -118.0, 68.0, wPos);
+	int wallR = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
 
-	LocalToWorld(basePos, yaw, -64.0, 0.0, 42.0, wPos);
-	int wallB = AddPiece(s, client, MDL_WALL, wPos, sideAng, Role_Wall, 0, 135.0, 120.0, 162, 156, 148, 1.0);
+	LocalToWorld(basePos, yaw, -118.0, 0.0, 68.0, wPos);
+	int wallB = AddPiece(s, client, MDL_WALL, wPos, sideAng, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
 
-	// Heavy roof slab
+	// Heavy upper floor deck
 	float rPos[3];
-	LocalToWorld(basePos, yaw, 0.0, 0.0, 88.0, rPos);
-	int roof = AddPiece(s, client, MDL_DECK, rPos, ang, Role_Deck, 1, 260.0, 210.0, 120, 130, 142, 1.75);
+	LocalToWorld(basePos, yaw, 0.0, 0.0, 146.0, rPos);
+	int roof = AddPiece(s, client, MDL_DECK, rPos, ang, Role_Deck, 1, 320.0, 280.0, 120, 130, 142, 2.85);
+
+	// Upper parapet watch-crates on the roof!
+	int topCrates[4];
+	for (int c = 0; c < 4; c++)
+	{
+		float tPos[3];
+		LocalToWorld(basePos, yaw, corners[c][0] * 0.78, corners[c][1] * 0.78, 192.0, tPos);
+		topCrates[c] = AddPiece(s, client, MDL_CRATE, tPos, ang, Role_Wall, 2, 110.0, 90.0, 175, 135, 92, 1.25);
+		WeldPieces(s, roof, topCrates[c], 28000.0);
+	}
 
 	for (int c = 0; c < 4; c++)
-		WeldPieces(s, pillars[c], roof, 62000.0);
-	WeldPieces(s, wallL, roof, 40000.0);
-	WeldPieces(s, wallR, roof, 40000.0);
-	WeldPieces(s, wallB, roof, 40000.0);
+		WeldPieces(s, pillars[c], roof, 72000.0);
+	WeldPieces(s, wallL, roof, 48000.0);
+	WeldPieces(s, wallR, roof, 48000.0);
+	WeldPieces(s, wallB, roof, 48000.0);
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD700Destructible Bunker Fort\x01! Breach the walls or blow the corner pillars!", DEST_TAG, client);
+	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD7002-Story Compound Fort\x01! Breach the walls or blow the corner pillars!", DEST_TAG, client);
 }
 
 // =========================================================================
