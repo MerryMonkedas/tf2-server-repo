@@ -518,8 +518,8 @@ void AwardXPInternal(int client, int amount, const char[] reason = "", bool sile
 			char toastText[128];
 			FormatEx(toastText, sizeof(toastText), "LEVEL UP! You reached Level %d (%s)", g_iLevel[client], tier);
 			BfWriteString(hToast, toastText);
-			BfWriteString(hToast, "ico_notify_flag_moving_alt");
-			BfWriteByte(hToast, GetClientTeam(client));
+			BfWriteString(hToast, "ico_notify_golden_wrench");
+			BfWriteByte(hToast, 0);
 			EndMessage();
 		}
 
