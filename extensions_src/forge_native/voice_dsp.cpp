@@ -308,8 +308,9 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);    // m_nLength in bits
 	bw.WriteBytes(steamVoice, static_cast<int>(svPos));
 
-	bf_write msg;
-	std::memset(&msg, 0, sizeof(msg));
+	alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
+	std::memset(msgStorage, 0, sizeof(msgStorage));
+	bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
 	msg.m_pData = reinterpret_cast<uint32 *>(netBuf);
 	msg.m_nDataBytes = sizeof(netBuf);
 	msg.m_nDataBits = sizeof(netBuf) * 8;
