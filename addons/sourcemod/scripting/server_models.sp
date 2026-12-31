@@ -3,6 +3,7 @@
 
 #include <sourcemod>
 #include <sdktools>
+#include <sdkhooks>
 #include <tf2_stocks>
 
 #undef REQUIRE_PLUGIN
@@ -11,7 +12,7 @@
 #tryinclude <tf2attributes>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.2.0"
+#define PLUGIN_VERSION "2.0.0"
 #define MODEL_PREFIX "\x04[Models]\x01"
 #define EF_NODRAW (1 << 5)
 
@@ -20,7 +21,8 @@ enum ModelCategory
 	ModelCat_Bosses = 0,
 	ModelCat_Robots = 1,
 	ModelCat_Giants = 2,
-	ModelCat_Classes = 3
+	ModelCat_Classes = 3,
+	ModelCat_Props = 4
 };
 
 enum struct StockModelInfo
@@ -28,49 +30,77 @@ enum struct StockModelInfo
 	ModelCategory category;
 	char label[48];
 	char path[PLATFORM_MAX_PATH];
+	float scale;
+	bool useClassAnims;
+	bool hideCosmetics;
+	bool hideWeapons;
 }
 
 static StockModelInfo g_Models[] =
 {
-	// Bosses & Halloween (stock TF2)
-	{ ModelCat_Bosses, "Horseless Headless Horsemann", "models/bots/headless_hatman.mdl" },
-	{ ModelCat_Bosses, "Merasmus",                     "models/bots/merasmus/merasmus.mdl" },
-	{ ModelCat_Bosses, "Monoculus",                    "models/props_halloween/eyeball_boss.mdl" },
-	{ ModelCat_Bosses, "Skeleton",                     "models/bots/skeleton_sniper/skeleton_sniper.mdl" },
-	{ ModelCat_Bosses, "Skeleton King",                "models/bots/skeleton_sniper_boss/skeleton_sniper_boss.mdl" },
+	// Bosses & Halloween (stock TF2) — Skeletons keep hats & weapons; HHH/Merasmus hide cosmetics; Monoculus hides cosmetics & weapons
+	{ ModelCat_Bosses,  "Horseless Headless Horsemann", "models/bots/headless_hatman.mdl",                      1.0,  true,  true,  false },
+	{ ModelCat_Bosses,  "Merasmus",                     "models/bots/merasmus/merasmus.mdl",                    1.0,  true,  true,  false },
+	{ ModelCat_Bosses,  "Monoculus",                    "models/props_halloween/eyeball_boss.mdl",              1.0,  false, true,  true  },
+	{ ModelCat_Bosses,  "Skeleton",                     "models/bots/skeleton_sniper/skeleton_sniper.mdl",      1.0,  true,  false, false },
+	{ ModelCat_Bosses,  "Skeleton King",                "models/bots/skeleton_sniper_boss/skeleton_sniper_boss.mdl", 1.55, true, false, false },
 
-	// MvM Robots (stock TF2)
-	{ ModelCat_Robots, "Scout Bot",                    "models/bots/scout/bot_scout.mdl" },
-	{ ModelCat_Robots, "Soldier Bot",                  "models/bots/soldier/bot_soldier.mdl" },
-	{ ModelCat_Robots, "Pyro Bot",                     "models/bots/pyro/bot_pyro.mdl" },
-	{ ModelCat_Robots, "Demoman Bot",                  "models/bots/demo/bot_demo.mdl" },
-	{ ModelCat_Robots, "Heavy Bot",                    "models/bots/heavy/bot_heavy.mdl" },
-	{ ModelCat_Robots, "Engineer Bot",                 "models/bots/engineer/bot_engineer.mdl" },
-	{ ModelCat_Robots, "Medic Bot",                    "models/bots/medic/bot_medic.mdl" },
-	{ ModelCat_Robots, "Sniper Bot",                   "models/bots/sniper/bot_sniper.mdl" },
-	{ ModelCat_Robots, "Spy Bot",                      "models/bots/spy/bot_spy.mdl" },
-	{ ModelCat_Robots, "Sentry Buster",                "models/bots/demo/bot_sentry_buster.mdl" },
+	// MvM Robots (stock TF2) — keep hats & weapons visible!
+	{ ModelCat_Robots,  "Scout Bot",                    "models/bots/scout/bot_scout.mdl",                      1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Soldier Bot",                  "models/bots/soldier/bot_soldier.mdl",                  1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Pyro Bot",                     "models/bots/pyro/bot_pyro.mdl",                        1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Demoman Bot",                  "models/bots/demo/bot_demo.mdl",                        1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Heavy Bot",                    "models/bots/heavy/bot_heavy.mdl",                      1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Engineer Bot",                 "models/bots/engineer/bot_engineer.mdl",                1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Medic Bot",                    "models/bots/medic/bot_medic.mdl",                      1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Sniper Bot",                   "models/bots/sniper/bot_sniper.mdl",                    1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Spy Bot",                      "models/bots/spy/bot_spy.mdl",                          1.0,  true,  false, false },
+	{ ModelCat_Robots,  "Sentry Buster",                "models/bots/demo/bot_sentry_buster.mdl",               1.35, true,  true,  false },
 
-	// MvM Giant Bots (stock TF2)
-	{ ModelCat_Giants, "Giant Scout Bot",              "models/bots/scout_boss/bot_scout_boss.mdl" },
-	{ ModelCat_Giants, "Giant Soldier Bot",            "models/bots/soldier_boss/bot_soldier_boss.mdl" },
-	{ ModelCat_Giants, "Giant Pyro Bot",               "models/bots/pyro_boss/bot_pyro_boss.mdl" },
-	{ ModelCat_Giants, "Giant Demo Bot",               "models/bots/demo_boss/bot_demo_boss.mdl" },
-	{ ModelCat_Giants, "Giant Heavy Bot",              "models/bots/heavy_boss/bot_heavy_boss.mdl" },
+	// MvM Giant Bots (stock TF2) — true 1.75x Giant scale + giant footsteps/voice + hats & weapons visible!
+	{ ModelCat_Giants,  "Giant Scout Bot",              "models/bots/scout_boss/bot_scout_boss.mdl",            1.75, true,  false, false },
+	{ ModelCat_Giants,  "Giant Soldier Bot",            "models/bots/soldier_boss/bot_soldier_boss.mdl",        1.75, true,  false, false },
+	{ ModelCat_Giants,  "Giant Pyro Bot",               "models/bots/pyro_boss/bot_pyro_boss.mdl",              1.75, true,  false, false },
+	{ ModelCat_Giants,  "Giant Demo Bot",               "models/bots/demo_boss/bot_demo_boss.mdl",              1.75, true,  false, false },
+	{ ModelCat_Giants,  "Giant Heavy Bot",              "models/bots/heavy_boss/bot_heavy_boss.mdl",            1.75, true,  false, false },
 
 	// TF2 Mercs (stock TF2)
-	{ ModelCat_Classes, "Scout",                       "models/player/scout.mdl" },
-	{ ModelCat_Classes, "Soldier",                     "models/player/soldier.mdl" },
-	{ ModelCat_Classes, "Pyro",                        "models/player/pyro.mdl" },
-	{ ModelCat_Classes, "Demoman",                     "models/player/demo.mdl" },
-	{ ModelCat_Classes, "Heavy",                       "models/player/heavy.mdl" },
-	{ ModelCat_Classes, "Engineer",                    "models/player/engineer.mdl" },
-	{ ModelCat_Classes, "Medic",                       "models/player/medic.mdl" },
-	{ ModelCat_Classes, "Sniper",                      "models/player/sniper.mdl" },
-	{ ModelCat_Classes, "Spy",                         "models/player/spy.mdl" }
+	{ ModelCat_Classes, "Scout",                        "models/player/scout.mdl",                              1.0,  true,  false, false },
+	{ ModelCat_Classes, "Soldier",                      "models/player/soldier.mdl",                            1.0,  true,  false, false },
+	{ ModelCat_Classes, "Pyro",                         "models/player/pyro.mdl",                               1.0,  true,  false, false },
+	{ ModelCat_Classes, "Demoman",                      "models/player/demo.mdl",                               1.0,  true,  false, false },
+	{ ModelCat_Classes, "Heavy",                        "models/player/heavy.mdl",                              1.0,  true,  false, false },
+	{ ModelCat_Classes, "Engineer",                     "models/player/engineer.mdl",                           1.0,  true,  false, false },
+	{ ModelCat_Classes, "Medic",                        "models/player/medic.mdl",                              1.0,  true,  false, false },
+	{ ModelCat_Classes, "Sniper",                       "models/player/sniper.mdl",                             1.0,  true,  false, false },
+	{ ModelCat_Classes, "Spy",                          "models/player/spy.mdl",                                1.0,  true,  false, false },
+
+	// Props & Oddities (100% stock TF2, 0 FastDL!)
+	{ ModelCat_Props,   "Level 3 Sentry Gun",           "models/buildables/sentry3.mdl",                        1.0,  false, true,  true  },
+	{ ModelCat_Props,   "Level 3 Dispenser",            "models/buildables/dispenser_lvl3.mdl",                 1.0,  false, true,  true  },
+	{ ModelCat_Props,   "Payload Bomb Cart",            "models/props_trainyard/bomb_cart.mdl",                 0.85, false, true,  true  },
+	{ ModelCat_Props,   "Mini MvM Tank",                "models/bots/boss_bot/boss_tank.mdl",                   0.35, false, true,  true  },
+	{ ModelCat_Props,   "2Fort Wooden Cow",             "models/props_2fort/cow001_reference.mdl",              0.80, false, true,  true  },
+	{ ModelCat_Props,   "2Fort Frog",                   "models/props_2fort/frog.mdl",                          2.20, false, true,  true  },
+	{ ModelCat_Props,   "Halloween Ghost",              "models/props_halloween/ghost.mdl",                     1.0,  false, true,  true  },
+	{ ModelCat_Props,   "Explosive Pumpkin",            "models/props_halloween/pumpkin_explode.mdl",           1.20, false, true,  true  },
+	{ ModelCat_Props,   "Jack-o'-Lantern",              "models/props_halloween/jackolantern_01.mdl",           1.20, false, true,  true  },
+	{ ModelCat_Props,   "Oil Drum",                     "models/props_2fort/oildrum.mdl",                       1.0,  false, true,  true  },
+	{ ModelCat_Props,   "Hay Bale",                     "models/props_farm/haypile001.mdl",                     0.85, false, true,  true  },
+	{ ModelCat_Props,   "Resupply Locker",              "models/props_gameplay/resupply_locker.mdl",            0.85, false, true,  true  },
+	{ ModelCat_Props,   "Control Point",                "models/props_gameplay/cap_point_base.mdl",             0.65, false, true,  true  },
+	{ ModelCat_Props,   "Australium Container",         "models/props_doomsday/australium_container.mdl",       1.40, false, true,  true  },
+	{ ModelCat_Props,   "Large Medkit",                 "models/items/medkit_large.mdl",                        1.50, false, true,  true  },
+	{ ModelCat_Props,   "Large Ammo Pack",              "models/items/ammopack_large.mdl",                      1.50, false, true,  true  },
+	{ ModelCat_Props,   "Spytech Computer",             "models/props_spytech/terminal_node01.mdl",             0.90, false, true,  true  },
+	{ ModelCat_Props,   "Manor Gargoyle",               "models/props_manor/gargoyle_01.mdl",                   1.10, false, true,  true  },
+	{ ModelCat_Props,   "MvM Skull",                    "models/props_mvm/mvm_human_skull.mdl",                 2.40, false, true,  true  },
+	{ ModelCat_Props,   "Bonus Duck",                   "models/player/items/all_class/all_class_duck.mdl",     2.50, false, true,  true  }
 };
 
 char g_sClientModel[MAXPLAYERS + 1][PLATFORM_MAX_PATH];
+int g_iClientModelIdx[MAXPLAYERS + 1];
+bool g_bClientScaledByModel[MAXPLAYERS + 1];
 bool g_bHasServerCore = false;
 bool g_bHasTF2Attrib = false;
 
@@ -110,6 +140,10 @@ public void OnPluginStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_sClientModel[i][0] = '\0';
+		g_iClientModelIdx[i] = -1;
+		g_bClientScaledByModel[i] = false;
+		if (IsClientInGame(i))
+			SDKHook(i, SDKHook_WeaponSwitchPost, Hook_ModelWeaponSwitchPost);
 	}
 }
 
@@ -143,11 +177,16 @@ public void OnMapStart()
 public void OnClientPutInServer(int client)
 {
 	g_sClientModel[client][0] = '\0';
+	g_iClientModelIdx[client] = -1;
+	g_bClientScaledByModel[client] = false;
+	SDKHook(client, SDKHook_WeaponSwitchPost, Hook_ModelWeaponSwitchPost);
 }
 
 public void OnClientDisconnect(int client)
 {
 	g_sClientModel[client][0] = '\0';
+	g_iClientModelIdx[client] = -1;
+	g_bClientScaledByModel[client] = false;
 }
 
 bool IsModeAllowedForModels()
@@ -191,25 +230,64 @@ bool CanUseModels(int client)
 	return true;
 }
 
-bool IsValidStockModel(const char[] path)
+int FindStockModelIndex(const char[] path)
 {
 	for (int i = 0; i < sizeof(g_Models); i++)
 	{
 		if (StrEqual(g_Models[i].path, path, false))
-			return true;
+			return i;
 	}
-	return false;
+	return -1;
+}
+
+bool IsValidStockModel(const char[] path)
+{
+	return (FindStockModelIndex(path) != -1);
 }
 
 bool ModelNeedsCosmeticsHidden(const char[] modelPath)
 {
-	return (
-		StrContains(modelPath, "merasmus", false) != -1 ||
-		StrContains(modelPath, "headless_hatman", false) != -1 ||
-		StrContains(modelPath, "eyeball_boss", false) != -1 ||
-		StrContains(modelPath, "skeleton_sniper", false) != -1 ||
-		StrContains(modelPath, "sentry_buster", false) != -1
-	);
+	int idx = FindStockModelIndex(modelPath);
+	if (idx != -1)
+		return g_Models[idx].hideCosmetics;
+	return false;
+}
+
+bool ModelNeedsWeaponsHidden(const char[] modelPath)
+{
+	int idx = FindStockModelIndex(modelPath);
+	if (idx != -1)
+		return g_Models[idx].hideWeapons;
+	return false;
+}
+
+void SetClientWeaponsHidden(int client, bool hide)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	for (int slot = 0; slot <= 5; slot++)
+	{
+		int wep = GetPlayerWeaponSlot(client, slot);
+		if (wep > MaxClients && IsValidEntity(wep))
+		{
+			int fx = GetEntProp(wep, Prop_Send, "m_fEffects");
+			if (hide)
+				SetEntProp(wep, Prop_Send, "m_fEffects", fx | EF_NODRAW);
+			else
+				SetEntProp(wep, Prop_Send, "m_fEffects", fx & ~EF_NODRAW);
+		}
+	}
+}
+
+public void Hook_ModelWeaponSwitchPost(int client, int weapon)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return;
+	if (g_iClientModelIdx[client] >= 0 && g_Models[g_iClientModelIdx[client]].hideWeapons)
+	{
+		SetClientWeaponsHidden(client, true);
+	}
 }
 
 bool IsWearableWeaponDefIndex(int defIndex, int client)
@@ -354,19 +432,46 @@ void ApplyClientModel(int client, const char[] modelPath, bool showFX = false)
 
 	if (modelPath[0] == '\0')
 	{
+		g_iClientModelIdx[client] = -1;
 		SetVariantString("");
 		AcceptEntityInput(client, "SetCustomModel");
 		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 0);
+		if (g_bClientScaledByModel[client])
+		{
+			g_bClientScaledByModel[client] = false;
+			SetVariantFloat(1.0);
+			AcceptEntityInput(client, "SetModelScale");
+		}
 		SetClientCosmeticsHidden(client, false);
+		SetClientWeaponsHidden(client, false);
 		ApplyModelAudioAttributes(client, "");
 	}
 	else if (FileExists(modelPath, true))
 	{
+		int idx = FindStockModelIndex(modelPath);
+		g_iClientModelIdx[client] = idx;
+
 		PrecacheModel(modelPath, true);
 		SetVariantString(modelPath);
 		AcceptEntityInput(client, "SetCustomModel");
-		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", 1);
+		SetEntProp(client, Prop_Send, "m_bUseClassAnimations", (idx != -1 && g_Models[idx].useClassAnims) ? 1 : 0);
+
+		float targetScale = (idx != -1) ? g_Models[idx].scale : 1.0;
+		if (FloatAbs(targetScale - 1.0) > 0.01)
+		{
+			SetVariantFloat(targetScale);
+			AcceptEntityInput(client, "SetModelScale");
+			g_bClientScaledByModel[client] = true;
+		}
+		else if (g_bClientScaledByModel[client])
+		{
+			SetVariantFloat(1.0);
+			AcceptEntityInput(client, "SetModelScale");
+			g_bClientScaledByModel[client] = false;
+		}
+
 		SetClientCosmeticsHidden(client, ModelNeedsCosmeticsHidden(modelPath));
+		SetClientWeaponsHidden(client, ModelNeedsWeaponsHidden(modelPath));
 		ApplyModelAudioAttributes(client, modelPath);
 	}
 
@@ -380,7 +485,7 @@ public void Event_PostInventory(Event event, const char[] name, bool dontBroadca
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
 		return;
 
-	if (g_sClientModel[client][0] != '\0' && IsModeAllowedForModels() && ModelNeedsCosmeticsHidden(g_sClientModel[client]))
+	if (g_sClientModel[client][0] != '\0' && IsModeAllowedForModels())
 	{
 		RequestFrame(Frame_RehideBossCosmetics, GetClientUserId(client));
 	}
@@ -392,9 +497,12 @@ public void Frame_RehideBossCosmetics(int userid)
 	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
 		return;
 
-	if (g_sClientModel[client][0] != '\0' && ModelNeedsCosmeticsHidden(g_sClientModel[client]))
+	if (g_sClientModel[client][0] != '\0')
 	{
-		SetClientCosmeticsHidden(client, true);
+		if (ModelNeedsCosmeticsHidden(g_sClientModel[client]))
+			SetClientCosmeticsHidden(client, true);
+		if (ModelNeedsWeaponsHidden(g_sClientModel[client]))
+			SetClientWeaponsHidden(client, true);
 	}
 }
 
@@ -445,8 +553,9 @@ void DisplayModelCategoryMenu(int client)
 	menu.AddItem("reset", "Reset to Default Class Model");
 	menu.AddItem("0", "Bosses & Halloween");
 	menu.AddItem("1", "MvM Robots");
-	menu.AddItem("2", "MvM Giant Bots");
+	menu.AddItem("2", "MvM Giant Bots (1.75x Giant!)");
 	menu.AddItem("3", "TF2 Mercenary Classes");
+	menu.AddItem("4", "Props & Oddities (20 Stock Models)");
 	menu.Display(client, 30);
 }
 
@@ -490,6 +599,7 @@ void DisplayModelListMenu(int client, ModelCategory cat)
 		case ModelCat_Robots:  menu.SetTitle("Models — MvM Robots");
 		case ModelCat_Giants:  menu.SetTitle("Models — MvM Giant Bots");
 		case ModelCat_Classes: menu.SetTitle("Models — TF2 Classes");
+		case ModelCat_Props:   menu.SetTitle("Models — Props & Oddities");
 	}
 
 	for (int i = 0; i < sizeof(g_Models); i++)

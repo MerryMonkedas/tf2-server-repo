@@ -1170,22 +1170,9 @@ void ApplyClientFootprint(int client)
 			TF2Attrib_RemoveByDefIndex(client, 1005);
 		else
 			TF2Attrib_SetByDefIndex(client, 1005, float(g_iFootprintId[client]));
-		return;
+		TF2Attrib_ClearCache(client);
 	}
 	#endif
-
-	if (clear)
-	{
-		SetVariantString("self.RemoveCustomAttribute(\"SPELL: set Halloween footstep type\")");
-		AcceptEntityInput(client, "RunScriptCode");
-	}
-	else
-	{
-		char code[128];
-		FormatEx(code, sizeof(code), "self.AddCustomAttribute(\"SPELL: set Halloween footstep type\", %d.0, -1.0)", g_iFootprintId[client]);
-		SetVariantString(code);
-		AcceptEntityInput(client, "RunScriptCode");
-	}
 }
 
 void DestroyClientTrail(int client)
@@ -1320,6 +1307,10 @@ public void Core_OnClientVanishChanged(int client, bool vanished)
 	if (client > 0 && client <= MaxClients && IsClientInGame(client) && IsPlayerAlive(client))
 	{
 		ApplyClientFootprint(client);
+		if (vanished)
+			DestroyClientTrail(client);
+		else
+			ApplyClientTrail(client);
 	}
 }
 #endif
