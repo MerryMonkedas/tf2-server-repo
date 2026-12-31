@@ -406,7 +406,7 @@ public Action ResetPhysGunPlaybackRate(Handle timer, int client)
 	return Plugin_Stop;
 }
 
-#define MAX_TOOLS 17
+#define MAX_TOOLS 18
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	int iViewModel = GetEntPropEnt(client, Prop_Send, "m_hViewModel");
@@ -869,6 +869,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 					FakeClientCommand(client, "sm_turret");
 				else if (buttons & IN_ATTACK2)
 					FakeClientCommand(client, "sm_turrets");
+			}
+			//StaticProps World Eyedropper
+			case (18):
+			{
+				if (buttons & IN_ATTACK)
+					FakeClientCommand(client, "sm_eyedrop");
+				else if (buttons & IN_ATTACK2)
+					FakeClientCommand(client, "sm_eyedrop phys");
 			}
 		}
 	}
@@ -1434,6 +1442,7 @@ char[] GetToolDisplay(int tool, int client)
 		case (15):toolname = "       Hinge        ";
 		case (16):toolname = "     Hoverball      ";
 		case (17):toolname = "  Prop Rocket Pod   ";
+		case (18):toolname = "  World Eyedropper  ";
 	}
 	
 	Format(toolname, sizeof(toolname), "%s%s%s", SPACE, toolname, SPACE);
@@ -1480,6 +1489,7 @@ char[] GetToolMouse1(int tool)
 		case (15): mouse1 = "Pin Hinge";
 		case (16): mouse1 = "Attach Hoverball";
 		case (17): mouse1 = "Mount Rocket Pod";
+		case (18): mouse1 = "Clone Static Prop";
 	}
 	
 	return mouse1;
@@ -1508,6 +1518,7 @@ char[] GetToolMouse2(int tool)
 		case (15): mouse2 = "Contraption Menu";
 		case (16): mouse2 = "Raise Hoverballs (+80)";
 		case (17): mouse2 = "Toggle Rocket Pods";
+		case (18): mouse2 = "Clone Physics Prop";
 	}
 	
 	return mouse2;

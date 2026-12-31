@@ -511,6 +511,18 @@ void AwardXPInternal(int client, int amount, const char[] reason = "", bool sile
 		PrintToChatAll("%s \x03%N\x01 leveled up to \x07FFD700Level %d (%s)\x01!", FORGE_TAG, client, g_iLevel[client], tier);
 		EmitSoundToClient(client, SOUND_LEVELUP, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NONE, SND_NOFLAGS, 0.45, 100);
 
+		// Native Valve HudNotifyCustom toast banner (0 edicts, 0 FastDL!)
+		Handle hToast = StartMessageOne("HudNotifyCustom", client);
+		if (hToast != null)
+		{
+			char toastText[128];
+			FormatEx(toastText, sizeof(toastText), "LEVEL UP! You reached Level %d (%s)", g_iLevel[client], tier);
+			BfWriteString(hToast, toastText);
+			BfWriteString(hToast, "ico_notify_flag_moving_alt");
+			BfWriteByte(hToast, GetClientTeam(client));
+			EndMessage();
+		}
+
 		if (oldLevel < QUOTE_UNLOCK_LEVEL && g_iLevel[client] >= QUOTE_UNLOCK_LEVEL)
 		{
 			PrintToChat(client, "%s You unlocked \x03Custom Profile Quotes\x01! Type \x03!quote <your message>\x01 to set yours.", FORGE_TAG);

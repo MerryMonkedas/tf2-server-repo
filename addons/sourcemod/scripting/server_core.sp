@@ -1348,6 +1348,12 @@ void UpdateServerGameDescription()
 		StrCat(desc, sizeof(desc), " [Rand]");
 
 	SteamWorks_SetGameDescription(desc);
+
+	if (GetFeatureStatus(FeatureType_Native, "SteamWorks_SetRule") == FeatureStatus_Available)
+	{
+		SteamWorks_SetRule("forge_mode", g_sActiveMode);
+		SteamWorks_SetRule("forge_lowpop", g_bLowPopFreedomActive ? "1" : "0");
+	}
 	#endif
 }
 
