@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[AU] The Forge — Live YouTube Music &amp; Radio Hub</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --panel: #1b1e26;
+      --panel-2: #242834;
+      --accent: #00e5ff;
+      --accent-2: #aa66ff;
+      --text: #f2f4f8;
+      --muted: #9aa3b2;
+      --danger: #ff5c72;
+      --ok: #46e38f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1b2234 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 1.5rem 1rem 3rem;
+    }
+    .wrap {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      background: var(--panel);
+      border: 1px solid rgba(0, 229, 255, 0.22);
+      border-radius: 14px;
+      padding: 1rem 1.25rem;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      letter-spacing: 0.2px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .brand p { margin: 0.2rem 0 0; font-size: 0.85rem; color: var(--muted); }
+    .join-btn {
+      background: #5865f2;
+      color: #fff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.85rem;
+      padding: 0.55rem 1rem;
+      border-radius: 8px;
+      transition: background 0.15s;
+    }
+    .join-btn:hover { background: #4752c4; }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 1.1rem 1.25rem;
+    }
+    .player-shell {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #0a0c10;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    #yt-player { width: 100%; height: 100%; }
+    .controls {
+      margin-top: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 0.5rem 0.9rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover { border-color: var(--accent); background: #2d3344; }
+    button.primary { background: linear-gradient(90deg, #00b8d4, #7c4dff); border: none; color: #fff; }
+    button.primary:hover { filter: brightness(1.08); }
+    .vol-wrap {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    input[type="range"] { accent-color: var(--accent); width: 120px; }
+
+    .req-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+    }
+    input[type="text"] {
+      flex: 1 1 280px;
+      background: var(--panel-2);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 0.6rem 0.85rem;
+      color: var(--text);
+      font-size: 0.92rem;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    .status {
+      margin-top: 0.6rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      min-height: 1.2em;
+    }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--danger); }
+
+    .queue-list {
+      list-style: none;
+      padding: 0;
+      margin: 0.75rem 0 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      background: var(--panel-2);
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      font-size: 0.88rem;
+    }
+    .queue-item code { color: var(--accent); font-size: 0.82rem; }
+    .tip {
+      font-size: 0.82rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .tip code {
+      background: var(--panel-2);
+      color: var(--accent);
+      padding: 0.12rem 0.4rem;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>[AU] The Forge — Live YouTube Music Hub</h1>
+        <p>Synced with in-game <strong>!play</strong> &amp; <strong>!radio</strong> requests • Zero FastDL downloads</p>
+      </div>
+      <a class="join-btn" href="steam://connect/51.161.180.242:27015">Join TF2 Server</a>
+    </header>
+
+    <div class="card">
+      <div class="player-shell">
+        <div id="yt-player"></div>
+      </div>
+      <div class="controls">
+        <button id="btn-play" class="primary">Play / Resume</button>
+        <button id="btn-pause">Pause</button>
+        <button id="btn-next">Next in Queue</button>
+        <button id="btn-copy">Copy !play Command for TF2</button>
+        <div class="vol-wrap">
+          <span>Volume</span>
+          <input id="vol" type="range" min="0" max="100" value="45" />
+          <span id="vol-label">45%</span>
+        </div>
+      </div>
+      <div id="status" class="status">Paste any YouTube or YouTube Music link below to start listening!</div>
+    </div>
+
+    <div class="card">
+      <div class="req-row">
+        <input id="url-input" type="text" placeholder="Paste music.youtube.com/watch?v=... or youtu.be/... link" />
+        <button id="btn-play-now" class="primary">Play Now</button>
+        <button id="btn-queue">Add to Queue</button>
+      </div>
+      <ul id="queue-list" class="queue-list"></ul>
+      <p class="tip" style="margin-top:0.9rem;">
+        In TF2 chat, type <code>!play &lt;YouTube Music URL&gt;</code> to broadcast a synced track to everyone on the server,
+        or type <code>!radio</code> to tune Walkie-Talkie squad frequencies and toggle 3D Proximity Voice (<code>!proxvoice</code>).
+      </p>
+    </div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const initialVideo = params.get("v") || "jfKfPfyJRdk"; // Lofi Girl chill fallback
+    const initialStart = Math.max(0, parseInt(params.get("t") || "0", 10) || 0);
+
+    let player = null;
+    let currentVideoId = initialVideo;
+    const queue = [];
+
+    const statusEl = document.getElementById("status");
+    const volSlider = document.getElementById("vol");
+    const volLabel = document.getElementById("vol-label");
+    const urlInput = document.getElementById("url-input");
+    const queueList = document.getElementById("queue-list");
+
+    function setStatus(msg, cls = "") {
+      statusEl.textContent = msg;
+      statusEl.className = "status " + cls;
+    }
+
+    function extractVideoId(str) {
+      if (!str) return null;
+      const s = str.trim();
+      const patterns = [
+        /[?&]v=([a-zA-Z0-9_-]{11})/,
+        /youtu\.be\/([a-zA-Z0-9_-]{11})/,
+        /\/shorts\/([a-zA-Z0-9_-]{11})/,
+        /\/embed\/([a-zA-Z0-9_-]{11})/,
+        /^([a-zA-Z0-9_-]{11})$/
+      ];
+      for (const re of patterns) {
+        const m = s.match(re);
+        if (m) return m[1];
+      }
+      return null;
+    }
+
+    function renderQueue() {
+      queueList.innerHTML = "";
+      queue.forEach((vid, idx) => {
+        const li = document.createElement("li");
+        li.className = "queue-item";
+        li.innerHTML = `<span>#${idx + 1} — <code>${vid}</code></span>`;
+        const rm = document.createElement("button");
+        rm.textContent = "Remove";
+        rm.onclick = () => { queue.splice(idx, 1); renderQueue(); };
+        li.appendChild(rm);
+        queueList.appendChild(li);
+      });
+    }
+
+    function loadTrack(vid, startSec = 0) {
+      currentVideoId = vid;
+      if (player && player.loadVideoById) {
+        player.loadVideoById({ videoId: vid, startSeconds: startSec });
+        player.setVolume(parseInt(volSlider.value, 10));
+        setStatus(`Now playing YouTube ID: ${vid}`, "ok");
+      }
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("v", vid);
+      nextUrl.searchParams.set("t", String(startSec));
+      window.history.replaceState({}, "", nextUrl);
+    }
+
+    function playNext() {
+      if (queue.length === 0) {
+        setStatus("Queue is empty — paste a YouTube Music link above!", "");
+        return;
+      }
+      const nextVid = queue.shift();
+      renderQueue();
+      loadTrack(nextVid, 0);
+    }
+
+    window.onYouTubeIframeAPIReady = function () {
+      player = new YT.Player("yt-player", {
+        videoId: initialVideo,
+        playerVars: {
+          autoplay: 1,
+          start: initialStart,
+          rel: 0,
+          modestbranding: 1
+        },
+        events: {
+          onReady: (e) => {
+            e.target.setVolume(parseInt(volSlider.value, 10));
+            if (params.get("v")) {
+              setStatus(`Synced to server track: ${initialVideo} (click Play if browser paused autoplay)`, "ok");
+            }
+          },
+          onStateChange: (e) => {
+            if (e.data === YT.PlayerState.ENDED) {
+              playNext();
+            }
+          }
+        }
+      });
+    };
+
+    document.getElementById("btn-play").onclick = () => {
+      if (player && player.playVideo) {
+        player.unMute();
+        player.setVolume(parseInt(volSlider.value, 10));
+        player.playVideo();
+      }
+    };
+    document.getElementById("btn-pause").onclick = () => player && player.pauseVideo && player.pauseVideo();
+    document.getElementById("btn-next").onclick = playNext;
+
+    document.getElementById("btn-copy").onclick = async () => {
+      const cmd = `!play https://music.youtube.com/watch?v=${currentVideoId}`;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        setStatus(`Copied "${cmd}" — paste into TF2 chat!`, "ok");
+      } catch {
+        setStatus(`Type in TF2 chat: ${cmd}`, "ok");
+      }
+    };
+
+    document.getElementById("btn-play-now").onclick = () => {
+      const vid = extractVideoId(urlInput.value);
+      if (!vid) return setStatus("Invalid YouTube / YouTube Music link.", "err");
+      urlInput.value = "";
+      loadTrack(vid, 0);
+    };
+
+    document.getElementById("btn-queue").onclick = () => {
+      const vid = extractVideoId(urlInput.value);
+      if (!vid) return setStatus("Invalid YouTube / YouTube Music link.", "err");
+      urlInput.value = "";
+      queue.push(vid);
+      renderQueue();
+      setStatus(`Queued track ${vid} (#${queue.length} in queue).`, "ok");
+    };
+
+    volSlider.oninput = () => {
+      const v = parseInt(volSlider.value, 10);
+      volLabel.textContent = v + "%";
+      if (player && player.setVolume) player.setVolume(v);
+    };
+  </script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>

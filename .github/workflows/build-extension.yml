@@ -19,7 +19,19 @@ jobs:
       - name: Install 32-bit C++ toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-multilib
+          sudo apt-get install -y --no-install-recommends g++-multilib autoconf automake libtool
+
+      - name: Build static 32-bit libopus (Zero runtime dependencies)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/opus-build /tmp/opus
+          cd /tmp/opus-build
+          curl -sSL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz | tar -xz --strip-components=1
+          ./configure --prefix=/tmp/opus --host=i686-linux-gnu \
+            CC="gcc -m32" CFLAGS="-m32 -O2 -fPIC" \
+            --disable-shared --enable-static --disable-doc --disable-extra-programs --disable-rtcd
+          make -j"$(nproc)"
+          make install
 
       - name: Fetch SourceMod 1.13, Metamod:Source 1.12 & HL2SDK-TF2
         run: |
@@ -55,6 +67,7 @@ jobs:
             -I"$HL2/public/mathlib"
             -I"$HL2/public/vstdlib"
             -I"$HL2/game/shared"
+            -I/tmp/opus/include
           )
 
           DEFINES=(
@@ -103,7 +116,9 @@ jobs:
             "$SRC/extension.cpp" \
             "$SRC/dim_transmit.cpp" \
             "$SRC/vphysics_bridge.cpp" \
+            "$SRC/voice_dsp.cpp" \
             "$SM/public/smsdk_ext.cpp" \
+            /tmp/opus/lib/libopus.a \
             -L"$HL2/lib/linux" -Wl,--no-undefined -ldl -lm \
             -o dist/extensions/forge_native.ext.2.tf2.so || \
           g++ -m32 -std=c++17 -O2 -shared -fPIC \
@@ -113,7 +128,9 @@ jobs:
             "$SRC/extension.cpp" \
             "$SRC/dim_transmit.cpp" \
             "$SRC/vphysics_bridge.cpp" \
+            "$SRC/voice_dsp.cpp" \
             "$SM/public/smsdk_ext.cpp" \
+            /tmp/opus/lib/libopus.a \
             -ldl -lm \
             -o dist/extensions/forge_native.ext.2.tf2.so
 

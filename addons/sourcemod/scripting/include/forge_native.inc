@@ -13,6 +13,7 @@ native bool ForgeNative_SetEntityDim(int entity, int dim);
 native bool ForgeNative_SetEntityCullable(int entity, bool cullable);
 native bool ForgeNative_SetClientRenderDist(int client, float dist);
 native bool ForgeNative_ResetTransmitState();
+native bool ForgeNative_GetTransmitStats(int client, int &hookCalls, int &culledCount, int &viewDim);
 
 // Module B: Native VPhysics031 Havok Bridge
 native bool ForgePhys_IsValid(int entity);
@@ -31,6 +32,14 @@ native bool ForgePhys_RecheckCollisionFilter(int entity);
 native bool ForgePhys_RecheckContactPoints(int entity);
 native bool ForgePhys_Wake(int entity);
 native bool ForgePhys_Sleep(int entity);
+
+// Module C: Zero-Download Opus Voice Streamer (v1.1)
+native bool ForgeVoice_PlayFile(const char[] relPath, bool loop = false);
+native bool ForgeVoice_Stop();
+native bool ForgeVoice_StartUDP(int port = 27099);
+native bool ForgeVoice_SetClientMute(int client, bool muted);
+native bool ForgeVoice_SetGain(float gain);
+native bool ForgeVoice_IsPlaying();
 
 public Extension __ext_forge_native =
 {
@@ -58,6 +67,7 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeNative_SetEntityCullable");
 	MarkNativeAsOptional("ForgeNative_SetClientRenderDist");
 	MarkNativeAsOptional("ForgeNative_ResetTransmitState");
+	MarkNativeAsOptional("ForgeNative_GetTransmitStats");
 	MarkNativeAsOptional("ForgePhys_IsValid");
 	MarkNativeAsOptional("ForgePhys_GetMass");
 	MarkNativeAsOptional("ForgePhys_SetMass");
@@ -74,5 +84,11 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgePhys_RecheckContactPoints");
 	MarkNativeAsOptional("ForgePhys_Wake");
 	MarkNativeAsOptional("ForgePhys_Sleep");
+	MarkNativeAsOptional("ForgeVoice_PlayFile");
+	MarkNativeAsOptional("ForgeVoice_Stop");
+	MarkNativeAsOptional("ForgeVoice_StartUDP");
+	MarkNativeAsOptional("ForgeVoice_SetClientMute");
+	MarkNativeAsOptional("ForgeVoice_SetGain");
+	MarkNativeAsOptional("ForgeVoice_IsPlaying");
 }
 #endif

@@ -40,10 +40,13 @@ bool ForgeNative::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	sharesys->AddNatives(myself, g_CoreNatives);
 	sharesys->AddNatives(myself, g_DimTransmitNatives);
 	sharesys->AddNatives(myself, g_VPhysicsNatives);
+	sharesys->AddNatives(myself, g_VoiceDSPNatives);
 	sharesys->RegisterLibrary(myself, "forge_native");
 
 	DimTransmit_ResetAll();
 	VPhysicsBridge_ResetCache();
+	VoiceDSP_OnLoad();
+	smutils->AddGameFrameHook(VoiceDSP_OnGameFrame);
 	return true;
 }
 
@@ -53,5 +56,7 @@ void ForgeNative::SDK_OnAllLoaded()
 
 void ForgeNative::SDK_OnUnload()
 {
+	smutils->RemoveGameFrameHook(VoiceDSP_OnGameFrame);
+	VoiceDSP_OnUnload();
 	DimTransmit_ResetAll();
 }

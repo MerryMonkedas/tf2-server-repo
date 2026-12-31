@@ -29,4 +29,9 @@ extern const sp_nativeinfo_t g_DimTransmitNatives[];
 void VPhysicsBridge_ResetCache();
 extern const sp_nativeinfo_t g_VPhysicsNatives[];
 
+void VoiceDSP_OnLoad();
+void VoiceDSP_OnUnload();
+void VoiceDSP_OnGameFrame(bool simulating);
+extern const sp_nativeinfo_t g_VoiceDSPNatives[];
+
 #endif // _INCLUDE_FORGE_NATIVE_EXTENSION_H_

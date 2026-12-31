@@ -18,6 +18,8 @@ static bool g_bEntCullable[MAX_ENT_SLOTS];
 
 static bool g_bAnyActive = false;
 static bool g_bHookInstalled = false;
+static int g_iHookCalls[MAX_CLIENT_SLOTS];
+static int g_iCulledCount[MAX_CLIENT_SLOTS];
 
 static void RecalcAnyActive()
 {
@@ -47,6 +49,8 @@ void DimTransmit_ResetAll()
 		g_iClientDim[i] = 1;
 		g_iClientPeekDim[i] = 0;
 		g_fClientRenderDistSq[i] = 0.0f;
+		g_iHookCalls[i] = 0;
+		g_iCulledCount[i] = 0;
 	}
 	for (int e = 0; e < MAX_ENT_SLOTS; e++)
 	{
@@ -61,10 +65,11 @@ static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned sh
 	if (!g_bAnyActive || !g_pEngine || !pInfo || !pInfo->m_pClientEnt || !pInfo->m_pTransmitEdict)
 		return;
 
-	int client = g_pEngine->IndexOfEdict(pInfo->m_pClientEnt);
+	int client = gamehelpers->IndexOfEdict(pInfo->m_pClientEnt);
 	if (client <= 0 || client >= MAX_CLIENT_SLOTS)
 		return;
 
+	g_iHookCalls[client]++;
 	int viewDim = (g_iClientPeekDim[client] > 0) ? g_iClientPeekDim[client] : g_iClientDim[client];
 	float cullSq = g_fClientRenderDistSq[client];
 
@@ -81,6 +86,8 @@ static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned sh
 	}
 
 	CBitVec<MAX_EDICTS> *pTransmit = pInfo->m_pTransmitEdict;
+	CBitVec<MAX_EDICTS> *pAlways = pInfo->m_pTransmitAlways;
+	int culledThisFrame = 0;
 
 	for (int i = 0; i < nEdicts; i++)
 	{
@@ -88,7 +95,9 @@ static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned sh
 		if (idx == 0 || idx >= MAX_ENT_SLOTS || idx == (unsigned short)client)
 			continue;
 
-		if (!pTransmit->Get(idx))
+		bool inTransmit = pTransmit->Get(idx);
+		bool inAlways = (pAlways != nullptr && pAlways->Get(idx));
+		if (!inTransmit && !inAlways)
 			continue;
 
 		// 1. Native C++ Dimension Isolation
@@ -96,13 +105,16 @@ static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned sh
 		if (eDim > 0 && eDim != viewDim)
 		{
 			pTransmit->Clear(idx);
+			if (pAlways)
+				pAlways->Clear(idx);
+			culledThisFrame++;
 			continue;
 		}
 
 		// 2. Per-Client Render-Distance Prop Culler (!renderdist)
 		if (hasClientPos && g_bEntCullable[idx])
 		{
-			edict_t *pEdict = g_pEngine->PEntityOfEntIndex(idx);
+			edict_t *pEdict = gamehelpers->EdictOfIndex(idx);
 			if (pEdict && !pEdict->IsFree())
 			{
 				ICollideable *pEntCol = pEdict->GetCollideable();
@@ -112,11 +124,16 @@ static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned sh
 					if (entPos.DistToSqr(clientPos) > cullSq)
 					{
 						pTransmit->Clear(idx);
+						if (pAlways)
+							pAlways->Clear(idx);
+						culledThisFrame++;
 					}
 				}
 			}
 		}
 	}
+
+	g_iCulledCount[client] = culledThisFrame;
 }
 
 void DimTransmit_OnMetamodLoad()
@@ -204,6 +221,23 @@ static cell_t Native_ResetAll(IPluginContext *pContext, const cell_t *params)
 	return 1;
 }
 
+static cell_t Native_GetTransmitStats(IPluginContext *pContext, const cell_t *params)
+{
+	int client = params[1];
+	if (client <= 0 || client >= MAX_CLIENT_SLOTS)
+		return 0;
+
+	cell_t *outCalls = nullptr, *outCulled = nullptr, *outViewDim = nullptr;
+	pContext->LocalToPhysAddr(params[2], &outCalls);
+	pContext->LocalToPhysAddr(params[3], &outCulled);
+	pContext->LocalToPhysAddr(params[4], &outViewDim);
+
+	if (outCalls) *outCalls = g_iHookCalls[client];
+	if (outCulled) *outCulled = g_iCulledCount[client];
+	if (outViewDim) *outViewDim = (g_iClientPeekDim[client] > 0) ? g_iClientPeekDim[client] : g_iClientDim[client];
+	return g_bHookInstalled ? 1 : 0;
+}
+
 const sp_nativeinfo_t g_DimTransmitNatives[] =
 {
 	{ "ForgeNative_SetClientDim",        Native_SetClientDim },
@@ -212,5 +246,6 @@ const sp_nativeinfo_t g_DimTransmitNatives[] =
 	{ "ForgeNative_SetEntityCullable",   Native_SetEntityCullable },
 	{ "ForgeNative_SetClientRenderDist", Native_SetClientRenderDist },
 	{ "ForgeNative_ResetTransmitState",  Native_ResetAll },
+	{ "ForgeNative_GetTransmitStats",    Native_GetTransmitStats },
 	{ nullptr, nullptr }
 };
