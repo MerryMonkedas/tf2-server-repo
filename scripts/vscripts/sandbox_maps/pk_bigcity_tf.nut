@@ -2,24 +2,13 @@
 // Living BigCity VScript (scripts/vscripts/sandbox_maps/pk_bigcity_tf.nut)
 // Grounded to real pk_bigcity_tf.bsp geometry & rooftop coordinates!
 // Features:
-//   - 8 Connected Rooftop Ziplines (100% Stock TF2 Poles, Hooks & Cables)
-//   - 6 Street-to-Rooftop Industrial Wind Updraft Fans
+//   - 12 Street-to-Rooftop Industrial Wind Updraft Air Ducts
+//   - 7 Interactive Human Cannons spread across plazas & rooftops
 //   - Dynamic Environment & Skyscraper Lightning Events (Plaza Console + !mstest)
 //   - 4 Autonomous Raycast Patrol Drones (Zero-Navmesh Steering AI)
 //   - 6 Map-Aware Floating Shootable Pinatas
 // Loaded automatically by sandbox_mapscripts.smx (reload live with !msreload)
 // =========================================================================
-
-// Cleanly release any active flyby cameras before destroying entities on !msreload
-if ("MS_FlybyState" in getroottable())
-{
-    foreach (pid, st in ::MS_FlybyState)
-    {
-        local p = EntIndexToHScript(pid);
-        if (st != null && st.camEnt != null && st.camEnt.IsValid() && p != null && p.IsValid())
-            EntFireByHandle(st.camEnt, "Disable", "", 0.0, p, p);
-    }
-}
 
 // Clean up any previous controller/entities if reloaded live via !msreload
 for (local old = null; old = Entities.FindByName(old, "ms_*"); )
@@ -29,15 +18,12 @@ for (local old = null; old = Entities.FindByName(old, "ms_*"); )
 }
 
 const MODEL_FAN     = "models/props_island/island_industrial_fan.mdl";
-const MODEL_POLE    = "models/props_gameplay/security_fence_pole01.mdl";
-const MODEL_HOOK    = "models/props_mining/cranehook001.mdl";
 const MODEL_DRONE   = "models/props_teaser/saucer.mdl";
 const MODEL_PINATA  = "models/items/gift_festive.mdl";
 const MODEL_CONSOLE = "models/props_spytech/control_room_console01.mdl";
 const MODEL_BUTTON  = "models/props_powerhouse/emergency_launch_button.mdl";
 const MODEL_SKYDOME = "models/props_skybox/skybox_dome.mdl";
 const MODEL_CANNON  = "models/workshop/player/items/demo/taunt_drunk_manns_cannon/taunt_drunk_manns_cannon.mdl";
-const MODEL_CAMERA  = "models/props_spytech/security_camera.mdl";
 const SPRITE_BEAM   = "materials/sprites/laserbeam.vmt";
 const SND_UPDRAFT   = "weapons/bumper_car_jump.wav";
 const SND_ZIP_ON    = "buttons/lever7.wav";
@@ -49,15 +35,12 @@ const SND_HIT       = "weapons/bumper_car_hit_ball.wav";
 const SND_LOOT      = "items/spawn_item.wav";
 
 PrecacheModel(MODEL_FAN);
-PrecacheModel(MODEL_POLE);
-PrecacheModel(MODEL_HOOK);
 PrecacheModel(MODEL_DRONE);
 PrecacheModel(MODEL_PINATA);
 PrecacheModel(MODEL_CONSOLE);
 PrecacheModel(MODEL_BUTTON);
 PrecacheModel(MODEL_SKYDOME);
 PrecacheModel(MODEL_CANNON);
-PrecacheModel(MODEL_CAMERA);
 PrecacheModel(SPRITE_BEAM);
 PrecacheSound(SND_UPDRAFT);
 PrecacheSound(SND_ZIP_ON);
@@ -104,7 +87,7 @@ local plazaCenter       = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.
 ];
 
 // =========================================================================
-// 1. BSP-Aligned Street-to-Rooftop Wind Updrafts & Rooftop Ziplines
+// 1. 12 BSP-Aligned Street-to-Rooftop Industrial Wind Updraft Air Ducts
 // =========================================================================
 ::MS_UPDRAFTS <- [
     {
@@ -148,64 +131,53 @@ local plazaCenter       = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.
         radius = 112.0,
         boostZ = 1950.0,
         height = 1900.0
-    }
-];
-
-::MS_ZIPLINES <- [
-    // 1-3: Original user-placed BigCity rooftop ziplines
-    {
-        name  = "North Spawn -> R16 West",
-        start = Vector(740.3, 1517.4, -9311.9),
-        end   = Vector(2002.1, 1814.4, -8799.9),
-        speed = 820.0
     },
     {
-        name  = "R16 East -> R02 NW",
-        start = Vector(2986.6, 1307.3, -8799.9),
-        end   = Vector(3881.2, 867.8, -8703.9),
-        speed = 820.0
+        name   = "Central Park Updraft",
+        pos    = MS_SnapToFloor(Vector(420.0, -1650.0, -9200.0), 4000.0),
+        radius = 108.0,
+        boostZ = 1700.0,
+        height = 1500.0
     },
     {
-        name  = "SE Alley -> R18 NE",
-        start = Vector(3870.4, -3561.6, -9487.9),
-        end   = Vector(2727.1, -3847.0, -8799.9),
-        speed = 860.0
-    },
-    // 4-8: BSP-aligned skyline extensions forming a connected rooftop network
-    {
-        name  = "R18 West -> R08 East",
-        start = MS_SnapToFloor(Vector(1560.0, -4450.0, -8760.0), 300.0),
-        end   = MS_SnapToFloor(Vector(1260.0, -4550.0, -8240.0), 300.0),
-        speed = 800.0
+        name   = "NW Corner Alley Updraft",
+        pos    = MS_SnapToFloor(Vector(-2800.0, 1400.0, -9200.0), 4000.0),
+        radius = 108.0,
+        boostZ = 1800.0,
+        height = 1700.0
     },
     {
-        name  = "R18 SE -> R10 West",
-        start = MS_SnapToFloor(Vector(2650.0, -4600.0, -8760.0), 300.0),
-        end   = MS_SnapToFloor(Vector(3890.0, -4650.0, -7480.0), 300.0),
-        speed = 920.0
+        name   = "SE Industrial Avenue Updraft",
+        pos    = MS_SnapToFloor(Vector(2700.0, -7200.0, -9200.0), 4000.0),
+        radius = 112.0,
+        boostZ = 2050.0,
+        height = 2100.0
     },
     {
-        name  = "R10 South -> R17 Skyscraper",
-        start = MS_SnapToFloor(Vector(4800.0, -5210.0, -7480.0), 300.0),
-        end   = MS_SnapToFloor(Vector(4800.0, -6440.0, -5560.0), 300.0),
-        speed = 980.0
+        name   = "Downtown West -> R09 Tower Updraft",
+        pos    = MS_SnapToFloor(Vector(-6600.0, -6800.0, -9200.0), 4000.0),
+        radius = 116.0,
+        boostZ = 2250.0,
+        height = 2400.0
     },
     {
-        name  = "R22 SW -> R09 Downtown Tower",
-        start = MS_SnapToFloor(Vector(-5850.0, -5340.0, -6260.0), 300.0),
-        end   = MS_SnapToFloor(Vector(-7020.0, -6380.0, -5680.0), 300.0),
-        speed = 940.0
+        name   = "South Twin Towers Updraft",
+        pos    = MS_SnapToFloor(Vector(-3200.0, -9600.0, -9200.0), 4000.0),
+        radius = 116.0,
+        boostZ = 2300.0,
+        height = 2500.0
     },
     {
-        name  = "R09 SE -> R20 Tallest Tower Summit",
-        start = MS_SnapToFloor(Vector(-7020.0, -7740.0, -5680.0), 300.0),
-        end   = MS_SnapToFloor(Vector(-5920.0, -9240.0, -4200.0), 300.0),
-        speed = 1040.0
+        name   = "South-Central Blvd Updraft",
+        pos    = MS_SnapToFloor(Vector(300.0, -8800.0, -9200.0), 4000.0),
+        radius = 112.0,
+        boostZ = 1950.0,
+        height = 2000.0
     }
 ];
 
 // =========================================================================
-// 2. Spawn Visual Fans, Zipline Pylons & Steel Cables (prefixed "ms_" for Dim #1)
+// 2. Spawn Visual Air Duct Fans & Updraft Beams (prefixed "ms_" for Dim #1)
 // =========================================================================
 ::MS_SpawnUpdraftFan <- function(pos)
 {
@@ -218,25 +190,6 @@ local plazaCenter       = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.
         modelscale = 0.75
     });
     return fan;
-}
-
-::MS_SpawnZiplinePylon <- function(pos)
-{
-    SpawnEntityFromTable("prop_dynamic", {
-        targetname = "ms_zip_pole",
-        model      = MODEL_POLE,
-        origin     = pos,
-        solid      = 0,
-        modelscale = 1.0
-    });
-
-    SpawnEntityFromTable("prop_dynamic", {
-        targetname = "ms_zip_hook",
-        model      = MODEL_HOOK,
-        origin     = pos + Vector(0, 0, 114),
-        solid      = 0,
-        modelscale = 0.45
-    });
 }
 
 ::MS_SpawnBeam <- function(startPos, endPos, colorStr, width, noise)
@@ -261,22 +214,10 @@ local plazaCenter       = MS_SnapToFloor(Vector(1100.0, -1400.0, -9200.0), 4000.
     return beam;
 }
 
-::MS_SpawnCable <- function(startPos, endPos)
-{
-    return MS_SpawnBeam(startPos, endPos, "55 62 70", 2.4, 0.0);
-}
-
 foreach (u in ::MS_UPDRAFTS)
 {
     MS_SpawnUpdraftFan(u.pos);
     MS_SpawnBeam(u.pos + Vector(0, 0, 16), u.pos + Vector(0, 0, u.height), "150 225 255", 6.0, 2.5);
-}
-
-foreach (z in ::MS_ZIPLINES)
-{
-    MS_SpawnZiplinePylon(z.start);
-    MS_SpawnZiplinePylon(z.end);
-    MS_SpawnCable(z.start + Vector(0, 0, 108), z.end + Vector(0, 0, 108));
 }
 
 // =========================================================================
@@ -1120,7 +1061,7 @@ MS_InitDrones();
 MS_InitPinatas();
 
 // =========================================================================
-// 6. Interactive World Gadgets: Human Cannons & Cinematic Skyline Flyby Camera
+// 6. Interactive World Gadgets: 7 Human Cannons Spread Across BigCity
 // =========================================================================
 ::MS_CANNONS <- [
     {
@@ -1132,6 +1073,36 @@ MS_InitPinatas();
     {
         name = "South Roof (R08) Human Cannon",
         pos  = MS_SnapToFloor(Vector(544.0, -4768.0, -8240.0), 400.0),
+        ent  = null,
+        power = 2400.0
+    },
+    {
+        name = "North Spawn Roof Human Cannon",
+        pos  = MS_SnapToFloor(Vector(520.0, 1620.0, -9280.0), 300.0),
+        ent  = null,
+        power = 2350.0
+    },
+    {
+        name = "East Blvd Roof (R02) Human Cannon",
+        pos  = MS_SnapToFloor(Vector(3880.0, 620.0, -8660.0), 300.0),
+        ent  = null,
+        power = 2450.0
+    },
+    {
+        name = "East Tower (R10) Human Cannon",
+        pos  = MS_SnapToFloor(Vector(4550.0, -4700.0, -7480.0), 300.0),
+        ent  = null,
+        power = 2600.0
+    },
+    {
+        name = "Mid-West Tower (R22) Human Cannon",
+        pos  = MS_SnapToFloor(Vector(-5312.0, -4864.0, -6260.0), 300.0),
+        ent  = null,
+        power = 2650.0
+    },
+    {
+        name = "South Downtown Street Human Cannon",
+        pos  = MS_SnapToFloor(Vector(-2200.0, -7400.0, -9200.0), 4000.0),
         ent  = null,
         power = 2400.0
     }
@@ -1157,108 +1128,6 @@ foreach (c in ::MS_CANNONS)
     }
 }
 
-// Cinematic Skyline Flyby Camera Tripod (Central Plaza) + 8-point BigCity spline loop
-::MS_CameraTripodPos <- MS_SnapToFloor(Vector(720.0, -1100.0, -9200.0), 4000.0);
-SpawnEntityFromTable("prop_dynamic", {
-    targetname = "ms_cam_pole",
-    model      = MODEL_POLE,
-    origin     = ::MS_CameraTripodPos - Vector(0, 0, 40),
-    solid      = 0,
-    modelscale = 0.75
-});
-SpawnEntityFromTable("prop_dynamic", {
-    targetname = "ms_cam_head",
-    model      = MODEL_CAMERA,
-    origin     = ::MS_CameraTripodPos + Vector(0, 0, 56),
-    angles     = QAngle(-10, 45, 0),
-    solid      = 0,
-    modelscale = 2.2
-});
-
-// 8-point skyline spline routed cleanly through the open Central Plaza & ABOVE all rooftops (tallest R20 = -4288)
-::MS_FLYBY_POINTS <- [
-    Vector(900.0,    1200.0, -9600.0),  // Low sweep over open North Central Plaza
-    Vector(2400.0,    600.0, -8200.0),  // Rising over R16 & open NE Plaza
-    Vector(2800.0,  -2200.0, -7000.0),  // Climbing above open Central-East corridor
-    Vector(2600.0,  -5800.0, -4900.0),  // High pass clear of R10 & R17 East Skyscraper
-    Vector(-1200.0, -7800.0, -3700.0),  // Soaring ABOVE the Twin Towers (R20/R12)
-    Vector(-4800.0, -6800.0, -3900.0),  // Panoramic skyline above R20 & R09
-    Vector(-2400.0, -2400.0, -6800.0),  // Descending cleanly over open West-Central Plaza
-    Vector(200.0,    -400.0, -9200.0)   // Gliding back into the Central Plaza park
-];
-
-::MS_FlybyState <- {}; // player entindex -> { camEnt, t, startTime }
-
-::MS_CatmullRom <- function(p0, p1, p2, p3, t)
-{
-    local t2 = t * t;
-    local t3 = t2 * t;
-    return Vector(
-        0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * t + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2 + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3),
-        0.5 * ((2.0 * p1.y) + (-p0.y + p2.y) * t + (2.0 * p0.y - 5.0 * p1.y + 4.0 * p2.y - p3.y) * t2 + (-p0.y + 3.0 * p1.y - 3.0 * p2.y + p3.y) * t3),
-        0.5 * ((2.0 * p1.z) + (-p0.z + p2.z) * t + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2 + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3)
-    );
-};
-
-::MS_SampleFlybyPos <- function(u)
-{
-    local n = ::MS_FLYBY_POINTS.len();
-    local scaled = (u % 1.0) * n;
-    if (scaled < 0.0) scaled += n;
-    local i1 = scaled.tointeger() % n;
-    local i0 = (i1 - 1 + n) % n;
-    local i2 = (i1 + 1) % n;
-    local i3 = (i1 + 2) % n;
-    local frac = scaled - i1;
-    return MS_CatmullRom(::MS_FLYBY_POINTS[i0], ::MS_FLYBY_POINTS[i1], ::MS_FLYBY_POINTS[i2], ::MS_FLYBY_POINTS[i3], frac);
-};
-
-::MS_StartFlyby <- function(playerIdx)
-{
-    local p = EntIndexToHScript(playerIdx);
-    if (p == null || !p.IsValid() || !p.IsAlive())
-        return;
-
-    local now = Time();
-    if (playerIdx in ::MS_FlybyState)
-    {
-        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.6)
-            MS_StopFlyby(playerIdx);
-        return;
-    }
-
-    local startPos = MS_SampleFlybyPos(0.0);
-    local cam = SpawnEntityFromTable("point_viewcontrol", {
-        targetname = UniqueString("ms_flyby_"),
-        origin     = startPos,
-        angles     = QAngle(10, -90, 0),
-        wait       = 9999,
-        spawnflags = 8 // Infinite hold time (unique entity per player)
-    });
-    if (cam == null || !cam.IsValid())
-        return;
-
-    EntFireByHandle(cam, "Enable", "", 0.0, p, p);
-    ::MS_FlybyState[playerIdx] <- { camEnt = cam, t = 0.0, startTime = now };
-    ClientPrint(p, 3, "\x0755DDFF[BigCity VScript]\x01 Skyline Flyby started! Press \x07FFCC00SPACE / CTRL / CLICK / E\x01 to exit.");
-};
-
-::MS_StopFlyby <- function(playerIdx)
-{
-    if (!(playerIdx in ::MS_FlybyState))
-        return;
-
-    local st = ::MS_FlybyState[playerIdx];
-    local p = EntIndexToHScript(playerIdx);
-    if (st.camEnt != null && st.camEnt.IsValid())
-    {
-        if (p != null && p.IsValid())
-            EntFireByHandle(st.camEnt, "Disable", "", 0.0, p, p);
-        EntFireByHandle(st.camEnt, "Kill", "", 0.1, null, null);
-    }
-    delete ::MS_FlybyState[playerIdx];
-};
-
 ::MS_UpdateGadgets <- function(now, dt)
 {
     // Update players sitting inside Human Cannons (barrel tracks mouse aim live!)
@@ -1281,39 +1150,11 @@ SpawnEntityFromTable("prop_dynamic", {
     }
     foreach (pid in toRemoveCannon)
         delete ::MS_CannonRider[pid];
-
-    // Update players riding the Cinematic Skyline Flyby Camera
-    local toRemoveFlyby = [];
-    foreach (pid, st in ::MS_FlybyState)
-    {
-        local p = EntIndexToHScript(pid);
-        if (p == null || !p.IsValid() || !p.IsAlive() || st.camEnt == null || !st.camEnt.IsValid())
-        {
-            toRemoveFlyby.append(pid);
-            continue;
-        }
-
-        st.t = (st.t + dt * 0.045) % 1.0; // ~22s per full skyline tour
-        local curPos  = MS_SampleFlybyPos(st.t);
-        local lookPos = MS_SampleFlybyPos((st.t + 0.04) % 1.0);
-        // Blend look slightly toward BigCity's Central Plaza so the city stays framed
-        local focusPt = (lookPos * 0.65) + ((::MS_PlazaCenter + Vector(0, 0, 900)) * 0.35);
-        local dir = focusPt - curPos;
-        local horiz = sqrt(dir.x * dir.x + dir.y * dir.y);
-        local pitch = -atan2(dir.z, horiz) * 57.29578;
-        local yaw   = atan2(dir.y, dir.x) * 57.29578;
-
-        st.camEnt.SetAbsOrigin(curPos);
-        st.camEnt.SetAbsAngles(QAngle(pitch, yaw, 0.0));
-    }
-    foreach (pid in toRemoveFlyby)
-        MS_StopFlyby(pid);
 };
 
 // =========================================================================
 // 7. C++-Speed VScript Controller Think & SourceMod Button Bridges
 // =========================================================================
-::MS_ZipState <- {};
 ::MS_UpdraftCD <- {};
 ::MS_UseCooldown <- {};
 
@@ -1325,20 +1166,11 @@ SpawnEntityFromTable("prop_dynamic", {
         return;
 
     local now = Time();
-    // Self-debounce in VScript so voicemenu 0 0 + vehicles.sp's injected IN_USE on the next tick can NEVER double-fire!
     if ((playerIdx in ::MS_UseCooldown) && now < ::MS_UseCooldown[playerIdx])
         return;
     ::MS_UseCooldown[playerIdx] <- now + 0.6;
 
     local pPos = p.GetOrigin();
-
-    // 0. If currently in Flyby Camera, E toggles out (after 0.6s grace period)
-    if (playerIdx in ::MS_FlybyState)
-    {
-        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.6)
-            MS_StopFlyby(playerIdx);
-        return;
-    }
 
     // 1. Weather Console
     if ((pPos - ::MS_EnvState.consolePos).Length() <= 130.0 && now >= ::MS_EnvState.lastUseTime + 1.0)
@@ -1371,26 +1203,12 @@ SpawnEntityFromTable("prop_dynamic", {
             return;
         }
     }
-
-    // 3. Cinematic Flyby Camera Tripod
-    if ((pPos - ::MS_CameraTripodPos).Length() <= 125.0)
-    {
-        MS_StartFlyby(playerIdx);
-        return;
-    }
 };
 
 // Called directly from sandbox_mapscripts.smx OnPlayerRunCmd on Left-Click (IN_ATTACK) press!
 ::MS_OnPlayerAttack <- function(playerIdx)
 {
     local now = Time();
-    if (playerIdx in ::MS_FlybyState)
-    {
-        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.5)
-            MS_StopFlyby(playerIdx);
-        return;
-    }
-
     if (!(playerIdx in ::MS_CannonRider))
         return;
 
@@ -1447,13 +1265,6 @@ SpawnEntityFromTable("prop_dynamic", {
 ::MS_OnPlayerDismount <- function(playerIdx, isJump)
 {
     local now = Time();
-    if (playerIdx in ::MS_FlybyState)
-    {
-        if (now >= ::MS_FlybyState[playerIdx].startTime + 0.5)
-            MS_StopFlyby(playerIdx);
-        return;
-    }
-
     if (playerIdx in ::MS_CannonRider)
     {
         if (now >= ::MS_CannonRider[playerIdx].enterTime + 0.4)
@@ -1465,41 +1276,6 @@ SpawnEntityFromTable("prop_dynamic", {
         }
         return;
     }
-
-    if (!(playerIdx in ::MS_ZipState))
-        return;
-
-    local st = ::MS_ZipState[playerIdx];
-    if (now <= st.mountTime + 0.12)
-        return;
-
-    local p = EntIndexToHScript(playerIdx);
-    local z = ::MS_ZIPLINES[st.zipIdx];
-    delete ::MS_ZipState[playerIdx];
-    ::MS_UpdraftCD[playerIdx] <- now + 1.0;
-
-    if (p == null || !p.IsValid() || !p.IsAlive())
-        return;
-
-    local v = (z.end - z.start);
-    v.Norm();
-    v = v * (z.speed * st.dir);
-    if (isJump != 0)
-    {
-        if (v.z < 120.0)
-            v.z = 320.0;
-        else
-            v.z += 260.0;
-    }
-    else
-    {
-        v.z = 40.0;
-    }
-
-    p.SetAbsOrigin(p.GetOrigin() + Vector(0, 0, 16));
-    NetProps.SetPropEntity(p, "m_hGroundEntity", null);
-    p.SetAbsVelocity(v);
-    p.EmitSound(SND_ZIP_END);
 };
 
 local ctrl = SpawnEntityFromTable("info_target", {
@@ -1571,7 +1347,7 @@ if (ctrl != null && ctrl.IsValid())
                 MS_UpdateRain();
         }
 
-        if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+        if (::MS_CannonRider.len() > 0)
             MS_UpdateGadgets(now, dt);
 
         foreach (p in alivePlayers)
@@ -1580,7 +1356,7 @@ if (ctrl != null && ctrl.IsValid())
                 continue;
 
             local pid = p.entindex();
-            if ((pid in ::MS_CannonRider) || (pid in ::MS_FlybyState))
+            if (pid in ::MS_CannonRider)
                 continue;
 
             local pPos = p.GetOrigin();
@@ -1597,100 +1373,8 @@ if (ctrl != null && ctrl.IsValid())
                 }
             }
 
-            // Active Zipline Rider (66.7 Hz so quick Space/Ctrl taps are NEVER missed!)
-            if (pid in ::MS_ZipState)
-            {
-                local st = ::MS_ZipState[pid];
-                local z = ::MS_ZIPLINES[st.zipIdx];
-
-                local wantsOff = (btns & (2 | 4)) != 0; // IN_JUMP (2) or IN_DUCK (4)
-                if (wantsOff && now > st.mountTime + 0.12)
-                {
-                    local v = (z.end - z.start);
-                    v.Norm();
-                    v = v * (z.speed * st.dir);
-                    if ((btns & 2) != 0)
-                    {
-                        // Space: jump off with full forward momentum + upward hop
-                        if (v.z < 120.0)
-                            v.z = 320.0;
-                        else
-                            v.z += 260.0;
-                    }
-                    else
-                    {
-                        // Ctrl: clean drop off keeping forward speed
-                        v.z = 40.0;
-                    }
-
-                    p.SetAbsOrigin(pPos + Vector(0, 0, 16));
-                    NetProps.SetPropEntity(p, "m_hGroundEntity", null);
-                    p.SetAbsVelocity(v);
-                    p.EmitSound(SND_ZIP_END);
-                    delete ::MS_ZipState[pid];
-                    ::MS_UpdraftCD[pid] <- now + 1.0;
-                    continue;
-                }
-
-                local totalDist = (z.end - z.start).Length();
-                if (totalDist < 1.0) totalDist = 1.0;
-
-                local step = (z.speed * dt) / totalDist;
-                st.progress += step * st.dir;
-
-                if (st.progress >= 1.0 || st.progress <= 0.0)
-                {
-                    local endPt = (st.dir > 0) ? z.end : z.start;
-                    local exitDir = (z.end - z.start) * st.dir;
-                    exitDir.z = 0.0;
-                    if (exitDir.Length() > 1.0)
-                        exitDir.Norm();
-
-                    p.SetAbsOrigin(endPt + exitDir * 36.0 + Vector(0, 0, 20));
-                    p.SetAbsVelocity(exitDir * 380.0 + Vector(0, 0, 220.0));
-                    p.EmitSound(SND_ZIP_END);
-                    delete ::MS_ZipState[pid];
-                    ::MS_UpdraftCD[pid] <- now + 1.6;
-                    continue;
-                }
-
-                local curPt = z.start + ((z.end - z.start) * st.progress);
-                p.SetAbsOrigin(curPt + Vector(0, 0, 26));
-                p.SetAbsVelocity(Vector(0, 0, 0));
-                continue;
-            }
-
-            // Zipline Entry
+            // Rooftop Wind Updraft Air Ducts
             local cdUntil = (pid in ::MS_UpdraftCD) ? ::MS_UpdraftCD[pid] : 0.0;
-            if (now >= cdUntil)
-            {
-                local mounted = false;
-                for (local zi = 0; zi < ::MS_ZIPLINES.len(); zi++)
-                {
-                    local z = ::MS_ZIPLINES[zi];
-                    local dStart = (pPos - z.start).Length();
-                    local dEnd   = (pPos - z.end).Length();
-
-                    if (dStart <= 72.0)
-                    {
-                        ::MS_ZipState[pid] <- { zipIdx = zi, progress = 0.02, dir = 1, mountTime = now };
-                        p.EmitSound(SND_ZIP_ON);
-                        mounted = true;
-                        break;
-                    }
-                    else if (dEnd <= 72.0)
-                    {
-                        ::MS_ZipState[pid] <- { zipIdx = zi, progress = 0.98, dir = -1, mountTime = now };
-                        p.EmitSound(SND_ZIP_ON);
-                        mounted = true;
-                        break;
-                    }
-                }
-                if (mounted)
-                    continue;
-            }
-
-            // Rooftop Wind Updrafts
             if (now >= cdUntil)
             {
                 foreach (u in ::MS_UPDRAFTS)
@@ -1715,11 +1399,9 @@ if (ctrl != null && ctrl.IsValid())
             }
         }
 
-        // Adaptive Think rate: 66.7 Hz while riding a cannon/flyby, 33 Hz on zipline, ~8 Hz idle!
-        if (::MS_CannonRider.len() > 0 || ::MS_FlybyState.len() > 0)
+        // Adaptive Think rate: 66.7 Hz while riding a cannon, ~8 Hz idle!
+        if (::MS_CannonRider.len() > 0)
             return 0.015;
-        if (::MS_ZipState.len() > 0)
-            return 0.03;
         return 0.12;
     };
 

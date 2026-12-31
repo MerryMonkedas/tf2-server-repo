@@ -1531,12 +1531,36 @@ void FormatRemoveReasonLog(char[] sBuffer, const int iBufferLen, const RTDRemove
 	Format(sBuffer[iWritten - 1], iBufferLen - iWritten + 1, ": %s)", sReason);
 }
 
+bool IsLivePerkHandle(const Perk perk)
+{
+	if (perk == null || g_hPerkContainer == null)
+		return false;
+
+	bool found = false;
+	PerkIter iter = new PerkContainerIter(-1);
+	while (iter.GetNext())
+	{
+		if (iter.Perk() == perk)
+		{
+			found = true;
+			break;
+		}
+	}
+	delete iter;
+	return found;
+}
+
 Perk RemovePerk(const int client, const RTDRemoveReason reason=RTDRemove_WearOff, const char[] sReason="")
 {
 	Perk perk = g_hRollers.GetPerk(client);
 
 	if (perk != null)
-		ManagePerk(client, perk, false, reason, sReason);
+	{
+		if (IsLivePerkHandle(perk))
+			ManagePerk(client, perk, false, reason, sReason);
+		else
+			return null;
+	}
 
 	return perk;
 }
