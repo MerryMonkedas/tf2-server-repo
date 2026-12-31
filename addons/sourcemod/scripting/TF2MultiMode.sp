@@ -305,12 +305,12 @@ public Action Timer_AnnounceModeToClient(Handle timer, int userid)
 	{
 		GamemodeInfo mode;
 		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
-		if (mode.description[0] != '\0')
-			PrintToChat(client, "\x04[MultiMode]\x01 Active Mode: \x03%s\x01 — %s", mode.name, mode.description);
-		else
-			PrintToChat(client, "\x04[MultiMode]\x01 Active Mode: \x03%s\x01", mode.name);
+		PrintToChat(client, "\x04[MultiMode]\x01 Mode: \x03%s\x01 — Type \x03!hub\x01 for features or \x03!rtv\x01 to switch modes!", mode.name);
 	}
-	PrintToChat(client, "\x04[MultiMode]\x01 Type \x03!hub\x01 for everything, \x03!nominate\x01 to pick a map, or \x03!rtv\x01 to switch modes!");
+	else
+	{
+		PrintToChat(client, "\x04[MultiMode]\x01 Type \x03!hub\x01 for features or \x03!rtv\x01 to switch modes!");
+	}
 	return Plugin_Stop;
 }
 

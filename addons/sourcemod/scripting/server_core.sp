@@ -2611,7 +2611,7 @@ void EvaluateLowPopFreedom(bool announce)
 	if (shouldEnable)
 	{
 		if (cvSbox != null) cvSbox.SetInt(2);
-		if (announce)
+		if (announce && GetGameTime() > 25.0)
 			PrintToChatAll("%s Low-pop freedom \x03ENABLED\x01 (< %d players): Vehicles (\x03!car\x01), Resize (\x03!size\x01), Infinite Ammo (\x03!aiame\x01), Airstrike (\x03!airstrike\x01) & \x03!buddha\x01 unlocked!", CORE_TAG, threshold);
 	}
 	else

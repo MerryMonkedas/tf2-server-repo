@@ -235,7 +235,7 @@ public void SQL_OnLoadAutosave(Database db, DBResultSet results, const char[] er
 					ApplyForgeToSlot(client, s);
 			}
 		}
-		PrintToChat(client, "%s Restored your autosaved Weapon Forge loadout! Use \x03!forgereset\x01 to clear.", FORGE_TAG);
+		// Silently restore autosaved loadout on join (avoids map-start chat spam)
 	}
 }
 
