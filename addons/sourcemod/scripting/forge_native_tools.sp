@@ -26,6 +26,9 @@ float g_fClientRenderDist[MAXPLAYERS + 1];
 int g_iSelectedMat[MAXPLAYERS + 1];
 float g_fSelectedWeight[MAXPLAYERS + 1];
 float g_fSelectedBuoyancy[MAXPLAYERS + 1];
+float g_fPropBuoyancy[2049];
+int g_iBuoyantPropCount = 0;
+Handle g_hBuoyancyTimer = null;
 
 // 100% verified Source Engine / TF2 surfaceproperties.txt names
 static const char g_sPhysMats[][] = {
@@ -92,8 +95,19 @@ public void OnPluginStart()
 		g_fSelectedBuoyancy[i] = 1.5;
 	}
 
+	for (int e = 0; e <= 2048; e++)
+		g_fPropBuoyancy[e] = 0.0;
+	g_iBuoyantPropCount = 0;
+
 	if (IsForgeNativeReady())
 		TagAllExistingPropsCullable();
+
+	g_hBuoyancyTimer = CreateTimer(0.10, Timer_BuoyancyTick, _, TIMER_REPEAT);
+}
+
+public void OnPluginEnd()
+{
+	delete g_hBuoyancyTimer;
 }
 
 public void OnAllPluginsLoaded()
@@ -119,6 +133,9 @@ public void OnMapStart()
 		g_fSelectedWeight[i] = 500.0;
 		g_fSelectedBuoyancy[i] = 1.5;
 	}
+	for (int e = 0; e <= 2048; e++)
+		g_fPropBuoyancy[e] = 0.0;
+	g_iBuoyantPropCount = 0;
 	if (IsForgeNativeReady())
 		ForgeNative_ResetTransmitState();
 }
@@ -165,8 +182,86 @@ public void Frame_CheckPropCullable(int ref)
 
 public void OnEntityDestroyed(int entity)
 {
-	if (IsForgeNativeReady() && entity > MaxClients && entity < 2048)
-		ForgeNative_SetEntityCullable(entity, false);
+	if (entity > MaxClients && entity < 2048)
+	{
+		if (g_fPropBuoyancy[entity] > 0.0)
+		{
+			g_fPropBuoyancy[entity] = 0.0;
+			if (g_iBuoyantPropCount > 0) g_iBuoyantPropCount--;
+		}
+		if (IsForgeNativeReady())
+			ForgeNative_SetEntityCullable(entity, false);
+	}
+}
+
+void RegisterPropBuoyancy(int ent, float ratio)
+{
+	if (ent <= MaxClients || ent >= 2048)
+		return;
+	bool wasBuoyant = (g_fPropBuoyancy[ent] > 0.0);
+	bool isBuoyant  = (ratio > 0.01);
+	g_fPropBuoyancy[ent] = isBuoyant ? ratio : 0.0;
+	if (!wasBuoyant && isBuoyant)
+		g_iBuoyantPropCount++;
+	else if (wasBuoyant && !isBuoyant && g_iBuoyantPropCount > 0)
+		g_iBuoyantPropCount--;
+}
+
+public Action Timer_BuoyancyTick(Handle timer)
+{
+	if (g_iBuoyantPropCount <= 0 || !IsForgeNativeReady())
+		return Plugin_Continue;
+
+	float pos[3], vel[3], angVel[3], addVel[3], addAng[3];
+	int active = 0;
+
+	for (int e = MaxClients + 1; e < 2048; e++)
+	{
+		float ratio = g_fPropBuoyancy[e];
+		if (ratio <= 0.01)
+			continue;
+
+		if (!IsValidEntity(e) || !ForgePhys_IsValid(e))
+		{
+			g_fPropBuoyancy[e] = 0.0;
+			continue;
+		}
+		active++;
+
+		GetEntPropVector(e, Prop_Data, "m_vecAbsOrigin", pos);
+		int contents = TR_GetPointContents(pos);
+		if ((contents & MASK_WATER) == 0)
+			continue;
+
+		// Check slightly above center to see if deeply submerged vs riding the surface
+		float topPos[3];
+		topPos = pos;
+		topPos[2] += 18.0;
+		bool deep = ((TR_GetPointContents(topPos) & MASK_WATER) != 0);
+
+		ForgePhys_Wake(e);
+		ForgePhys_GetVelocity(e, vel, angVel);
+
+		// Smooth damped water-surface bobbing (cancels 10Hz gravity ~80 HU/s + buoyancy lift)
+		float targetZ = deep ? (95.0 * ratio) : (18.0 * ratio);
+		if (targetZ > 240.0) targetZ = 240.0;
+		float dz = (targetZ - vel[2]) * 0.65 + 80.0;
+		if (dz > 180.0) dz = 180.0;
+		if (dz < -60.0) dz = -60.0;
+
+		// Water drag damps horizontal drift & wild spin so rafts feel stable
+		addVel[0] = -vel[0] * 0.14;
+		addVel[1] = -vel[1] * 0.14;
+		addVel[2] = dz;
+		addAng[0] = -angVel[0] * 0.18;
+		addAng[1] = -angVel[1] * 0.18;
+		addAng[2] = -angVel[2] * 0.18;
+
+		ForgePhys_AddVelocity(e, addVel, addAng);
+	}
+
+	g_iBuoyantPropCount = active;
+	return Plugin_Continue;
 }
 
 void TagAllExistingPropsCullable()
@@ -516,6 +611,7 @@ public Action Command_Buoyancy(int client, int args)
 		g_fSelectedBuoyancy[client] = ratio;
 
 		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		RegisterPropBuoyancy(ent, ratio);
 		ForgePhys_Wake(ent);
 		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
 		PrintToChat(client, "%s Set prop water buoyancy ratio to \x03%.2f\x01!", FN_TAG, ratio);
@@ -547,6 +643,7 @@ public int Handler_BuoyancyMenu(Menu menu, MenuAction action, int client, int it
 	if (ent != -1)
 	{
 		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		RegisterPropBuoyancy(ent, ratio);
 		ForgePhys_Wake(ent);
 		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
 		PrintToChat(client, "%s Set prop water buoyancy to \x03%.2f\x01! (Left-Click to apply to more props.)", FN_TAG, ratio);
