@@ -587,7 +587,7 @@ public Action Timer_EventTick(Handle timer)
 		orbitPos[1] = g_fPinataAnchor[1] + Sine(now * 1.6) * 140.0;
 		orbitPos[2] = g_fPinataAnchor[2] + Sine(now * 2.4) * 32.0;
 		float ang[3];
-		ang[1] = FloatMod(now * 95.0, 360.0);
+		ang[1] = (now * 95.0) % 360.0;
 		TeleportEntity(ball, orbitPos, ang, NULL_VECTOR);
 		DrawGoldenBeacon(orbitPos, 85.0);
 
