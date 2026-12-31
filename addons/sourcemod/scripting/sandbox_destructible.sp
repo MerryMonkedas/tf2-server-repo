@@ -15,6 +15,8 @@
 #include <dimensions>
 #define REQUIRE_PLUGIN
 
+native void Build_SetEntityOwner(int entity, int client);
+
 #define PLUGIN_VERSION "1.0.0"
 #define DEST_TAG "\x07FF8800[Destructible]\x01"
 
@@ -94,6 +96,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("Core_IsLowPopActive");
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_SetEntityDimension");
+	MarkNativeAsOptional("Build_SetEntityOwner");
 	return APLRes_Success;
 }
 
@@ -365,6 +368,8 @@ int AddPiece(int s, int client, const char[] model, const float pos[3], const fl
 	AcceptEntityInput(ent, "DisableMotion");
 
 	TagClientDim(client, ent);
+	if (GetFeatureStatus(FeatureType_Native, "Build_SetEntityOwner") == FeatureStatus_Available)
+		Build_SetEntityOwner(ent, client);
 	SDKHook(ent, SDKHook_OnTakeDamage, Hook_PieceDamaged);
 
 	int idx = g_Structs[s].pieceCount++;
@@ -554,7 +559,7 @@ void SpawnWatchtower(int client)
 	}
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD7004-Story Mega Watchtower\x01! Blow out the base pillars to watch it topple!", DEST_TAG, client);
+	PrintToChat(client, "%s Spawned a \x07FFD7004-Story Mega Watchtower\x01! Delete pieces with \x03!del\x01 or clear all with \x03!structure clear\x01.", DEST_TAG);
 }
 
 // =========================================================================
@@ -601,7 +606,7 @@ void SpawnBridge(int client)
 	}
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD700Highway Overpass Bridge\x01! Blow out the piers to collapse the roadway!", DEST_TAG, client);
+	PrintToChat(client, "%s Spawned a \x07FFD700Highway Overpass Bridge\x01! Delete pieces with \x03!del\x01 or clear all with \x03!structure clear\x01.", DEST_TAG);
 }
 
 // =========================================================================
@@ -671,7 +676,7 @@ void SpawnBunkerFort(int client)
 	WeldPieces(s, wallB, roof, 48000.0);
 
 	EmitSoundToClient(client, SND_SPAWN);
-	PrintToChatAll("%s \x03%N\x01 spawned a \x07FFD7002-Story Compound Fort\x01! Breach the walls or blow the corner pillars!", DEST_TAG, client);
+	PrintToChat(client, "%s Spawned a \x07FFD7002-Story Compound Fort\x01! Delete pieces with \x03!del\x01 or clear all with \x03!structure clear\x01.", DEST_TAG);
 }
 
 // =========================================================================
@@ -710,7 +715,7 @@ public Action Hook_PieceDamaged(int victim, int &attacker, int &inflictor, float
 
 			if (g_Pieces[s][p].hp <= 0.0)
 			{
-				ShatterPiece(s, p, attacker);
+				ShatterPiece(s, p);
 			}
 			return Plugin_Handled;
 		}
@@ -718,7 +723,7 @@ public Action Hook_PieceDamaged(int victim, int &attacker, int &inflictor, float
 	return Plugin_Continue;
 }
 
-void ShatterPiece(int s, int p, int attacker)
+void ShatterPiece(int s, int p)
 {
 	if (g_Pieces[s][p].broken)
 		return;
@@ -733,26 +738,13 @@ void ShatterPiece(int s, int p, int attacker)
 		GetEntPropVector(ent, Prop_Send, "m_vecOrigin", pos);
 		EmitAmbientSound((g_Pieces[s][p].role == Role_Deck) ? SND_BREAK_WOOD : SND_BREAK_CONC, pos);
 
-		// Snap all Havok welds attached to this piece BEFORE releasing/launching it!
+		// Snap all Havok welds attached to this piece BEFORE destroying it!
 		SnapJointsForPiece(s, p);
-
-		AcceptEntityInput(ent, "EnableMotion");
-		if (GetFeatureStatus(FeatureType_Native, "ForgePhys_Wake") == FeatureStatus_Available && ForgePhys_IsValid(ent))
-		{
-			ForgePhys_Wake(ent);
-			float kick[3], spin[3];
-			kick[0] = GetRandomFloat(-320.0, 320.0);
-			kick[1] = GetRandomFloat(-320.0, 320.0);
-			kick[2] = GetRandomFloat(140.0, 320.0);
-			spin[0] = GetRandomFloat(-260.0, 260.0);
-			spin[1] = GetRandomFloat(-260.0, 260.0);
-			spin[2] = GetRandomFloat(-260.0, 260.0);
-			ForgePhys_SetVelocityInstantaneous(ent, kick, spin);
-		}
-		SetEntityRenderColor(ent, 75, 70, 65, 255);
+		g_Pieces[s][p].entRef = INVALID_ENT_REFERENCE;
+		AcceptEntityInput(ent, "Kill");
 	}
 
-	EvaluateStructuralStability(s, attacker);
+	EvaluateStructuralStability(s);
 }
 
 void SnapJointsForPiece(int s, int p)
@@ -770,7 +762,7 @@ void SnapJointsForPiece(int s, int p)
 	}
 }
 
-void EvaluateStructuralStability(int s, int breakerClient)
+void EvaluateStructuralStability(int s)
 {
 	// Count intact ground foundations vs total foundations
 	int totalFound = 0, aliveFound = 0;
@@ -791,10 +783,6 @@ void EvaluateStructuralStability(int s, int breakerClient)
 		{
 			g_Structs[s].collapseTriggered = true;
 			g_Structs[s].cleanupAt = GetGameTime() + 45.0;
-			if (breakerClient > 0 && breakerClient <= MaxClients && IsClientInGame(breakerClient))
-				PrintToChatAll("%s \x03%N\x01 compromised the \x07FFD700%s\x01 — structural collapse in progress!", DEST_TAG, breakerClient, g_Structs[s].label);
-			else
-				PrintToChatAll("%s The \x07FFD700%s\x01 is collapsing!", DEST_TAG, g_Structs[s].label);
 		}
 
 		// Cascade-snap remaining welds floor by floor (0.18s per floor!) so the building visibly leans & pancakes!

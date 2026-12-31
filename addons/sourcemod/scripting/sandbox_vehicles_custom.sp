@@ -15,6 +15,8 @@
 #include <dimensions>
 #define REQUIRE_PLUGIN
 
+native void Build_SetEntityOwner(int entity, int client);
+
 #define PLUGIN_VERSION "1.0.0"
 #define VEH_TAG "\x0700E5FF[Havok Vehicles]\x01"
 
@@ -106,6 +108,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 	MarkNativeAsOptional("Core_IsLowPopActive");
 	MarkNativeAsOptional("Dim_GetClientDimension");
 	MarkNativeAsOptional("Dim_SetEntityDimension");
+	MarkNativeAsOptional("Build_SetEntityOwner");
 	return APLRes_Success;
 }
 
@@ -416,6 +419,8 @@ int SpawnVehPart(int client, const char[] model, const float pos[3], const float
 		ForgePhys_SetDamping(ent, 0.25, 0.35);
 	}
 	TagClientDim(client, ent);
+	if (GetFeatureStatus(FeatureType_Native, "Build_SetEntityOwner") == FeatureStatus_Available)
+		Build_SetEntityOwner(ent, client);
 	return ent;
 }
 
