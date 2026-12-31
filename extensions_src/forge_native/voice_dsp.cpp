@@ -27,7 +27,8 @@ static constexpr int NETMSG_TYPE_BITS = 6;
 
 static OpusEncoder *g_pOpusEnc = nullptr;
 static bool g_bClientMuted[MAX_VOICE_CLIENTS];
-static float g_fGlobalGain = 0.65f;
+static float g_fGlobalGain = 0.75f;
+static uint16_t g_u16OpusSeq = 0;
 
 // File playback buffer (already resampled to 24kHz mono s16le)
 static std::vector<int16_t> g_FilePCM;
@@ -276,8 +277,12 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	if (opusLen <= 0)
 		return;
 
-	// Build Steam Voice (OPUS_PLC) payload:
-	// [8B SteamID64][1B 0x0B][2B 24000][1B 0x06][2B opusLen][opusBuf][4B CRC32]
+	// Build Steam Voice (OPUS_PLC) payload (exact Valve ISteamUser::DecompressVoice wire format):
+	//   [8B SteamID64]
+	//   [1B 0x0B][2B 24000]
+	//   [1B 0x06][2B sectionLen = 4 + opusLen]
+	//     [2B opusLen][2B seqNum][opusBuf]
+	//   [4B IEEE CRC32]
 	uint8_t steamVoice[320];
 	size_t svPos = 0;
 
@@ -289,8 +294,14 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	std::memcpy(steamVoice + svPos, &sr, 2); svPos += 2;
 
 	steamVoice[svPos++] = 0x06; // Opus PLC payload tag
+	uint16_t sectionLen = static_cast<uint16_t>(4 + opusLen);
+	std::memcpy(steamVoice + svPos, &sectionLen, 2); svPos += 2;
+
 	uint16_t oLen = static_cast<uint16_t>(opusLen);
 	std::memcpy(steamVoice + svPos, &oLen, 2); svPos += 2;
+
+	uint16_t seq = g_u16OpusSeq++;
+	std::memcpy(steamVoice + svPos, &seq, 2); svPos += 2;
 
 	std::memcpy(steamVoice + svPos, opusBuf, static_cast<size_t>(opusLen));
 	svPos += static_cast<size_t>(opusLen);
@@ -474,6 +485,9 @@ static cell_t Native_VoicePlayFile(IPluginContext *pContext, const cell_t *param
 	g_bFileLoop = loop;
 	g_bFilePlaying = true;
 	g_dAccumMs = 0.0;
+	g_u16OpusSeq = 0;
+	if (g_pOpusEnc)
+		opus_encoder_ctl(g_pOpusEnc, OPUS_RESET_STATE);
 	return 1;
 }
 
