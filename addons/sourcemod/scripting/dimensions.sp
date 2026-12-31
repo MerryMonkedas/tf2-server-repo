@@ -299,7 +299,8 @@ void TagAndHookPropDimension(int entity, int dim)
 		if (!g_bEntityDimHooked[entity])
 		{
 			g_bEntityDimHooked[entity] = true;
-			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			if (!HasNativeDimTransmit())
+				SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
 			SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 		}
 	}
@@ -720,7 +721,8 @@ public void Frame_HookClientEquipment(int userid)
 
 void HookClientEntities(int client)
 {
-	SDKHook(client, SDKHook_SetTransmit, Hook_PlayerSetTransmit);
+	if (!HasNativeDimTransmit())
+		SDKHook(client, SDKHook_SetTransmit, Hook_PlayerSetTransmit);
 	SDKHook(client, SDKHook_PostThinkPost, Hook_PlayerPostThinkPost);
 	SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	SDKHook(client, SDKHook_TraceAttack, Hook_TraceAttack);
@@ -1035,7 +1037,8 @@ public void Hook_ProjectileSpawnPost(int entity)
 		if (!g_bEntityDimHooked[entity])
 		{
 			g_bEntityDimHooked[entity] = true;
-			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			if (!HasNativeDimTransmit())
+				SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
 		}
 	}
 }
