@@ -399,6 +399,10 @@ void EnsureFogController(int preset)
 		AcceptEntityInput(fog, "TurnOn");
 	}
 
+	// Ensure every client across the entire map receives this fog controller regardless of PVS!
+	if (IsValidEdict(fog))
+		SetEdictFlags(fog, GetEdictFlags(fog) | FL_EDICT_ALWAYS);
+
 	g_iFogEntRef[preset] = EntIndexToEntRef(fog);
 }
 
@@ -698,11 +702,16 @@ public Action Command_WeatherMenu(int client, int args)
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
 		return Plugin_Handled;
 
+	g_bMenuDimTarget[client] = false;
 	if (args >= 1)
 	{
 		char arg[32];
 		GetCmdArg(1, arg, sizeof(arg));
-		if (StrEqual(arg, "off", false) || StrEqual(arg, "clear", false) || StrEqual(arg, "reset", false))
+		if (StrEqual(arg, "dim", false) || StrEqual(arg, "dimension", false))
+		{
+			g_bMenuDimTarget[client] = CanManageDimensionWeather(client);
+		}
+		else if (StrEqual(arg, "off", false) || StrEqual(arg, "clear", false) || StrEqual(arg, "reset", false))
 		{
 			g_iPersonalPreset[client] = PRESET_CLEAR;
 			ApplyClientFog(client, PRESET_CLEAR);
@@ -719,7 +728,6 @@ public Action Command_WeatherMenu(int client, int args)
 		}
 	}
 
-	g_bMenuDimTarget[client] = false;
 	ShowAtmosphereMenu(client);
 	return Plugin_Handled;
 }
@@ -804,12 +812,13 @@ public int Handler_AtmosphereMenu(Menu menu, MenuAction action, int client, int 
 		else
 			g_smDimPreset.SetValue(key, preset);
 
-		// Reset personal overrides in this dimension so everyone sees the new dimension weather
+		// Reset personal overrides and force fresh SetFogController delivery for everyone in this dimension
 		for (int i = 1; i <= MaxClients; i++)
 		{
 			if (IsClientInGame(i) && !IsFakeClient(i) && GetClientDimSafe(i) == dim)
 			{
 				g_iPersonalPreset[i] = -1;
+				g_iAppliedPreset[i] = -1;
 				PrintToChat(i, "%s \x07FFCC00%N\x01 set Dimension #%d atmosphere to \x07FFCC00%s\x01!", ATMO_TAG, client, dim, g_sPresetNames[preset]);
 			}
 		}

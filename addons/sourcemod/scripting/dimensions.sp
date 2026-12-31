@@ -298,6 +298,11 @@ public void OnPluginStart()
 	g_aStripAlwaysEnts = new ArrayList();
 	SetupCollisionDetour();
 
+	PrecacheSound(WARP_SOUND, true);
+	g_iRiftBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	g_iRiftHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	g_iRiftGlowSprite = PrecacheModel("materials/sprites/glow01.vmt", true);
+
 	for (int i = 0; i <= 2048; i++)
 	{
 		g_iEntityDim[i] = 0;
@@ -2947,35 +2952,55 @@ public Action Timer_RiftTick(Handle timer)
 				viewers[vCount++] = i;
 		}
 
-		// 0-edict swirling purple/cyan TempEnt Rift Portal
+		// 0-edict tall 3D swirling purple/cyan TempEnt Rift Portal gateway!
 		if (vCount > 0 && g_iRiftBeamSprite > 0)
 		{
-			float ringPos[3];
-			ringPos = pos;
-			ringPos[2] += 10.0;
+			float baseRing[3], midRing[3], topRing[3];
+			baseRing = pos; baseRing[2] += 8.0;
+			midRing  = pos; midRing[2]  += 42.0;
+			topRing  = pos; topRing[2]  += 76.0;
 
-			int colOuter[4] = { 165, 65, 255, 235 };
-			int colInner[4] = { 70, 225, 255, 220 };
-			TE_SetupBeamRingPoint(ringPos, 18.0, 58.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.25, 3.2, 2.5, colOuter, 14, FBEAM_FADEOUT);
+			int colPurple[4] = { 175, 65, 255, 245 };
+			int colCyan[4]   = { 65, 235, 255, 235 };
+
+			// Stacked expanding/contracting portal rings (floor, waist, crown)
+			TE_SetupBeamRingPoint(baseRing, 18.0, 64.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.28, 3.5, 2.0, colPurple, 14, FBEAM_FADEOUT);
 			TE_Send(viewers, vCount);
 
-			ringPos[2] += 26.0;
-			TE_SetupBeamRingPoint(ringPos, 48.0, 12.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.25, 2.4, 1.5, colInner, 18, FBEAM_FADEOUT);
+			TE_SetupBeamRingPoint(midRing, 58.0, 16.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.28, 3.0, 1.5, colCyan, 18, FBEAM_FADEOUT);
 			TE_Send(viewers, vCount);
 
-			if (g_iRiftGlowSprite > 0)
+			TE_SetupBeamRingPoint(topRing, 16.0, 56.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.28, 2.8, 2.0, colPurple, 14, FBEAM_FADEOUT);
+			TE_Send(viewers, vCount);
+
+			// 4 rotating twisted vertical energy arcs forming a 3D portal vortex cylinder
+			float phase = now * 3.2;
+			for (int k = 0; k < 4; k++)
 			{
-				TE_SetupGlowSprite(ringPos, g_iRiftGlowSprite, 0.26, 1.25, 210);
+				float a0 = phase + float(k) * 1.5707963;
+				float a1 = a0 + 0.65;
+				float pBot[3], pTop[3];
+				pBot[0] = pos[0] + Cosine(a0) * 34.0;
+				pBot[1] = pos[1] + Sine(a0)   * 34.0;
+				pBot[2] = pos[2] + 4.0;
+
+				pTop[0] = pos[0] + Cosine(a1) * 34.0;
+				pTop[1] = pos[1] + Sine(a1)   * 34.0;
+				pTop[2] = pos[2] + 84.0;
+
+				int arcCol[4];
+				arcCol = (k % 2 == 0) ? colPurple : colCyan;
+				TE_SetupBeamPoints(pBot, pTop, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.24, 2.8, 2.2, 0, 3.5, arcCol, 15);
 				TE_Send(viewers, vCount);
 			}
 
 			TE_Start("Dynamic Light");
-			TE_WriteVector("m_vecOrigin", ringPos);
+			TE_WriteVector("m_vecOrigin", midRing);
 			TE_WriteNum("r", 155);
 			TE_WriteNum("g", 70);
 			TE_WriteNum("b", 255);
 			TE_WriteNum("exponent", 5);
-			TE_WriteFloat("m_fRadius", 160.0);
+			TE_WriteFloat("m_fRadius", 170.0);
 			TE_WriteFloat("m_fTime", 0.28);
 			TE_WriteFloat("m_fDecay", 200.0);
 			TE_Send(viewers, vCount);
@@ -3569,7 +3594,7 @@ public int Handler_DimSettingsMenu(Menu menu, MenuAction action, int client, int
 		}
 		else if (StrEqual(info, "weather"))
 		{
-			FakeClientCommand(client, "sm_weather");
+			FakeClientCommand(client, "sm_weather dim");
 		}
 		else if (StrEqual(info, "lock") && dim > PRIVATE_DIM_BASE)
 		{
