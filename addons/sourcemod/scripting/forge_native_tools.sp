@@ -341,7 +341,8 @@ public void OnGameFrame()
 	if (dt <= 0.0 || dt > 0.1)
 		dt = 0.015;
 
-	float pos[3], mins[3], maxs[3], probe[3], vel[3], angVel[3], addVel[3], addAng[3];
+	float pos[3], ang[3], fwd[3], right[3], up[3], mins[3], maxs[3], probe[3], vel[3], angVel[3], addVel[3], addAng[3];
+	float corners[4][3], cornerSub[4];
 
 	for (int i = g_iBuoyantPropCount - 1; i >= 0; i--)
 	{
@@ -356,44 +357,85 @@ public void OnGameFrame()
 		}
 
 		GetEntPropVector(e, Prop_Data, "m_vecAbsOrigin", pos);
+		GetEntPropVector(e, Prop_Data, "m_angAbsRotation", ang);
 		GetEntPropVector(e, Prop_Data, "m_vecMins", mins);
 		GetEntPropVector(e, Prop_Data, "m_vecMaxs", maxs);
+		GetAngleVectors(ang, fwd, right, up);
+
+		// Transform local bounding box center & 4 pontoon corners into true world space
+		float cx = (mins[0] + maxs[0]) * 0.5;
+		float cy = (mins[1] + maxs[1]) * 0.5;
+		float cz = (mins[2] + maxs[2]) * 0.5;
+
+		float hx = (maxs[0] - mins[0]) * 0.36;
+		float hy = (maxs[1] - mins[1]) * 0.36;
+		if (hx < 8.0) hx = 8.0;
+		if (hx > 96.0) hx = 96.0;
+		if (hy < 8.0) hy = 8.0;
+		if (hy > 96.0) hy = 96.0;
 
 		float halfH = (maxs[2] - mins[2]) * 0.5;
-		if (halfH < 16.0) halfH = 16.0;
-		if (halfH > 64.0) halfH = 64.0;
+		if (halfH < 12.0) halfH = 12.0;
+		if (halfH > 48.0) halfH = 48.0;
 
-		float centerZ = pos[2] + (mins[2] + maxs[2]) * 0.5;
-		float botZ = centerZ - halfH;
-		float topZ = centerZ + halfH;
+		static const float sx[4] = { 1.0,  1.0, -1.0, -1.0 };
+		static const float sy[4] = { 1.0, -1.0,  1.0, -1.0 };
 
-		probe[0] = pos[0];
-		probe[1] = pos[1];
-		probe[2] = botZ;
-		if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
-			continue;
+		float avgSub = 0.0;
+		bool anyInWater = false;
 
-		float sub = 1.0;
-		probe[2] = topZ;
-		if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
+		for (int k = 0; k < 4; k++)
 		{
-			// 5-step bisection locates the exact waterline to within ~1-2 HU
-			float lo = botZ;
-			float hi = topZ;
-			for (int step = 0; step < 5; step++)
+			float lx = cx + sx[k] * hx;
+			float ly = cy + sy[k] * hy;
+			corners[k][0] = pos[0] + fwd[0] * lx + right[0] * ly + up[0] * cz;
+			corners[k][1] = pos[1] + fwd[1] * lx + right[1] * ly + up[1] * cz;
+			corners[k][2] = pos[2] + fwd[2] * lx + right[2] * ly + up[2] * cz;
+
+			float botZ = corners[k][2] - halfH;
+			float topZ = corners[k][2] + halfH;
+
+			probe[0] = corners[k][0];
+			probe[1] = corners[k][1];
+			probe[2] = botZ;
+			if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
 			{
-				float mid = (lo + hi) * 0.5;
-				probe[2] = mid;
-				if ((TR_GetPointContents(probe) & MASK_WATER) != 0)
-					lo = mid;
-				else
-					hi = mid;
+				cornerSub[k] = 0.0;
+				continue;
 			}
-			sub = (lo - botZ) / (2.0 * halfH);
-			if (sub < 0.01) sub = 0.01;
-			if (sub > 1.0) sub = 1.0;
+
+			anyInWater = true;
+			probe[2] = topZ;
+			if ((TR_GetPointContents(probe) & MASK_WATER) != 0)
+			{
+				cornerSub[k] = 1.0;
+			}
+			else
+			{
+				// 4-step bisection locates the exact waterline at this corner
+				float lo = botZ;
+				float hi = topZ;
+				for (int step = 0; step < 4; step++)
+				{
+					float mid = (lo + hi) * 0.5;
+					probe[2] = mid;
+					if ((TR_GetPointContents(probe) & MASK_WATER) != 0)
+						lo = mid;
+					else
+						hi = mid;
+				}
+				float s = (lo - botZ) / (2.0 * halfH);
+				if (s < 0.01) s = 0.01;
+				if (s > 1.0) s = 1.0;
+				cornerSub[k] = s;
+			}
+			avgSub += cornerSub[k];
 		}
 
+		if (!anyInWater)
+			continue;
+
+		avgSub *= 0.25;
 		ForgePhys_Wake(e);
 		ForgePhys_GetVelocity(e, vel, angVel);
 
@@ -411,21 +453,39 @@ public void OnGameFrame()
 
 		// Smooth proportional restoring force around equilibrium waterline
 		float maxAccel = grav * (1.25 + ratio * 0.85);
-		float buoyAccel = grav + (sub - eqSub) * (grav * 3.2);
+		float buoyAccel = grav + (avgSub - eqSub) * (grav * 3.2);
 		if (buoyAccel < 0.0) buoyAccel = 0.0;
 		if (buoyAccel > maxAccel) buoyAccel = maxAccel;
 
 		// Strong vertical damping kills surface bounce so props settle like real boats
-		float dampZ = -vel[2] * (4.8 * sub + 1.2);
-		addVel[0] = -vel[0] * (1.8 * sub) * dt;
-		addVel[1] = -vel[1] * (1.8 * sub) * dt;
+		float dampZ = -vel[2] * (4.8 * avgSub + 1.2);
+		addVel[0] = -vel[0] * (1.8 * avgSub) * dt;
+		addVel[1] = -vel[1] * (1.8 * avgSub) * dt;
 		addVel[2] = (buoyAccel + dampZ) * dt;
 
-		addAng[0] = -angVel[0] * (2.8 * sub) * dt;
-		addAng[1] = -angVel[1] * (2.8 * sub) * dt;
-		addAng[2] = -angVel[2] * (2.8 * sub) * dt;
+		addAng[0] = -angVel[0] * (3.6 * avgSub + 0.8) * dt;
+		addAng[1] = -angVel[1] * (3.6 * avgSub + 0.8) * dt;
+		addAng[2] = -angVel[2] * (3.6 * avgSub + 0.8) * dt;
 
 		ForgePhys_AddVelocity(e, addVel, addAng);
+
+		// 4-corner hydrostatic self-righting torque: deeper corners get extra upward impulse
+		// while dry corners pull down slightly, leveling wide platforms/rafts flat on the water
+		float mass = ForgePhys_GetMass(e);
+		if (mass > 0.5)
+		{
+			float force[3];
+			force[0] = 0.0;
+			force[1] = 0.0;
+			for (int k = 0; k < 4; k++)
+			{
+				float diff = cornerSub[k] - avgSub;
+				if (FloatAbs(diff) < 0.02)
+					continue;
+				force[2] = mass * diff * (grav * 0.35) * dt;
+				ForgePhys_ApplyForceOffset(e, force, corners[k]);
+			}
+		}
 	}
 }
 
