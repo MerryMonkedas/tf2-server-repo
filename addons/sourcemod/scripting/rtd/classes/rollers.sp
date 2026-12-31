@@ -22,9 +22,9 @@ methodmap Rollers < ArrayList
 	{
 		ArrayList data = new ArrayList(8, MAXPLAYERS + 1);
 
-		for (int i = 1; i <= MaxClients; ++i)
-			for (int block = 0; block <= 6; ++block)
-				data.Set(i, 0, block); // init to false/0/null
+		for (int i = 0; i <= MAXPLAYERS; ++i)
+			for (int block = 0; block <= 7; ++block)
+				data.Set(i, 0, block); // init to false/0/null (MaxClients is 0 during OnPluginStart!)
 
 		return view_as<Rollers>(data);
 	}
