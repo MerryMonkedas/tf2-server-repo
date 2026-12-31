@@ -7,6 +7,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
@@ -664,16 +668,21 @@ void PullPhysicsPropsByClass(const char[] pattern, const float bhPos[3], int cor
 		pullVel[1] = delta[1] * strength + delta[0] * 160.0;
 		pullVel[2] = delta[2] * strength + 145.0;
 
-		if (hasSetVel)
-		{
-			spin[0] = GetRandomFloat(-180.0, 180.0);
-			spin[1] = GetRandomFloat(-180.0, 180.0);
-			spin[2] = GetRandomFloat(-180.0, 180.0);
-			Phys_SetVelocity(ent, pullVel, spin, true);
-		}
+		spin[0] = GetRandomFloat(-180.0, 180.0);
+		spin[1] = GetRandomFloat(-180.0, 180.0);
+		spin[2] = GetRandomFloat(-180.0, 180.0);
 
-		// TeleportEntity directly sets Havok IPhysicsObject velocity in C++ (works with vphysics_x64)
-		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, pullVel);
+		if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(ent))
+		{
+			ForgePhys_Wake(ent);
+			ForgePhys_SetVelocityInstantaneous(ent, pullVel, spin);
+		}
+		else
+		{
+			if (hasSetVel)
+				Phys_SetVelocity(ent, pullVel, spin, true);
+			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, pullVel);
+		}
 	}
 }
 
@@ -722,15 +731,21 @@ void FlingPhysicsPropsByClass(const char[] pattern, const float bhPos[3], int co
 		ScaleVector(push, strength);
 		push[2] += 480.0;
 
-		if (hasSetVel)
-		{
-			spin[0] = GetRandomFloat(-360.0, 360.0);
-			spin[1] = GetRandomFloat(-360.0, 360.0);
-			spin[2] = GetRandomFloat(-360.0, 360.0);
-			Phys_SetVelocity(ent, push, spin, true);
-		}
+		spin[0] = GetRandomFloat(-360.0, 360.0);
+		spin[1] = GetRandomFloat(-360.0, 360.0);
+		spin[2] = GetRandomFloat(-360.0, 360.0);
 
-		TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+		if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(ent))
+		{
+			ForgePhys_Wake(ent);
+			ForgePhys_SetVelocityInstantaneous(ent, push, spin);
+		}
+		else
+		{
+			if (hasSetVel)
+				Phys_SetVelocity(ent, push, spin, true);
+			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+		}
 	}
 }
 

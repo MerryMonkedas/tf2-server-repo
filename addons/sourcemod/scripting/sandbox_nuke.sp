@@ -7,6 +7,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #include <dimensions>
@@ -1150,9 +1154,17 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 			spin[1] = GetRandomFloat(-360.0, 360.0);
 			spin[2] = GetRandomFloat(-360.0, 360.0);
 
-			if (isVPhysObj && hasSetVel)
-				Phys_SetVelocity(ent, push, spin, true);
-			TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+			if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(ent))
+			{
+				ForgePhys_Wake(ent);
+				ForgePhys_SetVelocityInstantaneous(ent, push, spin);
+			}
+			else
+			{
+				if (isVPhysObj && hasSetVel)
+					Phys_SetVelocity(ent, push, spin, true);
+				TeleportEntity(ent, NULL_VECTOR, NULL_VECTOR, push);
+			}
 		}
 		else if (isDyn && hasOwner && dynCount < 48 && dist <= 5500.0)
 		{
@@ -1223,7 +1235,12 @@ void ApplyNukeShockwave(const float origin[3], int dim, int attacker, float radi
 		spin[1] = GetRandomFloat(-360.0, 360.0);
 		spin[2] = GetRandomFloat(-360.0, 360.0);
 
-		if (hasVPhys && Phys_IsPhysicsObject(debris))
+		if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetVelocityInstantaneous") == FeatureStatus_Available && ForgePhys_IsValid(debris))
+		{
+			ForgePhys_Wake(debris);
+			ForgePhys_SetVelocityInstantaneous(debris, push, spin);
+		}
+		else if (hasVPhys && Phys_IsPhysicsObject(debris))
 		{
 			if (hasSetVel)
 				Phys_SetVelocity(debris, push, spin, true);
