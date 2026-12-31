@@ -7,7 +7,7 @@
 #define SMEXT_CONF_AUTHOR      "The Forge"
 #define SMEXT_CONF_URL         "https://github.com/MerryMonkedas/tf2-server-repo"
 #define SMEXT_CONF_LOGTAG      "FORGE_NATIVE"
-#define SMEXT_CONF_LICENSE     SMEXT_LICENSE_GPL
+#define SMEXT_CONF_LICENSE     "GPL"
 #define SMEXT_CONF_DATESTRING  __DATE__
 
 #define SMEXT_LINK(name) SDKExtension *g_pExtensionIface = name;
