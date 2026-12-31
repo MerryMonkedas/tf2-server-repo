@@ -27,8 +27,8 @@ int g_iSelectedMat[MAXPLAYERS + 1];
 float g_fSelectedWeight[MAXPLAYERS + 1];
 float g_fSelectedBuoyancy[MAXPLAYERS + 1];
 float g_fPropBuoyancy[2049];
+int g_iBuoyantList[256];
 int g_iBuoyantPropCount = 0;
-Handle g_hBuoyancyTimer = null;
 
 // 100% verified Source Engine / TF2 surfaceproperties.txt names
 static const char g_sPhysMats[][] = {
@@ -101,13 +101,11 @@ public void OnPluginStart()
 
 	if (IsForgeNativeReady())
 		TagAllExistingPropsCullable();
-
-	g_hBuoyancyTimer = CreateTimer(0.10, Timer_BuoyancyTick, _, TIMER_REPEAT);
 }
 
 public void OnPluginEnd()
 {
-	delete g_hBuoyancyTimer;
+	g_iBuoyantPropCount = 0;
 }
 
 public void OnAllPluginsLoaded()
@@ -185,10 +183,7 @@ public void OnEntityDestroyed(int entity)
 	if (entity > MaxClients && entity < 2048)
 	{
 		if (g_fPropBuoyancy[entity] > 0.0)
-		{
-			g_fPropBuoyancy[entity] = 0.0;
-			if (g_iBuoyantPropCount > 0) g_iBuoyantPropCount--;
-		}
+			RegisterPropBuoyancy(entity, 0.0);
 		if (IsForgeNativeReady())
 			ForgeNative_SetEntityCullable(entity, false);
 	}
@@ -198,70 +193,114 @@ void RegisterPropBuoyancy(int ent, float ratio)
 {
 	if (ent <= MaxClients || ent >= 2048)
 		return;
-	bool wasBuoyant = (g_fPropBuoyancy[ent] > 0.0);
-	bool isBuoyant  = (ratio > 0.01);
+
+	bool isBuoyant = (ratio > 0.01);
 	g_fPropBuoyancy[ent] = isBuoyant ? ratio : 0.0;
-	if (!wasBuoyant && isBuoyant)
-		g_iBuoyantPropCount++;
-	else if (wasBuoyant && !isBuoyant && g_iBuoyantPropCount > 0)
-		g_iBuoyantPropCount--;
+
+	int idx = -1;
+	for (int i = 0; i < g_iBuoyantPropCount; i++)
+	{
+		if (g_iBuoyantList[i] == ent)
+		{
+			idx = i;
+			break;
+		}
+	}
+
+	if (isBuoyant)
+	{
+		if (idx == -1 && g_iBuoyantPropCount < sizeof(g_iBuoyantList))
+			g_iBuoyantList[g_iBuoyantPropCount++] = ent;
+	}
+	else if (idx != -1)
+	{
+		g_iBuoyantList[idx] = g_iBuoyantList[--g_iBuoyantPropCount];
+	}
 }
 
-public Action Timer_BuoyancyTick(Handle timer)
+public void OnGameFrame()
 {
 	if (g_iBuoyantPropCount <= 0 || !IsForgeNativeReady())
-		return Plugin_Continue;
+		return;
 
-	float pos[3], vel[3], angVel[3], addVel[3], addAng[3];
-	int active = 0;
+	float dt = GetGameFrameTime();
+	if (dt <= 0.0 || dt > 0.1)
+		dt = 0.015;
 
-	for (int e = MaxClients + 1; e < 2048; e++)
+	float pos[3], mins[3], maxs[3], probe[3], vel[3], angVel[3], addVel[3], addAng[3];
+
+	for (int i = g_iBuoyantPropCount - 1; i >= 0; i--)
 	{
-		float ratio = g_fPropBuoyancy[e];
-		if (ratio <= 0.01)
-			continue;
-
-		if (!IsValidEntity(e) || !ForgePhys_IsValid(e))
+		int e = g_iBuoyantList[i];
+		float ratio = (e > MaxClients && e < 2048) ? g_fPropBuoyancy[e] : 0.0;
+		if (ratio <= 0.01 || !IsValidEntity(e) || !ForgePhys_IsValid(e))
 		{
-			g_fPropBuoyancy[e] = 0.0;
+			if (e > MaxClients && e < 2048)
+				g_fPropBuoyancy[e] = 0.0;
+			g_iBuoyantList[i] = g_iBuoyantList[--g_iBuoyantPropCount];
 			continue;
 		}
-		active++;
 
 		GetEntPropVector(e, Prop_Data, "m_vecAbsOrigin", pos);
-		int contents = TR_GetPointContents(pos);
-		if ((contents & MASK_WATER) == 0)
+		GetEntPropVector(e, Prop_Data, "m_vecMins", mins);
+		GetEntPropVector(e, Prop_Data, "m_vecMaxs", maxs);
+
+		float halfH = (maxs[2] - mins[2]) * 0.5;
+		if (halfH < 10.0) halfH = 10.0;
+		if (halfH > 48.0) halfH = 48.0;
+
+		float botZ = pos[2] - halfH;
+		float topZ = pos[2] + halfH;
+
+		probe[0] = pos[0];
+		probe[1] = pos[1];
+		probe[2] = botZ;
+		if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
 			continue;
 
-		// Check slightly above center to see if deeply submerged vs riding the surface
-		float topPos[3];
-		topPos = pos;
-		topPos[2] += 18.0;
-		bool deep = ((TR_GetPointContents(topPos) & MASK_WATER) != 0);
+		float sub = 1.0;
+		probe[2] = topZ;
+		if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
+		{
+			// 4-step bisection locates the exact waterline to within ~2 HU for smooth float
+			float lo = botZ;
+			float hi = topZ;
+			for (int step = 0; step < 4; step++)
+			{
+				float mid = (lo + hi) * 0.5;
+				probe[2] = mid;
+				if ((TR_GetPointContents(probe) & MASK_WATER) != 0)
+					lo = mid;
+				else
+					hi = mid;
+			}
+			sub = (lo - botZ) / (2.0 * halfH);
+			if (sub < 0.02) sub = 0.02;
+			if (sub > 1.0) sub = 1.0;
+		}
 
 		ForgePhys_Wake(e);
 		ForgePhys_GetVelocity(e, vel, angVel);
 
-		// Smooth damped water-surface bobbing (cancels 10Hz gravity ~80 HU/s + buoyancy lift)
-		float targetZ = deep ? (95.0 * ratio) : (18.0 * ratio);
-		if (targetZ > 240.0) targetZ = 240.0;
-		float dz = (targetZ - vel[2]) * 0.65 + 80.0;
-		if (dz > 180.0) dz = 180.0;
-		if (dz < -60.0) dz = -60.0;
+		// Critically-damped Archimedes buoyancy:
+		// eqSub is the natural resting submersion fraction for this buoyancy ratio.
+		float eqSub = 1.0 / (0.85 + ratio * 1.65);
+		float buoyAccel = 800.0 * (sub / eqSub);
+		if (buoyAccel > 1850.0)
+			buoyAccel = 1850.0;
 
-		// Water drag damps horizontal drift & wild spin so rafts feel stable
-		addVel[0] = -vel[0] * 0.14;
-		addVel[1] = -vel[1] * 0.14;
-		addVel[2] = dz;
-		addAng[0] = -angVel[0] * 0.18;
-		addAng[1] = -angVel[1] * 0.18;
-		addAng[2] = -angVel[2] * 0.18;
+		// Strong vertical damping kills surface bounce so props settle like real boats
+		float dampZ = -vel[2] * (4.5 * sub);
+		addVel[0] = -vel[0] * (1.8 * sub) * dt;
+		addVel[1] = -vel[1] * (1.8 * sub) * dt;
+		addVel[2] = (buoyAccel + dampZ) * dt;
+
+		addAng[0] = -angVel[0] * (2.8 * sub) * dt;
+		addAng[1] = -angVel[1] * (2.8 * sub) * dt;
+		addAng[2] = -angVel[2] * (2.8 * sub) * dt;
 
 		ForgePhys_AddVelocity(e, addVel, addAng);
 	}
-
-	g_iBuoyantPropCount = active;
-	return Plugin_Continue;
 }
 
 void TagAllExistingPropsCullable()
