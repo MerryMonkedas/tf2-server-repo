@@ -35,6 +35,14 @@ float g_fNextEyedrop[MAXPLAYERS + 1];
 int g_iBeamSprite = -1;
 int g_iHaloSprite = -1;
 Handle g_hXrayTimer = null;
+Handle g_hSpawnGuardTimer = null;
+
+// Cached map spawn-protection AABBs (func_respawnroom, visualizers, spawn doors, teamspawns)
+#define MAX_NO_BUILD_ZONES 128
+float g_fZoneMin[MAX_NO_BUILD_ZONES][3];
+float g_fZoneMax[MAX_NO_BUILD_ZONES][3];
+int g_iZoneCount = 0;
+float g_fNextSpawnWarn[MAXPLAYERS + 1];
 
 public Plugin myinfo =
 {
@@ -72,9 +80,12 @@ public void OnPluginStart()
 	{
 		g_bXrayEnabled[i] = false;
 		g_fNextEyedrop[i] = 0.0;
+		g_fNextSpawnWarn[i] = 0.0;
 	}
 
+	CacheMapSpawnNoBuildZones();
 	g_hXrayTimer = CreateTimer(0.60, Timer_RefreshXray, _, TIMER_REPEAT);
+	g_hSpawnGuardTimer = CreateTimer(0.75, Timer_SpawnZoneGuard, _, TIMER_REPEAT);
 }
 
 public void OnAllPluginsLoaded()
@@ -93,6 +104,7 @@ public void OnPluginEnd()
 		g_bXrayEnabled[i] = false;
 	}
 	delete g_hXrayTimer;
+	delete g_hSpawnGuardTimer;
 }
 
 void PrecacheAssets()
@@ -110,7 +122,15 @@ public void OnMapStart()
 	{
 		g_bXrayEnabled[i] = false;
 		g_fNextEyedrop[i] = 0.0;
+		g_fNextSpawnWarn[i] = 0.0;
 	}
+	CreateTimer(1.0, Timer_DelayedCacheSpawnZones, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_DelayedCacheSpawnZones(Handle timer)
+{
+	CacheMapSpawnNoBuildZones();
+	return Plugin_Stop;
 }
 
 public void OnClientPutInServer(int client)
@@ -448,6 +468,141 @@ public Action Timer_RefreshXray(Handle timer)
 	{
 		if (g_bXrayEnabled[i] && IsClientInGame(i))
 			ApplyClientXray(i);
+	}
+	return Plugin_Continue;
+}
+
+// =========================================================================
+// 3. Anti-Spawn-Block Guard (removes non-admin props dragged into spawn / doors)
+// =========================================================================
+
+void AddNoBuildBox(const float bMin[3], const float bMax[3])
+{
+	if (g_iZoneCount >= MAX_NO_BUILD_ZONES)
+		return;
+	g_fZoneMin[g_iZoneCount] = bMin;
+	g_fZoneMax[g_iZoneCount] = bMax;
+	g_iZoneCount++;
+}
+
+void CacheMapSpawnNoBuildZones()
+{
+	g_iZoneCount = 0;
+
+	int ent = -1;
+	float orig[3], mins[3], maxs[3], bMin[3], bMax[3];
+
+	// 1. func_respawnroom (+48 HU doorway margin)
+	while ((ent = FindEntityByClassname(ent, "func_respawnroom")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		bMin[0] = orig[0] + mins[0] - 48.0; bMin[1] = orig[1] + mins[1] - 48.0; bMin[2] = orig[2] + mins[2] - 32.0;
+		bMax[0] = orig[0] + maxs[0] + 48.0; bMax[1] = orig[1] + maxs[1] + 48.0; bMax[2] = orig[2] + maxs[2] + 48.0;
+		AddNoBuildBox(bMin, bMax);
+	}
+
+	// 2. func_respawnroomvisualizer (spawn door barriers, +135 HU clearance!)
+	ent = -1;
+	while ((ent = FindEntityByClassname(ent, "func_respawnroomvisualizer")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		bMin[0] = orig[0] + mins[0] - 135.0; bMin[1] = orig[1] + mins[1] - 135.0; bMin[2] = orig[2] + mins[2] - 48.0;
+		bMax[0] = orig[0] + maxs[0] + 135.0; bMax[1] = orig[1] + maxs[1] + 135.0; bMax[2] = orig[2] + maxs[2] + 96.0;
+		AddNoBuildBox(bMin, bMax);
+	}
+
+	// 3. info_player_teamspawn (+135 HU box around spawn points)
+	ent = -1;
+	while ((ent = FindEntityByClassname(ent, "info_player_teamspawn")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		bMin[0] = orig[0] - 135.0; bMin[1] = orig[1] - 135.0; bMin[2] = orig[2] - 48.0;
+		bMax[0] = orig[0] + 135.0; bMax[1] = orig[1] + 135.0; bMax[2] = orig[2] + 128.0;
+		AddNoBuildBox(bMin, bMax);
+	}
+
+	// 4. Spawn func_door entities (any func_door within 360 HU of an existing spawn zone gets +135 HU door clearance!)
+	int baseZones = g_iZoneCount;
+	ent = -1;
+	while ((ent = FindEntityByClassname(ent, "func_door")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		float center[3];
+		center[0] = orig[0] + (mins[0] + maxs[0]) * 0.5;
+		center[1] = orig[1] + (mins[1] + maxs[1]) * 0.5;
+		center[2] = orig[2] + (mins[2] + maxs[2]) * 0.5;
+
+		bool nearSpawn = false;
+		for (int z = 0; z < baseZones; z++)
+		{
+			if (center[0] >= g_fZoneMin[z][0] - 360.0 && center[0] <= g_fZoneMax[z][0] + 360.0
+				&& center[1] >= g_fZoneMin[z][1] - 360.0 && center[1] <= g_fZoneMax[z][1] + 360.0
+				&& center[2] >= g_fZoneMin[z][2] - 200.0 && center[2] <= g_fZoneMax[z][2] + 200.0)
+			{
+				nearSpawn = true;
+				break;
+			}
+		}
+
+		if (nearSpawn)
+		{
+			bMin[0] = orig[0] + mins[0] - 135.0; bMin[1] = orig[1] + mins[1] - 135.0; bMin[2] = orig[2] + mins[2] - 48.0;
+			bMax[0] = orig[0] + maxs[0] + 135.0; bMax[1] = orig[1] + maxs[1] + 135.0; bMax[2] = orig[2] + maxs[2] + 96.0;
+			AddNoBuildBox(bMin, bMax);
+		}
+	}
+}
+
+bool IsPosInNoBuildZone(const float pos[3])
+{
+	for (int z = 0; z < g_iZoneCount; z++)
+	{
+		if (pos[0] >= g_fZoneMin[z][0] && pos[0] <= g_fZoneMax[z][0]
+			&& pos[1] >= g_fZoneMin[z][1] && pos[1] <= g_fZoneMax[z][1]
+			&& pos[2] >= g_fZoneMin[z][2] && pos[2] <= g_fZoneMax[z][2])
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+public Action Timer_SpawnZoneGuard(Handle timer)
+{
+	if (!g_bHasBuild || g_iZoneCount <= 0 || !IsSandboxAllowed())
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	float pos[3];
+
+	for (int e = MaxClients + 1; e < 2048; e++)
+	{
+		if (!IsValidEntity(e) || !IsValidEdict(e))
+			continue;
+
+		int owner = Build_ReturnEntityOwner(e);
+		if (owner <= 0 || owner > MaxClients || !IsClientInGame(owner))
+			continue;
+
+		if (Build_IsAdmin(owner))
+			continue;
+
+		GetEntPropVector(e, Prop_Data, "m_vecAbsOrigin", pos);
+		if (IsPosInNoBuildZone(pos))
+		{
+			AcceptEntityInput(e, "Kill");
+			if (now >= g_fNextSpawnWarn[owner])
+			{
+				g_fNextSpawnWarn[owner] = now + 2.5;
+				PrintToChat(owner, "%s Removed your prop — you cannot place or drag props inside spawn rooms or blocking spawn doors!", EXT_TAG);
+			}
+		}
 	}
 	return Plugin_Continue;
 }

@@ -662,6 +662,52 @@ public Action Command_SpawnCount(int client, int args)
 	return Plugin_Handled;
 }
 
+bool IsPointInSpawnNoBuildZone(const float pos[3])
+{
+	int ent = -1;
+	float orig[3], mins[3], maxs[3];
+
+	// 1. Inside any func_respawnroom (+48 HU margin so props can't wedge in doorways)
+	while ((ent = FindEntityByClassname(ent, "func_respawnroom")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		if (pos[0] >= orig[0] + mins[0] - 48.0 && pos[0] <= orig[0] + maxs[0] + 48.0
+			&& pos[1] >= orig[1] + mins[1] - 48.0 && pos[1] <= orig[1] + maxs[1] + 48.0
+			&& pos[2] >= orig[2] + mins[2] - 32.0 && pos[2] <= orig[2] + maxs[2] + 48.0)
+		{
+			return true;
+		}
+	}
+
+	// 2. Blocking any func_respawnroomvisualizer (spawn door barrier, +135 HU clearance!)
+	ent = -1;
+	while ((ent = FindEntityByClassname(ent, "func_respawnroomvisualizer")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
+		if (pos[0] >= orig[0] + mins[0] - 135.0 && pos[0] <= orig[0] + maxs[0] + 135.0
+			&& pos[1] >= orig[1] + mins[1] - 135.0 && pos[1] <= orig[1] + maxs[1] + 135.0
+			&& pos[2] >= orig[2] + mins[2] - 48.0  && pos[2] <= orig[2] + maxs[2] + 96.0)
+		{
+			return true;
+		}
+	}
+
+	// 3. Within 135 HU of any player spawn point (covers maps without func_respawnroom)
+	ent = -1;
+	while ((ent = FindEntityByClassname(ent, "info_player_teamspawn")) != -1)
+	{
+		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
+		if (GetVectorDistance(pos, orig, true) <= (135.0 * 135.0))
+			return true;
+	}
+
+	return false;
+}
+
 public int Native_RegisterOwner(Handle hPlugin, int iNumParams) 
 {
 	int iEnt = GetNativeCell(1);
@@ -683,6 +729,17 @@ public int Native_RegisterOwner(Handle hPlugin, int iNumParams)
 	}
 	if (iEnt >= 0 && iEnt < MAX_HOOK_ENTITIES && IsValidEntity(iEnt) && Build_IsClientValid(client, client)) 
 	{
+		if (!Build_IsAdmin(client))
+		{
+			float entPos[3];
+			GetEntPropVector(iEnt, Prop_Data, "m_vecAbsOrigin", entPos);
+			if (IsPointInSpawnNoBuildZone(entPos))
+			{
+				ClientCommand(client, "playgamesound \"%s\"", "replay/replaydialog_warn.wav");
+				Build_PrintToChat(client, "You cannot spawn props inside spawn rooms or blocking spawn doors!");
+				return false;
+			}
+		}
 		if (!bIsDoll)
 		{
 			char cls[64];
