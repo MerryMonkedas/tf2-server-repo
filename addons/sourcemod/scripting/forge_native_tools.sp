@@ -22,6 +22,7 @@ native int Build_ReturnEntityOwner(int entity);
 #define SOUND_APPLY "buttons/button14.wav"
 
 bool g_bHasBuild = false;
+ConVar g_hSvGravity = null;
 float g_fClientRenderDist[MAXPLAYERS + 1];
 int g_iSelectedMat[MAXPLAYERS + 1];
 float g_fSelectedWeight[MAXPLAYERS + 1];
@@ -85,6 +86,7 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_buoyancy", Command_Buoyancy, "Set the water buoyancy ratio of the prop you aim at: !buoyancy [0.0-2.0]");
 
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+	g_hSvGravity = FindConVar("sv_gravity");
 	PrecacheSound(SOUND_APPLY, true);
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -246,11 +248,12 @@ public void OnGameFrame()
 		GetEntPropVector(e, Prop_Data, "m_vecMaxs", maxs);
 
 		float halfH = (maxs[2] - mins[2]) * 0.5;
-		if (halfH < 10.0) halfH = 10.0;
-		if (halfH > 48.0) halfH = 48.0;
+		if (halfH < 16.0) halfH = 16.0;
+		if (halfH > 64.0) halfH = 64.0;
 
-		float botZ = pos[2] - halfH;
-		float topZ = pos[2] + halfH;
+		float centerZ = pos[2] + (mins[2] + maxs[2]) * 0.5;
+		float botZ = centerZ - halfH;
+		float topZ = centerZ + halfH;
 
 		probe[0] = pos[0];
 		probe[1] = pos[1];
@@ -262,10 +265,10 @@ public void OnGameFrame()
 		probe[2] = topZ;
 		if ((TR_GetPointContents(probe) & MASK_WATER) == 0)
 		{
-			// 4-step bisection locates the exact waterline to within ~2 HU for smooth float
+			// 5-step bisection locates the exact waterline to within ~1-2 HU
 			float lo = botZ;
 			float hi = topZ;
-			for (int step = 0; step < 4; step++)
+			for (int step = 0; step < 5; step++)
 			{
 				float mid = (lo + hi) * 0.5;
 				probe[2] = mid;
@@ -275,22 +278,33 @@ public void OnGameFrame()
 					hi = mid;
 			}
 			sub = (lo - botZ) / (2.0 * halfH);
-			if (sub < 0.02) sub = 0.02;
+			if (sub < 0.01) sub = 0.01;
 			if (sub > 1.0) sub = 1.0;
 		}
 
 		ForgePhys_Wake(e);
 		ForgePhys_GetVelocity(e, vel, angVel);
 
-		// Critically-damped Archimedes buoyancy:
-		// eqSub is the natural resting submersion fraction for this buoyancy ratio.
-		float eqSub = 1.0 / (0.85 + ratio * 1.65);
-		float buoyAccel = 800.0 * (sub / eqSub);
-		if (buoyAccel > 1850.0)
-			buoyAccel = 1850.0;
+		// Critically-damped Archimedes buoyancy across the full prop height:
+		//   0.50 -> ~83% submerged (barely peeking out)
+		//   1.00 -> ~58% submerged (floating at midline)
+		//   1.50 -> ~33% submerged (high-riding boat)
+		//   2.00 ->  ~8% submerged (skims right on top like a cork)
+		float grav = (g_hSvGravity != null) ? g_hSvGravity.FloatValue : 800.0;
+		if (grav < 50.0) grav = 50.0;
+
+		float eqSub = 1.08 - (ratio * 0.50);
+		if (eqSub < 0.06) eqSub = 0.06;
+		if (eqSub > 0.94) eqSub = 0.94;
+
+		// Smooth proportional restoring force around equilibrium waterline
+		float maxAccel = grav * (1.25 + ratio * 0.85);
+		float buoyAccel = grav + (sub - eqSub) * (grav * 3.2);
+		if (buoyAccel < 0.0) buoyAccel = 0.0;
+		if (buoyAccel > maxAccel) buoyAccel = maxAccel;
 
 		// Strong vertical damping kills surface bounce so props settle like real boats
-		float dampZ = -vel[2] * (4.5 * sub);
+		float dampZ = -vel[2] * (4.8 * sub + 1.2);
 		addVel[0] = -vel[0] * (1.8 * sub) * dt;
 		addVel[1] = -vel[1] * (1.8 * sub) * dt;
 		addVel[2] = (buoyAccel + dampZ) * dt;
@@ -649,7 +663,9 @@ public Action Command_Buoyancy(int client, int args)
 		if (ratio > 2.0) ratio = 2.0;
 		g_fSelectedBuoyancy[client] = ratio;
 
-		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		// Zero out Havok's stock fluid ratio while our Archimedes controller manages the prop
+		// so stock surface density cannot fight or flatten the chosen waterline height.
+		ForgePhys_SetBuoyancyRatio(ent, 0.0);
 		RegisterPropBuoyancy(ent, ratio);
 		ForgePhys_Wake(ent);
 		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
@@ -681,7 +697,9 @@ public int Handler_BuoyancyMenu(Menu menu, MenuAction action, int client, int it
 	int ent = TraceAimPhysicsPropSilent(client);
 	if (ent != -1)
 	{
-		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		// Zero out Havok's stock fluid ratio while our Archimedes controller manages the prop
+		// so stock surface density cannot fight or flatten the chosen waterline height.
+		ForgePhys_SetBuoyancyRatio(ent, 0.0);
 		RegisterPropBuoyancy(ent, ratio);
 		ForgePhys_Wake(ent);
 		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
