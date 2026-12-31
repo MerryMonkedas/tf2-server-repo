@@ -129,6 +129,17 @@
 
         <div class="two-col">
           <div class="field">
+            <label>Weapon Type (Filters Valid Options)</label>
+            <select id="f-weptype">
+              <option value="hitscan">Hitscan (Shotgun / Pistol / SMG)</option>
+              <option value="projectile">Projectile (Rocket / Pipe / Bow / Flare)</option>
+              <option value="melee">Melee (Slot 3)</option>
+              <option value="flamethrower">Flamethrower</option>
+              <option value="minigun">Minigun</option>
+              <option value="sniper">Sniper Rifle</option>
+            </select>
+          </div>
+          <div class="field">
             <label>Target Slot</label>
             <select id="f-slot">
               <option value="-1">Active Held Weapon</option>
@@ -137,53 +148,54 @@
               <option value="2">Melee (Slot 3)</option>
             </select>
           </div>
-          <div class="field">
-            <label>Projectile Override</label>
-            <select id="f-proj">
-              <option value="0">Default (Stock)</option>
-              <option value="2">Rockets</option>
-              <option value="3">Pipe Grenades</option>
-              <option value="6">Flares</option>
-              <option value="8">Huntsman Arrows</option>
-              <option value="11">Crusader's Bolts</option>
-              <option value="13">Energy Ring (Bison)</option>
-              <option value="18">Rescue Ranger Bolts</option>
-              <option value="23">Flying Guillotine</option>
-              <option value="26">Dragon's Fury Fireball</option>
-            </select>
-          </div>
+        </div>
+
+        <div class="field" id="wrap-proj">
+          <label>Projectile Override</label>
+          <select id="f-proj">
+            <option value="0">Default (Stock)</option>
+            <option value="2">Rockets</option>
+            <option value="3">Pipe Grenades</option>
+            <option value="6">Flares</option>
+            <option value="8">Huntsman Arrows</option>
+            <option value="11">Crusader's Bolts</option>
+            <option value="13">Energy Ring (Bison)</option>
+            <option value="18">Rescue Ranger Bolts</option>
+            <option value="23">Flying Guillotine</option>
+            <option value="26">Dragon's Fury Fireball</option>
+          </select>
         </div>
 
         <div class="two-col">
-          <div class="field">
+          <div class="field" id="wrap-dmg">
             <label>Damage <strong id="v-dmg">1.00x</strong></label>
             <input id="f-dmg" type="range" min="0.25" max="3.0" step="0.25" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-fire">
             <label>Fire Rate Delay <strong id="v-fire">1.00x</strong></label>
             <input id="f-fire" type="range" min="0.20" max="2.0" step="0.10" value="1.0" />
           </div>
-          <div class="field">
-            <label>Clip Size <strong id="v-clip">1.00x</strong></label>
+          <div class="field" id="wrap-clip">
+            <label>Clip / Ammo Size <strong id="v-clip">1.00x</strong></label>
             <input id="f-clip" type="range" min="0.5" max="4.0" step="0.5" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-reload">
             <label>Reload Time <strong id="v-reload">1.00x</strong></label>
             <input id="f-reload" type="range" min="0.25" max="1.5" step="0.25" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-blast">
             <label>Blast Radius <strong id="v-blast">1.00x</strong></label>
             <input id="f-blast" type="range" min="0.5" max="2.5" step="0.25" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-speed">
             <label>Proj Speed <strong id="v-speed">1.00x</strong></label>
             <input id="f-speed" type="range" min="0.5" max="2.5" step="0.25" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-pellets">
             <label>Multishot Pellets <strong id="v-pellets">1.0x</strong></label>
             <input id="f-pellets" type="range" min="1.0" max="3.0" step="0.5" value="1.0" />
           </div>
-          <div class="field">
+          <div class="field" id="wrap-melee">
             <label>Melee Reach <strong id="v-melee">1.0x</strong></label>
             <input id="f-melee" type="range" min="1.0" max="2.5" step="0.25" value="1.0" />
           </div>
@@ -232,9 +244,11 @@
           </div>
         </div>
 
-        <div class="toggles">
-          <label><input id="f-homing" type="checkbox" /> Homing Projectiles</label>
+        <div class="toggles" id="wrap-nofalloff">
           <label><input id="f-nofalloff" type="checkbox" /> No Damage Falloff</label>
+        </div>
+        <div style="font-size:0.75rem; color:var(--muted); margin-bottom:0.65rem;" id="weptype-hint">
+          Options automatically adapt to your selected weapon type just like in-game <strong>!forge</strong>.
         </div>
 
         <button id="btn-equip" class="primary">Equip Forged Weapon Live in TF2</button>
@@ -284,6 +298,67 @@
     }
     sliders.forEach(([id]) => document.getElementById(id).oninput = syncSliderLabels);
 
+    function updateWeaponTypeUI() {
+      const wt = document.getElementById("f-weptype").value;
+      const projVal = parseInt(document.getElementById("f-proj").value, 10);
+      const isMelee = (wt === "melee");
+      const isFlame = (wt === "flamethrower");
+      const isSniper = (wt === "sniper");
+      const isMini = (wt === "minigun");
+      const isNativeProj = (wt === "projectile");
+      const allowProjOverride = (!isFlame && !isSniper);
+      const hasProj = (isNativeProj || (allowProjOverride && projVal >= 2));
+
+      const show = (id, vis) => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = vis ? "" : "none";
+      };
+
+      show("wrap-proj", allowProjOverride);
+      show("wrap-fire", !isFlame);
+      show("wrap-reload", !isMelee && !isFlame && !isMini);
+      show("wrap-clip", !isMelee);
+      show("wrap-nofalloff", !isMelee && !isFlame);
+      show("wrap-pellets", !isMelee && !isFlame);
+      show("wrap-melee", isMelee);
+      show("wrap-blast", hasProj);
+      show("wrap-speed", hasProj);
+
+      // Reset hidden fields back to stock so stale values don't leak
+      if (!allowProjOverride) document.getElementById("f-proj").value = "0";
+      if (isFlame) document.getElementById("f-fire").value = "1.0";
+      if (isMelee || isFlame || isMini) document.getElementById("f-reload").value = "1.0";
+      if (isMelee) document.getElementById("f-clip").value = "1.0";
+      if (isMelee || isFlame) {
+        document.getElementById("f-nofalloff").checked = false;
+        document.getElementById("f-pellets").value = "1.0";
+      }
+      if (!isMelee) document.getElementById("f-melee").value = "1.0";
+      if (!hasProj) {
+        document.getElementById("f-blast").value = "1.0";
+        document.getElementById("f-speed").value = "1.0";
+      }
+      syncSliderLabels();
+    }
+
+    document.getElementById("f-weptype").onchange = () => {
+      if (document.getElementById("f-weptype").value === "melee") {
+        document.getElementById("f-slot").value = "2";
+      } else if (document.getElementById("f-slot").value === "2") {
+        document.getElementById("f-slot").value = "-1";
+      }
+      updateWeaponTypeUI();
+    };
+    document.getElementById("f-slot").onchange = () => {
+      if (document.getElementById("f-slot").value === "2") {
+        document.getElementById("f-weptype").value = "melee";
+      } else if (document.getElementById("f-weptype").value === "melee") {
+        document.getElementById("f-weptype").value = "hitscan";
+      }
+      updateWeaponTypeUI();
+    };
+    document.getElementById("f-proj").onchange = updateWeaponTypeUI;
+
     function readBuilderRecipe(name = "Custom Web Weapon") {
       return {
         name,
@@ -300,7 +375,7 @@
         kb_mode: parseInt(document.getElementById("f-kb").value, 10),
         lifesteal: parseInt(document.getElementById("f-ls").value, 10),
         ability: parseInt(document.getElementById("f-ability").value, 10),
-        homing: document.getElementById("f-homing").checked ? 1 : 0,
+        homing: 0,
         no_falloff: document.getElementById("f-nofalloff").checked ? 1 : 0,
         spread_mult: 1.0,
         ammo_on_hit: 0,
@@ -309,6 +384,14 @@
     }
 
     function loadIntoBuilder(r) {
+      if ((r.melee_range || 1.0) > 1.05) {
+        document.getElementById("f-weptype").value = "melee";
+        document.getElementById("f-slot").value = "2";
+      } else if ((r.proj_type || 0) >= 2 || (r.blast_mult || 1.0) > 1.05 || (r.proj_speed || 1.0) !== 1.0) {
+        document.getElementById("f-weptype").value = "projectile";
+      } else {
+        document.getElementById("f-weptype").value = "hitscan";
+      }
       document.getElementById("f-proj").value = String(r.proj_type || 0);
       document.getElementById("f-dmg").value = String(r.dmg_mult || 1.0);
       document.getElementById("f-fire").value = String(r.fire_rate || 1.0);
@@ -322,9 +405,8 @@
       document.getElementById("f-kb").value = String(r.kb_mode || 0);
       document.getElementById("f-ls").value = String(r.lifesteal || 0);
       document.getElementById("f-ability").value = String(r.ability || 0);
-      document.getElementById("f-homing").checked = !!r.homing;
       document.getElementById("f-nofalloff").checked = !!r.no_falloff;
-      syncSliderLabels();
+      updateWeaponTypeUI();
       setEquipStatus(`Loaded "${r.name}" into builder — tweak or click Equip Live!`, "");
     }
 
@@ -440,7 +522,7 @@
       }
     }
 
-    syncSliderLabels();
+    updateWeaponTypeUI();
     loadRecipes();
     if (linkedCode) verifyLink(linkedCode);
   </script>

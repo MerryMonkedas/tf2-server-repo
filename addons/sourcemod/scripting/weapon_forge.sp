@@ -330,13 +330,79 @@ void ProcessWebForgeEquipLine(const char[] line)
 	g_ClientForge[client][slot].lifesteal    = StringToInt(parts[10]);
 	g_ClientForge[client][slot].ammoOnHit    = StringToInt(parts[11]);
 	g_ClientForge[client][slot].onHitEffect  = StringToInt(parts[12]);
-	g_ClientForge[client][slot].homing       = (StringToInt(parts[13]) != 0);
+	// Homing projectiles are strictly admin-only
+	g_ClientForge[client][slot].homing       = (StringToInt(parts[13]) != 0 && CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true));
 	g_ClientForge[client][slot].spreadMult   = StringToFloat(parts[14]);
 	g_ClientForge[client][slot].noFalloff    = (StringToInt(parts[15]) != 0);
 	g_ClientForge[client][slot].pelletsMult  = StringToFloat(parts[16]);
 	g_ClientForge[client][slot].ability      = StringToInt(parts[17]);
 	g_ClientForge[client][slot].meleeRange   = StringToFloat(parts[18]);
 	g_ClientForge[client][slot].perk         = StringToInt(parts[19]);
+
+	// Sanitize fields against the player's actual weapon in this slot (mirrors /forge menu rules)
+	int wep = GetPlayerWeaponSlot(client, slot);
+	char wepCls[64];
+	wepCls[0] = '\0';
+	if (wep > MaxClients && IsValidEntity(wep))
+		GetEntityClassname(wep, wepCls, sizeof(wepCls));
+
+	bool isUtility      = IsUtilityOrNonCombatWeapon(wep);
+	bool isMelee        = (slot == 2);
+	bool isFlamethrower = (StrContains(wepCls, "flamethrower", false) != -1 || StrContains(wepCls, "rocketlauncher_fireball", false) != -1);
+	bool isSniperRifle  = (StrContains(wepCls, "sniperrifle", false) != -1);
+	bool isMinigun      = (StrContains(wepCls, "minigun", false) != -1);
+
+	if (isUtility)
+	{
+		int keepAbil = g_ClientForge[client][slot].ability;
+		ResetRecipe(g_ClientForge[client][slot]);
+		g_ClientForge[client][slot].active  = (keepAbil > 0);
+		g_ClientForge[client][slot].ability = keepAbil;
+	}
+	else
+	{
+		if (isFlamethrower)
+		{
+			g_ClientForge[client][slot].fireRate    = 1.0;
+			g_ClientForge[client][slot].reloadMult  = 1.0;
+			g_ClientForge[client][slot].noFalloff   = false;
+			g_ClientForge[client][slot].projType    = 0;
+			g_ClientForge[client][slot].projSpeed   = 1.0;
+			g_ClientForge[client][slot].blastMult   = 1.0;
+			g_ClientForge[client][slot].pelletsMult = 1.0;
+			g_ClientForge[client][slot].meleeRange  = 1.0;
+		}
+		if (isSniperRifle)
+		{
+			g_ClientForge[client][slot].projType  = 0;
+			g_ClientForge[client][slot].projSpeed = 1.0;
+			g_ClientForge[client][slot].blastMult = 1.0;
+		}
+		if (isMinigun)
+		{
+			g_ClientForge[client][slot].reloadMult = 1.0;
+		}
+		if (isMelee)
+		{
+			g_ClientForge[client][slot].reloadMult  = 1.0;
+			g_ClientForge[client][slot].clipMult    = 1.0;
+			g_ClientForge[client][slot].noFalloff   = false;
+			g_ClientForge[client][slot].pelletsMult = 1.0;
+		}
+		else
+		{
+			g_ClientForge[client][slot].meleeRange = 1.0;
+		}
+
+		bool isNativeProj = (!isMelee && !isFlamethrower && IsNativeProjectileWeapon(wep, slot));
+		if (!isNativeProj && g_ClientForge[client][slot].projType < 2)
+		{
+			g_ClientForge[client][slot].projSpeed = 1.0;
+			if (StrContains(wepCls, "jar", false) == -1)
+				g_ClientForge[client][slot].blastMult = 1.0;
+		}
+	}
+
 	g_ClientForge[client][slot].touchedFireRate  = (FloatAbs(g_ClientForge[client][slot].fireRate - 1.0) > 0.01);
 	g_ClientForge[client][slot].touchedProjSpeed = (FloatAbs(g_ClientForge[client][slot].projSpeed - 1.0) > 0.01);
 
