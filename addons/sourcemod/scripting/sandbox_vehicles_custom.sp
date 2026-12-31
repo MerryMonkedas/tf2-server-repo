@@ -701,11 +701,23 @@ public Action Command_SpawnTruck(int client, int args)
 		AddJointToVeh(slot, springId);
 	}
 
-	// Front steerable wheels (visually pivot left/right on A/D + spin with speed; chassis rides smoothly on RWD + front skis)
+	// Front steerable wheels: invisible low-friction Havok tire hub holds the front nose level over curbs
+	// while the visible front tire pivots ±32° on A/D and spins with real ground speed (never clips into floor!)
 	for (int f = 0; f < 2; f++)
 	{
 		float fPos[3];
 		OffsetLocalToWorld(basePos, yaw, frontWheelOffsets[f][0], frontWheelOffsets[f][1], frontWheelOffsets[f][2], fPos);
+
+		int fHub = SpawnVehPart(client, MDL_WHEEL_TIRE, fPos, wheelAng, 30.0, 255, 255, 255, 1, 1.05);
+		if (fHub != -1)
+		{
+			SetEntityRenderMode(fHub, RENDER_NONE);
+			if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetMaterialName") == FeatureStatus_Available)
+				ForgePhys_SetMaterialName(fHub, "ice"); // zero lateral scrub when steering!
+			AddPartToVeh(slot, fHub);
+			AddJointToVeh(slot, ForgeJoint_CreateWeld(chassis, fHub, 0.0, 0.0));
+		}
+
 		int fWheel = SpawnVisualChildPart(client, chassis, MDL_WHEEL_TIRE, fPos, wheelAng, 52, 55, 62, 1.05);
 		if (fWheel != -1)
 		{
