@@ -136,6 +136,7 @@ public void OnPluginStart()
 
 	g_bHasServerCore = LibraryExists("server_core");
 	g_bHasTF2Attrib = LibraryExists("tf2attributes");
+	PrecacheGiantFootsteps();
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -163,8 +164,48 @@ public void OnLibraryRemoved(const char[] name)
 		g_bHasTF2Attrib = false;
 }
 
+void PrecacheGiantFootsteps()
+{
+	static const char scriptSounds[][] = {
+		"MVM.GiantCommonStep",
+		"MVM.GiantHeavyStep",
+		"MVM.GiantSoldierStep",
+		"MVM.GiantDemomanStep",
+		"MVM.GiantScoutStep",
+		"MVM.GiantPyroStep",
+		"MVM.SentryBusterStep"
+	};
+	for (int i = 0; i < sizeof(scriptSounds); i++)
+		PrecacheScriptSound(scriptSounds[i]);
+
+	char path[96];
+	for (int n = 1; n <= 8; n++)
+	{
+		FormatEx(path, sizeof(path), "mvm/giant_common/giant_common_step_0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/giant_common/giant_common_step_0%d.wav", n);
+		PrecacheSound(path, true);
+	}
+	for (int n = 1; n <= 4; n++)
+	{
+		FormatEx(path, sizeof(path), "^mvm/giant_heavy/giant_heavy_step0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/giant_soldier/giant_soldier_step0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/giant_demoman/giant_demoman_step_0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/giant_scout/giant_scout_step_0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/giant_pyro/giant_pyro_step_0%d.wav", n);
+		PrecacheSound(path, true);
+		FormatEx(path, sizeof(path), "^mvm/sentrybuster/mvm_sentrybuster_step_0%d.wav", n);
+		PrecacheSound(path, true);
+	}
+}
+
 public void OnMapStart()
 {
+	PrecacheGiantFootsteps();
 	for (int i = 0; i < sizeof(g_Models); i++)
 	{
 		if (FileExists(g_Models[i].path, true))
