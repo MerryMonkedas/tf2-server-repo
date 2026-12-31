@@ -400,6 +400,13 @@ public Action Command_SpawnNuke(int client, int args)
 		endPos[2] += 40.0;
 	}
 
+	// Edict safety guard: refuse spawning a multi-entity nuke if near the 2048 ED_Alloc crash wall
+	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_IsEdictSafe") == FeatureStatus_Available && !ForgeGuard_IsEdictSafe(140))
+	{
+		PrintToChat(client, "%s Server entity budget is currently too high to safely spawn a nuke — clear some props first!", NUKE_TAG);
+		return Plugin_Handled;
+	}
+
 	// 1. Spawn a real solid VPhysics hull (oildrum.mdl has a guaranteed .phy collision model!)
 	int physHull = CreateEntityByName("prop_physics_override");
 	if (physHull == -1)

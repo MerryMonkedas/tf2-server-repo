@@ -60,6 +60,15 @@ void DimTransmit_ResetAll()
 	g_bAnyActive = false;
 }
 
+int DimTransmit_GetEntityDim(int entIndex)
+{
+	if (entIndex > 0 && entIndex < MAX_CLIENT_SLOTS)
+		return g_iClientDim[entIndex];
+	if (entIndex > 0 && entIndex < MAX_ENT_SLOTS)
+		return g_iEntDim[entIndex];
+	return 0;
+}
+
 static void Hook_CheckTransmit_Post(CCheckTransmitInfo *pInfo, const unsigned short *pEdictIndices, int nEdicts)
 {
 	if (!g_bAnyActive || !g_pEngine || !pInfo || !pInfo->m_pClientEnt || !pInfo->m_pTransmitEdict)

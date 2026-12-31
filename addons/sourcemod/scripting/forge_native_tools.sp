@@ -104,6 +104,8 @@ public void OnPluginStart()
 	RegConsoleCmd("sm_weight", Command_Weight, "Set the real Havok mass (kg) of the physics prop you aim at: !weight [1-5000]");
 	RegConsoleCmd("sm_physmat", Command_PhysMat, "Set the physical surface material of the prop you aim at: !physmat [ice|rubber|metal|...]");
 	RegConsoleCmd("sm_buoyancy", Command_Buoyancy, "Set the water buoyancy ratio of the prop you aim at: !buoyancy [0.0-2.0]");
+	RegAdminCmd("sm_perf", Command_ForgePerf, ADMFLAG_GENERIC, "Display live forge_native C++ stability, edict, Havok & async telemetry");
+	RegAdminCmd("sm_health", Command_ForgePerf, ADMFLAG_GENERIC, "Display live forge_native C++ stability, edict, Havok & async telemetry");
 
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
 	g_hSvGravity = FindConVar("sv_gravity");
@@ -1065,4 +1067,38 @@ public int Handler_BuoyancyMenu(Menu menu, MenuAction action, int client, int it
 		PrintToChat(client, "%s Selected buoyancy \x03%.2f\x01 — Left-Click any physics prop with ToolGun #21 to apply!", FN_TAG, ratio);
 	}
 	return 0;
+}
+
+public Action Command_ForgePerf(int client, int args)
+{
+	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_GetTickStats") != FeatureStatus_Available)
+	{
+		ReplyToCommand(client, "[Forge Native] Stability Guard telemetry requires forge_native v1.2+.");
+		return Plugin_Handled;
+	}
+
+	char ver[32];
+	strcopy(ver, sizeof(ver), "1.2+");
+	if (GetFeatureStatus(FeatureType_Native, "ForgeNative_GetVersion") == FeatureStatus_Available)
+		ForgeNative_GetVersion(ver, sizeof(ver));
+
+	int used = 0, maxEdicts = 2048, headroom = 0;
+	ForgeGuard_GetEdictStats(used, maxEdicts, headroom);
+
+	float avgMs = 0.0, maxMs = 0.0;
+	int spikes = 0, clamps = 0;
+	ForgeGuard_GetTickStats(avgMs, maxMs, spikes, clamps);
+
+	int spatialCnt = (GetFeatureStatus(FeatureType_Native, "ForgeSpatial_GetCachedCount") == FeatureStatus_Available)
+		? ForgeSpatial_GetCachedCount() : 0;
+
+	int fWritten = 0, ipcIn = 0, ipcOut = 0, qDepth = 0;
+	if (GetFeatureStatus(FeatureType_Native, "ForgeAsync_GetStats") == FeatureStatus_Available)
+		ForgeAsync_GetStats(fWritten, ipcIn, ipcOut, qDepth);
+
+	ReplyToCommand(client, "[Forge Native v%s] Tick: %.2fms avg / %.2fms peak (spikes>24ms: %d)", ver, avgMs, maxMs, spikes);
+	ReplyToCommand(client, "[Forge Native] Edicts: %d / %d (%d free) | Havok Anti-Crash Clamps: %d", used, maxEdicts, headroom, clamps);
+	ReplyToCommand(client, "[Forge Native] Spatial Index: %d ents | Async Worker: %d atomic writes, IPC %d in / %d out (q=%d)",
+		spatialCnt, fWritten, ipcIn, ipcOut, qDepth);
+	return Plugin_Handled;
 }

@@ -2,8 +2,8 @@
 #define _INCLUDE_SOURCEMOD_EXTENSION_CONFIG_H_
 
 #define SMEXT_CONF_NAME        "Forge Native"
-#define SMEXT_CONF_DESCRIPTION "Native C++ Dimension Transmit, Render-Distance Culler, VPhysics031 Bridge & Opus Voice Streamer"
-#define SMEXT_CONF_VERSION     "1.1.0"
+#define SMEXT_CONF_DESCRIPTION "Native C++ Transmit/Culler, VPhysics031, Opus Voice, Spatial Grid, Async Worker & Stability Guard"
+#define SMEXT_CONF_VERSION     "1.2.0"
 #define SMEXT_CONF_AUTHOR      "The Forge"
 #define SMEXT_CONF_URL         "https://github.com/MerryMonkedas/tf2-server-repo"
 #define SMEXT_CONF_LOGTAG      "FORGE_NATIVE"

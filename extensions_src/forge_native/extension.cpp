@@ -35,18 +35,31 @@ bool ForgeNative::SDK_OnMetamodUnload(char *error, size_t maxlen)
 	return true;
 }
 
+static void ForgeNative_OnGameFrame(bool simulating)
+{
+	SpatialBridge_OnGameFrame();
+	StabilityGuard_OnGameFrame(simulating);
+	VoiceDSP_OnGameFrame(simulating);
+}
+
 bool ForgeNative::SDK_OnLoad(char *error, size_t maxlength, bool late)
 {
 	sharesys->AddNatives(myself, g_CoreNatives);
 	sharesys->AddNatives(myself, g_DimTransmitNatives);
 	sharesys->AddNatives(myself, g_VPhysicsNatives);
 	sharesys->AddNatives(myself, g_VoiceDSPNatives);
+	sharesys->AddNatives(myself, g_SpatialBridgeNatives);
+	sharesys->AddNatives(myself, g_AsyncBridgeNatives);
+	sharesys->AddNatives(myself, g_StabilityGuardNatives);
 	sharesys->RegisterLibrary(myself, "forge_native");
 
 	DimTransmit_ResetAll();
 	VPhysicsBridge_ResetCache();
+	SpatialBridge_Reset();
+	StabilityGuard_OnLoad();
+	AsyncBridge_OnLoad();
 	VoiceDSP_OnLoad();
-	smutils->AddGameFrameHook(VoiceDSP_OnGameFrame);
+	smutils->AddGameFrameHook(ForgeNative_OnGameFrame);
 	return true;
 }
 
@@ -56,7 +69,9 @@ void ForgeNative::SDK_OnAllLoaded()
 
 void ForgeNative::SDK_OnUnload()
 {
-	smutils->RemoveGameFrameHook(VoiceDSP_OnGameFrame);
+	smutils->RemoveGameFrameHook(ForgeNative_OnGameFrame);
 	VoiceDSP_OnUnload();
+	AsyncBridge_OnUnload();
+	SpatialBridge_Reset();
 	DimTransmit_ResetAll();
 }

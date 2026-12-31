@@ -9,7 +9,7 @@ void VPhysicsBridge_ResetCache()
 	g_iPhysObjOffset = -1;
 }
 
-static IPhysicsObject *ResolvePhysObject(cell_t entRef)
+IPhysicsObject *VPhysicsBridge_ResolvePhysObject(cell_t entRef)
 {
 	CBaseEntity *pEntity = gamehelpers->ReferenceToEntity(entRef);
 	if (!pEntity)
@@ -29,6 +29,11 @@ static IPhysicsObject *ResolvePhysObject(cell_t entRef)
 	}
 
 	return *reinterpret_cast<IPhysicsObject **>(reinterpret_cast<uint8_t *>(pEntity) + g_iPhysObjOffset);
+}
+
+static inline IPhysicsObject *ResolvePhysObject(cell_t entRef)
+{
+	return VPhysicsBridge_ResolvePhysObject(entRef);
 }
 
 static cell_t Native_PhysIsValid(IPluginContext *pContext, const cell_t *params)

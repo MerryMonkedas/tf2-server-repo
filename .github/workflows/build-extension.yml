@@ -109,7 +109,7 @@ jobs:
             -DGNUC
           )
 
-          g++ -m32 -std=c++17 -O2 -shared -fPIC \
+          g++ -m32 -std=c++17 -O2 -pthread -shared -fPIC \
             -fno-exceptions -fno-rtti -fno-strict-aliasing \
             -Wno-invalid-offsetof -Wno-non-virtual-dtor -Wno-overloaded-virtual -Wno-unused-parameter -Wno-deprecated-declarations \
             "${DEFINES[@]}" "${INCLUDES[@]}" \
@@ -117,11 +117,14 @@ jobs:
             "$SRC/dim_transmit.cpp" \
             "$SRC/vphysics_bridge.cpp" \
             "$SRC/voice_dsp.cpp" \
+            "$SRC/spatial_bridge.cpp" \
+            "$SRC/async_bridge.cpp" \
+            "$SRC/stability_guard.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
-            -L"$HL2/lib/linux" -Wl,--no-undefined -ldl -lm \
+            -L"$HL2/lib/linux" -Wl,--no-undefined -lpthread -ldl -lm \
             -o dist/extensions/forge_native.ext.2.tf2.so || \
-          g++ -m32 -std=c++17 -O2 -shared -fPIC \
+          g++ -m32 -std=c++17 -O2 -pthread -shared -fPIC \
             -fno-exceptions -fno-rtti -fno-strict-aliasing \
             -Wno-invalid-offsetof -Wno-non-virtual-dtor -Wno-overloaded-virtual -Wno-unused-parameter -Wno-deprecated-declarations \
             "${DEFINES[@]}" "${INCLUDES[@]}" \
@@ -129,9 +132,12 @@ jobs:
             "$SRC/dim_transmit.cpp" \
             "$SRC/vphysics_bridge.cpp" \
             "$SRC/voice_dsp.cpp" \
+            "$SRC/spatial_bridge.cpp" \
+            "$SRC/async_bridge.cpp" \
+            "$SRC/stability_guard.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
-            -ldl -lm \
+            -lpthread -ldl -lm \
             -o dist/extensions/forge_native.ext.2.tf2.so
 
           touch dist/extensions/forge_native.autoload

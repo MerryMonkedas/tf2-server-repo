@@ -43,6 +43,28 @@ native bool ForgeVoice_IsPlaying();
 native bool ForgeVoice_SetSenderSlot(int clientIndex);
 native bool ForgeVoice_SetClientVol(int client, int percent);
 
+// Module D: Native C++ Spatial Cache & Radial Havok Physics (v1.2)
+#define FORGE_SPATIAL_PLAYERS (1 << 0)
+#define FORGE_SPATIAL_PROPS   (1 << 1)
+#define FORGE_SPATIAL_PROJS   (1 << 2)
+#define FORGE_SPATIAL_NPCS    (1 << 3)
+native int ForgeSpatial_FindInSphere(const float origin[3], float radius, int mask, int[] outEnts, int maxOut, int dimFilter = 0);
+native int ForgeSpatial_ApplyRadialImpulse(const float origin[3], float radius, float force, float upBias, bool pullInward, int dimFilter = 0);
+native int ForgeSpatial_GetCachedCount();
+
+// Module E: Off-Thread Worker Pool, Atomic File Writer & Loopback UDP IPC (v1.2)
+native bool ForgeAsync_WriteFile(const char[] relPath, const char[] content);
+native bool ForgeAsync_StartIPC(int listenPort = 8766, int daemonPort = 8767);
+native bool ForgeAsync_SendIPC(const char[] topic, const char[] payload);
+native bool ForgeAsync_PopIPC(char[] outTopic, int maxTopic, char[] outPayload, int maxPayload);
+native bool ForgeAsync_GetStats(int &filesWritten, int &ipcIn, int &ipcOut, int &queueDepth);
+
+// Module F: C++ Stability Guard — Edict Watchdog, Havok Anti-Crash & Tick Profiler (v1.2)
+native bool ForgeGuard_GetEdictStats(int &used, int &maxEdicts, int &headroom);
+native bool ForgeGuard_IsEdictSafe(int reserveNeeded = 128);
+native bool ForgeGuard_GetTickStats(float &avgMs, float &maxMs, int &spikes, int &havokClamps);
+native bool ForgeGuard_SetSanitizerEnabled(bool enabled);
+
 public Extension __ext_forge_native =
 {
 	name = "Forge Native",
@@ -94,5 +116,17 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeVoice_IsPlaying");
 	MarkNativeAsOptional("ForgeVoice_SetSenderSlot");
 	MarkNativeAsOptional("ForgeVoice_SetClientVol");
+	MarkNativeAsOptional("ForgeSpatial_FindInSphere");
+	MarkNativeAsOptional("ForgeSpatial_ApplyRadialImpulse");
+	MarkNativeAsOptional("ForgeSpatial_GetCachedCount");
+	MarkNativeAsOptional("ForgeAsync_WriteFile");
+	MarkNativeAsOptional("ForgeAsync_StartIPC");
+	MarkNativeAsOptional("ForgeAsync_SendIPC");
+	MarkNativeAsOptional("ForgeAsync_PopIPC");
+	MarkNativeAsOptional("ForgeAsync_GetStats");
+	MarkNativeAsOptional("ForgeGuard_GetEdictStats");
+	MarkNativeAsOptional("ForgeGuard_IsEdictSafe");
+	MarkNativeAsOptional("ForgeGuard_GetTickStats");
+	MarkNativeAsOptional("ForgeGuard_SetSanitizerEnabled");
 }
 #endif

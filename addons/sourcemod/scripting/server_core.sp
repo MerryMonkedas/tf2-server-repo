@@ -2888,6 +2888,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "admin",   "!resize / !resizereset","Resize any target player or reset their scale.",               "!resize <target> <scale>",  "!resize @me 2.0",         "" },
 	{ "admin",   "!mstest / !msreload",  "Map event controls, live reload, & !mspos coordinates.",        "!mstest / !msreload",       "!mstest",                 "sm_mstest" },
 	{ "admin",   "!corestatus",          "Print active mode, map, grapple, and x10 status.",              "!corestatus",               "!corestatus",             "sm_corestatus" },
+	{ "admin",   "!perf / !health",      "View live C++ tick health, edict budget, Havok clamps & async stats.", "!perf",             "!perf",                   "sm_perf" },
 	{ "admin",   "!customvote / !cvote", "Start a custom vote (pipe-separated options or Yes/No).",       "!cvote <q> | <opt1> | <opt2>", "!cvote Boss? | Yes | No", "" },
 	{ "admin",   "!votemapmode",         "Start a MultiMode map vote for current or chosen gamemode.",    "!votemapmode [mode_id]",    "!votemapmode surf",       "" },
 	{ "admin",   "!givew / !giveweapon", "Give any TF2 weapon to target(s) regardless of class.",         "!givew <target> <name|id>", "!givew @me minigun",      "" },

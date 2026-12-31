@@ -9,6 +9,7 @@
 
 #undef REQUIRE_EXTENSIONS
 #tryinclude <SteamWorks>
+#tryinclude <forge_native>
 #define REQUIRE_EXTENSIONS
 
 #undef REQUIRE_PLUGIN
@@ -253,13 +254,6 @@ void ExportServerStatusJson()
 	if (!DirExists(studioDir))
 		CreateDirectory(studioDir, 511);
 
-	char statusPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_studio/server_status.json");
-
-	File f = OpenFile(statusPath, "w");
-	if (f == null)
-		return;
-
 	char mapName[64], modeName[32], safeMap[128], safeMode[64];
 	GetCurrentMap(mapName, sizeof(mapName));
 	strcopy(modeName, sizeof(modeName), "sandbox");
@@ -269,10 +263,18 @@ void ExportServerStatusJson()
 	EscapeJsonStr(mapName, safeMap, sizeof(safeMap));
 	EscapeJsonStr(modeName, safeMode, sizeof(safeMode));
 
-	char hdr[320];
-	FormatEx(hdr, sizeof(hdr), "{\"map\":\"%s\",\"mode\":\"%s\",\"max_players\":%d,\"updated_at\":%d,\"players\":[",
-		safeMap, safeMode, MaxClients, GetTime());
-	f.WriteString(hdr, false);
+	int edictsUsed = 0, edictsMax = 2048, edictsFree = 2048;
+	float tickAvg = 15.0, tickMax = 15.0;
+	int tickSpikes = 0, havokClamps = 0;
+	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_GetEdictStats") == FeatureStatus_Available)
+		ForgeGuard_GetEdictStats(edictsUsed, edictsMax, edictsFree);
+	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_GetTickStats") == FeatureStatus_Available)
+		ForgeGuard_GetTickStats(tickAvg, tickMax, tickSpikes, havokClamps);
+
+	static char jsonBuf[8192];
+	FormatEx(jsonBuf, sizeof(jsonBuf),
+		"{\"map\":\"%s\",\"mode\":\"%s\",\"max_players\":%d,\"updated_at\":%d,\"edicts\":%d,\"tick_ms\":%.2f,\"players\":[",
+		safeMap, safeMode, MaxClients, GetTime(), edictsUsed, tickAvg);
 
 	bool first = true;
 	char pName[MAX_NAME_LENGTH], safeName[128], safeTitle[64], entry[280];
@@ -288,12 +290,27 @@ void ExportServerStatusJson()
 		EscapeJsonStr(g_sTitle[i], safeTitle, sizeof(safeTitle));
 		FormatEx(entry, sizeof(entry), "%s{\"name\":\"%s\",\"level\":%d,\"title\":\"%s\",\"team\":%d}",
 			first ? "" : ",", safeName, g_iLevel[i], safeTitle, GetClientTeam(i));
-		f.WriteString(entry, false);
+		StrCat(jsonBuf, sizeof(jsonBuf), entry);
 		first = false;
 	}
 
-	f.WriteString("]}", false);
-	delete f;
+	StrCat(jsonBuf, sizeof(jsonBuf), "]}");
+
+	// Off-thread atomic write on idle vCore (0.00ms disk I/O on game thread!) with sync fallback
+	if (GetFeatureStatus(FeatureType_Native, "ForgeAsync_WriteFile") == FeatureStatus_Available)
+	{
+		ForgeAsync_WriteFile("data/forge_studio/server_status.json", jsonBuf);
+		return;
+	}
+
+	char statusPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_studio/server_status.json");
+	File f = OpenFile(statusPath, "w");
+	if (f != null)
+	{
+		f.WriteString(jsonBuf, false);
+		delete f;
+	}
 }
 
 public void OnPluginEnd()

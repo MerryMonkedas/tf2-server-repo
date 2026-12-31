@@ -24,14 +24,28 @@ extern IPhysicsSurfaceProps *g_pPhysProps;
 void DimTransmit_OnMetamodLoad();
 void DimTransmit_OnMetamodUnload();
 void DimTransmit_ResetAll();
+int DimTransmit_GetEntityDim(int entIndex);
 extern const sp_nativeinfo_t g_DimTransmitNatives[];
 
 void VPhysicsBridge_ResetCache();
+IPhysicsObject *VPhysicsBridge_ResolvePhysObject(cell_t entRef);
 extern const sp_nativeinfo_t g_VPhysicsNatives[];
 
 void VoiceDSP_OnLoad();
 void VoiceDSP_OnUnload();
 void VoiceDSP_OnGameFrame(bool simulating);
 extern const sp_nativeinfo_t g_VoiceDSPNatives[];
+
+void SpatialBridge_OnGameFrame();
+void SpatialBridge_Reset();
+extern const sp_nativeinfo_t g_SpatialBridgeNatives[];
+
+void AsyncBridge_OnLoad();
+void AsyncBridge_OnUnload();
+extern const sp_nativeinfo_t g_AsyncBridgeNatives[];
+
+void StabilityGuard_OnLoad();
+void StabilityGuard_OnGameFrame(bool simulating);
+extern const sp_nativeinfo_t g_StabilityGuardNatives[];
 
 #endif // _INCLUDE_FORGE_NATIVE_EXTENSION_H_
