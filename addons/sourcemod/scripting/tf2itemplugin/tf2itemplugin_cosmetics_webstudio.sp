@@ -65,6 +65,33 @@ static void WebStudio_EscapeJson(const char[] src, char[] dst, int maxlen)
 	dst[out] = '\0';
 }
 
+static void WebStudio_GetItemRegion(int defIndex, char[] outRegion, int maxlen)
+{
+	char raw[48];
+	if (TF2Econ_GetItemDefinitionString(defIndex, "equip_region", raw, sizeof(raw)) && raw[0] != '\0')
+	{
+		strcopy(outRegion, maxlen, raw);
+		return;
+	}
+	// Check multi-region subkeys for common slots
+	static const char checkRegions[][] = {
+		"hat", "whole_head", "glasses", "lenses", "face", "beard",
+		"shirt", "neck", "necklace", "arms", "sleeves", "back",
+		"left_shoulder", "right_shoulder", "pants", "feet", "belt_misc", "grenades"
+	};
+	char key[64], val[16];
+	for (int i = 0; i < sizeof(checkRegions); i++)
+	{
+		FormatEx(key, sizeof(key), "equip_regions/%s", checkRegions[i]);
+		if (TF2Econ_GetItemDefinitionString(defIndex, key, val, sizeof(val)) && val[0] != '\0')
+		{
+			strcopy(outRegion, maxlen, checkRegions[i]);
+			return;
+		}
+	}
+	strcopy(outRegion, maxlen, "hat");
+}
+
 void WebStudio_ExportCatalogIfReady()
 {
 	if (g_bStudioCatalogExported || !g_bCatalogReady || g_aAnyHatCatalog == null)
@@ -81,15 +108,16 @@ void WebStudio_ExportCatalogIfReady()
 	f.WriteString("[", false);
 	int count = g_aAnyHatCatalog.Length;
 	AnyHatInfo info;
-	char safeName[128];
+	char safeName[128], region[32];
 
 	for (int i = 0; i < count; i++)
 	{
 		g_aAnyHatCatalog.GetArray(i, info);
 		WebStudio_EscapeJson(info.name, safeName, sizeof(safeName));
+		WebStudio_GetItemRegion(info.defIndex, region, sizeof(region));
 		f.WriteString(i == 0 ? "" : ",", false);
-		char entry[192];
-		FormatEx(entry, sizeof(entry), "{\"id\":%d,\"c\":%d,\"n\":\"%s\"}", info.defIndex, info.classMask, safeName);
+		char entry[224];
+		FormatEx(entry, sizeof(entry), "{\"id\":%d,\"c\":%d,\"r\":\"%s\",\"n\":\"%s\"}", info.defIndex, info.classMask, region, safeName);
 		f.WriteString(entry, false);
 	}
 	f.WriteString("]", false);

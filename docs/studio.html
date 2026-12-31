@@ -26,14 +26,14 @@
       min-height: 100vh;
       padding: 1rem 1rem 3rem;
     }
-    .app { max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.9rem; }
+    .app { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.85rem; }
 
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
-      background: var(--panel); border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 14px; padding: 0.9rem 1.2rem;
+      background: var(--panel); border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 14px; padding: 0.85rem 1.2rem;
     }
     .brand h1 {
-      margin: 0; font-size: 1.25rem;
+      margin: 0; font-size: 1.22rem;
       background: linear-gradient(90deg, var(--accent), var(--accent-2));
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
@@ -43,19 +43,17 @@
 
     .link-bar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
-      background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.75rem 1rem;
+      background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.7rem 1rem;
     }
     .pill { font-size: 0.78rem; padding: 0.3rem 0.7rem; border-radius: 999px; font-weight: 700; background: var(--panel-2); color: var(--muted); }
     .pill.ok { background: rgba(70,227,143,0.16); color: var(--ok); }
     .pill.err { background: rgba(255,92,114,0.16); color: var(--danger); }
 
-    .class-bar {
-      display: grid; grid-template-columns: repeat(9, 1fr); gap: 0.45rem;
-    }
+    .class-bar { display: grid; grid-template-columns: repeat(9, 1fr); gap: 0.45rem; }
     @media (max-width: 820px) { .class-bar { grid-template-columns: repeat(3, 1fr); } }
     .cls-btn {
       background: var(--panel); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px;
-      padding: 0.55rem 0.4rem; color: var(--muted); font-weight: 700; font-size: 0.82rem; cursor: pointer;
+      padding: 0.52rem 0.4rem; color: var(--muted); font-weight: 700; font-size: 0.82rem; cursor: pointer;
       transition: all 0.15s; text-align: center;
     }
     .cls-btn:hover { border-color: var(--accent); color: #fff; }
@@ -64,82 +62,170 @@
       border-color: var(--accent); color: #fff; box-shadow: 0 0 14px rgba(0,229,255,0.18);
     }
 
-    .grid { display: grid; grid-template-columns: 370px 1fr; gap: 0.9rem; align-items: start; }
-    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .grid { display: grid; grid-template-columns: 400px 1fr; gap: 0.9rem; align-items: start; }
+    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
 
-    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.15rem; }
+    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.1rem; }
+
+    /* 2D Merc Paper-Doll Preview Stage */
     .stage {
-      background: radial-gradient(circle at 50% 25%, #283148 0%, #141821 75%);
-      border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 1rem; margin-bottom: 0.85rem;
+      background: radial-gradient(circle at 50% 35%, #26314a 0%, #131720 75%);
+      border: 1px solid rgba(0,229,255,0.18); border-radius: 12px; padding: 0.85rem; margin-bottom: 0.8rem;
     }
-    .stage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; }
-    .stage-class { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.3px; }
+    .stage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.55rem; }
+    .stage-class { font-size: 1rem; font-weight: 800; }
+
+    .doll-stage {
+      position: relative;
+      width: 100%;
+      height: 295px;
+      border-radius: 10px;
+      background: radial-gradient(ellipse at 50% 85%, rgba(0,229,255,0.10) 0%, transparent 60%);
+      overflow: hidden;
+      margin-bottom: 0.7rem;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .doll-svg {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      height: 265px;
+      opacity: 0.38;
+      pointer-events: none;
+    }
+    .doll-zone-guide {
+      position: absolute;
+      left: 8px;
+      font-size: 0.65rem;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: rgba(154,164,181,0.45);
+      pointer-events: none;
+    }
+    .unusual-aura {
+      position: absolute;
+      left: 50%;
+      top: 48px;
+      width: 112px;
+      height: 112px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s;
+      animation: pulseAura 2.2s ease-in-out infinite;
+    }
+    .unusual-aura.active { opacity: 1; }
+    @keyframes pulseAura {
+      0%, 100% { transform: translate(-50%, -50%) scale(0.94); filter: blur(14px); }
+      50% { transform: translate(-50%, -50%) scale(1.12); filter: blur(18px); }
+    }
+
+    .worn-layer {
+      position: absolute;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transition: all 0.2s ease;
+    }
+    .worn-layer img {
+      object-fit: contain;
+      filter: drop-shadow(0 4px 10px rgba(0,0,0,0.65));
+    }
+    .worn-tag {
+      font-size: 0.66rem;
+      background: rgba(15,18,24,0.82);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 0.08rem 0.38rem;
+      border-radius: 999px;
+      white-space: nowrap;
+      margin-top: -6px;
+      color: #e6eefc;
+    }
 
     .slot-card {
-      background: rgba(15, 18, 24, 0.75); border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 10px; padding: 0.65rem 0.75rem; margin-bottom: 0.55rem; cursor: pointer;
-      transition: border-color 0.15s, transform 0.1s;
+      background: rgba(15, 18, 24, 0.78); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 0.52rem 0.65rem; margin-bottom: 0.45rem; cursor: pointer;
+      display: flex; align-items: center; gap: 0.6rem; transition: border-color 0.15s;
     }
     .slot-card:hover { border-color: rgba(0,229,255,0.5); }
     .slot-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .slot-thumb {
+      width: 44px; height: 44px; border-radius: 8px; background: var(--panel-2);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .slot-thumb img { width: 40px; height: 40px; object-fit: contain; }
+    .slot-body { flex: 1; min-width: 0; }
     .slot-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
-    .slot-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); }
-    .slot-name { font-size: 0.94rem; font-weight: 700; margin: 0.2rem 0; color: #fff; }
-    .slot-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.3rem; font-size: 0.76rem; }
+    .slot-label { font-size: 0.69rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+    .slot-name { font-size: 0.88rem; font-weight: 700; margin: 0.12rem 0; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slot-meta { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.2rem; font-size: 0.72rem; }
     .badge {
-      display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.45rem;
+      display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.12rem 0.42rem;
       border-radius: 6px; background: var(--panel-2); color: var(--text);
     }
     .badge.unusual { background: rgba(170, 102, 255, 0.24); color: #e2c2ff; border: 1px solid rgba(170,102,255,0.45); }
-    .swatch-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.45); display: inline-block; }
+    .swatch-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.45); display: inline-block; }
 
     button {
       background: var(--panel-2); color: var(--text); border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 8px; padding: 0.5rem 0.85rem; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+      border-radius: 8px; padding: 0.48rem 0.82rem; font-size: 0.84rem; font-weight: 600; cursor: pointer;
     }
     button:hover { border-color: var(--accent); background: #2c3345; }
     button.primary {
       background: linear-gradient(90deg, #00c4df, #7c4dff); border: none; color: #fff;
-      font-size: 0.95rem; padding: 0.7rem 1rem; width: 100%;
+      font-size: 0.94rem; padding: 0.68rem 1rem; width: 100%;
     }
     button.primary:hover { filter: brightness(1.08); }
-    button.sm { padding: 0.25rem 0.55rem; font-size: 0.75rem; }
+    button.sm { padding: 0.22rem 0.52rem; font-size: 0.74rem; }
+    button.chip { padding: 0.28rem 0.62rem; font-size: 0.76rem; border-radius: 999px; }
+    button.chip.active { background: rgba(0,229,255,0.2); border-color: var(--accent); color: #fff; }
 
     input[type="text"], select {
       background: var(--panel-2); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
-      padding: 0.52rem 0.75rem; color: var(--text); font-size: 0.88rem; outline: none;
+      padding: 0.5rem 0.75rem; color: var(--text); font-size: 0.88rem; outline: none;
     }
     input[type="text"]:focus, select:focus { border-color: var(--accent); }
 
-    .paints-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 0.35rem; margin-top: 0.45rem;
-    }
+    .paints-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(25px, 1fr)); gap: 0.32rem; margin-top: 0.4rem; }
     .paint-swatch {
-      width: 26px; height: 26px; border-radius: 6px; border: 2px solid rgba(255,255,255,0.18);
+      width: 25px; height: 25px; border-radius: 6px; border: 2px solid rgba(255,255,255,0.18);
       cursor: pointer; transition: transform 0.1s, border-color 0.1s;
     }
     .paint-swatch:hover { transform: scale(1.14); border-color: #fff; }
     .paint-swatch.active { border-color: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
-    .catalog-head { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 0.7rem; align-items: center; }
+    .catalog-head { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; align-items: center; }
     .catalog-head input { flex: 1 1 220px; }
+    .region-bar { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.65rem; }
+
     .hat-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.5rem;
-      max-height: 490px; overflow-y: auto; padding-right: 0.25rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.55rem;
+      max-height: 600px; overflow-y: auto; padding-right: 0.25rem;
     }
     .hat-tile {
       background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
-      padding: 0.65rem 0.7rem; cursor: pointer; transition: border-color 0.12s, background 0.12s;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 0.35rem;
+      padding: 0.55rem 0.6rem; cursor: pointer; transition: border-color 0.12s, background 0.12s, transform 0.1s;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.3rem;
     }
-    .hat-tile:hover { border-color: var(--accent); background: #2a3142; }
-    .hat-tile .ht-name { font-size: 0.84rem; font-weight: 600; line-height: 1.25; }
-    .hat-tile .ht-id { font-size: 0.72rem; color: var(--muted); }
-    .status { margin-top: 0.55rem; font-size: 0.83rem; min-height: 1.2em; color: var(--muted); }
+    .hat-tile:hover { border-color: var(--accent); background: #2a3142; transform: translateY(-1px); }
+    .hat-img-box {
+      width: 78px; height: 78px; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, transparent 70%);
+      border-radius: 8px;
+    }
+    .hat-img-box img { max-width: 74px; max-height: 74px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.5)); }
+    .hat-tile .ht-name { font-size: 0.8rem; font-weight: 600; line-height: 1.2; }
+    .hat-tile .ht-meta { font-size: 0.69rem; color: var(--muted); }
+    .status { margin-top: 0.5rem; font-size: 0.82rem; min-height: 1.2em; color: var(--muted); }
     .status.ok { color: var(--ok); }
     .status.err { color: var(--danger); }
-
-    .preset-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
   </style>
 </head>
 <body>
@@ -147,7 +233,7 @@
     <header>
       <div class="brand">
         <h1>[AU] The Forge — Cosmetic &amp; Hat Studio</h1>
-        <p>Design your 3-slot loadout with Paints &amp; Unusuals, then <strong>Equip Live</strong> straight onto your TF2 character!</p>
+        <p>Visual 2D merc preview with stacked hats, Paints &amp; Unusuals — <strong>Equip Live</strong> straight onto your TF2 character!</p>
       </div>
       <div class="nav">
         <a href="radio.html"><button>Live Server DJ</button></a>
@@ -157,7 +243,7 @@
 
     <div class="link-bar">
       <strong style="font-size:0.86rem;">Link TF2 Account:</strong>
-      <input id="code-input" type="text" placeholder="Type !link in TF2 for 6-digit code" style="width:240px;" />
+      <input id="code-input" type="text" placeholder="Type !link in TF2 for 6-digit code" style="width:235px;" />
       <button id="btn-link">Connect</button>
       <span id="link-pill" class="pill">Not Linked</span>
       <span style="margin-left:auto; font-size:0.78rem; color:var(--muted);" id="catalog-count">Loading hat catalog...</span>
@@ -166,26 +252,43 @@
     <div id="class-bar" class="class-bar"></div>
 
     <div class="grid">
-      <!-- LEFT: 3-Slot Merc Loadout Stage + Customizer -->
+      <!-- LEFT: 2D Merc Paper-Doll Stage + 3 Slots + Customizer -->
       <div class="card">
         <div class="stage">
           <div class="stage-head">
             <span id="stage-class" class="stage-class">Soldier Loadout</span>
-            <a id="btn-loadouttf" href="https://loadout.tf" target="_blank" rel="noopener"><button class="sm">3D Preview (Loadout.tf)</button></a>
+            <a id="btn-loadouttf" href="https://loadout.tf" target="_blank" rel="noopener"><button class="sm">3D (Loadout.tf)</button></a>
           </div>
+
+          <div id="doll-stage" class="doll-stage">
+            <span class="doll-zone-guide" style="top:18px;">Head</span>
+            <span class="doll-zone-guide" style="top:72px;">Face</span>
+            <span class="doll-zone-guide" style="top:138px;">Torso</span>
+            <span class="doll-zone-guide" style="top:236px;">Feet</span>
+            <div id="unusual-aura" class="unusual-aura"></div>
+            <!-- Stylized Merc Silhouette -->
+            <svg class="doll-svg" viewBox="0 0 180 280" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="90" cy="48" r="24" fill="#8ea4c8"/>
+              <path d="M52 94 C52 80 68 74 90 74 C112 74 128 80 128 94 L138 170 L118 172 L114 114 L112 178 L68 178 L66 114 L62 172 L42 170 Z" fill="#8ea4c8"/>
+              <path d="M68 182 L88 182 L85 262 L63 262 Z" fill="#8ea4c8"/>
+              <path d="M92 182 L112 182 L117 262 L95 262 Z" fill="#8ea4c8"/>
+            </svg>
+            <div id="worn-layers"></div>
+          </div>
+
           <div id="slots-wrap"></div>
         </div>
 
-        <div style="margin-bottom:0.85rem;">
-          <div style="font-size:0.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px;">
+        <div style="margin-bottom:0.8rem;">
+          <div style="font-size:0.76rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px;">
             Customize Selected Slot (<span id="editing-slot-label">Slot 1</span>)
           </div>
-          <div style="margin-top:0.5rem;">
-            <label style="font-size:0.8rem; color:var(--muted); display:block; margin-bottom:0.25rem;">Unusual Effect</label>
+          <div style="margin-top:0.45rem;">
+            <label style="font-size:0.78rem; color:var(--muted); display:block; margin-bottom:0.22rem;">Unusual Effect</label>
             <select id="unusual-select" style="width:100%;"></select>
           </div>
-          <div style="margin-top:0.65rem;">
-            <label style="font-size:0.8rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
+          <div style="margin-top:0.55rem;">
+            <label style="font-size:0.78rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
             <div id="paints-grid" class="paints-grid"></div>
           </div>
         </div>
@@ -193,23 +296,24 @@
         <button id="btn-equip" class="primary">Equip Live in TF2</button>
         <div id="equip-status" class="status"></div>
 
-        <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid rgba(255,255,255,0.08);">
+        <div style="margin-top:0.8rem; padding-top:0.7rem; border-top:1px solid rgba(255,255,255,0.08);">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.8rem; color:var(--muted);">Saved Browser Outfits</span>
+            <span style="font-size:0.78rem; color:var(--muted);">Saved Browser Outfits</span>
             <button id="btn-save-preset" class="sm">+ Save Current</button>
           </div>
           <div id="presets-wrap" class="preset-row"></div>
         </div>
       </div>
 
-      <!-- RIGHT: Searchable Live Hat Catalog -->
+      <!-- RIGHT: Searchable Live Hat Catalog with Backpack Thumbnails -->
       <div class="card">
         <div class="catalog-head">
-          <input id="search-input" type="text" placeholder="Search 1,500+ TF2 hats (e.g. Team Captain, Hong Kong Cone, Max's)..." />
+          <input id="search-input" type="text" placeholder="Search 1,900+ TF2 hats (e.g. Team Captain, Hong Kong Cone, Max's)..." />
           <label style="font-size:0.82rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
             <input id="allclass-only" type="checkbox" /> All-Class Only
           </label>
         </div>
+        <div id="region-bar" class="region-bar"></div>
         <div id="hat-grid" class="hat-grid"></div>
       </div>
     </div>
@@ -219,126 +323,164 @@
     const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
 
     const CLASSES = [
-      { id: 1, name: "Scout" },
-      { id: 2, name: "Sniper" },
-      { id: 3, name: "Soldier" },
-      { id: 4, name: "Demoman" },
-      { id: 5, name: "Medic" },
-      { id: 6, name: "Heavy" },
-      { id: 7, name: "Pyro" },
-      { id: 8, name: "Spy" },
-      { id: 9, name: "Engineer" }
+      { id: 1, name: "Scout" }, { id: 2, name: "Sniper" }, { id: 3, name: "Soldier" },
+      { id: 4, name: "Demoman" }, { id: 5, name: "Medic" }, { id: 6, name: "Heavy" },
+      { id: 7, name: "Pyro" }, { id: 8, name: "Spy" }, { id: 9, name: "Engineer" }
+    ];
+
+    const REGION_FILTERS = [
+      { key: "all", label: "All Regions" },
+      { key: "head", label: "Head / Hats" },
+      { key: "face", label: "Face / Glasses / Beard" },
+      { key: "torso", label: "Torso / Shirt" },
+      { key: "shoulders", label: "Shoulders / Back" },
+      { key: "feet", label: "Pants / Feet" }
     ];
 
     const PAINTS = [
-      { name: "Default (Unpainted)", c1: -1, c2: -1, hex: "transparent" },
-      { name: "An Extraordinary Abundance of Tinge", c1: 15132390, c2: 15132390, hex: "#E6E6E6" },
-      { name: "A Distinctive Lack of Hue", c1: 1315860, c2: 1315860, hex: "#141414" },
-      { name: "Australium Gold", c1: 15185211, c2: 15185211, hex: "#E7B53B" },
-      { name: "Pink as Hell", c1: 16738740, c2: 16738740, hex: "#FF69B4" },
-      { name: "The Bitter Taste of Defeat and Lime", c1: 3329330, c2: 3329330, hex: "#32CD32" },
-      { name: "A Deep Commitment to Purple", c1: 8208497, c2: 8208497, hex: "#7D4071" },
-      { name: "Mann Co. Orange", c1: 13595446, c2: 13595446, hex: "#CF7336" },
-      { name: "A Color Similar to Slate", c1: 3100495, c2: 3100495, hex: "#2F4F4F" },
-      { name: "Indubitably Green", c1: 7511618, c2: 7511618, hex: "#729E42" },
-      { name: "Zepheniah's Greed", c1: 4345659, c2: 4345659, hex: "#424F3B" },
-      { name: "Noble Hatter's Violet", c1: 5322826, c2: 5322826, hex: "#51384A" },
-      { name: "Color No. 216-190-216", c1: 14204632, c2: 14204632, hex: "#D8BED8" },
-      { name: "Peculiarly Drab Tincture", c1: 12955537, c2: 12955537, hex: "#C5AF91" },
-      { name: "Aged Moustache Grey", c1: 8289918, c2: 8289918, hex: "#7E7E7E" },
-      { name: "After Eight", c1: 2960676, c2: 2960676, hex: "#2D2D24" },
-      { name: "Muskelmannbraun", c1: 10843461, c2: 10843461, hex: "#A57545" },
-      { name: "Radigan Conagher Brown", c1: 6901050, c2: 6901050, hex: "#694D3A" },
-      { name: "Ye Olde Rustic Colour", c1: 8154199, c2: 8154199, hex: "#7C6C57" },
-      { name: "Dark Salmon Injustice", c1: 15308410, c2: 15308410, hex: "#E9967A" },
-      { name: "Drably Olive", c1: 8421376, c2: 8421376, hex: "#808000" },
-      { name: "The Color of a Gentlemann's Business Pants", c1: 15787660, c2: 15787660, hex: "#F0E68C" },
-      { name: "Team Spirit (RED / BLU)", c1: 12073019, c2: 5801378, hex: "linear-gradient(135deg,#B8383B 50%,#5885A2 50%)" },
-      { name: "Operator's Overalls (RED / BLU)", c1: 4732984, c2: 3686984, hex: "linear-gradient(135deg,#483838 50%,#384248 50%)" },
-      { name: "The Value of Teamwork (RED / BLU)", c1: 8400928, c2: 2452877, hex: "linear-gradient(135deg,#803020 50%,#256D8D 50%)" },
-      { name: "Balaclavas Are Forever (RED / BLU)", c1: 3874595, c2: 1581885, hex: "linear-gradient(135deg,#3B1F23 50%,#18233D 50%)" },
-      { name: "An Air of Debonair (RED / BLU)", c1: 6637376, c2: 2636109, hex: "linear-gradient(135deg,#654740 50%,#28394D 50%)" },
-      { name: "Cream Spirit (RED / BLU)", c1: 12807213, c2: 12091445, hex: "linear-gradient(135deg,#C36C2D 50%,#B88035 50%)" },
-      { name: "Waterlogged Lab Coat (RED / BLU)", c1: 11049612, c2: 8626083, hex: "linear-gradient(135deg,#A89A8C 50%,#839FA3 50%)" }
+      { name: "Default (Unpainted)", c1: -1, c2: -1, hex: "transparent", glow: "" },
+      { name: "An Extraordinary Abundance of Tinge", c1: 15132390, c2: 15132390, hex: "#E6E6E6", glow: "#E6E6E6" },
+      { name: "A Distinctive Lack of Hue", c1: 1315860, c2: 1315860, hex: "#141414", glow: "#555555" },
+      { name: "Australium Gold", c1: 15185211, c2: 15185211, hex: "#E7B53B", glow: "#E7B53B" },
+      { name: "Pink as Hell", c1: 16738740, c2: 16738740, hex: "#FF69B4", glow: "#FF69B4" },
+      { name: "The Bitter Taste of Defeat and Lime", c1: 3329330, c2: 3329330, hex: "#32CD32", glow: "#32CD32" },
+      { name: "A Deep Commitment to Purple", c1: 8208497, c2: 8208497, hex: "#7D4071", glow: "#A855F7" },
+      { name: "Mann Co. Orange", c1: 13595446, c2: 13595446, hex: "#CF7336", glow: "#CF7336" },
+      { name: "A Color Similar to Slate", c1: 3100495, c2: 3100495, hex: "#2F4F4F", glow: "#4A7A7A" },
+      { name: "Indubitably Green", c1: 7511618, c2: 7511618, hex: "#729E42", glow: "#729E42" },
+      { name: "Zepheniah's Greed", c1: 4345659, c2: 4345659, hex: "#424F3B", glow: "#5E7054" },
+      { name: "Noble Hatter's Violet", c1: 5322826, c2: 5322826, hex: "#51384A", glow: "#8A5E7E" },
+      { name: "Color No. 216-190-216", c1: 14204632, c2: 14204632, hex: "#D8BED8", glow: "#D8BED8" },
+      { name: "Peculiarly Drab Tincture", c1: 12955537, c2: 12955537, hex: "#C5AF91", glow: "#C5AF91" },
+      { name: "Aged Moustache Grey", c1: 8289918, c2: 8289918, hex: "#7E7E7E", glow: "#9E9E9E" },
+      { name: "After Eight", c1: 2960676, c2: 2960676, hex: "#2D2D24", glow: "#555548" },
+      { name: "Muskelmannbraun", c1: 10843461, c2: 10843461, hex: "#A57545", glow: "#A57545" },
+      { name: "Radigan Conagher Brown", c1: 6901050, c2: 6901050, hex: "#694D3A", glow: "#8C684E" },
+      { name: "Ye Olde Rustic Colour", c1: 8154199, c2: 8154199, hex: "#7C6C57", glow: "#9C886F" },
+      { name: "Dark Salmon Injustice", c1: 15308410, c2: 15308410, hex: "#E9967A", glow: "#E9967A" },
+      { name: "Drably Olive", c1: 8421376, c2: 8421376, hex: "#808000", glow: "#A8A800" },
+      { name: "The Color of a Gentlemann's Business Pants", c1: 15787660, c2: 15787660, hex: "#F0E68C", glow: "#F0E68C" },
+      { name: "Team Spirit (RED / BLU)", c1: 12073019, c2: 5801378, hex: "linear-gradient(135deg,#B8383B 50%,#5885A2 50%)", glow: "#B8383B" },
+      { name: "Operator's Overalls (RED / BLU)", c1: 4732984, c2: 3686984, hex: "linear-gradient(135deg,#483838 50%,#384248 50%)", glow: "#5C6872" },
+      { name: "The Value of Teamwork (RED / BLU)", c1: 8400928, c2: 2452877, hex: "linear-gradient(135deg,#803020 50%,#256D8D 50%)", glow: "#256D8D" },
+      { name: "Balaclavas Are Forever (RED / BLU)", c1: 3874595, c2: 1581885, hex: "linear-gradient(135deg,#3B1F23 50%,#18233D 50%)", glow: "#3B4F82" },
+      { name: "An Air of Debonair (RED / BLU)", c1: 6637376, c2: 2636109, hex: "linear-gradient(135deg,#654740 50%,#28394D 50%)", glow: "#654740" },
+      { name: "Cream Spirit (RED / BLU)", c1: 12807213, c2: 12091445, hex: "linear-gradient(135deg,#C36C2D 50%,#B88035 50%)", glow: "#C36C2D" },
+      { name: "Waterlogged Lab Coat (RED / BLU)", c1: 11049612, c2: 8626083, hex: "linear-gradient(135deg,#A89A8C 50%,#839FA3 50%)", glow: "#839FA3" }
     ];
 
     const UNUSUALS = [
-      { id: -1, name: "None (Standard)" },
-      { id: 13, name: "Burning Flames" },
-      { id: 14, name: "Scorching Flames" },
-      { id: 17, name: "Sunbeams" },
-      { id: 9, name: "Green Energy" },
-      { id: 10, name: "Purple Energy" },
-      { id: 15, name: "Searing Plasma" },
-      { id: 16, name: "Vivid Plasma" },
-      { id: 6, name: "Green Confetti" },
-      { id: 7, name: "Purple Confetti" },
-      { id: 8, name: "Haunted Ghosts" },
-      { id: 11, name: "Circling TF Logo" },
-      { id: 12, name: "Massed Flies" },
-      { id: 18, name: "Circling Peace Sign" },
-      { id: 19, name: "Circling Heart" },
-      { id: 29, name: "Stormy Storm" },
-      { id: 30, name: "Blizzardy Storm" },
-      { id: 31, name: "Nuts n' Bolts" },
-      { id: 32, name: "Orbiting Planets" },
-      { id: 33, name: "Orbiting Fire" },
-      { id: 34, name: "Bubbling" },
-      { id: 35, name: "Smoking" },
-      { id: 36, name: "Steaming" },
-      { id: 37, name: "Flaming Lantern" },
-      { id: 38, name: "Cloudy Moon" },
-      { id: 39, name: "Cauldron Bubbles" },
-      { id: 40, name: "Eerie Orbiting Fire" },
-      { id: 43, name: "Knifestorm" },
-      { id: 44, name: "Misty Skull" },
-      { id: 45, name: "Harvest Moon" },
-      { id: 46, name: "It's A Secret To Everybody" },
-      { id: 47, name: "Stormy 13th Hour" },
-      { id: 56, name: "Kill-a-Watt" },
-      { id: 57, name: "Terror-Watt" },
-      { id: 58, name: "Cloud 9" },
-      { id: 60, name: "Dead Presidents" },
-      { id: 61, name: "Miami Nights" },
-      { id: 62, name: "Disco Beat Down" },
-      { id: 63, name: "Phosphorous" },
-      { id: 64, name: "Sulphurous" },
-      { id: 65, name: "Memory Leak" },
-      { id: 66, name: "Overclocked" },
-      { id: 67, name: "Electrostatic" },
-      { id: 68, name: "Power Surge" },
-      { id: 69, name: "Anti-Freeze" },
-      { id: 70, name: "Time Warp" },
-      { id: 71, name: "Green Black Hole" },
-      { id: 72, name: "Roboactive" },
-      { id: 73, name: "Arcana" },
-      { id: 74, name: "Spellbound" },
-      { id: 75, name: "Chiroptera Venenata" },
-      { id: 76, name: "Poisoned Shadows" },
-      { id: 77, name: "Something Burning This Way Comes" },
-      { id: 78, name: "Hellfire" },
-      { id: 79, name: "Darkblaze" },
-      { id: 80, name: "Demonflame" },
-      { id: 87, name: "Frostbite" },
-      { id: 88, name: "Molten Mallard" },
-      { id: 89, name: "Morning Glory" },
-      { id: 90, name: "Death at Dusk" },
-      { id: 99, name: "Nebula" }
+      { id: -1, name: "None (Standard)", aura: "" },
+      { id: 13, name: "Burning Flames", aura: "radial-gradient(circle, rgba(255,140,0,0.9), rgba(255,40,0,0.45), transparent 72%)" },
+      { id: 14, name: "Scorching Flames", aura: "radial-gradient(circle, rgba(80,255,120,0.9), rgba(0,200,80,0.45), transparent 72%)" },
+      { id: 17, name: "Sunbeams", aura: "radial-gradient(circle, rgba(255,245,160,0.95), rgba(255,200,40,0.45), transparent 72%)" },
+      { id: 9, name: "Green Energy", aura: "radial-gradient(circle, rgba(60,255,90,0.85), rgba(0,180,60,0.4), transparent 72%)" },
+      { id: 10, name: "Purple Energy", aura: "radial-gradient(circle, rgba(190,80,255,0.9), rgba(110,20,220,0.45), transparent 72%)" },
+      { id: 15, name: "Searing Plasma", aura: "radial-gradient(circle, rgba(255,80,210,0.85), rgba(180,20,160,0.4), transparent 72%)" },
+      { id: 16, name: "Vivid Plasma", aura: "radial-gradient(circle, rgba(255,230,90,0.85), rgba(255,160,40,0.4), transparent 72%)" },
+      { id: 8, name: "Haunted Ghosts", aura: "radial-gradient(circle, rgba(160,240,255,0.8), rgba(90,180,255,0.35), transparent 72%)" },
+      { id: 19, name: "Circling Heart", aura: "radial-gradient(circle, rgba(255,90,160,0.85), rgba(255,40,110,0.35), transparent 72%)" },
+      { id: 29, name: "Stormy Storm", aura: "radial-gradient(circle, rgba(120,150,200,0.8), rgba(60,80,120,0.4), transparent 72%)" },
+      { id: 30, name: "Blizzardy Storm", aura: "radial-gradient(circle, rgba(210,240,255,0.85), rgba(130,190,255,0.4), transparent 72%)" },
+      { id: 33, name: "Orbiting Fire", aura: "radial-gradient(circle, rgba(255,120,30,0.85), rgba(220,50,0,0.35), transparent 72%)" },
+      { id: 38, name: "Cloudy Moon", aura: "radial-gradient(circle, rgba(210,235,255,0.85), rgba(110,140,200,0.4), transparent 72%)" },
+      { id: 43, name: "Knifestorm", aura: "radial-gradient(circle, rgba(180,120,255,0.85), rgba(80,40,180,0.4), transparent 72%)" },
+      { id: 45, name: "Harvest Moon", aura: "radial-gradient(circle, rgba(140,255,110,0.85), rgba(60,160,40,0.4), transparent 72%)" },
+      { id: 46, name: "It's A Secret To Everybody", aura: "radial-gradient(circle, rgba(190,110,255,0.85), rgba(100,40,190,0.4), transparent 72%)" },
+      { id: 47, name: "Stormy 13th Hour", aura: "radial-gradient(circle, rgba(150,80,220,0.85), rgba(60,20,120,0.4), transparent 72%)" },
+      { id: 56, name: "Kill-a-Watt", aura: "radial-gradient(circle, rgba(255,240,70,0.9), rgba(220,180,0,0.4), transparent 72%)" },
+      { id: 57, name: "Terror-Watt", aura: "radial-gradient(circle, rgba(100,255,120,0.85), rgba(30,200,80,0.4), transparent 72%)" },
+      { id: 58, name: "Cloud 9", aura: "radial-gradient(circle, rgba(255,140,210,0.85), rgba(220,80,180,0.4), transparent 72%)" },
+      { id: 60, name: "Dead Presidents", aura: "radial-gradient(circle, rgba(110,220,120,0.8), rgba(40,140,60,0.35), transparent 72%)" },
+      { id: 61, name: "Miami Nights", aura: "radial-gradient(circle, rgba(255,70,200,0.85), rgba(0,220,255,0.45), transparent 72%)" },
+      { id: 62, name: "Disco Beat Down", aura: "radial-gradient(circle, rgba(255,90,220,0.85), rgba(120,80,255,0.45), transparent 72%)" },
+      { id: 69, name: "Anti-Freeze", aura: "radial-gradient(circle, rgba(120,255,140,0.9), rgba(40,210,90,0.45), transparent 72%)" },
+      { id: 72, name: "Roboactive", aura: "radial-gradient(circle, rgba(110,255,80,0.9), rgba(40,220,40,0.45), transparent 72%)" },
+      { id: 73, name: "Arcana", aura: "radial-gradient(circle, rgba(70,255,180,0.9), rgba(120,70,255,0.45), transparent 72%)" },
+      { id: 74, name: "Spellbound", aura: "radial-gradient(circle, rgba(210,90,255,0.9), rgba(130,30,220,0.45), transparent 72%)" },
+      { id: 78, name: "Hellfire", aura: "radial-gradient(circle, rgba(255,90,20,0.9), rgba(200,20,0,0.45), transparent 72%)" },
+      { id: 79, name: "Darkblaze", aura: "radial-gradient(circle, rgba(190,60,255,0.9), rgba(110,10,180,0.45), transparent 72%)" },
+      { id: 80, name: "Demonflame", aura: "radial-gradient(circle, rgba(80,255,110,0.9), rgba(20,180,60,0.45), transparent 72%)" },
+      { id: 87, name: "Frostbite", aura: "radial-gradient(circle, rgba(120,230,255,0.9), rgba(40,160,255,0.45), transparent 72%)" },
+      { id: 89, name: "Morning Glory", aura: "radial-gradient(circle, rgba(255,210,130,0.9), rgba(255,120,180,0.45), transparent 72%)" },
+      { id: 90, name: "Death at Dusk", aura: "radial-gradient(circle, rgba(255,120,180,0.9), rgba(110,50,180,0.45), transparent 72%)" },
+      { id: 99, name: "Nebula", aura: "radial-gradient(circle, rgba(0,229,255,0.9), rgba(170,80,255,0.5), transparent 72%)" }
     ];
 
+    function classifyRegion(raw) {
+      const r = (raw || "hat").toLowerCase();
+      if (r.includes("hat") || r.includes("head") || r.includes("ears")) return "head";
+      if (r.includes("glass") || r.includes("lens") || r.includes("face") || r.includes("beard")) return "face";
+      if (r.includes("feet") || r.includes("pant")) return "feet";
+      if (r.includes("shoulder") || r.includes("back") || r.includes("float")) return "shoulders";
+      if (r.includes("shirt") || r.includes("neck") || r.includes("arm") || r.includes("sleeve") || r.includes("belt") || r.includes("grenade") || r.includes("flair")) return "torso";
+      return "head";
+    }
+
+    function regionCoords(zone, slotIdx) {
+      // Position each worn hat PNG right on the corresponding body part of the 2D Merc silhouette
+      const jitter = (slotIdx - 1) * 14;
+      switch (zone) {
+        case "head":      return { top: 34, left: 50, size: 74, z: 30 + slotIdx };
+        case "face":      return { top: 68, left: 50, size: 62, z: 40 + slotIdx };
+        case "shoulders": return { top: 108, left: 50 + (slotIdx % 2 === 0 ? -24 : 24), size: 64, z: 25 + slotIdx };
+        case "torso":     return { top: 142, left: 50 + jitter * 0.25, size: 84, z: 20 + slotIdx };
+        case "feet":      return { top: 244, left: 50, size: 76, z: 18 + slotIdx };
+        default:          return { top: 44 + slotIdx * 24, left: 50, size: 70, z: 25 + slotIdx };
+      }
+    }
+
+    function wikiImgUrls(name) {
+      const clean = (name || "").trim();
+      const noThe = clean.replace(/^The\s+/i, "");
+      const enc = s => encodeURIComponent(s.replace(/ /g, "_"));
+      return [
+        `https://wiki.teamfortress.com/wiki/Special:FilePath/Backpack_${enc(noThe)}.png`,
+        `https://wiki.teamfortress.com/wiki/Special:FilePath/Backpack_${enc(clean)}.png`
+      ];
+    }
+
+    function makeHatImg(name, sizePx) {
+      const urls = wikiImgUrls(name);
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.alt = name;
+      img.src = urls[0];
+      img.dataset.attempt = "0";
+      img.style.maxWidth = sizePx + "px";
+      img.style.maxHeight = sizePx + "px";
+      img.onerror = function () {
+        const a = parseInt(this.dataset.attempt || "0", 10);
+        if (a === 0 && urls[1] !== urls[0]) {
+          this.dataset.attempt = "1";
+          this.src = urls[1];
+        } else {
+          this.onerror = null;
+          this.src = "data:image/svg+xml;utf8," + encodeURIComponent(
+            `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23252d3d'/><path d='M16 40 C16 24 48 24 48 40 Z' fill='%2300e5ff' opacity='0.55'/><rect x='10' y='40' width='44' height='6' rx='3' fill='%23aa66ff' opacity='0.7'/></svg>`
+          );
+        }
+      };
+      return img;
+    }
+
     let catalog = [];
-    let currentClass = 3; // Soldier default
+    let currentClass = 3;
+    let currentRegion = "all";
     let activeSlot = 0;
     let linkedCode = localStorage.getItem("forge_studio_code") || "";
     let linkedName = "";
     const slots = [
-      { def: -1, name: "", unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", unusual: -1, paintIdx: 0 }
+      { def: -1, name: "", region: "head", unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", region: "face", unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", region: "torso", unusual: -1, paintIdx: 0 }
     ];
 
     const classBar = document.getElementById("class-bar");
+    const regionBar = document.getElementById("region-bar");
     const slotsWrap = document.getElementById("slots-wrap");
+    const wornLayers = document.getElementById("worn-layers");
+    const unusualAura = document.getElementById("unusual-aura");
     const hatGrid = document.getElementById("hat-grid");
     const searchInput = document.getElementById("search-input");
     const allClassOnly = document.getElementById("allclass-only");
@@ -365,13 +507,28 @@
         b.onclick = () => {
           currentClass = c.id;
           buildClassBar();
-          renderSlots();
+          renderStageAndSlots();
           renderCatalog();
         };
         classBar.appendChild(b);
       });
       const clsObj = CLASSES.find(c => c.id === currentClass);
       document.getElementById("stage-class").textContent = `${clsObj.name} Loadout`;
+    }
+
+    function buildRegionBar() {
+      regionBar.innerHTML = "";
+      REGION_FILTERS.forEach(rf => {
+        const b = document.createElement("button");
+        b.className = "chip" + (rf.key === currentRegion ? " active" : "");
+        b.textContent = rf.label;
+        b.onclick = () => {
+          currentRegion = rf.key;
+          buildRegionBar();
+          renderCatalog();
+        };
+        regionBar.appendChild(b);
+      });
     }
 
     function buildCustomizer() {
@@ -384,7 +541,7 @@
       });
       unusualSelect.onchange = () => {
         slots[activeSlot].unusual = parseInt(unusualSelect.value, 10);
-        renderSlots();
+        renderStageAndSlots();
       };
 
       paintsGrid.innerHTML = "";
@@ -397,7 +554,7 @@
           : p.hex;
         d.onclick = () => {
           slots[activeSlot].paintIdx = idx;
-          renderSlots();
+          renderStageAndSlots();
           syncCustomizerToActiveSlot();
         };
         paintsGrid.appendChild(d);
@@ -409,21 +566,64 @@
       document.getElementById("editing-slot-label").textContent = `Slot ${activeSlot + 1}`;
       unusualSelect.value = String(st.unusual);
       paintLabel.textContent = PAINTS[st.paintIdx].name;
-      [...paintsGrid.children].forEach((el, idx) => {
-        el.classList.toggle("active", idx === st.paintIdx);
-      });
+      [...paintsGrid.children].forEach((el, idx) => el.classList.toggle("active", idx === st.paintIdx));
     }
 
-    function renderSlots() {
+    function renderStageAndSlots() {
+      // 1. Stacked Paper-Doll Hat Previews + Unusual Aura
+      wornLayers.innerHTML = "";
+      let activeAura = "";
+
+      slots.forEach((st, idx) => {
+        if (st.def <= 0) return;
+        const zone = classifyRegion(st.region);
+        const pos = regionCoords(zone, idx);
+        const p = PAINTS[st.paintIdx];
+        const u = UNUSUALS.find(x => x.id === st.unusual);
+        if (u && u.aura && !activeAura) activeAura = u.aura;
+
+        const layer = document.createElement("div");
+        layer.className = "worn-layer";
+        layer.style.top = pos.top + "px";
+        layer.style.left = pos.left + "%";
+        layer.style.zIndex = String(pos.z);
+
+        const img = makeHatImg(st.name, pos.size);
+        if (p.glow) {
+          img.style.filter = `drop-shadow(0 0 8px ${p.glow}) drop-shadow(0 4px 10px rgba(0,0,0,0.75))`;
+        }
+        layer.appendChild(img);
+
+        const tag = document.createElement("span");
+        tag.className = "worn-tag";
+        tag.textContent = zone.toUpperCase();
+        layer.appendChild(tag);
+        wornLayers.appendChild(layer);
+      });
+
+      if (activeAura) {
+        unusualAura.style.background = activeAura;
+        unusualAura.classList.add("active");
+      } else {
+        unusualAura.classList.remove("active");
+      }
+
+      // 2. 3 Cosmetic Slot Cards
       slotsWrap.innerHTML = "";
       slots.forEach((st, idx) => {
         const div = document.createElement("div");
         div.className = "slot-card" + (idx === activeSlot ? " selected" : "");
         div.onclick = () => {
           activeSlot = idx;
-          renderSlots();
+          renderStageAndSlots();
           syncCustomizerToActiveSlot();
         };
+
+        const thumb = document.createElement("div");
+        thumb.className = "slot-thumb";
+        if (st.def > 0) thumb.appendChild(makeHatImg(st.name, 40));
+        else thumb.innerHTML = `<span style="color:var(--muted);font-size:0.75rem;">#${idx + 1}</span>`;
+        div.appendChild(thumb);
 
         const p = PAINTS[st.paintIdx];
         const u = UNUSUALS.find(x => x.id === st.unusual);
@@ -431,24 +631,26 @@
         if (st.unusual > 0 && u) badges.push(`<span class="badge unusual">★ ${u.name}</span>`);
         if (p.c1 > 0) badges.push(`<span class="badge"><span class="swatch-dot" style="background:${p.hex}"></span>${p.name.split(" (")[0]}</span>`);
 
-        div.innerHTML = `
+        const body = document.createElement("div");
+        body.className = "slot-body";
+        body.innerHTML = `
           <div class="slot-top">
-            <span class="slot-label">Cosmetic Slot ${idx + 1}</span>
+            <span class="slot-label">Slot ${idx + 1} • ${st.def > 0 ? classifyRegion(st.region) : "empty"}</span>
             ${st.def > 0 ? `<button class="sm" data-clear="${idx}">Clear</button>` : ""}
           </div>
-          <div class="slot-name">${st.def > 0 ? st.name : "<span style='color:var(--muted);font-weight:500;'>Empty — click a hat on the right</span>"}</div>
+          <div class="slot-name">${st.def > 0 ? st.name : "<span style='color:var(--muted);font-weight:500;'>Click a hat on the right</span>"}</div>
           ${badges.length ? `<div class="slot-meta">${badges.join("")}</div>` : ""}
         `;
-
-        const clr = div.querySelector("[data-clear]");
+        const clr = body.querySelector("[data-clear]");
         if (clr) {
           clr.onclick = (e) => {
             e.stopPropagation();
-            slots[idx] = { def: -1, name: "", unusual: -1, paintIdx: 0 };
-            renderSlots();
+            slots[idx] = { def: -1, name: "", region: "head", unusual: -1, paintIdx: 0 };
+            renderStageAndSlots();
             syncCustomizerToActiveSlot();
           };
         }
+        div.appendChild(body);
         slotsWrap.appendChild(div);
       });
     }
@@ -464,14 +666,16 @@
         const fitsClass = (h.c === 0) || ((h.c & clsBit) !== 0);
         if (!fitsClass) continue;
         if (allOnly && h.c !== 0 && h.c !== 1022) continue;
+        const zone = classifyRegion(h.r);
+        if (currentRegion !== "all" && zone !== currentRegion) continue;
         if (q && !h.n.toLowerCase().includes(q) && String(h.id) !== q) continue;
         matches.push(h);
-        if (matches.length >= 160) break;
+        if (matches.length >= 120) break;
       }
 
       hatGrid.innerHTML = "";
       if (matches.length === 0) {
-        hatGrid.innerHTML = `<div style="color:var(--muted);font-size:0.86rem;">No matching cosmetics found for this class.</div>`;
+        hatGrid.innerHTML = `<div style="color:var(--muted);font-size:0.86rem;">No matching cosmetics found for this class/region.</div>`;
         return;
       }
 
@@ -479,13 +683,28 @@
       matches.forEach(h => {
         const tile = document.createElement("div");
         tile.className = "hat-tile";
-        tile.innerHTML = `<div class="ht-name">${h.n}</div><div class="ht-id">Def #${h.id}</div>`;
+        const imgBox = document.createElement("div");
+        imgBox.className = "hat-img-box";
+        imgBox.appendChild(makeHatImg(h.n, 72));
+        tile.appendChild(imgBox);
+
+        const nm = document.createElement("div");
+        nm.className = "ht-name";
+        nm.textContent = h.n;
+        tile.appendChild(nm);
+
+        const mt = document.createElement("div");
+        mt.className = "ht-meta";
+        mt.textContent = `${classifyRegion(h.r).toUpperCase()} • #${h.id}`;
+        tile.appendChild(mt);
+
         tile.onclick = () => {
           slots[activeSlot].def = h.id;
           slots[activeSlot].name = h.n;
-          renderSlots();
+          slots[activeSlot].region = h.r || "hat";
+          renderStageAndSlots();
           syncCustomizerToActiveSlot();
-          setEquipStatus(`Selected "${h.n}" in Slot ${activeSlot + 1}. Click Equip Live in TF2!`, "");
+          setEquipStatus(`Equipped "${h.n}" in Slot ${activeSlot + 1} preview. Click Equip Live in TF2!`, "");
         };
         frag.appendChild(tile);
       });
@@ -512,6 +731,7 @@
           if (data.player.class >= 1 && data.player.class <= 9) {
             currentClass = data.player.class;
             buildClassBar();
+            renderStageAndSlots();
             renderCatalog();
           }
         } else {
@@ -528,9 +748,7 @@
 
     document.getElementById("btn-equip").onclick = async () => {
       const code = codeInput.value.trim() || linkedCode;
-      if (!code) {
-        return setEquipStatus("Type !link in TF2 chat and enter your 6-digit code at the top first!", "err");
-      }
+      if (!code) return setEquipStatus("Type !link in TF2 chat and enter your 6-digit code at the top first!", "err");
       setEquipStatus("Sending loadout to TF2 server...", "");
       try {
         const payload = {
@@ -549,17 +767,13 @@
           body: JSON.stringify(payload)
         });
         const data = await res.json();
-        if (data.ok) {
-          setEquipStatus(`Equipped live onto ${data.name}'s character in TF2!`, "ok");
-        } else {
-          setEquipStatus(data.error || "Equip failed.", "err");
-        }
+        if (data.ok) setEquipStatus(`Equipped live onto ${data.name}'s character in TF2!`, "ok");
+        else setEquipStatus(data.error || "Equip failed.", "err");
       } catch {
         setEquipStatus("Could not reach Forge Studio API (" + API_BASE + ").", "err");
       }
     };
 
-    // Browser Saved Outfits
     function renderPresets() {
       const wrap = document.getElementById("presets-wrap");
       const saved = JSON.parse(localStorage.getItem("forge_studio_presets") || "[]");
@@ -572,7 +786,7 @@
           currentClass = pr.classId;
           for (let i = 0; i < 3; i++) slots[i] = { ...pr.slots[i] };
           buildClassBar();
-          renderSlots();
+          renderStageAndSlots();
           syncCustomizerToActiveSlot();
           renderCatalog();
         };
@@ -611,8 +825,9 @@
     allClassOnly.onchange = renderCatalog;
 
     buildClassBar();
+    buildRegionBar();
     buildCustomizer();
-    renderSlots();
+    renderStageAndSlots();
     syncCustomizerToActiveSlot();
     renderPresets();
     loadCatalog();
