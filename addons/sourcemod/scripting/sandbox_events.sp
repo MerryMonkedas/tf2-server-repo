@@ -373,7 +373,6 @@ void StartEvent(ForgeEventType ev)
 			SetEntProp(crate, Prop_Data, "m_takedamage", 2);
 			SetEntProp(crate, Prop_Data, "m_iHealth", 99999);
 			SetEntityRenderColor(crate, 255, 215, 0, 255);
-			SetEntProp(crate, Prop_Send, "m_bGlowEnabled", 1);
 			TagDimensionOne(crate);
 			SDKHook(crate, SDKHook_OnTakeDamage, Hook_SupplyCrateDamaged);
 
@@ -433,7 +432,6 @@ void StartEvent(ForgeEventType ev)
 		SetEntProp(ball, Prop_Data, "m_takedamage", 2);
 		SetEntProp(ball, Prop_Data, "m_iHealth", 99999);
 		SetEntityRenderColor(ball, 255, 215, 0, 255);
-		SetEntProp(ball, Prop_Send, "m_bGlowEnabled", 1);
 		TagDimensionOne(ball);
 		SDKHook(ball, SDKHook_OnTakeDamage, Hook_PinataDamaged);
 
@@ -498,6 +496,7 @@ public Action Timer_EventTick(Handle timer)
 	float now = GetGameTime();
 	if (now >= g_fEventEndTime)
 	{
+		g_hTickTimer = null; // returning Plugin_Stop closes this handle
 		EndActiveEvent(true);
 		return Plugin_Stop;
 	}
@@ -535,6 +534,7 @@ public Action Timer_EventTick(Handle timer)
 
 		if (aliveCrates <= 0)
 		{
+			g_hTickTimer = null;
 			EndActiveEvent(false);
 			PrintToChatAll("%s All Golden Supply Crates have been claimed!", EVT_TAG);
 			return Plugin_Stop;
@@ -582,6 +582,7 @@ public Action Timer_EventTick(Handle timer)
 		int ball = (g_iEventEntCount > 0) ? EntRefToEntIndex(g_iEventEntRefs[0]) : -1;
 		if (ball <= MaxClients || !IsValidEntity(ball))
 		{
+			g_hTickTimer = null;
 			EndActiveEvent(false);
 			return Plugin_Stop;
 		}
