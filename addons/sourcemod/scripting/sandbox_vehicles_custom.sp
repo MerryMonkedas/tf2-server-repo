@@ -1189,8 +1189,9 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 	else
 	{
-		// Truck / Ground Vehicle: drive motorized Havok wheel axles + chassis steering torque!
-		float wheelSpeed = fwdIn * 680.0;
+		// Truck / Ground Vehicle: drive motorized Havok wheel axles + chassis steering!
+		// Negative angular speed around +Y (left) axle rolls tires FORWARD by right-hand rule!
+		float wheelSpeed = -fwdIn * 720.0;
 		float wheelTorque = (buttons & IN_JUMP) ? 180000.0 : ((fwdIn != 0.0) ? 95000.0 : 4000.0);
 		if (buttons & IN_JUMP)
 			wheelSpeed = 0.0; // Handbrake locks axles

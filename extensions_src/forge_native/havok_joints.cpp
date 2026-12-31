@@ -202,47 +202,43 @@ void HavokJoints_OnGameFrame(bool simulating)
 		AngularImpulse angVel(0.0f, 0.0f, 0.0f);
 		s.pObjA->GetVelocity(&vel, &angVel);
 
-		float totalMass = s.pObjA->GetMass() + s.pObjB->GetMass();
-		if (totalMass < 10.0f) totalMass = 10.0f;
-		if (totalMass > 4000.0f) totalMass = 4000.0f;
-
 		// TF2 gravity = 800 in/s^2; hover throttle 0.55 matches gravity cleanly
 		float hoverScale = (throttle / 0.55f);
 		if (hoverScale > s.rotorMaxLift)
 			hoverScale = s.rotorMaxLift;
 
-		// Smooth aerodynamic lift + horizontal cyclic thrust + critically-damped air drag
-		float liftAcc = 800.0f * hoverScale;
-		float liftFx = fwd.x * (s.rotorPitch * 560.0f * totalMass) - left.x * (s.rotorRoll * 460.0f * totalMass) - vel.x * (1.25f * totalMass);
-		float liftFy = fwd.y * (s.rotorPitch * 560.0f * totalMass) - left.y * (s.rotorRoll * 460.0f * totalMass) - vel.y * (1.25f * totalMass);
-		float liftFz = liftAcc * totalMass - vel.z * (2.6f * totalMass);
+		// Compute smooth aerodynamic acceleration directly into nextVel (never clobbered by SetVelocityInstantaneous!)
+		// Note: Havok applies gravity (-800 * dt) each step, so +800 * hoverScale * dt cleanly lifts off!
+		const float dt = 0.015f;
+		float accX = fwd.x * (s.rotorPitch * 720.0f) - left.x * (s.rotorRoll * 580.0f) - vel.x * 1.15f;
+		float accY = fwd.y * (s.rotorPitch * 720.0f) - left.y * (s.rotorRoll * 580.0f) - vel.y * 1.15f;
+		float accZ = (800.0f * hoverScale) - vel.z * 2.2f;
 
-		// Convert force to per-tick Havok impulse (dt = 0.015s)
-		Vector impulse(liftFx * 0.015f, liftFy * 0.015f, liftFz * 0.015f);
-		s.pObjA->ApplyForceCenter(impulse);
+		Vector nextVel(
+			vel.x + accX * dt,
+			vel.y + accY * dt,
+			vel.z + accZ * dt
+		);
 
 		// 3. Critically-damped local-space auto-leveling + gentle pilot yaw/pitch/roll!
 		// Transform world Up (0,0,1) into chassis local space: localUp = R^T * (0,0,1) = (mat[2][0], mat[2][1], mat[2][2])
 		float localUpX = mat[2][0]; // >0 means nose pitched UP
 		float localUpY = mat[2][1]; // >0 means rolled RIGHT
 
-		// Target slight visual lean when pitching/rolling forward
 		float targetPitchErr = localUpX + s.rotorPitch * 0.22f;
 		float targetRollErr  = -localUpY - s.rotorRoll * 0.22f;
 
-		// Directly set smooth, jitter-free angular velocity (zero overshoot / zero GMod spaz!)
 		AngularImpulse desiredAng(
 			targetRollErr * 120.0f - angVel.x * 0.25f,
 			targetPitchErr * 120.0f - angVel.y * 0.25f,
 			s.rotorYaw * 95.0f
 		);
-		// Blend smoothly toward desired angular velocity (15% per tick = rock-solid critically damped flight)
 		AngularImpulse nextAng(
 			angVel.x + (desiredAng.x - angVel.x) * 0.18f,
 			angVel.y + (desiredAng.y - angVel.y) * 0.18f,
 			angVel.z + (desiredAng.z - angVel.z) * 0.22f
 		);
-		s.pObjA->SetVelocityInstantaneous(&vel, &nextAng);
+		s.pObjA->SetVelocityInstantaneous(&nextVel, &nextAng);
 	}
 }
 
