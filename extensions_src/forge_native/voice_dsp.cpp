@@ -337,8 +337,9 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		if (!pChan)
 			continue;
 
-		// Alt-Tab / stall guard: pause sending while client is tabbed out so voice ring buffer never overflows!
-		if (pChan->GetTimeSinceLastReceived() > 0.35f)
+		// Alt-Tab / stall guard: pause sending while client is tabbed out (Windows engine_no_focus_sleep >= 50ms)
+		// so TF2's CVoiceChannel ring buffer never overflows or desyncs!
+		if (pChan->GetTimeSinceLastReceived() > 0.12f)
 		{
 			g_bClientStalled[client] = true;
 			continue;
@@ -347,6 +348,7 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		{
 			g_bClientStalled[client] = false;
 			SendOpusResetPacket(pChan, fromSlot);
+			continue; // leave 1 clean 20ms gap after reset before resuming audio
 		}
 
 		int b = g_iClientVolBucket[client];
@@ -454,8 +456,9 @@ void VoiceDSP_OnLoad()
 		{
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BITRATE(64000));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
-			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_INBAND_FEC(1));
-			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_PACKET_LOSS_PERC(10));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BANDWIDTH(OPUS_BANDWIDTH_FULLBAND));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_INBAND_FEC(0));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_PACKET_LOSS_PERC(0));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_COMPLEXITY(6));
 		}
 		else
@@ -514,12 +517,16 @@ void VoiceDSP_OnGameFrame(bool simulating)
 		return;
 	}
 
-	if (elapsedMs > 100.0)
-		elapsedMs = 100.0;
+	if (elapsedMs > 40.0)
+		elapsedMs = 40.0;
 	g_dAccumMs += elapsedMs;
+	if (g_dAccumMs > 40.0)
+		g_dAccumMs = 40.0;
 
+	// Never burst multiple 20ms Opus frames in a single 15ms server tick (prevents CVoiceChannel ring-buffer overflow
+	// during VScript/physics hitches on BigCity air ducts or client Alt-Tab frame clumps!)
 	int sent = 0;
-	while (g_dAccumMs >= 20.0 && sent < 3)
+	while (g_dAccumMs >= 20.0 && sent < 1)
 	{
 		int16_t frame[VOICE_FRAME_SAMPLES];
 		bool gotFrame = false;
