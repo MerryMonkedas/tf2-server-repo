@@ -949,6 +949,9 @@ bool ParseEffects()
 	if (g_hPerkContainer == null)
 		g_hPerkContainer = new PerkContainer();
 
+	if (g_hRollers != null)
+		ResetAllClients(RTDRemove_NoPrint, .bForce=false);
+
 	g_hPerkContainer.DisposePerks();
 
 	int iStatus[2];
