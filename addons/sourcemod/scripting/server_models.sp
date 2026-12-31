@@ -439,8 +439,9 @@ void ApplyClientModel(int client, const char[] modelPath, bool showFX = false)
 		if (g_bClientScaledByModel[client])
 		{
 			g_bClientScaledByModel[client] = false;
-			SetVariantFloat(1.0);
+			SetVariantString("1.0");
 			AcceptEntityInput(client, "SetModelScale");
+			SetEntPropFloat(client, Prop_Send, "m_flModelScale", 1.0);
 		}
 		SetClientCosmeticsHidden(client, false);
 		SetClientWeaponsHidden(client, false);
@@ -459,14 +460,18 @@ void ApplyClientModel(int client, const char[] modelPath, bool showFX = false)
 		float targetScale = (idx != -1) ? g_Models[idx].scale : 1.0;
 		if (FloatAbs(targetScale - 1.0) > 0.01)
 		{
-			SetVariantFloat(targetScale);
+			char scaleStr[16];
+			FormatEx(scaleStr, sizeof(scaleStr), "%.2f", targetScale);
+			SetVariantString(scaleStr);
 			AcceptEntityInput(client, "SetModelScale");
+			SetEntPropFloat(client, Prop_Send, "m_flModelScale", targetScale);
 			g_bClientScaledByModel[client] = true;
 		}
 		else if (g_bClientScaledByModel[client])
 		{
-			SetVariantFloat(1.0);
+			SetVariantString("1.0");
 			AcceptEntityInput(client, "SetModelScale");
+			SetEntPropFloat(client, Prop_Send, "m_flModelScale", 1.0);
 			g_bClientScaledByModel[client] = false;
 		}
 

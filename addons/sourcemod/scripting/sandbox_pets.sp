@@ -471,8 +471,11 @@ public void OnGameFrame()
 			continue;
 		}
 
-		// Hide pet while Spy is cloaked or disguised so it never gives them away
-		bool hidden = (TF2_IsPlayerInCondition(i, TFCond_Cloaked) || TF2_IsPlayerInCondition(i, TFCond_Disguised));
+		// Hide pet while Spy is cloaked/disguised or admin is in !vanish stealth
+		bool vanished = (LibraryExists("server_core")
+			&& GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available
+			&& Core_IsClientVanished(i));
+		bool hidden = (TF2_IsPlayerInCondition(i, TFCond_Cloaked) || TF2_IsPlayerInCondition(i, TFCond_Disguised) || vanished);
 		int ent = EntRefToEntIndex(g_iPetEntRef[i]);
 
 		if (hidden)
