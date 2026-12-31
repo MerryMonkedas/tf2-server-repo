@@ -460,37 +460,23 @@
       }
     }
 
-    function wikiImgUrls(name) {
-      const clean = (name || "").trim();
-      const noThe = clean.replace(/^The\s+/i, "");
-      const enc = s => encodeURIComponent(s.replace(/ /g, "_"));
-      return [
-        `https://wiki.teamfortress.com/wiki/Special:FilePath/Backpack_${enc(noThe)}.png`,
-        `https://wiki.teamfortress.com/wiki/Special:FilePath/Backpack_${enc(clean)}.png`
-      ];
-    }
+    const IMAGE_MAP = new Map();
+    const REGIONS_MAP = new Map();
 
-    function makeHatImg(name, sizePx) {
-      const urls = wikiImgUrls(name);
+    function makeHatImg(defId, name, sizePx) {
       const img = document.createElement("img");
       img.loading = "lazy";
       img.alt = name;
-      img.src = urls[0];
-      img.dataset.attempt = "0";
       img.style.maxWidth = sizePx + "px";
       img.style.maxHeight = sizePx + "px";
-      img.onerror = function () {
-        const a = parseInt(this.dataset.attempt || "0", 10);
-        if (a === 0 && urls[1] !== urls[0]) {
-          this.dataset.attempt = "1";
-          this.src = urls[1];
-        } else {
-          this.onerror = null;
-          this.src = "data:image/svg+xml;utf8," + encodeURIComponent(
-            `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23252d3d'/><path d='M16 40 C16 24 48 24 48 40 Z' fill='%2300e5ff' opacity='0.55'/><rect x='10' y='40' width='44' height='6' rx='3' fill='%23aa66ff' opacity='0.7'/></svg>`
-          );
-        }
-      };
+      const cdnUrl = IMAGE_MAP.get(Number(defId));
+      if (cdnUrl) {
+        img.src = cdnUrl;
+      } else {
+        img.src = "data:image/svg+xml;utf8," + encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23252d3d'/><path d='M16 40 C16 24 48 24 48 40 Z' fill='%2300e5ff' opacity='0.55'/><rect x='10' y='40' width='44' height='6' rx='3' fill='%23aa66ff' opacity='0.7'/></svg>`
+        );
+      }
       return img;
     }
 
@@ -620,7 +606,7 @@
         layer.style.left = pos.left + "%";
         layer.style.zIndex = String(pos.z);
 
-        const img = makeHatImg(st.name, pos.size);
+        const img = makeHatImg(st.def, st.name, pos.size);
         if (p.glow) {
           img.style.filter = `drop-shadow(0 0 8px ${p.glow}) drop-shadow(0 4px 10px rgba(0,0,0,0.75))`;
         }
@@ -672,7 +658,7 @@
 
         const thumb = document.createElement("div");
         thumb.className = "slot-thumb";
-        if (st.def > 0) thumb.appendChild(makeHatImg(st.name, 40));
+        if (st.def > 0) thumb.appendChild(makeHatImg(st.def, st.name, 40));
         else thumb.innerHTML = `<span style="color:var(--muted);font-size:0.75rem;">#${idx + 1}</span>`;
         div.appendChild(thumb);
 
@@ -737,7 +723,7 @@
         tile.className = "hat-tile" + (conflictIdx !== -1 ? " would-conflict" : "");
         const imgBox = document.createElement("div");
         imgBox.className = "hat-img-box";
-        imgBox.appendChild(makeHatImg(h.n, 72));
+        imgBox.appendChild(makeHatImg(h.id, h.n, 72));
         tile.appendChild(imgBox);
 
         const nm = document.createElement("div");
@@ -884,10 +870,35 @@
 
     async function loadCatalog() {
       try {
-        const res = await fetch(`${API_BASE}/api/studio/catalog`);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        catalog = await res.json();
+        const [catRes, imgRes] = await Promise.all([
+          fetch(`${API_BASE}/api/studio/catalog`),
+          fetch("https://raw.githubusercontent.com/ByMykel/team-fortress-api/main/public/api/en/cosmetics.json").catch(() => null)
+        ]);
+        if (imgRes && imgRes.ok) {
+          const items = await imgRes.json();
+          items.forEach(it => {
+            const url = it.image || "";
+            const regs = Array.isArray(it.equip_regions) ? it.equip_regions : [];
+            const ids = Array.isArray(it.def_indexes) ? it.def_indexes : [it.def_index];
+            ids.forEach(rawId => {
+              const idNum = Number(rawId);
+              if (idNum > 0) {
+                if (url) IMAGE_MAP.set(idNum, url);
+                if (regs.length > 0) REGIONS_MAP.set(idNum, regs[0]);
+              }
+            });
+          });
+        }
+        if (!catRes.ok) throw new Error("HTTP " + catRes.status);
+        catalog = await catRes.json();
+        // Fill any missing regions from the Steam schema map
+        catalog.forEach(h => {
+          if ((!h.r || h.r === "hat") && REGIONS_MAP.has(Number(h.id))) {
+            h.r = REGIONS_MAP.get(Number(h.id));
+          }
+        });
         document.getElementById("catalog-count").textContent = `${catalog.length.toLocaleString()} live TF2 hats loaded`;
+        renderStageAndSlots();
         renderCatalog();
       } catch {
         document.getElementById("catalog-count").textContent = "Reload tf2itemplugin_cosmetics on server to export catalog";
