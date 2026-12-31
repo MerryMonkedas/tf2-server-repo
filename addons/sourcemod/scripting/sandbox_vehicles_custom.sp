@@ -69,6 +69,9 @@ enum struct CustomVehicle
 	int rotorJointId;
 	int wheelJointIds[4];
 	int wheelCount;
+	int frontWheelRefs[2];
+	float steerAngle;
+	float frontSpinAngle;
 
 	float throttle;
 	bool autoHover;
@@ -288,6 +291,10 @@ void ResetVehicleSlot(int slot)
 	g_Vehicles[slot].jointCount = 0;
 	g_Vehicles[slot].rotorJointId = 0;
 	g_Vehicles[slot].wheelCount = 0;
+	g_Vehicles[slot].frontWheelRefs[0] = INVALID_ENT_REFERENCE;
+	g_Vehicles[slot].frontWheelRefs[1] = INVALID_ENT_REFERENCE;
+	g_Vehicles[slot].steerAngle = 0.0;
+	g_Vehicles[slot].frontSpinAngle = 0.0;
 	g_Vehicles[slot].throttle = 0.0;
 	g_Vehicles[slot].autoHover = false;
 	for (int i = 0; i < MAX_VEH_PARTS; i++)
@@ -654,23 +661,29 @@ public Action Command_SpawnTruck(int client, int args)
 	axleAxis[1] = Cosine(rad);
 	axleAxis[2] = 0.0;
 
-	static const float wheelOffsets[4][3] = {
-		{  46.0,  46.0, -14.0 }, // Front-Left
-		{  46.0, -46.0, -14.0 }, // Front-Right
-		{ -46.0,  46.0, -14.0 }, // Rear-Left
-		{ -46.0, -46.0, -14.0 }  // Rear-Right
+	// Wide wheelbase cleanly OUTSIDE the 1.4x pallet chassis (zero tire-in-pallet clipping!)
+	// Rear 2 wheels = real motorized Havok RWD axles + suspension springs
+	// Front 2 wheels = real steerable front knuckles that visually turn ±30° on A/D and spin with ground speed!
+	static const float rearWheelOffsets[2][3] = {
+		{ -58.0,  58.0, -18.0 }, // Rear-Left
+		{ -58.0, -58.0, -18.0 }  // Rear-Right
+	};
+	static const float frontWheelOffsets[2][3] = {
+		{  58.0,  58.0, -18.0 }, // Front-Left
+		{  58.0, -58.0, -18.0 }  // Front-Right
 	};
 
 	float wheelAng[3];
 	wheelAng[0] = 0.0; wheelAng[1] = yaw; wheelAng[2] = 90.0;
 
-	for (int w = 0; w < 4; w++)
+	// Rear motorized Havok RWD wheels (COLLISION_GROUP_DEBRIS=1 -> rolls on ground, never snags chassis!)
+	for (int w = 0; w < 2; w++)
 	{
 		float wPos[3], strutTop[3];
-		OffsetLocalToWorld(basePos, yaw, wheelOffsets[w][0], wheelOffsets[w][1], wheelOffsets[w][2], wPos);
-		OffsetLocalToWorld(basePos, yaw, wheelOffsets[w][0], wheelOffsets[w][1], 14.0, strutTop);
+		OffsetLocalToWorld(basePos, yaw, rearWheelOffsets[w][0], rearWheelOffsets[w][1], rearWheelOffsets[w][2], wPos);
+		OffsetLocalToWorld(basePos, yaw, rearWheelOffsets[w][0], rearWheelOffsets[w][1], 14.0, strutTop);
 
-		int wheel = SpawnVehPart(client, MDL_WHEEL_TIRE, wPos, wheelAng, 35.0, 55, 58, 64, 0, 1.0);
+		int wheel = SpawnVehPart(client, MDL_WHEEL_TIRE, wPos, wheelAng, 35.0, 52, 55, 62, 1, 1.05);
 		if (wheel == -1)
 			continue;
 
@@ -679,14 +692,26 @@ public Action Command_SpawnTruck(int client, int args)
 
 		AddPartToVeh(slot, wheel);
 
-		// Motorized Havok Hinge + Shock-Absorber Suspension Spring!
 		int hingeId = ForgeJoint_CreateHinge(chassis, wheel, wPos, axleAxis, 0.0);
 		AddJointToVeh(slot, hingeId);
 		if (hingeId > 0 && g_Vehicles[slot].wheelCount < 4)
 			g_Vehicles[slot].wheelJointIds[g_Vehicles[slot].wheelCount++] = hingeId;
 
-		int springId = ForgeJoint_CreateSpring(chassis, wheel, strutTop, wPos, 420.0, 18.0, 28.0);
+		int springId = ForgeJoint_CreateSpring(chassis, wheel, strutTop, wPos, 460.0, 20.0, 32.0);
 		AddJointToVeh(slot, springId);
+	}
+
+	// Front steerable wheels (visually pivot left/right on A/D + spin with speed; chassis rides smoothly on RWD + front skis)
+	for (int f = 0; f < 2; f++)
+	{
+		float fPos[3];
+		OffsetLocalToWorld(basePos, yaw, frontWheelOffsets[f][0], frontWheelOffsets[f][1], frontWheelOffsets[f][2], fPos);
+		int fWheel = SpawnVisualChildPart(client, chassis, MDL_WHEEL_TIRE, fPos, wheelAng, 52, 55, 62, 1.05);
+		if (fWheel != -1)
+		{
+			AddPartToVeh(slot, fWheel);
+			g_Vehicles[slot].frontWheelRefs[f] = EntIndexToEntRef(fWheel);
+		}
 	}
 
 	EmitSoundToClient(client, SND_BUILD);
@@ -1189,50 +1214,78 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	}
 	else
 	{
-		// Truck / Ground Vehicle: drive motorized Havok wheel axles + chassis steering!
-		// Negative angular speed around +Y (left) axle rolls tires FORWARD by right-hand rule!
-		float wheelSpeed = -fwdIn * 720.0;
-		float wheelTorque = (buttons & IN_JUMP) ? 180000.0 : ((fwdIn != 0.0) ? 95000.0 : 4000.0);
+		// Truck / RWD Ground Vehicle: rear motorized Havok axles + real steerable front wheels!
+		float wheelSpeed = -fwdIn * 780.0;
+		float wheelTorque = (buttons & IN_JUMP) ? 180000.0 : ((fwdIn != 0.0) ? 110000.0 : 4000.0);
 		if (buttons & IN_JUMP)
-			wheelSpeed = 0.0; // Handbrake locks axles
+			wheelSpeed = 0.0; // Handbrake locks rear axle
 
 		for (int w = 0; w < g_Vehicles[slot].wheelCount; w++)
 		{
 			ForgeJoint_SetMotor(g_Vehicles[slot].wheelJointIds[w], wheelSpeed, wheelTorque);
 		}
 
-		// Responsive ground thrust + steering torque so truck drives briskly on any terrain
+		// Smoothly steer front wheels ±32° on A/D and spin them with real forward velocity!
+		float targetSteer = -sideIn * 32.0;
+		g_Vehicles[slot].steerAngle += (targetSteer - g_Vehicles[slot].steerAngle) * 0.22;
+
 		if (ForgePhys_IsValid(chassis))
 		{
-			float chAng[3], chFwd[3];
+			float chAng[3], chFwd[3], chRight[3];
 			GetEntPropVector(chassis, Prop_Send, "m_angRotation", chAng);
-			GetAngleVectors(chAng, chFwd, NULL_VECTOR, NULL_VECTOR);
+			GetAngleVectors(chAng, chFwd, chRight, NULL_VECTOR);
 			chFwd[2] = 0.0;
+			chRight[2] = 0.0;
 			NormalizeVector(chFwd, chFwd);
+			NormalizeVector(chRight, chRight);
 
-			if (fwdIn != 0.0 && !(buttons & IN_JUMP))
+			float fwdSpeed = cVel[0] * chFwd[0] + cVel[1] * chFwd[1];
+			float latSpeed = cVel[0] * chRight[0] + cVel[1] * chRight[1];
+			g_Vehicles[slot].frontSpinAngle = (g_Vehicles[slot].frontSpinAngle + fwdSpeed * 0.032) % 360.0;
+
+			// Update visual front steering knuckles in local chassis space
+			float localWheelAng[3];
+			localWheelAng[0] = g_Vehicles[slot].frontSpinAngle;
+			localWheelAng[1] = g_Vehicles[slot].steerAngle;
+			localWheelAng[2] = 90.0;
+			for (int f = 0; f < 2; f++)
 			{
-				float driveForce[3];
-				driveForce[0] = chFwd[0] * fwdIn * 4600.0;
-				driveForce[1] = chFwd[1] * fwdIn * 4600.0;
-				driveForce[2] = 0.0;
-				ForgePhys_Wake(chassis);
-				ForgePhys_ApplyForceCenter(chassis, driveForce);
+				int fw = EntRefToEntIndex(g_Vehicles[slot].frontWheelRefs[f]);
+				if (fw > MaxClients && IsValidEntity(fw))
+					SetEntPropVector(fw, Prop_Send, "m_angRotation", localWheelAng);
 			}
-			if (sideIn != 0.0)
+
+			// RWD drive force + realistic tire lateral grip (less grip during SPACE handbrake for drifts!)
+			bool handbrake = ((buttons & IN_JUMP) != 0);
+			float gripDamp = handbrake ? 0.04 : 0.16;
+			cVel[0] -= chRight[0] * latSpeed * gripDamp;
+			cVel[1] -= chRight[1] * latSpeed * gripDamp;
+
+			if (fwdIn != 0.0 && !handbrake)
 			{
-				// Smooth realistic steering angular velocity (capped at 75 deg/s instead of tornado torque!)
-				float targetYaw = -sideIn * 75.0;
-				cAngVel[2] = cAngVel[2] + (targetYaw - cAngVel[2]) * 0.16;
-				ForgePhys_Wake(chassis);
-				ForgePhys_SetVelocityInstantaneous(chassis, cVel, cAngVel);
+				float accel = fwdIn * 14.5;
+				cVel[0] += chFwd[0] * accel;
+				cVel[1] += chFwd[1] * accel;
 			}
-			else if (FloatAbs(cAngVel[2]) > 4.0)
+			else if (handbrake)
 			{
-				// Gentle steering self-centering when A/D released
-				cAngVel[2] *= 0.85;
-				ForgePhys_SetVelocityInstantaneous(chassis, cVel, cAngVel);
+				cVel[0] *= 0.96;
+				cVel[1] *= 0.96;
 			}
+
+			// Speed-proportional Ackerman car steering (turns naturally when moving, reverses steering in reverse!)
+			float speedFactor = FloatAbs(fwdSpeed) / 280.0;
+			if (speedFactor > 1.0) speedFactor = 1.0;
+			float dirSign = (fwdSpeed >= -15.0) ? 1.0 : -1.0;
+			float steerRate = g_Vehicles[slot].steerAngle * 2.8 * speedFactor * dirSign;
+
+			if (FloatAbs(g_Vehicles[slot].steerAngle) > 1.0 && speedFactor > 0.05)
+				cAngVel[2] = cAngVel[2] + (steerRate - cAngVel[2]) * 0.20;
+			else
+				cAngVel[2] *= 0.82;
+
+			ForgePhys_Wake(chassis);
+			ForgePhys_SetVelocityInstantaneous(chassis, cVel, cAngVel);
 		}
 
 		if (g_hHudSync != null && (GetGameTickCount() % 6 == 0))
