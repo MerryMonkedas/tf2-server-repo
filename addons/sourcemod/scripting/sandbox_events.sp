@@ -80,7 +80,7 @@ public void OnPluginStart()
 	CreateConVar("sm_forge_events_version", PLUGIN_VERSION, "Forge Sandbox Events version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	g_cvEnabled    = CreateConVar("sm_forge_events_enabled", "1", "Enable periodic Sandbox micro-events (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvInterval   = CreateConVar("sm_forge_events_interval", "480.0", "Seconds between automatic Sandbox micro-events", FCVAR_NONE, true, 120.0, true, 3600.0);
-	g_cvMinPlayers = CreateConVar("sm_forge_events_minplayers", "2", "Minimum human players required for automatic events", FCVAR_NONE, true, 1.0, true, 32.0);
+	g_cvMinPlayers = CreateConVar("sm_forge_events_minplayers", "4", "Minimum human players required for automatic events", FCVAR_NONE, true, 1.0, true, 32.0);
 
 	RegConsoleCmd("sm_fevent", Command_Event, "Check active Forge micro-event (Admins: !fevent <supply|king|pinata|stop>)");
 	RegConsoleCmd("sm_microevent", Command_Event, "Check active Forge micro-event (Admins: !microevent <supply|king|pinata|stop>)");
@@ -263,7 +263,7 @@ public Action Timer_AutoEvent(Handle timer)
 		return Plugin_Continue;
 	if (g_eActiveEvent != Event_None || !IsSandboxModeActive())
 		return Plugin_Continue;
-	int minP = (g_cvMinPlayers != null) ? g_cvMinPlayers.IntValue : 2;
+	int minP = (g_cvMinPlayers != null) ? g_cvMinPlayers.IntValue : 4;
 	if (CountHumans() < minP)
 		return Plugin_Continue;
 
