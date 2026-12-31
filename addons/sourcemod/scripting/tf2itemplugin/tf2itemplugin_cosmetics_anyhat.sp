@@ -347,9 +347,22 @@ void AnyHat_ApplyClientHats(int client)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
-	// When Web Studio owns this class loadout, cleanly remove personal Steam cosmetics
-	// (preserving wearable weapons like Gunboats, Razorback, Shields, Ali Baba's, etc.)
-	if (g_bStripSteamHats[client][cls])
+	// Strip personal Steam cosmetics whenever Web Studio or saved standalone AnyHats own this class
+	// (survives plugin reloads, map changes, and reconnects; preserves wearable weapons!)
+	bool shouldStripSteam = g_bStripSteamHats[client][cls];
+	if (!shouldStripSteam)
+	{
+		for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+		{
+			if (g_iAnyHatDef[client][cls][s] > 0 && g_iAnyHatOrigDef[client][cls][s] <= 0)
+			{
+				shouldStripSteam = true;
+				break;
+			}
+		}
+	}
+
+	if (shouldStripSteam)
 	{
 		int w = -1;
 		while ((w = FindEntityByClassname(w, "tf_wearable")) != -1)
