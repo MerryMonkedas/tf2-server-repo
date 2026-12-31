@@ -255,6 +255,97 @@ public void OnPluginStart()
 	}
 
 	InitDatabase();
+	CreateTimer(0.50, Timer_WebForgePoll, _, TIMER_REPEAT);
+}
+
+public Action Timer_WebForgePoll(Handle timer)
+{
+	char qPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, qPath, sizeof(qPath), "data/forge_studio/forge_equip.queue");
+	if (!FileExists(qPath))
+		return Plugin_Continue;
+
+	File f = OpenFile(qPath, "r");
+	if (f == null)
+		return Plugin_Continue;
+
+	ArrayList lines = new ArrayList(ByteCountToCells(384));
+	char line[384];
+	while (!f.EndOfFile() && f.ReadLine(line, sizeof(line)))
+	{
+		TrimString(line);
+		if (line[0] != '\0')
+			lines.PushString(line);
+	}
+	delete f;
+	DeleteFile(qPath);
+
+	for (int i = 0; i < lines.Length; i++)
+	{
+		lines.GetString(i, line, sizeof(line));
+		ProcessWebForgeEquipLine(line);
+	}
+	delete lines;
+	return Plugin_Continue;
+}
+
+void ProcessWebForgeEquipLine(const char[] line)
+{
+	char parts[21][64];
+	int count = ExplodeString(line, "|", parts, sizeof(parts), sizeof(parts[]));
+	if (count < 20)
+		return;
+
+	int client = -1;
+	char cid[32];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && GetClientAuthId(i, AuthId_Steam2, cid, sizeof(cid)) && StrEqual(cid, parts[0], false))
+		{
+			client = i;
+			break;
+		}
+	}
+	if (client <= 0 || !IsForgeAllowed(client, true))
+		return;
+
+	int slot = StringToInt(parts[1]);
+	if (slot < 0 || slot >= MAX_SLOTS)
+	{
+		slot = GetActiveWeaponSlot(client);
+		if (slot < 0 || slot >= MAX_SLOTS)
+			slot = 0;
+	}
+
+	ResetRecipe(g_ClientForge[client][slot]);
+	g_ClientForge[client][slot].active       = true;
+	g_ClientForge[client][slot].projType     = StringToInt(parts[2]);
+	g_ClientForge[client][slot].dmgMult      = StringToFloat(parts[3]);
+	g_ClientForge[client][slot].fireRate     = StringToFloat(parts[4]);
+	g_ClientForge[client][slot].clipMult     = StringToFloat(parts[5]);
+	g_ClientForge[client][slot].reloadMult   = StringToFloat(parts[6]);
+	g_ClientForge[client][slot].blastMult    = StringToFloat(parts[7]);
+	g_ClientForge[client][slot].projSpeed    = StringToFloat(parts[8]);
+	g_ClientForge[client][slot].kbMode       = StringToInt(parts[9]);
+	g_ClientForge[client][slot].lifesteal    = StringToInt(parts[10]);
+	g_ClientForge[client][slot].ammoOnHit    = StringToInt(parts[11]);
+	g_ClientForge[client][slot].onHitEffect  = StringToInt(parts[12]);
+	g_ClientForge[client][slot].homing       = (StringToInt(parts[13]) != 0);
+	g_ClientForge[client][slot].spreadMult   = StringToFloat(parts[14]);
+	g_ClientForge[client][slot].noFalloff    = (StringToInt(parts[15]) != 0);
+	g_ClientForge[client][slot].pelletsMult  = StringToFloat(parts[16]);
+	g_ClientForge[client][slot].ability      = StringToInt(parts[17]);
+	g_ClientForge[client][slot].meleeRange   = StringToFloat(parts[18]);
+	g_ClientForge[client][slot].perk         = StringToInt(parts[19]);
+	g_ClientForge[client][slot].touchedFireRate  = (FloatAbs(g_ClientForge[client][slot].fireRate - 1.0) > 0.01);
+	g_ClientForge[client][slot].touchedProjSpeed = (FloatAbs(g_ClientForge[client][slot].projSpeed - 1.0) > 0.01);
+
+	ApplyForgeToSlot(client, slot);
+	SaveClientForgeSlot(client, slot);
+
+	char wName[48];
+	strcopy(wName, sizeof(wName), (count >= 21 && parts[20][0] != '\0') ? parts[20] : "Web Forge Weapon");
+	PrintToChat(client, "%s Equipped \x07FFD700%s\x01 live from the Web Weapon Forge!", FORGE_TAG, wName);
 }
 
 public void OnAllPluginsLoaded()

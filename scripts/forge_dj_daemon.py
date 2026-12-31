@@ -11,6 +11,7 @@ Zero pip dependencies — requires only python3, yt-dlp, and ffmpeg on the VPS h
 import json
 import os
 import re
+import sqlite3
 import sys
 import time
 import threading
@@ -248,6 +249,81 @@ def advance_queue() -> dict:
     return {"ok": ok, "playing": ok, "title": msg if ok else "", "error": "" if ok else msg}
 
 
+def parse_blueprint_preview(bp_file: Path, max_pts: int = 220) -> list:
+    """Parse a .tf2sb file into normalized 3D preview blocks [[nx, ny, nz, scale, r, g, b], ...]."""
+    if not bp_file.exists():
+        return []
+    raw_pts = []
+    try:
+        for line in bp_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            parts = line.strip().split(" ")
+            if len(parts) < 14:
+                continue
+            try:
+                x = float(parts[3])
+                y = float(parts[4])
+                z = float(parts[5])
+                sc = float(parts[10])
+                r = max(0, min(255, int(parts[11])))
+                g = max(0, min(255, int(parts[12])))
+                b = max(0, min(255, int(parts[13])))
+                if sc <= 0.05 or sc > 10.0:
+                    sc = 1.0
+                raw_pts.append((x, y, z, sc, r, g, b))
+            except ValueError:
+                continue
+    except Exception:
+        return []
+
+    if not raw_pts:
+        return []
+
+    # Subsample evenly if huge build so browser 3D canvas stays 60 FPS
+    if len(raw_pts) > max_pts:
+        step = len(raw_pts) / float(max_pts)
+        raw_pts = [raw_pts[int(i * step)] for i in range(max_pts)]
+
+    xs = [p[0] for p in raw_pts]
+    ys = [p[1] for p in raw_pts]
+    zs = [p[2] for p in raw_pts]
+    cx = (min(xs) + max(xs)) * 0.5
+    cy = (min(ys) + max(ys)) * 0.5
+    cz = (min(zs) + max(zs)) * 0.5
+    span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 1.0)
+    half = span * 0.5
+
+    out = []
+    for x, y, z, sc, r, g, b in raw_pts:
+        out.append([
+            round((x - cx) / half, 3),
+            round((y - cy) / half, 3),
+            round((z - cz) / half, 3),
+            round(sc, 2),
+            r, g, b,
+        ])
+    return out
+
+
+def query_sqlite_readonly(db_path: Path, sql: str, params: tuple = ()) -> list[dict]:
+    if not db_path.exists():
+        return []
+    conn = None
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2.0)
+        conn.row_factory = sqlite3.Row
+        cur = conn.execute(sql, params)
+        return [dict(row) for row in cur.fetchall()]
+    except Exception as exc:
+        print(f"[ForgeAPI] SQLite read error ({db_path.name}): {exc}", flush=True)
+        return []
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 class DjApiHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return  # quiet HTTP access logs
@@ -295,8 +371,39 @@ class DjApiHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             else:
                 self._send_json(404, {"ok": False, "error": "Hat catalog not exported yet — reload tf2itemplugin_cosmetics on the server."})
+        elif path.endswith("/api/portal/leaderboard"):
+            db = g_audio_dir.parent / "sqlite" / "sourcemod-local.sq3"
+            rows = query_sqlite_readonly(
+                db,
+                "SELECT name, level, xp, credits, title, playtime_mins "
+                "FROM forge_profiles WHERE name != '' ORDER BY level DESC, xp DESC LIMIT 50"
+            )
+            self._send_json(200, {"ok": True, "players": rows})
+        elif path.endswith("/api/portal/blueprints"):
+            db = g_audio_dir.parent / "sqlite" / "tf2sb_blueprints.sq3"
+            bp_dir = g_audio_dir.parent / "TF2SBBlueprints"
+            rows = query_sqlite_readonly(
+                db,
+                "SELECT id, map, title, author_name, prop_count, filename, downloads, upvotes, created_at "
+                "FROM blueprints ORDER BY upvotes DESC, downloads DESC, id DESC LIMIT 60"
+            )
+            for row in rows:
+                fn = row.get("filename") or ""
+                row["preview"] = parse_blueprint_preview(bp_dir / fn) if fn else []
+                row.pop("filename", None)
+            self._send_json(200, {"ok": True, "blueprints": rows})
+        elif path.endswith("/api/forge/recipes"):
+            db = g_audio_dir.parent / "sqlite" / "sourcemod-local.sq3"
+            rows = query_sqlite_readonly(
+                db,
+                "SELECT id, name, author_name, uses, proj_type, dmg_mult, fire_rate, clip_mult, reload_mult, "
+                "blast_mult, proj_speed, kb_mode, lifesteal, onhit_effect, homing, spread_mult, no_falloff, "
+                "pellets_mult, ability, melee_range, ammo_on_hit, spec_wepname, special_stat, proj_model, perk "
+                "FROM weapon_forge_recipes ORDER BY uses DESC, id DESC LIMIT 100"
+            )
+            self._send_json(200, {"ok": True, "recipes": rows})
         else:
-            self._send_json(200, {"service": "Forge DJ & Cosmetic Studio API", "ok": True})
+            self._send_json(200, {"service": "Forge Portal, DJ & Studio API", "ok": True})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
@@ -385,6 +492,68 @@ class DjApiHandler(BaseHTTPRequestHandler):
                 qf.write(line)
             os.chmod(q_file, 0o644)
             print(f"[ForgeStudio] Queued live equip for {info.get('name')} (class {class_id})", flush=True)
+            self._send_json(200, {"ok": True, "name": info.get("name", "Player")})
+        elif path.endswith("/api/forge/equip"):
+            code = str(data.get("code", "")).strip()
+            slot = int(data.get("slot", -1))
+            rec = data.get("recipe", {})
+            studio_dir = g_audio_dir.parent / "forge_studio"
+            links_file = studio_dir / "links.json"
+            if not code or not links_file.exists():
+                self._send_json(403, {"ok": False, "error": "Not linked! Type !link in TF2 chat first."})
+                return
+            try:
+                links = json.loads(links_file.read_text(encoding="utf-8", errors="ignore") or "{}")
+            except Exception:
+                links = {}
+            info = links.get(code)
+            if not info or not info.get("steamid"):
+                self._send_json(403, {"ok": False, "error": "Link code expired. Type !link in TF2 chat for a fresh code."})
+                return
+
+            def fclamp(k, lo, hi, default):
+                try:
+                    v = float(rec.get(k, default))
+                except Exception:
+                    v = default
+                return max(lo, min(hi, v))
+
+            def iclamp(k, lo, hi, default):
+                try:
+                    v = int(rec.get(k, default))
+                except Exception:
+                    v = default
+                return max(lo, min(hi, v))
+
+            fields = [
+                info["steamid"],
+                str(max(-1, min(2, slot))),
+                str(iclamp("proj_type", 0, 30, 0)),
+                f"{fclamp('dmg_mult', 0.25, 4.0, 1.0):.2f}",
+                f"{fclamp('fire_rate', 0.20, 3.0, 1.0):.2f}",
+                f"{fclamp('clip_mult', 0.5, 5.0, 1.0):.2f}",
+                f"{fclamp('reload_mult', 0.25, 2.0, 1.0):.2f}",
+                f"{fclamp('blast_mult', 0.5, 3.0, 1.0):.2f}",
+                f"{fclamp('proj_speed', 0.5, 3.0, 1.0):.2f}",
+                str(iclamp("kb_mode", 0, 3, 0)),
+                str(iclamp("lifesteal", 0, 50, 0)),
+                str(iclamp("ammo_on_hit", 0, 50, 0)),
+                str(iclamp("onhit_effect", 0, 6, 0)),
+                str(1 if rec.get("homing") else 0),
+                f"{fclamp('spread_mult', 0.0, 2.5, 1.0):.2f}",
+                str(1 if rec.get("no_falloff") else 0),
+                f"{fclamp('pellets_mult', 1.0, 4.0, 1.0):.2f}",
+                str(iclamp("ability", 0, 4, 0)),
+                f"{fclamp('melee_range', 1.0, 3.0, 1.0):.2f}",
+                str(iclamp("perk", 0, 9, 0)),
+                sanitize_text(str(rec.get("name", "Web Forge Weapon")), 48),
+            ]
+            studio_dir.mkdir(parents=True, exist_ok=True)
+            q_file = studio_dir / "forge_equip.queue"
+            with q_file.open("a", encoding="utf-8") as qf:
+                qf.write("|".join(fields) + "\n")
+            os.chmod(q_file, 0o644)
+            print(f"[ForgeWeapon] Queued live weapon equip for {info.get('name')}", flush=True)
             self._send_json(200, {"ok": True, "name": info.get("name", "Player")})
         else:
             self._send_json(404, {"ok": False, "error": "Not found"})

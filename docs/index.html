@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[AU] The Forge — Server Hub, Leaderboards &amp; 3D Blueprints</title>
+  <style>
+    :root {
+      --bg: #0f1218;
+      --panel: #181c24;
+      --panel-2: #222836;
+      --accent: #00e5ff;
+      --accent-2: #aa66ff;
+      --gold: #ffd700;
+      --text: #f3f5f9;
+      --muted: #9aa4b5;
+      --ok: #46e38f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1d2438 0%, var(--bg) 58%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 1rem 1rem 3rem;
+    }
+    .app { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
+      background: var(--panel); border: 1px solid rgba(0,229,255,0.22); border-radius: 14px; padding: 0.9rem 1.2rem;
+    }
+    .brand h1 {
+      margin: 0; font-size: 1.3rem;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .brand p { margin: 0.15rem 0 0; font-size: 0.82rem; color: var(--muted); }
+    .nav { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .nav a { text-decoration: none; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; padding: 0.48rem 0.85rem; font-size: 0.84rem; font-weight: 600; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); background: #2c3345; }
+    button.active-nav { border-color: var(--accent); background: rgba(0,229,255,0.16); color: #fff; }
+    button.join { background: #5865f2; border: none; color: #fff; }
+    button.join:hover { background: #4752c4; }
+
+    .hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.8rem; }
+    .hero-card {
+      background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px;
+      padding: 1rem 1.15rem; text-decoration: none; color: var(--text);
+      transition: border-color 0.15s, transform 0.12s;
+    }
+    .hero-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .hero-card h3 { margin: 0 0 0.3rem; font-size: 1rem; color: var(--accent); }
+    .hero-card p { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+
+    .section-tabs { display: flex; gap: 0.5rem; }
+    .tab-btn {
+      flex: 1; padding: 0.65rem 1rem; border-radius: 10px; font-size: 0.92rem; font-weight: 700;
+      background: var(--panel); color: var(--muted); border: 1px solid rgba(255,255,255,0.09); cursor: pointer;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(170,102,255,0.22));
+      border-color: var(--accent); color: #fff;
+    }
+
+    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.15rem; }
+
+    /* Blueprints 3D Grid */
+    .bp-head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.8rem; }
+    input[type="text"] {
+      flex: 1 1 240px; background: var(--panel-2); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; padding: 0.52rem 0.8rem; color: var(--text); font-size: 0.88rem; outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+
+    .bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0.85rem; }
+    .bp-card {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .bp-canvas-wrap {
+      position: relative; width: 100%; height: 210px;
+      background: radial-gradient(circle at 50% 45%, #1d273c 0%, #0d1017 85%);
+      cursor: grab;
+    }
+    .bp-canvas-wrap:active { cursor: grabbing; }
+    .bp-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+    .bp-drag-hint {
+      position: absolute; bottom: 6px; right: 8px; font-size: 0.68rem; color: rgba(154,164,181,0.7);
+      background: rgba(15,18,24,0.65); padding: 0.14rem 0.45rem; border-radius: 6px; pointer-events: none;
+    }
+    .bp-body { padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
+    .bp-title { font-size: 0.96rem; font-weight: 700; color: #fff; }
+    .bp-meta { font-size: 0.78rem; color: var(--muted); }
+    .bp-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.25rem; font-size: 0.75rem; }
+    .chip { background: rgba(255,255,255,0.06); padding: 0.15rem 0.48rem; border-radius: 6px; color: #dce4f4; }
+
+    /* Leaderboard Table */
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.6rem 0.7rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.6px; }
+    tr:hover td { background: rgba(255,255,255,0.025); }
+    .rank-1 { color: var(--gold); font-weight: 800; }
+    .rank-2 { color: #d8e2ef; font-weight: 800; }
+    .rank-3 { color: #e29555; font-weight: 800; }
+    .lvl-badge { background: rgba(0,229,255,0.16); color: var(--accent); padding: 0.16rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>[AU] The Forge — Sandbox &amp; Party Portal</h1>
+        <p>Live Leaderboards, Interactive 3D Sandbox Blueprints, Cosmetic Studio, Weapon Forge &amp; Live DJ</p>
+      </div>
+      <div class="nav">
+        <a href="index.html"><button class="active-nav">Hub &amp; Blueprints</button></a>
+        <a href="studio.html"><button>Cosmetic Studio</button></a>
+        <a href="forge.html"><button>Weapon Forge</button></a>
+        <a href="radio.html"><button>Live Server DJ</button></a>
+        <a href="steam://connect/51.161.180.242:27015"><button class="join">Join Server</button></a>
+      </div>
+    </header>
+
+    <div class="hero-cards">
+      <a class="hero-card" href="studio.html">
+        <h3>Cosmetic &amp; Hat Studio</h3>
+        <p>Browse 1,900+ hats, 313 cosmetic Unusuals, Paints, Styles &amp; Height Offsets — Equip Live via <strong>!link</strong>.</p>
+      </a>
+      <a class="hero-card" href="forge.html">
+        <h3>Weapon Forge Studio</h3>
+        <p>Craft custom projectiles, fire rates, homing &amp; abilities or equip community weapons live in TF2.</p>
+      </a>
+      <a class="hero-card" href="radio.html">
+        <h3>Live Server DJ Queue</h3>
+        <p>Queue YouTube / SoundCloud tracks straight into TF2's native Opus voice stream (<strong>!dj</strong> / <strong>!vol</strong>).</p>
+      </a>
+    </div>
+
+    <div class="section-tabs">
+      <button id="tab-bp" class="tab-btn active">3D Community Blueprints</button>
+      <button id="tab-lb" class="tab-btn">XP &amp; Level Leaderboard</button>
+    </div>
+
+    <!-- BLUEPRINTS PANE -->
+    <div id="pane-bp" class="card">
+      <div class="bp-head">
+        <input id="bp-search" type="text" placeholder="Search blueprints by title, author, or map (e.g. pk_bigcity_tf)..." />
+        <span id="bp-count" style="font-size:0.8rem; color:var(--muted);">Loading blueprints...</span>
+      </div>
+      <div id="bp-grid" class="bp-grid"></div>
+    </div>
+
+    <!-- LEADERBOARD PANE -->
+    <div id="pane-lb" class="card" style="display:none;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+        <h3 style="margin:0; font-size:1rem;">Top 50 Builders &amp; Players</h3>
+        <span id="lb-count" style="font-size:0.8rem; color:var(--muted);">Loading leaderboard...</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Player</th>
+              <th>Title</th>
+              <th>Level</th>
+              <th>XP</th>
+              <th>Credits</th>
+              <th>Playtime</th>
+            </tr>
+          </thead>
+          <tbody id="lb-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
+
+    const tabBp = document.getElementById("tab-bp");
+    const tabLb = document.getElementById("tab-lb");
+    const paneBp = document.getElementById("pane-bp");
+    const paneLb = document.getElementById("pane-lb");
+
+    tabBp.onclick = () => {
+      tabBp.classList.add("active"); tabLb.classList.remove("active");
+      paneBp.style.display = "block"; paneLb.style.display = "none";
+    };
+    tabLb.onclick = () => {
+      tabLb.classList.add("active"); tabBp.classList.remove("active");
+      paneLb.style.display = "block"; paneBp.style.display = "none";
+    };
+
+    // Interactive 3D HTML5 Canvas Blueprint Renderer (drag to orbit, gentle auto-spin!)
+    const activeCanvases = [];
+
+    function attach3DPreview(canvas, points) {
+      const state = {
+        canvas,
+        points: points || [],
+        yaw: 0.65,
+        pitch: 0.48,
+        dragging: false,
+        lastX: 0,
+        lastY: 0
+      };
+
+      canvas.addEventListener("pointerdown", e => {
+        state.dragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener("pointermove", e => {
+        if (!state.dragging) return;
+        state.yaw += (e.clientX - state.lastX) * 0.012;
+        state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch + (e.clientY - state.lastY) * 0.01));
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+      });
+      canvas.addEventListener("pointerup", () => { state.dragging = false; });
+      canvas.addEventListener("pointercancel", () => { state.dragging = false; });
+
+      activeCanvases.push(state);
+    }
+
+    function renderAll3DPreviews() {
+      for (const st of activeCanvases) {
+        const c = st.canvas;
+        const rect = c.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (c.width !== Math.round(rect.width) || c.height !== Math.round(rect.height)) {
+          c.width = Math.round(rect.width);
+          c.height = Math.round(rect.height);
+        }
+
+        if (!st.dragging) st.yaw += 0.008;
+
+        const ctx = c.getContext("2d");
+        const w = c.width, h = c.height;
+        ctx.clearRect(0, 0, w, h);
+
+        if (!st.points.length) {
+          ctx.fillStyle = "#64748b";
+          ctx.font = "12px system-ui";
+          ctx.textAlign = "center";
+          ctx.fillText("No prop geometry saved", w / 2, h / 2);
+          continue;
+        }
+
+        const cosY = Math.cos(st.yaw), sinY = Math.sin(st.yaw);
+        const cosP = Math.cos(st.pitch), sinP = Math.sin(st.pitch);
+        const scale = Math.min(w, h) * 0.36;
+
+        // Draw subtle ground grid
+        ctx.strokeStyle = "rgba(0, 229, 255, 0.12)";
+        ctx.lineWidth = 1;
+        for (let g = -1; g <= 1; g += 0.5) {
+          const project = (x, y, z) => {
+            const rx = x * cosY - y * sinY;
+            const ry = x * sinY + y * cosY;
+            const rz = z * cosP - ry * sinP;
+            const depth = z * sinP + ry * cosP + 3.2;
+            const persp = 2.6 / Math.max(0.6, depth);
+            return [w / 2 + rx * scale * persp, h / 2 - rz * scale * persp, depth];
+          };
+          const a = project(g, -1, -0.85), b = project(g, 1, -0.85);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          const c1 = project(-1, g, -0.85), d1 = project(1, g, -0.85);
+          ctx.beginPath(); ctx.moveTo(c1[0], c1[1]); ctx.lineTo(d1[0], d1[1]); ctx.stroke();
+        }
+
+        // Transform & depth-sort props
+        const proj = [];
+        for (const p of st.points) {
+          const x = p[0], y = p[1], z = p[2], sc = p[3], r = p[4], g = p[5], b = p[6];
+          const rx = x * cosY - y * sinY;
+          const ry = x * sinY + y * cosY;
+          const rz = z * cosP - ry * sinP;
+          const depth = z * sinP + ry * cosP + 3.2;
+          const persp = 2.6 / Math.max(0.6, depth);
+          proj.push({
+            sx: w / 2 + rx * scale * persp,
+            sy: h / 2 - rz * scale * persp,
+            depth,
+            sz: Math.max(3.5, Math.min(18, 6.5 * sc * persp)),
+            r, g, b
+          });
+        }
+        proj.sort((a, b) => b.depth - a.depth);
+
+        for (const pt of proj) {
+          const s = pt.sz;
+          const isWhite = (pt.r >= 245 && pt.g >= 245 && pt.b >= 245);
+          const col = isWhite ? "rgba(0, 229, 255, 0.82)" : `rgba(${pt.r},${pt.g},${pt.b},0.9)`;
+          ctx.fillStyle = col;
+          ctx.strokeStyle = "rgba(15, 18, 24, 0.65)";
+          ctx.lineWidth = 1;
+          ctx.fillRect(pt.sx - s * 0.5, pt.sy - s * 0.5, s, s);
+          ctx.strokeRect(pt.sx - s * 0.5, pt.sy - s * 0.5, s, s);
+        }
+      }
+      requestAnimationFrame(renderAll3DPreviews);
+    }
+    requestAnimationFrame(renderAll3DPreviews);
+
+    let allBlueprints = [];
+    const bpGrid = document.getElementById("bp-grid");
+    const bpSearch = document.getElementById("bp-search");
+
+    function renderBlueprints() {
+      activeCanvases.length = 0;
+      bpGrid.innerHTML = "";
+      const q = bpSearch.value.trim().toLowerCase();
+      const filtered = allBlueprints.filter(bp =>
+        !q || (bp.title || "").toLowerCase().includes(q)
+           || (bp.author_name || "").toLowerCase().includes(q)
+           || (bp.map || "").toLowerCase().includes(q)
+      );
+      document.getElementById("bp-count").textContent = `${filtered.length} published blueprint(s)`;
+
+      if (!filtered.length) {
+        bpGrid.innerHTML = `<div style="color:var(--muted);font-size:0.88rem;">No blueprints published yet — use <strong>!publish &lt;slot&gt; [title]</strong> in TF2 Sandbox!</div>`;
+        return;
+      }
+
+      filtered.forEach(bp => {
+        const card = document.createElement("div");
+        card.className = "bp-card";
+
+        const wrap = document.createElement("div");
+        wrap.className = "bp-canvas-wrap";
+        const cv = document.createElement("canvas");
+        wrap.appendChild(cv);
+        wrap.innerHTML += `<span class="bp-drag-hint">Drag to rotate 3D</span>`;
+        card.appendChild(wrap);
+        attach3DPreview(wrap.querySelector("canvas"), bp.preview);
+
+        const body = document.createElement("div");
+        body.className = "bp-body";
+        body.innerHTML = `
+          <div class="bp-title">#${bp.id} — ${bp.title}</div>
+          <div class="bp-meta">by <strong>${bp.author_name}</strong> • Map: <code>${bp.map}</code></div>
+          <div class="bp-stats">
+            <span class="chip">${bp.prop_count} props</span>
+            <span class="chip">▲ ${bp.upvotes} upvotes</span>
+            <span class="chip">⬇ ${bp.downloads} loads</span>
+          </div>
+        `;
+        card.appendChild(body);
+        bpGrid.appendChild(card);
+      });
+    }
+
+    bpSearch.oninput = renderBlueprints;
+
+    async function loadPortalData() {
+      try {
+        const [bpRes, lbRes] = await Promise.all([
+          fetch(`${API_BASE}/api/portal/blueprints`).catch(() => null),
+          fetch(`${API_BASE}/api/portal/leaderboard`).catch(() => null)
+        ]);
+
+        if (bpRes && bpRes.ok) {
+          const data = await bpRes.json();
+          allBlueprints = data.blueprints || [];
+          renderBlueprints();
+        } else {
+          document.getElementById("bp-count").textContent = "API Offline";
+        }
+
+        if (lbRes && lbRes.ok) {
+          const data = await lbRes.json();
+          const players = data.players || [];
+          document.getElementById("lb-count").textContent = `${players.length} ranked players`;
+          const tbody = document.getElementById("lb-body");
+          tbody.innerHTML = "";
+          players.forEach((p, idx) => {
+            const tr = document.createElement("tr");
+            const rankCls = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
+            const hrs = ((p.playtime_mins || 0) / 60).toFixed(1);
+            tr.innerHTML = `
+              <td class="${rankCls}">#${idx + 1}</td>
+              <td><strong>${p.name}</strong></td>
+              <td style="color:var(--muted);">${p.title || "Newcomer"}</td>
+              <td><span class="lvl-badge">Lv. ${p.level}</span></td>
+              <td>${Number(p.xp || 0).toLocaleString()} XP</td>
+              <td style="color:var(--gold);">${Number(p.credits || 0).toLocaleString()}</td>
+              <td style="color:var(--muted);">${hrs}h</td>
+            `;
+            tbody.appendChild(tr);
+          });
+        } else {
+          document.getElementById("lb-count").textContent = "API Offline";
+        }
+      } catch {
+        document.getElementById("bp-count").textContent = "Could not reach Forge API";
+      }
+    }
+
+    loadPortalData();
+  </script>
+</body>
+</html>
