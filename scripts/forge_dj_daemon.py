@@ -41,10 +41,10 @@ def try_fetch_and_transcode(audio_dir: Path, target: str, use_cookies: bool) -> 
         "--no-warnings",
         "-f", "bestaudio/best/b",
         "--max-filesize", "35M",
-        "--print", "after_move:%(id)s",
-        "--print", "after_move:%(title)s",
-        "--print", "after_move:%(duration)s",
-        "--print", "after_move:%(filepath)s",
+        "--print", "%(id)s",
+        "--print", "%(title)s",
+        "--print", "%(duration)s",
+        "--no-simulate",
         "-o", str(dl_dir / "track.%(ext)s"),
     ]
     if use_cookies:
@@ -58,13 +58,15 @@ def try_fetch_and_transcode(audio_dir: Path, target: str, use_cookies: bool) -> 
         return False, f"yt-dlp failed: {exc}"
 
     lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
-    if res.returncode != 0 or len(lines) < 4:
+    downloaded = [p for p in dl_dir.glob("track.*") if p.is_file() and not p.name.endswith(".part")]
+    if res.returncode != 0 or len(lines) < 3 or not downloaded:
         err = (res.stderr or "Could not fetch audio.").strip().splitlines()[-1:] or ["Lookup failed"]
         shutil.rmtree(dl_dir, ignore_errors=True)
         print(f"[ForgeDJ] Fetch error: {err[0]}", flush=True)
         return False, err[0][:140]
 
-    vid_id, raw_title, dur_str, filepath = lines[-4], lines[-3], lines[-2], lines[-1]
+    vid_id, raw_title, dur_str = lines[-3], lines[-2], lines[-1]
+    filepath = str(downloaded[0])
     title = sanitize_title(raw_title)
 
     try:
