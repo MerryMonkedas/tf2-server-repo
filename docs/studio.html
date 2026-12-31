@@ -26,7 +26,7 @@
       min-height: 100vh;
       padding: 1rem 1rem 3rem;
     }
-    .app { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.85rem; }
+    .app { max-width: 1300px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.85rem; }
 
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -62,124 +62,103 @@
       border-color: var(--accent); color: #fff; box-shadow: 0 0 14px rgba(0,229,255,0.18);
     }
 
-    .grid { display: grid; grid-template-columns: 400px 1fr; gap: 0.9rem; align-items: start; }
-    @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+    .grid { display: grid; grid-template-columns: 420px 1fr; gap: 0.9rem; align-items: start; }
+    @media (max-width: 1020px) { .grid { grid-template-columns: 1fr; } }
 
     .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.1rem; }
 
-    /* 2D Merc Paper-Doll Preview Stage */
+    /* Sleek 3-Pedestal TF2 Loadout Showcase */
     .stage {
-      background: radial-gradient(circle at 50% 35%, #26314a 0%, #131720 75%);
-      border: 1px solid rgba(0,229,255,0.18); border-radius: 12px; padding: 0.85rem; margin-bottom: 0.8rem;
+      background: radial-gradient(circle at 50% 25%, #26314a 0%, #131720 75%);
+      border: 1px solid rgba(0,229,255,0.18); border-radius: 12px; padding: 0.85rem; margin-bottom: 0.85rem;
     }
-    .stage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.55rem; }
+    .stage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; }
     .stage-class { font-size: 1rem; font-weight: 800; }
 
-    .doll-stage {
-      position: relative;
-      width: 100%;
-      height: 295px;
-      border-radius: 10px;
-      background: radial-gradient(ellipse at 50% 85%, rgba(0,229,255,0.10) 0%, transparent 60%);
-      overflow: hidden;
+    .pedestal-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.55rem;
       margin-bottom: 0.7rem;
-      border: 1px solid rgba(255,255,255,0.06);
     }
-    .doll-svg {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      height: 265px;
-      opacity: 0.38;
-      pointer-events: none;
-    }
-    .doll-zone-guide {
-      position: absolute;
-      left: 8px;
-      font-size: 0.65rem;
-      text-transform: uppercase;
-      letter-spacing: 0.7px;
-      color: rgba(154,164,181,0.45);
-      pointer-events: none;
-    }
-    .unusual-aura {
-      position: absolute;
-      left: 50%;
-      top: 48px;
-      width: 112px;
-      height: 112px;
-      transform: translate(-50%, -50%);
-      border-radius: 50%;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity 0.25s;
-      animation: pulseAura 2.2s ease-in-out infinite;
-    }
-    .unusual-aura.active { opacity: 1; }
-    @keyframes pulseAura {
-      0%, 100% { transform: translate(-50%, -50%) scale(0.94); filter: blur(14px); }
-      50% { transform: translate(-50%, -50%) scale(1.12); filter: blur(18px); }
-    }
-
-    .worn-layer {
-      position: absolute;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
+    .pedestal {
+      position: relative;
+      background: radial-gradient(circle at 50% 42%, rgba(255,255,255,0.07) 0%, rgba(15,18,24,0.88) 72%);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 0.6rem 0.45rem 0.55rem;
       display: flex;
       flex-direction: column;
       align-items: center;
-      transition: all 0.2s ease;
+      text-align: center;
+      cursor: pointer;
+      min-height: 152px;
+      justify-content: space-between;
+      transition: border-color 0.15s, transform 0.12s;
+      overflow: hidden;
     }
-    .worn-layer img {
-      object-fit: contain;
-      filter: drop-shadow(0 4px 10px rgba(0,0,0,0.65));
+    .pedestal:hover { border-color: rgba(0,229,255,0.55); transform: translateY(-1px); }
+    .pedestal.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 16px rgba(0,229,255,0.18); }
+    .pedestal.conflict { border-color: var(--danger); background: radial-gradient(circle at 50% 42%, rgba(255,92,114,0.18) 0%, rgba(15,18,24,0.9) 75%); }
+
+    .ped-aura {
+      position: absolute;
+      top: 46px;
+      left: 50%;
+      width: 96px;
+      height: 96px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      pointer-events: none;
+      filter: blur(14px);
+      opacity: 0.85;
+      animation: pulseAura 2.4s ease-in-out infinite;
     }
-    .worn-tag {
-      font-size: 0.66rem;
-      background: rgba(15,18,24,0.82);
-      border: 1px solid rgba(255,255,255,0.14);
-      padding: 0.08rem 0.38rem;
-      border-radius: 999px;
-      white-space: nowrap;
-      margin-top: -6px;
-      color: #e6eefc;
+    @keyframes pulseAura {
+      0%, 100% { transform: translate(-50%, -50%) scale(0.92); opacity: 0.72; }
+      50% { transform: translate(-50%, -50%) scale(1.12); opacity: 0.96; }
+    }
+    .ped-img-wrap {
+      position: relative;
+      z-index: 2;
+      width: 86px;
+      height: 86px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ped-img-wrap img { max-width: 84px; max-height: 84px; object-fit: contain; filter: drop-shadow(0 4px 10px rgba(0,0,0,0.75)); }
+    .ped-empty { font-size: 0.74rem; color: var(--muted); opacity: 0.75; }
+    .ped-name {
+      position: relative; z-index: 2; font-size: 0.75rem; font-weight: 700; line-height: 1.2;
+      margin-top: 0.25rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .ped-sub { position: relative; z-index: 2; font-size: 0.65rem; color: var(--muted); margin-top: 0.15rem; }
+    .ped-clear {
+      position: absolute; top: 5px; right: 5px; z-index: 3;
+      width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 0.72rem; line-height: 1;
+      background: rgba(15,18,24,0.85); color: var(--muted); border: 1px solid rgba(255,255,255,0.16);
+    }
+    .ped-clear:hover { color: #fff; border-color: var(--danger); background: rgba(255,92,114,0.3); }
+    .ped-paint-dot {
+      position: absolute; top: 6px; left: 6px; z-index: 3;
+      width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65);
     }
 
-    .slot-card {
-      background: rgba(15, 18, 24, 0.78); border: 1px solid rgba(255,255,255,0.1);
-      border-radius: 10px; padding: 0.52rem 0.65rem; margin-bottom: 0.45rem; cursor: pointer;
-      display: flex; align-items: center; gap: 0.6rem; transition: border-color 0.15s;
-    }
-    .slot-card:hover { border-color: rgba(0,229,255,0.5); }
-    .slot-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .slot-card.conflict { border-color: var(--danger); background: rgba(255,92,114,0.10); }
-    .conflict-banner {
-      display: none; margin: 0.45rem 0 0.55rem; padding: 0.45rem 0.65rem; border-radius: 8px;
-      background: rgba(255,92,114,0.14); border: 1px solid rgba(255,92,114,0.45);
-      color: #ff9aa8; font-size: 0.77rem; line-height: 1.35;
-    }
-    .conflict-banner.show { display: block; }
-    .hat-tile.would-conflict { opacity: 0.58; border-color: rgba(255,92,114,0.35); }
-    .hat-tile .ht-warn { font-size: 0.66rem; color: #ff8c9b; font-weight: 700; }
-    .slot-thumb {
-      width: 44px; height: 44px; border-radius: 8px; background: var(--panel-2);
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;
-      border: 1px solid rgba(255,255,255,0.08);
-    }
-    .slot-thumb img { width: 40px; height: 40px; object-fit: contain; }
-    .slot-body { flex: 1; min-width: 0; }
-    .slot-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
-    .slot-label { font-size: 0.69rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
-    .slot-name { font-size: 0.88rem; font-weight: 700; margin: 0.12rem 0; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .slot-meta { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.2rem; font-size: 0.72rem; }
+    .active-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.4rem; }
     .badge {
-      display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.12rem 0.42rem;
-      border-radius: 6px; background: var(--panel-2); color: var(--text);
+      display: inline-flex; align-items: center; gap: 0.28rem; padding: 0.16rem 0.5rem;
+      border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 0.74rem;
     }
     .badge.unusual { background: rgba(170, 102, 255, 0.24); color: #e2c2ff; border: 1px solid rgba(170,102,255,0.45); }
     .swatch-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.45); display: inline-block; }
+
+    .conflict-banner {
+      display: none; margin: 0.45rem 0 0; padding: 0.45rem 0.65rem; border-radius: 8px;
+      background: rgba(255,92,114,0.14); border: 1px solid rgba(255,92,114,0.45);
+      color: #ff9aa8; font-size: 0.76rem; line-height: 1.35;
+    }
+    .conflict-banner.show { display: block; }
 
     button {
       background: var(--panel-2); color: var(--text); border: 1px solid rgba(255,255,255,0.12);
@@ -197,7 +176,7 @@
 
     input[type="text"], select {
       background: var(--panel-2); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
-      padding: 0.5rem 0.75rem; color: var(--text); font-size: 0.88rem; outline: none;
+      padding: 0.48rem 0.75rem; color: var(--text); font-size: 0.86rem; outline: none;
     }
     input[type="text"]:focus, select:focus { border-color: var(--accent); }
 
@@ -211,26 +190,31 @@
 
     .catalog-head { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; align-items: center; }
     .catalog-head input { flex: 1 1 220px; }
-    .region-bar { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.65rem; }
+    .region-bar { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.55rem; align-items: center; }
+    .count-note { margin-left: auto; font-size: 0.76rem; color: var(--muted); }
 
     .hat-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.55rem;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(146px, 1fr)); gap: 0.55rem;
       max-height: 600px; overflow-y: auto; padding-right: 0.25rem;
     }
     .hat-tile {
       background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
-      padding: 0.55rem 0.6rem; cursor: pointer; transition: border-color 0.12s, background 0.12s, transform 0.1s;
-      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.3rem;
+      padding: 0.55rem 0.55rem; cursor: pointer; transition: border-color 0.12s, background 0.12s, transform 0.1s;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.28rem;
     }
     .hat-tile:hover { border-color: var(--accent); background: #2a3142; transform: translateY(-1px); }
+    .hat-tile.would-conflict { opacity: 0.58; border-color: rgba(255,92,114,0.35); }
+    .hat-tile .ht-warn { font-size: 0.65rem; color: #ff8c9b; font-weight: 700; }
     .hat-img-box {
       width: 78px; height: 78px; display: flex; align-items: center; justify-content: center;
       background: radial-gradient(circle, rgba(255,255,255,0.06) 0%, transparent 70%);
       border-radius: 8px;
     }
     .hat-img-box img { max-width: 74px; max-height: 74px; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.5)); }
-    .hat-tile .ht-name { font-size: 0.8rem; font-weight: 600; line-height: 1.2; }
-    .hat-tile .ht-meta { font-size: 0.69rem; color: var(--muted); }
+    .hat-tile .ht-name { font-size: 0.79rem; font-weight: 600; line-height: 1.2; }
+    .hat-tile .ht-meta { font-size: 0.68rem; color: var(--muted); }
+
+    .load-more-wrap { margin-top: 0.65rem; text-align: center; }
     .status { margin-top: 0.5rem; font-size: 0.82rem; min-height: 1.2em; color: var(--muted); }
     .status.ok { color: var(--ok); }
     .status.err { color: var(--danger); }
@@ -242,7 +226,7 @@
     <header>
       <div class="brand">
         <h1>[AU] The Forge — Cosmetic &amp; Hat Studio</h1>
-        <p>Visual 2D merc preview with stacked hats, Paints &amp; Unusuals — <strong>Equip Live</strong> straight onto your TF2 character!</p>
+        <p>Browse every TF2 cosmetic, all 400+ Unusual effects &amp; 29 Paints — <strong>Equip Live</strong> straight onto your character!</p>
       </div>
       <div class="nav">
         <a href="radio.html"><button>Live Server DJ</button></a>
@@ -261,31 +245,15 @@
     <div id="class-bar" class="class-bar"></div>
 
     <div class="grid">
-      <!-- LEFT: 2D Merc Paper-Doll Stage + 3 Slots + Customizer -->
+      <!-- LEFT: 3-Pedestal TF2 Loadout Showcase + Customizer -->
       <div class="card">
         <div class="stage">
           <div class="stage-head">
             <span id="stage-class" class="stage-class">Soldier Loadout</span>
-            <a id="btn-loadouttf" href="https://loadout.tf" target="_blank" rel="noopener"><button class="sm">3D (Loadout.tf)</button></a>
+            <a id="btn-loadouttf" href="https://loadout.tf" target="_blank" rel="noopener"><button class="sm">3D Preview (Loadout.tf)</button></a>
           </div>
-
-          <div id="doll-stage" class="doll-stage">
-            <span class="doll-zone-guide" style="top:18px;">Head</span>
-            <span class="doll-zone-guide" style="top:72px;">Face</span>
-            <span class="doll-zone-guide" style="top:138px;">Torso</span>
-            <span class="doll-zone-guide" style="top:236px;">Feet</span>
-            <div id="unusual-aura" class="unusual-aura"></div>
-            <!-- Stylized Merc Silhouette -->
-            <svg class="doll-svg" viewBox="0 0 180 280" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="90" cy="48" r="24" fill="#8ea4c8"/>
-              <path d="M52 94 C52 80 68 74 90 74 C112 74 128 80 128 94 L138 170 L118 172 L114 114 L112 178 L68 178 L66 114 L62 172 L42 170 Z" fill="#8ea4c8"/>
-              <path d="M68 182 L88 182 L85 262 L63 262 Z" fill="#8ea4c8"/>
-              <path d="M92 182 L112 182 L117 262 L95 262 Z" fill="#8ea4c8"/>
-            </svg>
-            <div id="worn-layers"></div>
-          </div>
-
-          <div id="slots-wrap"></div>
+          <div id="pedestal-row" class="pedestal-row"></div>
+          <div id="active-badges" class="active-badges"></div>
           <div id="conflict-banner" class="conflict-banner"></div>
         </div>
 
@@ -294,10 +262,14 @@
             Customize Selected Slot (<span id="editing-slot-label">Slot 1</span>)
           </div>
           <div style="margin-top:0.45rem;">
-            <label style="font-size:0.78rem; color:var(--muted); display:block; margin-bottom:0.22rem;">Unusual Effect</label>
+            <label style="font-size:0.78rem; color:var(--muted); display:flex; justify-content:space-between; margin-bottom:0.25rem;">
+              <span>Unusual Effect</span>
+              <span id="unusual-count" style="font-size:0.72rem;">Loading...</span>
+            </label>
+            <input id="unusual-search" type="text" placeholder="Filter 400+ Unusuals (e.g. Frostbite, Nebula, Bonzo)..." style="width:100%; margin-bottom:0.35rem;" />
             <select id="unusual-select" style="width:100%;"></select>
           </div>
-          <div style="margin-top:0.55rem;">
+          <div style="margin-top:0.6rem;">
             <label style="font-size:0.78rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
             <div id="paints-grid" class="paints-grid"></div>
           </div>
@@ -315,10 +287,10 @@
         </div>
       </div>
 
-      <!-- RIGHT: Searchable Live Hat Catalog with Backpack Thumbnails -->
+      <!-- RIGHT: Searchable Live Hat Catalog with Valve Steam CDN Thumbnails -->
       <div class="card">
         <div class="catalog-head">
-          <input id="search-input" type="text" placeholder="Search 1,900+ TF2 hats (e.g. Team Captain, Hong Kong Cone, Max's)..." />
+          <input id="search-input" type="text" placeholder="Search all cosmetics (e.g. Team Captain, Hong Kong Cone, Max's)..." />
           <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
             <input id="allclass-only" type="checkbox" /> All-Class
           </label>
@@ -328,6 +300,7 @@
         </div>
         <div id="region-bar" class="region-bar"></div>
         <div id="hat-grid" class="hat-grid"></div>
+        <div id="load-more-wrap" class="load-more-wrap"></div>
       </div>
     </div>
   </div>
@@ -382,86 +355,50 @@
       { name: "Waterlogged Lab Coat (RED / BLU)", c1: 11049612, c2: 8626083, hex: "linear-gradient(135deg,#A89A8C 50%,#839FA3 50%)", glow: "#839FA3" }
     ];
 
-    const UNUSUALS = [
-      { id: -1, name: "None (Standard)", aura: "" },
-      { id: 13, name: "Burning Flames", aura: "radial-gradient(circle, rgba(255,140,0,0.9), rgba(255,40,0,0.45), transparent 72%)" },
-      { id: 14, name: "Scorching Flames", aura: "radial-gradient(circle, rgba(80,255,120,0.9), rgba(0,200,80,0.45), transparent 72%)" },
-      { id: 17, name: "Sunbeams", aura: "radial-gradient(circle, rgba(255,245,160,0.95), rgba(255,200,40,0.45), transparent 72%)" },
-      { id: 9, name: "Green Energy", aura: "radial-gradient(circle, rgba(60,255,90,0.85), rgba(0,180,60,0.4), transparent 72%)" },
-      { id: 10, name: "Purple Energy", aura: "radial-gradient(circle, rgba(190,80,255,0.9), rgba(110,20,220,0.45), transparent 72%)" },
-      { id: 15, name: "Searing Plasma", aura: "radial-gradient(circle, rgba(255,80,210,0.85), rgba(180,20,160,0.4), transparent 72%)" },
-      { id: 16, name: "Vivid Plasma", aura: "radial-gradient(circle, rgba(255,230,90,0.85), rgba(255,160,40,0.4), transparent 72%)" },
-      { id: 8, name: "Haunted Ghosts", aura: "radial-gradient(circle, rgba(160,240,255,0.8), rgba(90,180,255,0.35), transparent 72%)" },
-      { id: 19, name: "Circling Heart", aura: "radial-gradient(circle, rgba(255,90,160,0.85), rgba(255,40,110,0.35), transparent 72%)" },
-      { id: 29, name: "Stormy Storm", aura: "radial-gradient(circle, rgba(120,150,200,0.8), rgba(60,80,120,0.4), transparent 72%)" },
-      { id: 30, name: "Blizzardy Storm", aura: "radial-gradient(circle, rgba(210,240,255,0.85), rgba(130,190,255,0.4), transparent 72%)" },
-      { id: 33, name: "Orbiting Fire", aura: "radial-gradient(circle, rgba(255,120,30,0.85), rgba(220,50,0,0.35), transparent 72%)" },
-      { id: 38, name: "Cloudy Moon", aura: "radial-gradient(circle, rgba(210,235,255,0.85), rgba(110,140,200,0.4), transparent 72%)" },
-      { id: 43, name: "Knifestorm", aura: "radial-gradient(circle, rgba(180,120,255,0.85), rgba(80,40,180,0.4), transparent 72%)" },
-      { id: 45, name: "Harvest Moon", aura: "radial-gradient(circle, rgba(140,255,110,0.85), rgba(60,160,40,0.4), transparent 72%)" },
-      { id: 46, name: "It's A Secret To Everybody", aura: "radial-gradient(circle, rgba(190,110,255,0.85), rgba(100,40,190,0.4), transparent 72%)" },
-      { id: 47, name: "Stormy 13th Hour", aura: "radial-gradient(circle, rgba(150,80,220,0.85), rgba(60,20,120,0.4), transparent 72%)" },
-      { id: 56, name: "Kill-a-Watt", aura: "radial-gradient(circle, rgba(255,240,70,0.9), rgba(220,180,0,0.4), transparent 72%)" },
-      { id: 57, name: "Terror-Watt", aura: "radial-gradient(circle, rgba(100,255,120,0.85), rgba(30,200,80,0.4), transparent 72%)" },
-      { id: 58, name: "Cloud 9", aura: "radial-gradient(circle, rgba(255,140,210,0.85), rgba(220,80,180,0.4), transparent 72%)" },
-      { id: 60, name: "Dead Presidents", aura: "radial-gradient(circle, rgba(110,220,120,0.8), rgba(40,140,60,0.35), transparent 72%)" },
-      { id: 61, name: "Miami Nights", aura: "radial-gradient(circle, rgba(255,70,200,0.85), rgba(0,220,255,0.45), transparent 72%)" },
-      { id: 62, name: "Disco Beat Down", aura: "radial-gradient(circle, rgba(255,90,220,0.85), rgba(120,80,255,0.45), transparent 72%)" },
-      { id: 69, name: "Anti-Freeze", aura: "radial-gradient(circle, rgba(120,255,140,0.9), rgba(40,210,90,0.45), transparent 72%)" },
-      { id: 72, name: "Roboactive", aura: "radial-gradient(circle, rgba(110,255,80,0.9), rgba(40,220,40,0.45), transparent 72%)" },
-      { id: 73, name: "Arcana", aura: "radial-gradient(circle, rgba(70,255,180,0.9), rgba(120,70,255,0.45), transparent 72%)" },
-      { id: 74, name: "Spellbound", aura: "radial-gradient(circle, rgba(210,90,255,0.9), rgba(130,30,220,0.45), transparent 72%)" },
-      { id: 78, name: "Hellfire", aura: "radial-gradient(circle, rgba(255,90,20,0.9), rgba(200,20,0,0.45), transparent 72%)" },
-      { id: 79, name: "Darkblaze", aura: "radial-gradient(circle, rgba(190,60,255,0.9), rgba(110,10,180,0.45), transparent 72%)" },
-      { id: 80, name: "Demonflame", aura: "radial-gradient(circle, rgba(80,255,110,0.9), rgba(20,180,60,0.45), transparent 72%)" },
-      { id: 87, name: "Frostbite", aura: "radial-gradient(circle, rgba(120,230,255,0.9), rgba(40,160,255,0.45), transparent 72%)" },
-      { id: 89, name: "Morning Glory", aura: "radial-gradient(circle, rgba(255,210,130,0.9), rgba(255,120,180,0.45), transparent 72%)" },
-      { id: 90, name: "Death at Dusk", aura: "radial-gradient(circle, rgba(255,120,180,0.9), rgba(110,50,180,0.45), transparent 72%)" },
-      { id: 99, name: "Nebula", aura: "radial-gradient(circle, rgba(0,229,255,0.9), rgba(170,80,255,0.5), transparent 72%)" }
-    ];
+    let UNUSUALS = [{ id: -1, name: "None (Standard)" }];
+    const IMAGE_MAP = new Map();
+    const SCHEMA_META = new Map(); // defIndex -> { name, regions }
+
+    function auraForUnusual(id) {
+      if (id <= 0) return "";
+      const hue = (id * 47) % 360;
+      const hue2 = (hue + 48) % 360;
+      return `radial-gradient(circle, hsla(${hue},95%,62%,0.85), hsla(${hue2},90%,48%,0.42), transparent 72%)`;
+    }
 
     function regionsConflict(rA, rB) {
-      const a = (rA || "hat").toLowerCase();
-      const b = (rB || "hat").toLowerCase();
-      if (a === b) return true;
+      const listA = Array.isArray(rA) ? rA : [rA || "hat"];
+      const listB = Array.isArray(rB) ? rB : [rB || "hat"];
       const headSet = new Set(["hat", "whole_head", "face", "glasses", "lenses", "beard", "head_skin"]);
-      if ((a === "whole_head" && headSet.has(b)) || (b === "whole_head" && headSet.has(a))) return true;
+      for (const rawA of listA) {
+        const a = String(rawA || "hat").toLowerCase();
+        for (const rawB of listB) {
+          const b = String(rawB || "hat").toLowerCase();
+          if (a === b) return true;
+          if ((a === "whole_head" && headSet.has(b)) || (b === "whole_head" && headSet.has(a))) return true;
+        }
+      }
       return false;
     }
 
-    function findConflictSlotForRegion(region, ignoreSlotIdx) {
+    function findConflictSlotForRegions(regions, ignoreSlotIdx) {
       for (let i = 0; i < slots.length; i++) {
         if (i === ignoreSlotIdx || slots[i].def <= 0) continue;
-        if (regionsConflict(slots[i].region, region)) return i;
+        if (regionsConflict(slots[i].regions, regions)) return i;
       }
       return -1;
     }
 
-    function classifyRegion(raw) {
-      const r = (raw || "hat").toLowerCase();
+    function classifyRegion(regions) {
+      const primary = Array.isArray(regions) ? (regions[0] || "hat") : (regions || "hat");
+      const r = String(primary).toLowerCase();
       if (r.includes("hat") || r.includes("head") || r.includes("ears")) return "head";
       if (r.includes("glass") || r.includes("lens") || r.includes("face") || r.includes("beard")) return "face";
       if (r.includes("feet") || r.includes("pant")) return "feet";
       if (r.includes("shoulder") || r.includes("back") || r.includes("float")) return "shoulders";
-      if (r.includes("shirt") || r.includes("neck") || r.includes("arm") || r.includes("sleeve") || r.includes("belt") || r.includes("grenade") || r.includes("flair")) return "torso";
+      if (r.includes("shirt") || r.includes("neck") || r.includes("arm") || r.includes("sleeve") || r.includes("belt") || r.includes("grenade") || r.includes("flair") || r.includes("pocket")) return "torso";
       return "head";
     }
-
-    function regionCoords(zone, slotIdx) {
-      // Position each worn hat PNG right on the corresponding body part of the 2D Merc silhouette
-      const jitter = (slotIdx - 1) * 14;
-      switch (zone) {
-        case "head":      return { top: 34, left: 50, size: 74, z: 30 + slotIdx };
-        case "face":      return { top: 68, left: 50, size: 62, z: 40 + slotIdx };
-        case "shoulders": return { top: 108, left: 50 + (slotIdx % 2 === 0 ? -24 : 24), size: 64, z: 25 + slotIdx };
-        case "torso":     return { top: 142, left: 50 + jitter * 0.25, size: 84, z: 20 + slotIdx };
-        case "feet":      return { top: 244, left: 50, size: 76, z: 18 + slotIdx };
-        default:          return { top: 44 + slotIdx * 24, left: 50, size: 70, z: 25 + slotIdx };
-      }
-    }
-
-    const IMAGE_MAP = new Map();
-    const REGIONS_MAP = new Map();
 
     function makeHatImg(defId, name, sizePx) {
       const img = document.createElement("img");
@@ -470,38 +407,36 @@
       img.style.maxWidth = sizePx + "px";
       img.style.maxHeight = sizePx + "px";
       const cdnUrl = IMAGE_MAP.get(Number(defId));
-      if (cdnUrl) {
-        img.src = cdnUrl;
-      } else {
-        img.src = "data:image/svg+xml;utf8," + encodeURIComponent(
-          `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23252d3d'/><path d='M16 40 C16 24 48 24 48 40 Z' fill='%2300e5ff' opacity='0.55'/><rect x='10' y='40' width='44' height='6' rx='3' fill='%23aa66ff' opacity='0.7'/></svg>`
-        );
-      }
+      img.src = cdnUrl || ("data:image/svg+xml;utf8," + encodeURIComponent(
+        `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='%23252d3d'/><path d='M16 40 C16 24 48 24 48 40 Z' fill='%2300e5ff' opacity='0.55'/><rect x='10' y='40' width='44' height='6' rx='3' fill='%23aa66ff' opacity='0.7'/></svg>`
+      ));
       return img;
     }
 
     let catalog = [];
     let currentClass = 3;
     let currentRegion = "all";
+    let displayLimit = 120;
     let activeSlot = 0;
     let linkedCode = localStorage.getItem("forge_studio_code") || "";
     let linkedName = "";
     const slots = [
-      { def: -1, name: "", region: "head", unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", region: "face", unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", region: "torso", unusual: -1, paintIdx: 0 }
+      { def: -1, name: "", regions: ["hat"], unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", regions: ["face"], unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", regions: ["shirt"], unusual: -1, paintIdx: 0 }
     ];
 
     const classBar = document.getElementById("class-bar");
     const regionBar = document.getElementById("region-bar");
-    const slotsWrap = document.getElementById("slots-wrap");
-    const wornLayers = document.getElementById("worn-layers");
-    const unusualAura = document.getElementById("unusual-aura");
+    const pedestalRow = document.getElementById("pedestal-row");
+    const activeBadges = document.getElementById("active-badges");
+    const conflictBanner = document.getElementById("conflict-banner");
     const hatGrid = document.getElementById("hat-grid");
+    const loadMoreWrap = document.getElementById("load-more-wrap");
     const searchInput = document.getElementById("search-input");
     const allClassOnly = document.getElementById("allclass-only");
     const allowClipping = document.getElementById("allow-clipping");
-    const conflictBanner = document.getElementById("conflict-banner");
+    const unusualSearch = document.getElementById("unusual-search");
     const unusualSelect = document.getElementById("unusual-select");
     const paintsGrid = document.getElementById("paints-grid");
     const paintLabel = document.getElementById("paint-label");
@@ -524,8 +459,9 @@
         b.textContent = c.name;
         b.onclick = () => {
           currentClass = c.id;
+          displayLimit = 120;
           buildClassBar();
-          renderStageAndSlots();
+          renderPedestals();
           renderCatalog();
         };
         classBar.appendChild(b);
@@ -534,7 +470,7 @@
       document.getElementById("stage-class").textContent = `${clsObj.name} Loadout`;
     }
 
-    function buildRegionBar() {
+    function buildRegionBar(totalCount, shownCount) {
       regionBar.innerHTML = "";
       REGION_FILTERS.forEach(rf => {
         const b = document.createElement("button");
@@ -542,25 +478,39 @@
         b.textContent = rf.label;
         b.onclick = () => {
           currentRegion = rf.key;
-          buildRegionBar();
+          displayLimit = 120;
           renderCatalog();
         };
         regionBar.appendChild(b);
       });
+      const note = document.createElement("span");
+      note.className = "count-note";
+      note.textContent = `Showing ${shownCount} of ${totalCount} items`;
+      regionBar.appendChild(note);
+    }
+
+    function renderUnusualDropdown() {
+      const q = unusualSearch.value.trim().toLowerCase();
+      const curVal = slots[activeSlot].unusual;
+      unusualSelect.innerHTML = "";
+
+      UNUSUALS.forEach(u => {
+        if (q && u.id !== -1 && u.id !== curVal && !u.name.toLowerCase().includes(q) && String(u.id) !== q)
+          return;
+        const opt = document.createElement("option");
+        opt.value = u.id;
+        opt.textContent = u.id > 0 ? `${u.name} (#${u.id})` : u.name;
+        unusualSelect.appendChild(opt);
+      });
+      unusualSelect.value = String(curVal);
     }
 
     function buildCustomizer() {
-      unusualSelect.innerHTML = "";
-      UNUSUALS.forEach(u => {
-        const opt = document.createElement("option");
-        opt.value = u.id;
-        opt.textContent = u.name;
-        unusualSelect.appendChild(opt);
-      });
       unusualSelect.onchange = () => {
         slots[activeSlot].unusual = parseInt(unusualSelect.value, 10);
-        renderStageAndSlots();
+        renderPedestals();
       };
+      unusualSearch.oninput = renderUnusualDropdown;
 
       paintsGrid.innerHTML = "";
       PAINTS.forEach((p, idx) => {
@@ -572,7 +522,7 @@
           : p.hex;
         d.onclick = () => {
           slots[activeSlot].paintIdx = idx;
-          renderStageAndSlots();
+          renderPedestals();
           syncCustomizerToActiveSlot();
         };
         paintsGrid.appendChild(d);
@@ -582,114 +532,104 @@
     function syncCustomizerToActiveSlot() {
       const st = slots[activeSlot];
       document.getElementById("editing-slot-label").textContent = `Slot ${activeSlot + 1}`;
-      unusualSelect.value = String(st.unusual);
+      renderUnusualDropdown();
       paintLabel.textContent = PAINTS[st.paintIdx].name;
       [...paintsGrid.children].forEach((el, idx) => el.classList.toggle("active", idx === st.paintIdx));
     }
 
-    function renderStageAndSlots() {
-      // 1. Stacked Paper-Doll Hat Previews + Unusual Aura
-      wornLayers.innerHTML = "";
-      let activeAura = "";
-
-      slots.forEach((st, idx) => {
-        if (st.def <= 0) return;
-        const zone = classifyRegion(st.region);
-        const pos = regionCoords(zone, idx);
-        const p = PAINTS[st.paintIdx];
-        const u = UNUSUALS.find(x => x.id === st.unusual);
-        if (u && u.aura && !activeAura) activeAura = u.aura;
-
-        const layer = document.createElement("div");
-        layer.className = "worn-layer";
-        layer.style.top = pos.top + "px";
-        layer.style.left = pos.left + "%";
-        layer.style.zIndex = String(pos.z);
-
-        const img = makeHatImg(st.def, st.name, pos.size);
-        if (p.glow) {
-          img.style.filter = `drop-shadow(0 0 8px ${p.glow}) drop-shadow(0 4px 10px rgba(0,0,0,0.75))`;
-        }
-        layer.appendChild(img);
-
-        const tag = document.createElement("span");
-        tag.className = "worn-tag";
-        tag.textContent = zone.toUpperCase();
-        layer.appendChild(tag);
-        wornLayers.appendChild(layer);
-      });
-
-      if (activeAura) {
-        unusualAura.style.background = activeAura;
-        unusualAura.classList.add("active");
-      } else {
-        unusualAura.classList.remove("active");
-      }
-
-      // 2. 3 Cosmetic Slot Cards + Equip Region Conflict Check
-      slotsWrap.innerHTML = "";
+    function renderPedestals() {
+      pedestalRow.innerHTML = "";
       const conflictMsgs = [];
       const slotHasConflict = [false, false, false];
       for (let i = 0; i < 3; i++) {
         for (let j = i + 1; j < 3; j++) {
-          if (slots[i].def > 0 && slots[j].def > 0 && regionsConflict(slots[i].region, slots[j].region)) {
+          if (slots[i].def > 0 && slots[j].def > 0 && regionsConflict(slots[i].regions, slots[j].regions)) {
             slotHasConflict[i] = true;
             slotHasConflict[j] = true;
-            conflictMsgs.push(`Slot ${i + 1} & Slot ${j + 1} conflict (${slots[i].region} / ${slots[j].region})`);
+            conflictMsgs.push(`Slot ${i + 1} & Slot ${j + 1} (${slots[i].regions[0]} / ${slots[j].regions[0]})`);
           }
         }
       }
       if (conflictMsgs.length > 0) {
-        conflictBanner.textContent = "⚠ Equip Region Conflict: " + conflictMsgs.join(" • ") + " — these may clip in-game.";
+        conflictBanner.textContent = "⚠ Equip Region Conflict: " + conflictMsgs.join(" • ") + " — may clip in-game.";
         conflictBanner.classList.add("show");
       } else {
         conflictBanner.classList.remove("show");
       }
 
       slots.forEach((st, idx) => {
-        const div = document.createElement("div");
-        div.className = "slot-card" + (idx === activeSlot ? " selected" : "") + (slotHasConflict[idx] ? " conflict" : "");
-        div.onclick = () => {
+        const ped = document.createElement("div");
+        ped.className = "pedestal" + (idx === activeSlot ? " selected" : "") + (slotHasConflict[idx] ? " conflict" : "");
+        ped.onclick = () => {
           activeSlot = idx;
-          renderStageAndSlots();
+          renderPedestals();
           syncCustomizerToActiveSlot();
           renderCatalog();
         };
 
-        const thumb = document.createElement("div");
-        thumb.className = "slot-thumb";
-        if (st.def > 0) thumb.appendChild(makeHatImg(st.def, st.name, 40));
-        else thumb.innerHTML = `<span style="color:var(--muted);font-size:0.75rem;">#${idx + 1}</span>`;
-        div.appendChild(thumb);
-
         const p = PAINTS[st.paintIdx];
-        const u = UNUSUALS.find(x => x.id === st.unusual);
-        const badges = [];
-        if (st.unusual > 0 && u) badges.push(`<span class="badge unusual">★ ${u.name}</span>`);
-        if (p.c1 > 0) badges.push(`<span class="badge"><span class="swatch-dot" style="background:${p.hex}"></span>${p.name.split(" (")[0]}</span>`);
-
-        const body = document.createElement("div");
-        body.className = "slot-body";
-        body.innerHTML = `
-          <div class="slot-top">
-            <span class="slot-label">Slot ${idx + 1} • ${st.def > 0 ? classifyRegion(st.region) : "empty"}</span>
-            ${st.def > 0 ? `<button class="sm" data-clear="${idx}">Clear</button>` : ""}
-          </div>
-          <div class="slot-name">${st.def > 0 ? st.name : "<span style='color:var(--muted);font-weight:500;'>Click a hat on the right</span>"}</div>
-          ${badges.length ? `<div class="slot-meta">${badges.join("")}</div>` : ""}
-        `;
-        const clr = body.querySelector("[data-clear]");
-        if (clr) {
+        if (st.unusual > 0 && st.def > 0) {
+          const aura = document.createElement("div");
+          aura.className = "ped-aura";
+          aura.style.background = auraForUnusual(st.unusual);
+          ped.appendChild(aura);
+        }
+        if (p.c1 > 0 && st.def > 0) {
+          const dot = document.createElement("span");
+          dot.className = "ped-paint-dot";
+          dot.style.background = p.hex;
+          dot.title = p.name;
+          ped.appendChild(dot);
+        }
+        if (st.def > 0) {
+          const clr = document.createElement("button");
+          clr.className = "ped-clear";
+          clr.textContent = "×";
+          clr.title = "Clear Slot";
           clr.onclick = (e) => {
             e.stopPropagation();
-            slots[idx] = { def: -1, name: "", region: "head", unusual: -1, paintIdx: 0 };
-            renderStageAndSlots();
+            slots[idx] = { def: -1, name: "", regions: ["hat"], unusual: -1, paintIdx: 0 };
+            renderPedestals();
             syncCustomizerToActiveSlot();
+            renderCatalog();
           };
+          ped.appendChild(clr);
         }
-        div.appendChild(body);
-        slotsWrap.appendChild(div);
+
+        const imgWrap = document.createElement("div");
+        imgWrap.className = "ped-img-wrap";
+        if (st.def > 0) {
+          const img = makeHatImg(st.def, st.name, 84);
+          if (p.glow) img.style.filter = `drop-shadow(0 0 8px ${p.glow}) drop-shadow(0 4px 10px rgba(0,0,0,0.75))`;
+          imgWrap.appendChild(img);
+        } else {
+          imgWrap.innerHTML = `<span class="ped-empty">Slot ${idx + 1}</span>`;
+        }
+        ped.appendChild(imgWrap);
+
+        const nm = document.createElement("div");
+        nm.className = "ped-name";
+        nm.textContent = st.def > 0 ? st.name : "Empty";
+        ped.appendChild(nm);
+
+        const sub = document.createElement("div");
+        sub.className = "ped-sub";
+        sub.textContent = st.def > 0 ? String(st.regions[0] || "hat").toUpperCase() : "Click a hat";
+        ped.appendChild(sub);
+
+        pedestalRow.appendChild(ped);
       });
+
+      // Summary badges for currently selected slot
+      const st = slots[activeSlot];
+      const u = UNUSUALS.find(x => x.id === st.unusual);
+      const p = PAINTS[st.paintIdx];
+      activeBadges.innerHTML = "";
+      if (st.def > 0) {
+        activeBadges.innerHTML += `<span class="badge">Slot ${activeSlot + 1}: <strong>${st.name}</strong></span>`;
+        if (st.unusual > 0 && u) activeBadges.innerHTML += `<span class="badge unusual">★ ${u.name}</span>`;
+        if (p.c1 > 0) activeBadges.innerHTML += `<span class="badge"><span class="swatch-dot" style="background:${p.hex}"></span>${p.name.split(" (")[0]}</span>`;
+      }
     }
 
     function renderCatalog() {
@@ -703,24 +643,28 @@
         const fitsClass = (h.c === 0) || ((h.c & clsBit) !== 0);
         if (!fitsClass) continue;
         if (allOnly && h.c !== 0 && h.c !== 1022) continue;
-        const zone = classifyRegion(h.r);
+        const zone = classifyRegion(h.regions);
         if (currentRegion !== "all" && zone !== currentRegion) continue;
         if (q && !h.n.toLowerCase().includes(q) && String(h.id) !== q) continue;
         matches.push(h);
-        if (matches.length >= 120) break;
       }
 
+      const slice = matches.slice(0, displayLimit);
+      buildRegionBar(matches.length, slice.length);
+
       hatGrid.innerHTML = "";
-      if (matches.length === 0) {
+      if (slice.length === 0) {
         hatGrid.innerHTML = `<div style="color:var(--muted);font-size:0.86rem;">No matching cosmetics found for this class/region.</div>`;
+        loadMoreWrap.innerHTML = "";
         return;
       }
 
       const frag = document.createDocumentFragment();
-      matches.forEach(h => {
-        const conflictIdx = findConflictSlotForRegion(h.r || "hat", activeSlot);
+      slice.forEach(h => {
+        const conflictIdx = findConflictSlotForRegions(h.regions, activeSlot);
         const tile = document.createElement("div");
         tile.className = "hat-tile" + (conflictIdx !== -1 ? " would-conflict" : "");
+
         const imgBox = document.createElement("div");
         imgBox.className = "hat-img-box";
         imgBox.appendChild(makeHatImg(h.id, h.n, 72));
@@ -733,7 +677,7 @@
 
         const mt = document.createElement("div");
         mt.className = "ht-meta";
-        mt.textContent = `${(h.r || "hat").toUpperCase()} • #${h.id}`;
+        mt.textContent = `${String(h.regions[0] || "hat").toUpperCase()} • #${h.id}`;
         tile.appendChild(mt);
 
         if (conflictIdx !== -1) {
@@ -744,30 +688,37 @@
         }
 
         tile.onclick = () => {
-          const cIdx = findConflictSlotForRegion(h.r || "hat", activeSlot);
+          const cIdx = findConflictSlotForRegions(h.regions, activeSlot);
           if (cIdx !== -1 && !allowClipping.checked) {
-            // Standard TF2 mode: swap cleanly into the conflicting slot so two hats never clip
             activeSlot = cIdx;
             slots[cIdx].def = h.id;
             slots[cIdx].name = h.n;
-            slots[cIdx].region = h.r || "hat";
-            renderStageAndSlots();
+            slots[cIdx].regions = h.regions;
+            renderPedestals();
             syncCustomizerToActiveSlot();
             renderCatalog();
-            setEquipStatus(`Replaced conflicting Slot ${cIdx + 1} (${h.r || "hat"}) with "${h.n}" — check "Allow Clipping" to stack anyway.`, "");
+            setEquipStatus(`Replaced conflicting Slot ${cIdx + 1} with "${h.n}" — check "Allow Clipping" to stack anyway.`, "");
             return;
           }
           slots[activeSlot].def = h.id;
           slots[activeSlot].name = h.n;
-          slots[activeSlot].region = h.r || "hat";
-          renderStageAndSlots();
+          slots[activeSlot].regions = h.regions;
+          renderPedestals();
           syncCustomizerToActiveSlot();
           renderCatalog();
-          setEquipStatus(`Equipped "${h.n}" in Slot ${activeSlot + 1} preview. Click Equip Live in TF2!`, "");
+          setEquipStatus(`Selected "${h.n}" in Slot ${activeSlot + 1}. Click Equip Live in TF2!`, "");
         };
         frag.appendChild(tile);
       });
       hatGrid.appendChild(frag);
+
+      loadMoreWrap.innerHTML = "";
+      if (matches.length > displayLimit) {
+        const btn = document.createElement("button");
+        btn.textContent = `Load More (${matches.length - displayLimit} remaining)`;
+        btn.onclick = () => { displayLimit += 120; renderCatalog(); };
+        loadMoreWrap.appendChild(btn);
+      }
     }
 
     async function verifyLink(code) {
@@ -789,8 +740,9 @@
           linkPill.className = "pill ok";
           if (data.player.class >= 1 && data.player.class <= 9) {
             currentClass = data.player.class;
+            displayLimit = 120;
             buildClassBar();
-            renderStageAndSlots();
+            renderPedestals();
             renderCatalog();
           }
         } else {
@@ -843,9 +795,12 @@
         b.textContent = pr.label;
         b.onclick = () => {
           currentClass = pr.classId;
-          for (let i = 0; i < 3; i++) slots[i] = { ...pr.slots[i] };
+          for (let i = 0; i < 3; i++) {
+            const s = pr.slots[i];
+            slots[i] = { ...s, regions: s.regions || [s.region || "hat"] };
+          }
           buildClassBar();
-          renderStageAndSlots();
+          renderPedestals();
           syncCustomizerToActiveSlot();
           renderCatalog();
         };
@@ -868,54 +823,79 @@
       renderPresets();
     };
 
-    async function loadCatalog() {
+    async function loadAllData() {
       try {
-        const [catRes, imgRes] = await Promise.all([
+        const [catRes, imgRes, unuRes] = await Promise.all([
           fetch(`${API_BASE}/api/studio/catalog`),
-          fetch("https://raw.githubusercontent.com/ByMykel/team-fortress-api/main/public/api/en/cosmetics.json").catch(() => null)
+          fetch("https://raw.githubusercontent.com/ByMykel/team-fortress-api/main/public/api/en/cosmetics.json").catch(() => null),
+          fetch("https://raw.githubusercontent.com/punteroo/TF2-Item-Plugins/production/tf2_unusuals.json").catch(() => null)
         ]);
+
+        if (unuRes && unuRes.ok) {
+          const rawUnu = await unuRes.json();
+          const seen = new Set();
+          const list = [{ id: -1, name: "None (Standard)" }];
+          rawUnu.forEach(u => {
+            if (!u || typeof u.id !== "number" || u.id < 6 || !u.name) return;
+            if (/^Particle\s+\d+$/i.test(u.name) || /Invalid/i.test(u.name)) return;
+            if (seen.has(u.id)) return;
+            seen.add(u.id);
+            list.push({ id: u.id, name: u.name });
+          });
+          list.sort((a, b) => (a.id === -1 ? -1 : b.id === -1 ? 1 : a.name.localeCompare(b.name)));
+          UNUSUALS = list;
+          document.getElementById("unusual-count").textContent = `${UNUSUALS.length - 1} effects`;
+        }
+
         if (imgRes && imgRes.ok) {
           const items = await imgRes.json();
           items.forEach(it => {
             const url = it.image || "";
-            const regs = Array.isArray(it.equip_regions) ? it.equip_regions : [];
+            const regs = Array.isArray(it.equip_regions) && it.equip_regions.length ? it.equip_regions : null;
+            const cleanName = it.name || "";
             const ids = Array.isArray(it.def_indexes) ? it.def_indexes : [it.def_index];
             ids.forEach(rawId => {
               const idNum = Number(rawId);
               if (idNum > 0) {
                 if (url) IMAGE_MAP.set(idNum, url);
-                if (regs.length > 0) REGIONS_MAP.set(idNum, regs[0]);
+                SCHEMA_META.set(idNum, { name: cleanName, regions: regs });
               }
             });
           });
         }
+
         if (!catRes.ok) throw new Error("HTTP " + catRes.status);
-        catalog = await catRes.json();
-        // Fill any missing regions from the Steam schema map
-        catalog.forEach(h => {
-          if ((!h.r || h.r === "hat") && REGIONS_MAP.has(Number(h.id))) {
-            h.r = REGIONS_MAP.get(Number(h.id));
-          }
+        const rawCat = await catRes.json();
+        catalog = rawCat.map(h => {
+          const meta = SCHEMA_META.get(Number(h.id));
+          return {
+            id: h.id,
+            c: h.c,
+            n: (meta && meta.name) ? meta.name : h.n,
+            regions: (meta && meta.regions) ? meta.regions : [h.r || "hat"]
+          };
         });
+        catalog.sort((a, b) => a.n.localeCompare(b.n));
+
         document.getElementById("catalog-count").textContent = `${catalog.length.toLocaleString()} live TF2 hats loaded`;
-        renderStageAndSlots();
+        renderUnusualDropdown();
+        renderPedestals();
         renderCatalog();
       } catch {
         document.getElementById("catalog-count").textContent = "Reload tf2itemplugin_cosmetics on server to export catalog";
       }
     }
 
-    searchInput.oninput = renderCatalog;
-    allClassOnly.onchange = renderCatalog;
+    searchInput.oninput = () => { displayLimit = 120; renderCatalog(); };
+    allClassOnly.onchange = () => { displayLimit = 120; renderCatalog(); };
     allowClipping.onchange = renderCatalog;
 
     buildClassBar();
-    buildRegionBar();
     buildCustomizer();
-    renderStageAndSlots();
+    renderPedestals();
     syncCustomizerToActiveSlot();
     renderPresets();
-    loadCatalog();
+    loadAllData();
     if (linkedCode) verifyLink(linkedCode);
   </script>
 </body>
