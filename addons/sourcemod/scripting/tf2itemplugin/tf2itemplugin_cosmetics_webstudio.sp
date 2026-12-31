@@ -254,7 +254,7 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 	bool anyEquipped = false;
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
-		char vals[5][24];
+		char vals[6][24];
 		int vCount = ExplodeString(parts[2 + s], ",", vals, sizeof(vals), sizeof(vals[]));
 		if (vCount < 4)
 			continue;
@@ -264,6 +264,7 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 		int paint1  = StringToInt(vals[2]);
 		int paint2  = StringToInt(vals[3]);
 		float offZ  = (vCount >= 5) ? StringToFloat(vals[4]) : 0.0;
+		int styleIdx = (vCount >= 6) ? StringToInt(vals[5]) : -1;
 		if (offZ < -30.0) offZ = -30.0;
 		if (offZ > 30.0)  offZ = 30.0;
 
@@ -279,6 +280,9 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 			g_inventories[client][cls][s].slotId = s;
 			g_inventories[client][cls][s].isActiveOverride = true;
 			g_inventories[client][cls][s].itemDefIndex = defIdx;
+
+			if (styleIdx >= 0)
+				g_inventories[client][cls][s].styleIndex = styleIdx;
 
 			if (unusual > 0)
 			{
