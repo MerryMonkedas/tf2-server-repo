@@ -372,7 +372,10 @@ class DjApiHandler(BaseHTTPRequestHandler):
                 u = int(item.get("unusual", -1) or -1)
                 p1 = int(item.get("paint1", -1) or -1)
                 p2 = int(item.get("paint2", -1) or -1)
-                slot_parts.append(f"{d},{u},{p1},{p2}")
+                off = float(item.get("offset", 0.0) or 0.0)
+                if off < -30.0: off = -30.0
+                if off > 30.0: off = 30.0
+                slot_parts.append(f"{d},{u},{p1},{p2},{off:.1f}")
 
             line = f"{info['steamid']}|{class_id}|" + "|".join(slot_parts) + "\n"
             studio_dir.mkdir(parents=True, exist_ok=True)

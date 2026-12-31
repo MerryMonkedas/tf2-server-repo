@@ -296,6 +296,13 @@
               <select id="unusual-select" style="flex:1;"></select>
               <button id="btn-browse-unusuals" class="sm">Visual Picker</button>
             </div>
+            <div id="offset-wrap" style="margin-top:0.5rem; display:none;">
+              <label style="font-size:0.76rem; color:var(--muted); display:flex; justify-content:space-between; align-items:center; margin-bottom:0.2rem;">
+                <span>Unusual Height Offset: <strong id="offset-label" style="color:var(--accent);">0.0</strong></span>
+                <button id="btn-offset-reset" class="sm">Reset</button>
+              </label>
+              <input id="offset-slider" type="range" min="-25" max="25" step="1" value="0" style="width:100%; accent-color:var(--accent);" />
+            </div>
           </div>
           <div style="margin-top:0.6rem;">
             <label style="font-size:0.78rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
@@ -543,9 +550,9 @@
     let linkedCode = localStorage.getItem("forge_studio_code") || "";
     let linkedName = "";
     const slots = [
-      { def: -1, name: "", regions: ["hat"], unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", regions: ["face"], unusual: -1, paintIdx: 0 },
-      { def: -1, name: "", regions: ["shirt"], unusual: -1, paintIdx: 0 }
+      { def: -1, name: "", regions: ["hat"], unusual: -1, offset: 0, paintIdx: 0 },
+      { def: -1, name: "", regions: ["face"], unusual: -1, offset: 0, paintIdx: 0 },
+      { def: -1, name: "", regions: ["shirt"], unusual: -1, offset: 0, paintIdx: 0 }
     ];
 
     const classBar = document.getElementById("class-bar");
@@ -565,6 +572,9 @@
     const unusualGrid = document.getElementById("unusual-grid");
     const unusualSearch = document.getElementById("unusual-search");
     const unusualSelect = document.getElementById("unusual-select");
+    const offsetWrap = document.getElementById("offset-wrap");
+    const offsetSlider = document.getElementById("offset-slider");
+    const offsetLabel = document.getElementById("offset-label");
 
     function switchCatalogTab(tab) {
       const showUnu = (tab === "unusuals");
@@ -579,9 +589,21 @@
     document.getElementById("btn-browse-unusuals").onclick = () => switchCatalogTab("unusuals");
     document.getElementById("btn-clear-unusual").onclick = () => {
       slots[activeSlot].unusual = -1;
+      slots[activeSlot].offset = 0;
       renderPedestals();
       syncCustomizerToActiveSlot();
       renderUnusualGrid();
+    };
+    offsetSlider.oninput = () => {
+      const val = parseFloat(offsetSlider.value) || 0;
+      slots[activeSlot].offset = val;
+      offsetLabel.textContent = (val > 0 ? "+" : "") + val.toFixed(1);
+      renderPedestals();
+    };
+    document.getElementById("btn-offset-reset").onclick = () => {
+      slots[activeSlot].offset = 0;
+      syncCustomizerToActiveSlot();
+      renderPedestals();
     };
     const paintsGrid = document.getElementById("paints-grid");
     const paintLabel = document.getElementById("paint-label");
@@ -688,6 +710,8 @@
     function buildCustomizer() {
       unusualSelect.onchange = () => {
         slots[activeSlot].unusual = parseInt(unusualSelect.value, 10);
+        if (slots[activeSlot].unusual <= 0) slots[activeSlot].offset = 0;
+        syncCustomizerToActiveSlot();
         renderPedestals();
         if (unusualsPane.style.display !== "none") renderUnusualGrid();
       };
@@ -714,6 +738,11 @@
       const st = slots[activeSlot];
       document.getElementById("editing-slot-label").textContent = `Slot ${activeSlot + 1}`;
       renderUnusualDropdown();
+      const hasUnu = (st.unusual > 0);
+      offsetWrap.style.display = hasUnu ? "block" : "none";
+      const off = Number(st.offset || 0);
+      offsetSlider.value = String(off);
+      offsetLabel.textContent = (off > 0 ? "+" : "") + off.toFixed(1);
       paintLabel.textContent = PAINTS[st.paintIdx].name;
       [...paintsGrid.children].forEach((el, idx) => el.classList.toggle("active", idx === st.paintIdx));
     }
@@ -750,14 +779,17 @@
 
         const p = PAINTS[st.paintIdx];
         if (st.unusual > 0 && st.def > 0) {
+          const shiftPx = Math.max(-22, Math.min(22, -(Number(st.offset || 0) * 0.85)));
           const aura = document.createElement("div");
           aura.className = "ped-aura";
           aura.style.background = auraForUnusual(st.unusual);
+          aura.style.top = (46 + shiftPx) + "px";
           ped.appendChild(aura);
 
           const uObj = UNUSUALS.find(x => x.id === st.unusual);
           const pImg = makeUnusualImg(st.unusual, uObj ? uObj.name : "", 90, uObj ? (uObj.teamTag || "") : "");
           pImg.className = "ped-particle-img";
+          pImg.style.top = (44 + shiftPx) + "px";
           ped.appendChild(pImg);
         }
         if (p.c1 > 0 && st.def > 0) {
@@ -774,7 +806,7 @@
           clr.title = "Clear Slot";
           clr.onclick = (e) => {
             e.stopPropagation();
-            slots[idx] = { def: -1, name: "", regions: ["hat"], unusual: -1, paintIdx: 0 };
+            slots[idx] = { def: -1, name: "", regions: ["hat"], unusual: -1, offset: 0, paintIdx: 0 };
             renderPedestals();
             syncCustomizerToActiveSlot();
             renderCatalog();
@@ -954,6 +986,7 @@
           slots: slots.map(st => ({
             def: st.def,
             unusual: st.unusual,
+            offset: Number(st.offset || 0),
             paint1: PAINTS[st.paintIdx].c1,
             paint2: PAINTS[st.paintIdx].c2
           }))
@@ -983,7 +1016,7 @@
           currentClass = pr.classId;
           for (let i = 0; i < 3; i++) {
             const s = pr.slots[i];
-            slots[i] = { ...s, regions: s.regions || [s.region || "hat"] };
+            slots[i] = { offset: 0, ...s, regions: s.regions || [s.region || "hat"] };
           }
           buildClassBar();
           renderPedestals();

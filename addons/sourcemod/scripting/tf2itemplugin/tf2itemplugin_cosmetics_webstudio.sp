@@ -254,7 +254,7 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 	bool anyEquipped = false;
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
-		char vals[4][24];
+		char vals[5][24];
 		int vCount = ExplodeString(parts[2 + s], ",", vals, sizeof(vals), sizeof(vals[]));
 		if (vCount < 4)
 			continue;
@@ -263,6 +263,9 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 		int unusual = StringToInt(vals[1]);
 		int paint1  = StringToInt(vals[2]);
 		int paint2  = StringToInt(vals[3]);
+		float offZ  = (vCount >= 5) ? StringToFloat(vals[4]) : 0.0;
+		if (offZ < -30.0) offZ = -30.0;
+		if (offZ > 30.0)  offZ = 30.0;
 
 		g_inventories[client][cls][s].Reset(true);
 		g_iAnyHatDef[client][cls][s] = (defIdx > 0) ? defIdx : -1;
@@ -278,7 +281,10 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 			g_inventories[client][cls][s].itemDefIndex = defIdx;
 
 			if (unusual > 0)
+			{
 				g_inventories[client][cls][s].unusualEffect = unusual;
+				g_inventories[client][cls][s].unusualOffsetZ = offZ;
+			}
 
 			if (paint1 > 0)
 			{
