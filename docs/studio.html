@@ -154,6 +154,15 @@
     }
     .slot-card:hover { border-color: rgba(0,229,255,0.5); }
     .slot-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .slot-card.conflict { border-color: var(--danger); background: rgba(255,92,114,0.10); }
+    .conflict-banner {
+      display: none; margin: 0.45rem 0 0.55rem; padding: 0.45rem 0.65rem; border-radius: 8px;
+      background: rgba(255,92,114,0.14); border: 1px solid rgba(255,92,114,0.45);
+      color: #ff9aa8; font-size: 0.77rem; line-height: 1.35;
+    }
+    .conflict-banner.show { display: block; }
+    .hat-tile.would-conflict { opacity: 0.58; border-color: rgba(255,92,114,0.35); }
+    .hat-tile .ht-warn { font-size: 0.66rem; color: #ff8c9b; font-weight: 700; }
     .slot-thumb {
       width: 44px; height: 44px; border-radius: 8px; background: var(--panel-2);
       display: flex; align-items: center; justify-content: center; flex-shrink: 0; overflow: hidden;
@@ -277,6 +286,7 @@
           </div>
 
           <div id="slots-wrap"></div>
+          <div id="conflict-banner" class="conflict-banner"></div>
         </div>
 
         <div style="margin-bottom:0.8rem;">
@@ -309,8 +319,11 @@
       <div class="card">
         <div class="catalog-head">
           <input id="search-input" type="text" placeholder="Search 1,900+ TF2 hats (e.g. Team Captain, Hong Kong Cone, Max's)..." />
-          <label style="font-size:0.82rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
-            <input id="allclass-only" type="checkbox" /> All-Class Only
+          <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
+            <input id="allclass-only" type="checkbox" /> All-Class
+          </label>
+          <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;" title="When unchecked, prevents equipping two items that occupy the same TF2 equip region.">
+            <input id="allow-clipping" type="checkbox" /> Allow Clipping
           </label>
         </div>
         <div id="region-bar" class="region-bar"></div>
@@ -407,6 +420,23 @@
       { id: 99, name: "Nebula", aura: "radial-gradient(circle, rgba(0,229,255,0.9), rgba(170,80,255,0.5), transparent 72%)" }
     ];
 
+    function regionsConflict(rA, rB) {
+      const a = (rA || "hat").toLowerCase();
+      const b = (rB || "hat").toLowerCase();
+      if (a === b) return true;
+      const headSet = new Set(["hat", "whole_head", "face", "glasses", "lenses", "beard", "head_skin"]);
+      if ((a === "whole_head" && headSet.has(b)) || (b === "whole_head" && headSet.has(a))) return true;
+      return false;
+    }
+
+    function findConflictSlotForRegion(region, ignoreSlotIdx) {
+      for (let i = 0; i < slots.length; i++) {
+        if (i === ignoreSlotIdx || slots[i].def <= 0) continue;
+        if (regionsConflict(slots[i].region, region)) return i;
+      }
+      return -1;
+    }
+
     function classifyRegion(raw) {
       const r = (raw || "hat").toLowerCase();
       if (r.includes("hat") || r.includes("head") || r.includes("ears")) return "head";
@@ -484,6 +514,8 @@
     const hatGrid = document.getElementById("hat-grid");
     const searchInput = document.getElementById("search-input");
     const allClassOnly = document.getElementById("allclass-only");
+    const allowClipping = document.getElementById("allow-clipping");
+    const conflictBanner = document.getElementById("conflict-banner");
     const unusualSelect = document.getElementById("unusual-select");
     const paintsGrid = document.getElementById("paints-grid");
     const paintLabel = document.getElementById("paint-label");
@@ -608,15 +640,34 @@
         unusualAura.classList.remove("active");
       }
 
-      // 2. 3 Cosmetic Slot Cards
+      // 2. 3 Cosmetic Slot Cards + Equip Region Conflict Check
       slotsWrap.innerHTML = "";
+      const conflictMsgs = [];
+      const slotHasConflict = [false, false, false];
+      for (let i = 0; i < 3; i++) {
+        for (let j = i + 1; j < 3; j++) {
+          if (slots[i].def > 0 && slots[j].def > 0 && regionsConflict(slots[i].region, slots[j].region)) {
+            slotHasConflict[i] = true;
+            slotHasConflict[j] = true;
+            conflictMsgs.push(`Slot ${i + 1} & Slot ${j + 1} conflict (${slots[i].region} / ${slots[j].region})`);
+          }
+        }
+      }
+      if (conflictMsgs.length > 0) {
+        conflictBanner.textContent = "⚠ Equip Region Conflict: " + conflictMsgs.join(" • ") + " — these may clip in-game.";
+        conflictBanner.classList.add("show");
+      } else {
+        conflictBanner.classList.remove("show");
+      }
+
       slots.forEach((st, idx) => {
         const div = document.createElement("div");
-        div.className = "slot-card" + (idx === activeSlot ? " selected" : "");
+        div.className = "slot-card" + (idx === activeSlot ? " selected" : "") + (slotHasConflict[idx] ? " conflict" : "");
         div.onclick = () => {
           activeSlot = idx;
           renderStageAndSlots();
           syncCustomizerToActiveSlot();
+          renderCatalog();
         };
 
         const thumb = document.createElement("div");
@@ -681,8 +732,9 @@
 
       const frag = document.createDocumentFragment();
       matches.forEach(h => {
+        const conflictIdx = findConflictSlotForRegion(h.r || "hat", activeSlot);
         const tile = document.createElement("div");
-        tile.className = "hat-tile";
+        tile.className = "hat-tile" + (conflictIdx !== -1 ? " would-conflict" : "");
         const imgBox = document.createElement("div");
         imgBox.className = "hat-img-box";
         imgBox.appendChild(makeHatImg(h.n, 72));
@@ -695,15 +747,36 @@
 
         const mt = document.createElement("div");
         mt.className = "ht-meta";
-        mt.textContent = `${classifyRegion(h.r).toUpperCase()} • #${h.id}`;
+        mt.textContent = `${(h.r || "hat").toUpperCase()} • #${h.id}`;
         tile.appendChild(mt);
 
+        if (conflictIdx !== -1) {
+          const wn = document.createElement("div");
+          wn.className = "ht-warn";
+          wn.textContent = `⚠ Conflicts w/ Slot ${conflictIdx + 1}`;
+          tile.appendChild(wn);
+        }
+
         tile.onclick = () => {
+          const cIdx = findConflictSlotForRegion(h.r || "hat", activeSlot);
+          if (cIdx !== -1 && !allowClipping.checked) {
+            // Standard TF2 mode: swap cleanly into the conflicting slot so two hats never clip
+            activeSlot = cIdx;
+            slots[cIdx].def = h.id;
+            slots[cIdx].name = h.n;
+            slots[cIdx].region = h.r || "hat";
+            renderStageAndSlots();
+            syncCustomizerToActiveSlot();
+            renderCatalog();
+            setEquipStatus(`Replaced conflicting Slot ${cIdx + 1} (${h.r || "hat"}) with "${h.n}" — check "Allow Clipping" to stack anyway.`, "");
+            return;
+          }
           slots[activeSlot].def = h.id;
           slots[activeSlot].name = h.n;
           slots[activeSlot].region = h.r || "hat";
           renderStageAndSlots();
           syncCustomizerToActiveSlot();
+          renderCatalog();
           setEquipStatus(`Equipped "${h.n}" in Slot ${activeSlot + 1} preview. Click Equip Live in TF2!`, "");
         };
         frag.appendChild(tile);
@@ -823,6 +896,7 @@
 
     searchInput.oninput = renderCatalog;
     allClassOnly.onchange = renderCatalog;
+    allowClipping.onchange = renderCatalog;
 
     buildClassBar();
     buildRegionBar();
