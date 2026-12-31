@@ -36,6 +36,7 @@ int g_iCustomMatPropCount = 0;
 float g_fPrevVel[MAXPLAYERS + 1][3];
 int g_iLastGround[MAXPLAYERS + 1];
 float g_fNextStepSound[MAXPLAYERS + 1];
+float g_fRubberSafeUntil[MAXPLAYERS + 1];
 
 // 100% verified Source Engine / TF2 surfaceproperties.txt names
 static const char g_sPhysMats[][] = {
@@ -116,6 +117,9 @@ public void OnPluginStart()
 		g_fSelectedBuoyancy[i] = 1.5;
 		g_iLastGround[i] = -1;
 		g_fNextStepSound[i] = 0.0;
+		g_fRubberSafeUntil[i] = 0.0;
+		if (IsClientInGame(i))
+			SDKHook(i, SDKHook_OnTakeDamage, OnTakeDamage_RubberSafe);
 	}
 
 	for (int e = 0; e <= 2048; e++)
@@ -159,6 +163,9 @@ public void OnMapStart()
 		g_fSelectedBuoyancy[i] = 1.5;
 		g_iLastGround[i] = -1;
 		g_fNextStepSound[i] = 0.0;
+		g_fRubberSafeUntil[i] = 0.0;
+		if (IsClientInGame(i))
+			SDKHook(i, SDKHook_OnTakeDamage, OnTakeDamage_RubberSafe);
 	}
 	for (int e = 0; e <= 2048; e++)
 	{
@@ -184,8 +191,40 @@ public void OnClientPutInServer(int client)
 	g_iSelectedMat[client] = 0;
 	g_fSelectedWeight[client] = 500.0;
 	g_fSelectedBuoyancy[client] = 1.5;
+	g_iLastGround[client] = -1;
+	g_fNextStepSound[client] = 0.0;
+	g_fRubberSafeUntil[client] = 0.0;
+	SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage_RubberSafe);
 	if (IsForgeNativeReady())
 		ForgeNative_SetClientRenderDist(client, 0.0);
+}
+
+public Action OnTakeDamage_RubberSafe(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	if (g_iCustomMatPropCount <= 0 || (damagetype & DMG_FALL) == 0)
+		return Plugin_Continue;
+	if (victim <= 0 || victim > MaxClients || !IsClientInGame(victim))
+		return Plugin_Continue;
+
+	if (GetGameTime() < g_fRubberSafeUntil[victim])
+		return Plugin_Handled;
+
+	int ground = GetEntPropEnt(victim, Prop_Send, "m_hGroundEntity");
+	if (ground > MaxClients && ground < 2048 && (g_iPropMat[ground] == 1 || g_iPropMat[ground] == 2))
+		return Plugin_Handled;
+
+	// Fallback check 24 HU below feet in case DMG_FALL fires right before m_hGroundEntity updates
+	float pos[3], end[3];
+	GetClientAbsOrigin(victim, pos);
+	end = pos;
+	end[2] -= 24.0;
+	Handle tr = TR_TraceRayFilterEx(pos, end, MASK_SOLID, RayType_EndPoint, TraceFilter_IgnorePlayers, victim);
+	int hit = TR_DidHit(tr) ? TR_GetEntityIndex(tr) : -1;
+	delete tr;
+	if (hit > MaxClients && hit < 2048 && (g_iPropMat[hit] == 1 || g_iPropMat[hit] == 2))
+		return Plugin_Handled;
+
+	return Plugin_Continue;
 }
 
 public void OnClientDisconnect(int client)
@@ -758,6 +797,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 				if (bounceZ > 780.0) bounceZ = 780.0;
 
 				curVel[2] = bounceZ;
+				g_fRubberSafeUntil[client] = now + 0.30;
 				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, curVel);
 				EmitSoundToAll(g_sPhysMatSounds[matIdx], client, SNDCHAN_BODY, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75, (matIdx == 1) ? 115 : 95);
 				g_fNextStepSound[client] = now + 0.25;
