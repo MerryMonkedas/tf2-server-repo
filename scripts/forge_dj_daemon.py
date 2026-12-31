@@ -9,9 +9,11 @@ Zero pip dependencies — requires only python3, yt-dlp, and ffmpeg on the VPS h
 """
 
 import json
+import math
 import os
 import re
 import sqlite3
+import struct
 import sys
 import time
 import threading
@@ -249,56 +251,248 @@ def advance_queue() -> dict:
     return {"ok": ok, "playing": ok, "title": msg if ok else "", "error": "" if ok else msg}
 
 
-def parse_blueprint_preview(bp_file: Path, max_pts: int = 220) -> list:
-    """Parse a .tf2sb file into normalized 3D preview blocks [[nx, ny, nz, scale, r, g, b], ...]."""
+_g_vpk_entries = None   # normalized model path -> (vpk_dir_path, archive_idx, offset, length, preload_bytes)
+_g_mdl_bbox_cache = {}  # model path -> (minx, miny, minz, maxx, maxy, maxz)
+
+
+def _read_cstr(f) -> str:
+    buf = bytearray()
+    while True:
+        b = f.read(1)
+        if not b or b == b"\x00":
+            break
+        buf.extend(b)
+    return buf.decode("utf-8", errors="ignore")
+
+
+def _build_vpk_mdl_index() -> dict:
+    """Lazily index .mdl entries inside tf2_misc_dir.vpk and hl2_misc_dir.vpk."""
+    global _g_vpk_entries
+    if _g_vpk_entries is not None:
+        return _g_vpk_entries
+    idx = {}
+    try:
+        tf_dir = g_audio_dir.parents[3]
+        srv_root = g_audio_dir.parents[4]
+        vpk_candidates = [
+            tf_dir / "tf2_misc_dir.vpk",
+            srv_root / "hl2" / "hl2_misc_dir.vpk",
+        ]
+        for vpk_path in vpk_candidates:
+            if not vpk_path.exists():
+                continue
+            with open(vpk_path, "rb") as f:
+                sig, ver, tree_size = struct.unpack("<III", f.read(12))
+                if sig != 0x55AA1234:
+                    continue
+                if ver == 2:
+                    f.seek(16, os.SEEK_CUR)  # v2 extra header fields
+                while True:
+                    ext = _read_cstr(f)
+                    if not ext:
+                        break
+                    is_mdl = (ext.lower() == "mdl")
+                    while True:
+                        folder = _read_cstr(f)
+                        if not folder:
+                            break
+                        while True:
+                            fname = _read_cstr(f)
+                            if not fname:
+                                break
+                            crc, preload_bytes, arch_idx, entry_off, entry_len, term = struct.unpack("<IHHIIH", f.read(18))
+                            preload = f.read(preload_bytes) if preload_bytes > 0 else b""
+                            if is_mdl:
+                                norm = f"{folder}/{fname}.mdl".lower().replace("\\", "/")
+                                if norm not in idx:
+                                    idx[norm] = (vpk_path, arch_idx, entry_off, entry_len, preload)
+    except Exception as e:
+        print(f"[ForgePortal] VPK index note: {e}", flush=True)
+    _g_vpk_entries = idx
+    return idx
+
+
+def _get_mdl_bbox(model_path: str) -> tuple:
+    """Return (minx, miny, minz, maxx, maxy, maxz) in Hammer units for a TF2/HL2 .mdl."""
+    norm = model_path.strip().lower().replace("\\", "/").lstrip("/")
+    if norm in _g_mdl_bbox_cache:
+        return _g_mdl_bbox_cache[norm]
+
+    header = b""
+    # 1) Check loose file on disk first (custom models)
+    try:
+        loose = g_audio_dir.parents[3] / norm
+        if loose.exists():
+            with open(loose, "rb") as f:
+                header = f.read(160)
+    except Exception:
+        pass
+
+    # 2) Check VPK archive
+    if len(header) < 152:
+        vpk_idx = _build_vpk_mdl_index()
+        entry = vpk_idx.get(norm)
+        if entry is not None:
+            vpk_path, arch_idx, entry_off, entry_len, preload = entry
+            try:
+                if len(preload) >= 152:
+                    header = preload[:160]
+                elif arch_idx != 0x7FFF:
+                    arch_name = vpk_path.name.replace("_dir.vpk", f"_{arch_idx:03d}.vpk")
+                    arch_path = vpk_path.parent / arch_name
+                    if arch_path.exists():
+                        with open(arch_path, "rb") as af:
+                            af.seek(entry_off)
+                            header = preload + af.read(max(0, 160 - len(preload)))
+            except Exception:
+                pass
+
+    if len(header) >= 152 and header[:4] == b"IDST":
+        hmin = struct.unpack_from("<fff", header, 0x68)
+        hmax = struct.unpack_from("<fff", header, 0x74)
+        vmin = struct.unpack_from("<fff", header, 0x80)
+        vmax = struct.unpack_from("<fff", header, 0x8C)
+        # Prefer hull_min/max when non-degenerate, else view_bbmin/max
+        hx, hy, hz = hmax[0] - hmin[0], hmax[1] - hmin[1], hmax[2] - hmin[2]
+        if hx > 1.0 or hy > 1.0 or hz > 1.0:
+            bbox = (hmin[0], hmin[1], hmin[2], hmax[0], hmax[1], hmax[2])
+        else:
+            vx, vy, vz = vmax[0] - vmin[0], vmax[1] - vmin[1], vmax[2] - vmin[2]
+            if vx > 1.0 or vy > 1.0 or vz > 1.0:
+                bbox = (vmin[0], vmin[1], vmin[2], vmax[0], vmax[1], vmax[2])
+            else:
+                bbox = (-18.0, -18.0, 0.0, 18.0, 18.0, 36.0)
+        _g_mdl_bbox_cache[norm] = bbox
+        return bbox
+
+    # 3) Smart fallback based on model filename keywords
+    if any(k in norm for k in ("wall", "fence", "plate", "door", "window", "panel")):
+        bbox = (-4.0, -48.0, 0.0, 4.0, 48.0, 96.0)
+    elif any(k in norm for k in ("floor", "roof", "platform", "bridge", "slab", "plank")):
+        bbox = (-48.0, -48.0, -4.0, 48.0, 48.0, 4.0)
+    elif any(k in norm for k in ("beam", "pipe", "post", "pillar", "pole", "log")):
+        bbox = (-8.0, -8.0, 0.0, 8.0, 8.0, 96.0)
+    elif any(k in norm for k in ("barrel", "drum", "trash", "bin", "chair")):
+        bbox = (-16.0, -16.0, 0.0, 16.0, 16.0, 42.0)
+    elif any(k in norm for k in ("truck", "car", "van", "train", "container", "trailer")):
+        bbox = (-96.0, -42.0, 0.0, 96.0, 42.0, 80.0)
+    else:
+        bbox = (-24.0, -24.0, 0.0, 24.0, 24.0, 48.0)
+    _g_mdl_bbox_cache[norm] = bbox
+    return bbox
+
+
+def _infer_prop_color(model_path: str, r: int, g: int, b: int) -> tuple:
+    """Use the player's Color Tool tint if painted; otherwise pick a clean TF2 material tone."""
+    if not (r >= 248 and g >= 248 and b >= 248):
+        return (r, g, b)
+    m = model_path.lower()
+    if any(k in m for k in ("wood", "plank", "crate", "pallet", "fence", "log", "hay", "barn", "table", "chair", "desk", "bench")):
+        return (188, 138, 88)
+    if any(k in m for k in ("metal", "steel", "iron", "beam", "girder", "pipe", "barrel", "drum", "vent", "duct", "container", "train", "truck", "car", "cart", "crane", "door")):
+        return (126, 146, 170)
+    if any(k in m for k in ("concrete", "brick", "stone", "rock", "wall", "slab", "block", "cinder", "chimney", "pillar")):
+        return (158, 166, 176)
+    if any(k in m for k in ("red", "explosive", "tnt", "bomb", "fire", "hazard")):
+        return (206, 86, 78)
+    if any(k in m for k in ("blu", "blue", "water", "ice")):
+        return (92, 138, 174)
+    if any(k in m for k in ("glass", "window")):
+        return (136, 214, 240)
+    if any(k in m for k in ("tree", "bush", "pine", "shrub", "grass", "foliage", "plant")):
+        return (96, 162, 92)
+    return (176, 168, 154)
+
+
+def _rotate_source(lx: float, ly: float, lz: float, pitch_deg: float, yaw_deg: float, roll_deg: float) -> tuple:
+    """Apply Source Engine Euler rotation (pitch=Y, yaw=Z, roll=X)."""
+    pr = math.radians(pitch_deg)
+    yr = math.radians(yaw_deg)
+    rr = math.radians(roll_deg)
+    cp, sp = math.cos(pr), math.sin(pr)
+    cy, sy = math.cos(yr), math.sin(yr)
+    cr, sr = math.cos(rr), math.sin(rr)
+    # Forward, Right, Up basis vectors from AngleVectors (Source Engine convention)
+    fx, fy, fz = cp * cy, cp * sy, -sp
+    rx, ry, rz = (-1.0 * sr * sp * cy + -1.0 * cr * -sy), (-1.0 * sr * sp * sy + -1.0 * cr * cy), -1.0 * sr * cp
+    ux, uy, uz = (cr * sp * cy + -sr * -sy), (cr * sp * sy + -sr * cy), cr * cp
+    # Local +X = Forward, +Y = Left (-Right), +Z = Up
+    wx = lx * fx - ly * rx + lz * ux
+    wy = lx * fy - ly * ry + lz * uy
+    wz = lx * fz - ly * rz + lz * uz
+    return (wx, wy, wz)
+
+
+def parse_blueprint_preview(bp_file: Path, max_pts: int = 160) -> list:
+    """Parse a .tf2sb file into normalized 3D rotated boxes:
+    [[cx, cy, cz, hx, hy, hz, pitch, yaw, roll, r, g, b], ...]"""
     if not bp_file.exists():
         return []
-    raw_pts = []
+    raw_boxes = []
     try:
         for line in bp_file.read_text(encoding="utf-8", errors="ignore").splitlines():
             parts = line.strip().split(" ")
-            if len(parts) < 14:
+            if len(parts) < 14 or parts[0].startswith(";"):
                 continue
             try:
-                x = float(parts[3])
-                y = float(parts[4])
-                z = float(parts[5])
+                model = parts[2]
+                ox, oy, oz = float(parts[3]), float(parts[4]), float(parts[5])
+                pitch, yaw, roll = float(parts[6]), float(parts[7]), float(parts[8])
                 sc = float(parts[10])
                 r = max(0, min(255, int(parts[11])))
                 g = max(0, min(255, int(parts[12])))
                 b = max(0, min(255, int(parts[13])))
                 if sc <= 0.05 or sc > 10.0:
                     sc = 1.0
-                raw_pts.append((x, y, z, sc, r, g, b))
+                bminx, bminy, bminz, bmaxx, bmaxy, bmaxz = _get_mdl_bbox(model)
+                # Local center offset & half-extents scaled by prop scale
+                lcx = (bminx + bmaxx) * 0.5 * sc
+                lcy = (bminy + bmaxy) * 0.5 * sc
+                lcz = (bminz + bmaxz) * 0.5 * sc
+                hx = max(3.0, (bmaxx - bminx) * 0.5 * sc)
+                hy = max(3.0, (bmaxy - bminy) * 0.5 * sc)
+                hz = max(3.0, (bmaxz - bminz) * 0.5 * sc)
+                dx, dy, dz = _rotate_source(lcx, lcy, lcz, pitch, yaw, roll)
+                cr, cg, cb = _infer_prop_color(model, r, g, b)
+                raw_boxes.append((ox + dx, oy + dy, oz + dz, hx, hy, hz, pitch, yaw, roll, cr, cg, cb))
             except ValueError:
                 continue
     except Exception:
         return []
 
-    if not raw_pts:
+    if not raw_boxes:
         return []
 
-    # Subsample evenly if huge build so browser 3D canvas stays 60 FPS
-    if len(raw_pts) > max_pts:
-        step = len(raw_pts) / float(max_pts)
-        raw_pts = [raw_pts[int(i * step)] for i in range(max_pts)]
+    if len(raw_boxes) > max_pts:
+        step = len(raw_boxes) / float(max_pts)
+        raw_boxes = [raw_boxes[int(i * step)] for i in range(max_pts)]
 
-    xs = [p[0] for p in raw_pts]
-    ys = [p[1] for p in raw_pts]
-    zs = [p[2] for p in raw_pts]
-    cx = (min(xs) + max(xs)) * 0.5
-    cy = (min(ys) + max(ys)) * 0.5
-    cz = (min(zs) + max(zs)) * 0.5
-    span = max(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs), 1.0)
+    # Compute overall world bounds including prop half-extents so even 2-prop builds frame nicely
+    minx = min(b[0] - max(b[3], b[4], b[5]) for b in raw_boxes)
+    maxx = max(b[0] + max(b[3], b[4], b[5]) for b in raw_boxes)
+    miny = min(b[1] - max(b[3], b[4], b[5]) for b in raw_boxes)
+    maxy = max(b[1] + max(b[3], b[4], b[5]) for b in raw_boxes)
+    minz = min(b[2] - max(b[3], b[4], b[5]) for b in raw_boxes)
+    maxz = max(b[2] + max(b[3], b[4], b[5]) for b in raw_boxes)
+
+    cx = (minx + maxx) * 0.5
+    cy = (miny + maxy) * 0.5
+    cz = (minz + maxz) * 0.5
+    span = max(maxx - minx, maxy - miny, maxz - minz, 24.0)
     half = span * 0.5
 
     out = []
-    for x, y, z, sc, r, g, b in raw_pts:
+    for bx, by, bz, hx, hy, hz, pitch, yaw, roll, r, g, b in raw_boxes:
         out.append([
-            round((x - cx) / half, 3),
-            round((y - cy) / half, 3),
-            round((z - cz) / half, 3),
-            round(sc, 2),
+            round((bx - cx) / half, 3),
+            round((by - cy) / half, 3),
+            round((bz - cz) / half, 3),
+            round(max(0.025, hx / half), 3),
+            round(max(0.025, hy / half), 3),
+            round(max(0.025, hz / half), 3),
+            round(pitch, 1),
+            round(yaw, 1),
+            round(roll, 1),
             r, g, b,
         ])
     return out

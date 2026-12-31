@@ -257,54 +257,118 @@
 
         const cosY = Math.cos(st.yaw), sinY = Math.sin(st.yaw);
         const cosP = Math.cos(st.pitch), sinP = Math.sin(st.pitch);
-        const scale = Math.min(w, h) * 0.36;
+        const scale = Math.min(w, h) * 0.44;
 
-        // Draw subtle ground grid
-        ctx.strokeStyle = "rgba(0, 229, 255, 0.12)";
+        const project = (x, y, z) => {
+          const rx = x * cosY - y * sinY;
+          const ry = x * sinY + y * cosY;
+          const rz = ry * sinP + z * cosP;
+          const depth = ry * cosP - z * sinP + 3.1;
+          const persp = 2.6 / Math.max(0.55, depth);
+          return [w / 2 + rx * scale * persp, h / 2 - rz * scale * persp, depth];
+        };
+
+        // Find bottom Z of build so ground grid sits cleanly under the props
+        let floorZ = -0.85;
+        if (st.points.length && st.points[0].length >= 12) {
+          let mz = 99;
+          for (const b of st.points) mz = Math.min(mz, b[2] - Math.max(b[3], b[4], b[5]) * 0.75);
+          floorZ = Math.max(-1.1, Math.min(0.2, mz - 0.04));
+        }
+
+        // Subtle ground grid
+        ctx.strokeStyle = "rgba(0, 229, 255, 0.14)";
         ctx.lineWidth = 1;
-        for (let g = -1; g <= 1; g += 0.5) {
-          const project = (x, y, z) => {
-            const rx = x * cosY - y * sinY;
-            const ry = x * sinY + y * cosY;
-            const rz = z * cosP - ry * sinP;
-            const depth = z * sinP + ry * cosP + 3.2;
-            const persp = 2.6 / Math.max(0.6, depth);
-            return [w / 2 + rx * scale * persp, h / 2 - rz * scale * persp, depth];
-          };
-          const a = project(g, -1, -0.85), b = project(g, 1, -0.85);
+        for (let g = -1; g <= 1.001; g += 0.5) {
+          const a = project(g, -1, floorZ), b = project(g, 1, floorZ);
           ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-          const c1 = project(-1, g, -0.85), d1 = project(1, g, -0.85);
+          const c1 = project(-1, g, floorZ), d1 = project(1, g, floorZ);
           ctx.beginPath(); ctx.moveTo(c1[0], c1[1]); ctx.lineTo(d1[0], d1[1]); ctx.stroke();
         }
 
-        // Transform & depth-sort props
-        const proj = [];
-        for (const p of st.points) {
-          const x = p[0], y = p[1], z = p[2], sc = p[3], r = p[4], g = p[5], b = p[6];
-          const rx = x * cosY - y * sinY;
-          const ry = x * sinY + y * cosY;
-          const rz = z * cosP - ry * sinP;
-          const depth = z * sinP + ry * cosP + 3.2;
-          const persp = 2.6 / Math.max(0.6, depth);
-          proj.push({
-            sx: w / 2 + rx * scale * persp,
-            sy: h / 2 - rz * scale * persp,
-            depth,
-            sz: Math.max(3.5, Math.min(18, 6.5 * sc * persp)),
-            r, g, b
-          });
-        }
-        proj.sort((a, b) => b.depth - a.depth);
+        // 3D Shaded Rotated Cuboid Engine (handles 12-field boxes from daemon)
+        const BOX_FACES = [
+          [4, 5, 6, 7], // +Z top
+          [3, 2, 1, 0], // -Z bottom
+          [1, 2, 6, 5], // +X front
+          [0, 4, 7, 3], // -X back
+          [2, 3, 7, 6], // +Y left
+          [0, 1, 5, 4]  // -Y right
+        ];
+        const light = [0.42, -0.52, 0.74]; // normalized key light in world space
+        const facesToDraw = [];
 
-        for (const pt of proj) {
-          const s = pt.sz;
-          const isWhite = (pt.r >= 245 && pt.g >= 245 && pt.b >= 245);
-          const col = isWhite ? "rgba(0, 229, 255, 0.82)" : `rgba(${pt.r},${pt.g},${pt.b},0.9)`;
-          ctx.fillStyle = col;
-          ctx.strokeStyle = "rgba(15, 18, 24, 0.65)";
-          ctx.lineWidth = 1;
-          ctx.fillRect(pt.sx - s * 0.5, pt.sy - s * 0.5, s, s);
-          ctx.strokeRect(pt.sx - s * 0.5, pt.sy - s * 0.5, s, s);
+        for (const p of st.points) {
+          if (p.length < 12) continue;
+          const [cx, cy, cz, hx, hy, hz, pitchDeg, yawDeg, rollDeg, r, g, b] = p;
+          const pr = pitchDeg * Math.PI / 180;
+          const yr = yawDeg * Math.PI / 180;
+          const rr = rollDeg * Math.PI / 180;
+          const cp = Math.cos(pr), sp = Math.sin(pr);
+          const cyw = Math.cos(yr), syw = Math.sin(yr);
+          const cr = Math.cos(rr), sr = Math.sin(rr);
+
+          // Source Engine basis vectors (Forward=+X, Left=+Y, Up=+Z)
+          const fx = cp * cyw, fy = cp * syw, fz = -sp;
+          const rx = -sr * sp * cyw + cr * syw, ry = -sr * sp * syw - cr * cyw, rz = -sr * cp;
+          const ux = cr * sp * cyw + sr * syw, uy = cr * sp * syw - sr * cyw, uz = cr * cp;
+
+          const cornersW = [];
+          const cornersP = [];
+          const signs = [
+            [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],
+            [-1,-1, 1], [1,-1, 1], [1,1, 1], [-1,1, 1]
+          ];
+          for (const [sx, sy, sz] of signs) {
+            const lx = sx * hx, ly = sy * hy, lz = sz * hz;
+            const wx = cx + lx * fx - ly * rx + lz * ux;
+            const wy = cy + lx * fy - ly * ry + lz * uy;
+            const wz = cz + lx * fz - ly * rz + lz * uz;
+            cornersW.push([wx, wy, wz]);
+            cornersP.push(project(wx, wy, wz));
+          }
+
+          for (const fi of BOX_FACES) {
+            const p0 = cornersP[fi[0]], p1 = cornersP[fi[1]], p2 = cornersP[fi[2]], p3 = cornersP[fi[3]];
+            // Backface cull in 2D screen space
+            const cross2d = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
+            if (cross2d >= 0) continue;
+
+            // Compute world-space face normal for directional lighting
+            const w0 = cornersW[fi[0]], w1 = cornersW[fi[1]], w2 = cornersW[fi[2]];
+            const e1x = w1[0] - w0[0], e1y = w1[1] - w0[1], e1z = w1[2] - w0[2];
+            const e2x = w2[0] - w0[0], e2y = w2[1] - w0[1], e2z = w2[2] - w0[2];
+            let nx = e1y * e2z - e1z * e2y;
+            let ny = e1z * e2x - e1x * e2z;
+            let nz = e1x * e2y - e1y * e2x;
+            const nlen = Math.hypot(nx, ny, nz) || 1;
+            nx /= nlen; ny /= nlen; nz /= nlen;
+
+            const ndotl = Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]);
+            const shade = 0.44 + 0.56 * ndotl;
+            const avgDepth = (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25;
+
+            facesToDraw.push({
+              pts: [p0, p1, p2, p3],
+              depth: avgDepth,
+              fill: `rgb(${Math.round(r * shade)},${Math.round(g * shade)},${Math.round(b * shade)})`
+            });
+          }
+        }
+
+        facesToDraw.sort((a, b) => b.depth - a.depth);
+        ctx.strokeStyle = "rgba(10, 14, 22, 0.45)";
+        ctx.lineWidth = 0.85;
+        for (const f of facesToDraw) {
+          ctx.fillStyle = f.fill;
+          ctx.beginPath();
+          ctx.moveTo(f.pts[0][0], f.pts[0][1]);
+          ctx.lineTo(f.pts[1][0], f.pts[1][1]);
+          ctx.lineTo(f.pts[2][0], f.pts[2][1]);
+          ctx.lineTo(f.pts[3][0], f.pts[3][1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
         }
       }
       requestAnimationFrame(renderAll3DPreviews);
