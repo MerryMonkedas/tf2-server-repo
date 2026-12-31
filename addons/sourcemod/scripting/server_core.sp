@@ -771,6 +771,16 @@ public void OnClientPutInServer(int client)
 	{
 		SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	}
+	// If the server sat empty with SourceTV keeping the clock running, refresh map time to a full 45m
+	// when the first human joins so they never get hit by an instant stalemate/mapchange.
+	if (!IsFakeClient(client) && CountHumanPlayers() == 1)
+	{
+		int timeleft = 0;
+		if (GetMapTimeLeft(timeleft) && timeleft < 1800)
+		{
+			ExtendMapTimeLimit(2700 - timeleft);
+		}
+	}
 	EvaluateLowPopFreedom(true);
 }
 
@@ -2758,6 +2768,10 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!pitch / !voicepitch", "Change your character voice pitch (25-255, 100 = normal).",     "!pitch [25-255|reset]",     "!pitch 150",              "sm_pitch" },
 	{ "regular", "!model / !models",     "Swap to robot, giant, boss, or alternate class models.",        "!models",                   "!models",                 "sm_models" },
 	{ "regular", "!loadout / !lo",       "Unified Loadout Hub: equip ANY TF2 weapon or hat + Unusuals/Spells.", "!loadout",          "!loadout",                "sm_loadout" },
+	{ "regular", "!link / !studio",      "Get a 6-digit code for the Web Cosmetic Studio & Web Weapon Forge!", "!link",             "!link",                   "sm_link" },
+	{ "regular", "!dj / !song / !queue", "Play or queue YouTube/SoundCloud music live in TF2 (!skip / !stopmusic).", "!dj <song or URL>", "!dj daft punk", "sm_dj" },
+	{ "regular", "!vol / !radio",        "Set personal music volume (!vol 0-100) or open Radio & Walkie-Talkie.", "!vol <0-100> / !radio", "!vol 50",      "sm_radio" },
+	{ "regular", "!proxvoice / !prox",   "Toggle 3D Proximity Voice chat (hear nearby players only).",    "!proxvoice",                "!proxvoice",              "sm_proxvoice" },
 	{ "regular", "!hats / !givehat",     "Equip/search any TF2 hat & customize Unusuals/Paints/Spells.",  "!givehat [name] or !hats",  "!givehat backwards",      "sm_hats" },
 	{ "regular", "!weapons / !givewep",  "Equip any TF2 weapon & customize Unusuals/Killstreaks/Spells.", "!weapons / !givewep",       "!weapons",                "sm_weapons" },
 	{ "regular", "!ks <amount>",         "Set your current killstreak count directly (e.g. !ks 10).",     "!ks <amount>",              "!ks 10",                  "sm_ks" },
@@ -2811,11 +2825,14 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!dim / !dimensions",   "Parallel Sandbox dimensions & private build rooms.",            "!dim [1-4|private|invite]", "!dim private",            "sm_dim" },
 	{ "regular", "!cam / !cams",         "Place working CCTV Security Cameras & shared Monitors.",        "!cam / !camexit",           "!cam",                    "sm_cam" },
 	{ "regular", "!contraption",         "Thrusters, Balloons, Hoverballs, Rocket Turrets, Welds & Ropes.", "!contraption / !hoverball / !turret", "!contraption", "sm_contraption" },
+	{ "regular", "!weight / !buoyancy",  "Set real Havok prop mass (kg) or water buoyancy (Sandbox).",    "!weight [kg] / !buoyancy [0-2]", "!buoyancy 1.5",     "sm_buoyancy" },
+	{ "regular", "!physmat",             "Change a prop's surface material (Ice, Rubber, Metal, Flesh...).", "!physmat [material]",     "!physmat ice",            "sm_physmat" },
+	{ "regular", "!renderdist",          "Set your personal prop render distance for higher FPS.",        "!renderdist [dist|off]",    "!renderdist 1500",        "sm_renderdist" },
 	{ "regular", "!chaos",               "Vote or trigger Chaos Mod Roulette (15 wild 30s mutators!).",   "!chaos",                    "!chaos",                  "sm_chaos" },
 	{ "regular", "!portal / !portalgun", "Fire Blue & Orange momentum-preserving portals on surfaces.",   "!portal [clear]",           "!portal",                 "sm_portal" },
 	{ "regular", "!gravgun / !gg",       "Equip the Gravity Gun to grab & launch physics props.",         "!gravgun",                  "!gg",                     "sm_gravgun" },
 	{ "regular", "!propcannon / !pc",    "Equip the Black Box Prop Cannon (Barrels, Pipes, TVs, Bombs!).","!propcannon [ammo]",        "!pc",                     "sm_propcannon" },
-	{ "regular", "!forge / !forgereset", "Customize weapon projectiles/stats/homing & community recipes.","!forge / !forgepublish <name>","!forge",                "sm_forge" },
+	{ "regular", "!forge / !forgereset", "Customize weapon projectiles, stats, abilities & community recipes.","!forge / !forgepublish <name>","!forge",           "sm_forge" },
 	{ "admin",   "!nuke / !armnuke",     "Spawn a physical atomic bomb (Admin only; E to arm, shoot to detonate!).", "!nuke / !armnuke", "!nuke", "sm_nuke" },
 	{ "admin",   "!flyban / !flyunban",  "Blacklist or unblacklist a player from using !fly (persists).", "!flyban <target> [mins]", "!flyban Bob 60", "sm_flyban" },
 	{ "admin",   "!vanish / !invis",     "Toggle total stealth invisibility (hidden from players & HUD).", "!vanish [target]",         "!vanish",                 "sm_vanish" },
@@ -3215,24 +3232,28 @@ public Action Timer_ServerAdverts(Handle timer)
 	if (CountHumanPlayers() <= 0)
 		return Plugin_Continue;
 
-	switch (g_iAdvertIndex % 7)
+	switch (g_iAdvertIndex % 9)
 	{
 		case 0:
-			PrintTipToChatAll("\x07FFAA00[The Forge]\x01 Type \x03!hub\x01 or \x03!menu\x01 anytime to access Building, Weapon Forge, Cosmetics, Toys, and Votes in one place!");
+			PrintTipToChatAll("\x07FFAA00[The Forge]\x01 Type \x03!hub\x01 or \x03!help\x01 anytime for Building, Weapon Forge, Cosmetics, Toys & Votes!");
 		case 1:
-			PrintTipToChatAll("\x07FFD700[Forge Shop]\x01 Earn Credits & XP by playing, building, and publishing! Spend Credits in \x03!shop\x01 on Pets, Trails, Footprints, Kill Effects & Titles.");
+			PrintTipToChatAll("\x0700E5FF[Web Studio]\x01 Type \x03!link\x01 to connect our Web Portal — preview 1,900+ Hats, 313 Unusuals & craft Weapon Forge builds live!");
 		case 2:
-			PrintToChatAll("\x075865F2[Discord]\x01 Join The Forge Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
+			PrintTipToChatAll("\x07AA66FF[Server DJ]\x01 Queue any song live into TF2 with \x03!dj <song>\x01! Adjust your volume with \x03!vol <0-100>\x01 or open \x03!radio\x01.");
 		case 3:
-			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag (\x03!grouptag\x01)!");
+			PrintTipToChatAll("\x07FFD700[Forge Shop]\x01 Earn Credits & XP by playing and building! Spend Credits in \x03!shop\x01 on Pets, Trails, Footprints & Titles.");
 		case 4:
-			PrintTipToChatAll("\x0733CCFF[Profiles]\x01 Check your Level & Rank with \x03!profile\x01, equip free Level Titles with \x03!titles\x01, and unlock custom hover quotes (\x03!quote\x01) at Level 20!");
+			PrintToChatAll("\x075865F2[Discord]\x01 Join The Forge Discord! Type \x03!discord\x01 to open it (\x0700D4FFhttps://discord.gg/tT9f7BgNyv\x01)");
 		case 5:
-			PrintGamemodeTip();
+			PrintToChatAll("\x0766C0F4[Steam Group]\x01 Join our Steam Group (\x03!steam\x01) to unlock the optional \x07FFAA00[FORGE]\x01 chat tag (\x03!grouptag\x01)!");
 		case 6:
-			PrintTipToChatAll("\x0755FF55[Tips]\x01 Want a quieter chat? Type \x03/tips\x01 anytime to toggle chat tips on or off.");
+			PrintTipToChatAll("\x0733CCFF[Profiles]\x01 Check your Rank with \x03!profile\x01, equip Titles with \x03!titles\x01, and set custom hover quotes (\x03!quote\x01) at Lv 20!");
+		case 7:
+			PrintGamemodeTip();
+		case 8:
+			PrintTipToChatAll("\x0755FF55[Tips]\x01 Want to switch modes/maps? Type \x03!rtv\x01 or \x03!nominate\x01 — or type \x03/tips\x01 to toggle chat tips.");
 	}
-	g_iAdvertIndex = (g_iAdvertIndex + 1) % 7;
+	g_iAdvertIndex = (g_iAdvertIndex + 1) % 9;
 	return Plugin_Continue;
 }
 
