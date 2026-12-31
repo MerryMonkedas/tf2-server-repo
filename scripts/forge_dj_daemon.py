@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 
 MAX_DURATION_SEC = 600  # 10-minute cap per song request
+COOKIES_PATH = Path("/etc/forge-dj-cookies.txt")
 
 
 def sanitize_title(title: str) -> str:
@@ -30,33 +31,39 @@ def process_request(audio_dir: Path, query: str) -> None:
     tmp_pcm = audio_dir / "current.pcm.tmp"
     out_pcm = audio_dir / "current.pcm"
 
+    has_cookies = COOKIES_PATH.exists() and COOKIES_PATH.stat().st_size > 0
     target = query.strip()
     if not target.startswith("http://") and not target.startswith("https://"):
-        # Bare 11-char YouTube ID or free-text song search
         if re.fullmatch(r"[A-Za-z0-9_-]{11}", target):
             target = f"https://www.youtube.com/watch?v={target}"
         else:
-            target = f"ytsearch1:{target}"
+            # Use SoundCloud search by default (works cleanly on VPS IPs without YouTube sign-in),
+            # or YouTube search if the server owner configured /etc/forge-dj-cookies.txt.
+            target = f"ytsearch1:{target}" if has_cookies else f"scsearch1:{target}"
 
-    print(f"[ForgeDJ] Fetching: {target}", flush=True)
+    print(f"[ForgeDJ] Fetching: {target} (cookies={has_cookies})", flush=True)
 
-    # 1. Resolve direct audio stream URL, video ID, title, and duration
+    # 1. Resolve direct audio stream URL, video/track ID, title, and duration
+    cmd = [
+        "yt-dlp",
+        "--no-playlist",
+        "--no-warnings",
+        "-f", "bestaudio/best",
+        "--print", "%(id)s",
+        "--print", "%(title)s",
+        "--print", "%(duration)s",
+        "--print", "%(url)s",
+    ]
+    if has_cookies:
+        cmd.extend(["--cookies", str(COOKIES_PATH)])
+    cmd.append(target)
+
     try:
         meta = subprocess.run(
-            [
-                "yt-dlp",
-                "--no-playlist",
-                "--no-warnings",
-                "-f", "bestaudio/best",
-                "--print", "%(id)s",
-                "--print", "%(title)s",
-                "--print", "%(duration)s",
-                "--print", "%(url)s",
-                target,
-            ],
+            cmd,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=25,
             check=False,
         )
     except Exception as exc:

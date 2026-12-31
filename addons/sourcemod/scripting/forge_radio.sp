@@ -64,7 +64,8 @@ public void OnPluginStart()
 	g_cvRadioBaseUrl = CreateConVar("sm_forge_radio_url", RADIO_BASE_URL, "Live GitHub Pages Radio URL for YouTube Music playback.");
 
 	RegConsoleCmd("sm_radio", Command_Radio, "Open Forge Radio & Walkie-Talkie menu: !radio [freq|off|mute|open]");
-	RegConsoleCmd("sm_play", Command_Play, "Play any YouTube / YouTube Music URL or song search in-game: !play <URL or song name>");
+	RegConsoleCmd("sm_dj", Command_Play, "Play any song in-game via Opus voice: !dj <song name or SoundCloud/YouTube URL>");
+	RegConsoleCmd("sm_song", Command_Play, "Play any song in-game via Opus voice: !song <song name or SoundCloud/YouTube URL>");
 	RegConsoleCmd("sm_music", Command_Radio, "Open Forge Live Music & Radio Hub");
 	RegConsoleCmd("sm_stopmusic", Command_StopMusic, "Stop the currently playing in-game music track");
 	RegConsoleCmd("sm_skip", Command_StopMusic, "Stop the currently playing in-game music track");
@@ -290,7 +291,7 @@ public Action Command_Play(int client, int args)
 
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Usage: \x03!play <YouTube URL or song name>\x01 (streams directly in-game via Opus voice!)", RADIO_TAG);
+		PrintToChat(client, "%s Usage: \x03!dj <song name or URL>\x01 (streams directly in-game via Opus voice!)", RADIO_TAG);
 		PrintToChat(client, "%s Use \x03!radio mute\x01 to mute music, or \x03!stopmusic\x01 to stop.", RADIO_TAG);
 		return Plugin_Handled;
 	}
@@ -493,7 +494,7 @@ void DisplayRadioMenu(int client)
 	if (g_sCurrentTitle[0] != '\0')
 		menu.SetTitle("Forge Radio & Live YouTube DJ\nNow Playing: %s\nRequested by: %s | Radio: %s | 3D Prox: %s", g_sCurrentTitle, g_sCurrentRequester, freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
 	else
-		menu.SetTitle("Forge Radio & Live YouTube DJ\nType !play <URL or song name> to play music in-game!\nWalkie-Talkie: %s | 3D Prox: %s", freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
+		menu.SetTitle("Forge Radio & Live In-Game DJ\nType !dj <song name or URL> to play music in-game!\nWalkie-Talkie: %s | 3D Prox: %s", freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
 
 	menu.AddItem("mute", g_bOpusMuted[client] ? "In-Game Music: [MUTED] (Click to Unmute)" : "In-Game Music: [ACTIVE] (Click to Mute)");
 	menu.AddItem("open", "Open Companion Web Music Hub (Browser Link)");
