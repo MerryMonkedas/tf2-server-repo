@@ -506,7 +506,7 @@ int AnyWep_GiveSlotWeapon(int client, int cls, int slot, int defIndex)
 		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 		TF2Items_SetNumAttributes(hItem, 4);
 		TF2Items_SetAttribute(hItem, 0, 150, 1.0);   // Turn to gold on kill
-		TF2Items_SetAttribute(hItem, 1, 542, 1.0);   // Gold material style
+		TF2Items_SetAttribute(hItem, 1, 542, 0.0);   // Gold material style (0.0 for Gold Frying Pan!)
 		TF2Items_SetAttribute(hItem, 2, 2027, 1.0);  // Is Australium item
 		TF2Items_SetAttribute(hItem, 3, 2022, 1.0);  // Loot rarity
 	}
@@ -1004,7 +1004,7 @@ bool AnyWep_GiveCrossClassWeapon(int target, int defIndex)
 		TF2Items_SetFlags(hItem, OVERRIDE_ALL | PRESERVE_ATTRIBUTES | FORCE_GENERATION);
 		TF2Items_SetNumAttributes(hItem, 4);
 		TF2Items_SetAttribute(hItem, 0, 150, 1.0);
-		TF2Items_SetAttribute(hItem, 1, 542, 1.0);
+		TF2Items_SetAttribute(hItem, 1, 542, 0.0);
 		TF2Items_SetAttribute(hItem, 2, 2027, 1.0);
 		TF2Items_SetAttribute(hItem, 3, 2022, 1.0);
 	}

@@ -926,6 +926,15 @@ stock int
 stock bool
 	TF2ItemPlugin_TF2Items_ApplyAustralium(int client, int class, int slot, Handle& hItem, int iItemDefinitionIndex)
 {
+	// Golden Frying Pan (1071) always needs 2027=1, 2022=1, and style 542=0.0 to render gold!
+	if (iItemDefinitionIndex == 1071)
+	{
+		TF2Items_SetAttribute(hItem, 0, 2027, 1.0);
+		TF2Items_SetAttribute(hItem, 1, 2022, 1.0);
+		TF2Items_SetAttribute(hItem, 2, 542, 0.0);
+		return true;
+	}
+
 	// Check if the item can be an australium weapon.
 	int canAustralium = TF2ItemPlugin_CanItemAustralium(iItemDefinitionIndex);
 
