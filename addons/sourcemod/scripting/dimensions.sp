@@ -80,7 +80,6 @@ DimRift g_DimRifts[MAX_DIM_RIFTS];
 int g_iActiveRiftCount = 0;
 int g_iRiftBeamSprite = -1;
 int g_iRiftHaloSprite = -1;
-int g_iRiftGlowSprite = -1;
 Handle g_hRiftTimer = null;
 
 int g_iEntityDim[2049];              // 0 = shared world/map entity, >0 = dimension ID
@@ -301,7 +300,6 @@ public void OnPluginStart()
 	PrecacheSound(WARP_SOUND, true);
 	g_iRiftBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iRiftHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
-	g_iRiftGlowSprite = PrecacheModel("materials/sprites/glow01.vmt", true);
 
 	for (int i = 0; i <= 2048; i++)
 	{
@@ -447,7 +445,6 @@ public void OnMapStart()
 	PrecacheSound(WARP_SOUND, true);
 	g_iRiftBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
 	g_iRiftHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
-	g_iRiftGlowSprite = PrecacheModel("materials/sprites/glow01.vmt", true);
 	if (g_aStripAlwaysEnts != null)
 		g_aStripAlwaysEnts.Clear();
 
