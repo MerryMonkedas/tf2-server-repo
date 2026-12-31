@@ -176,7 +176,10 @@ public void OnMapStart()
 	g_iBuoyantPropCount = 0;
 	g_iCustomMatPropCount = 0;
 	if (IsForgeNativeReady())
-		ForgeNative_ResetTransmitState();
+	{
+		for (int i = 1; i <= MaxClients; i++)
+			ForgeNative_SetClientRenderDist(i, 0.0);
+	}
 }
 
 void PrecacheAllToolSounds()

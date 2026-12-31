@@ -8,6 +8,10 @@
 #include <tf2>
 #include <tf2_stocks>
 
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
 #undef REQUIRE_PLUGIN
 #include <server_core>
 #define REQUIRE_PLUGIN
@@ -240,12 +244,48 @@ public int Native_IsSameDimension(Handle plugin, int numParams)
 	return (g_iPlayerDim[client] == eDim);
 }
 
+bool HasNativeDimTransmit()
+{
+	return (GetFeatureStatus(FeatureType_Native, "ForgeNative_SetEntityDim") == FeatureStatus_Available);
+}
+
+void SyncNativeEntityDim(int entity, int dim)
+{
+	if (entity <= 0 || entity >= 2048)
+		return;
+	if (entity > MaxClients)
+		g_iEntityDim[entity] = dim;
+	if (HasNativeDimTransmit())
+		ForgeNative_SetEntityDim(entity, dim);
+}
+
+void SyncNativeClientDim(int client, int dim)
+{
+	if (client <= 0 || client > MaxClients)
+		return;
+	g_iPlayerDim[client] = dim;
+	if (HasNativeDimTransmit())
+	{
+		ForgeNative_SetClientDim(client, dim);
+		ForgeNative_SetEntityDim(client, dim);
+	}
+}
+
+void SyncNativePeekDim(int client, int peekDim)
+{
+	if (client <= 0 || client > MaxClients)
+		return;
+	g_iPeekDim[client] = peekDim;
+	if (HasNativeDimTransmit())
+		ForgeNative_SetClientPeekDim(client, peekDim);
+}
+
 void TagAndHookPropDimension(int entity, int dim)
 {
 	if (entity <= MaxClients || entity >= 2048 || !IsValidEntity(entity))
 		return;
 
-	g_iEntityDim[entity] = dim;
+	SyncNativeEntityDim(entity, dim);
 	if (dim > 1)
 		g_bAnyNonDefaultDim = true;
 	if (dim > 0)
@@ -259,7 +299,8 @@ void TagAndHookPropDimension(int entity, int dim)
 		if (!g_bEntityDimHooked[entity])
 		{
 			g_bEntityDimHooked[entity] = true;
-			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			if (!HasNativeDimTransmit())
+				SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
 			SDKHook(entity, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 		}
 	}
@@ -324,8 +365,8 @@ public void OnPluginStart()
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_iPlayerDim[i] = 1;
-		g_iPeekDim[i] = 0;
+		SyncNativeClientDim(i, 1);
+		SyncNativePeekDim(i, 0);
 		g_fNextRiftWarp[i] = 0.0;
 		g_bGlobalVoice[i] = false;
 		g_fLastClientShotTime[i] = 0.0;
@@ -467,10 +508,13 @@ public void OnMapStart()
 		g_iRecentDeathDim[r] = 0;
 		g_fRecentDeathTime[r] = 0.0;
 	}
+	if (HasNativeDimTransmit())
+		ForgeNative_ResetTransmitState();
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_iPlayerDim[i] = 1;
-		g_iPeekDim[i] = 0;
+		SyncNativeClientDim(i, 1);
+		SyncNativePeekDim(i, 0);
 		g_fNextRiftWarp[i] = 0.0;
 		g_fLastClientShotTime[i] = 0.0;
 		ClearPendingInvite(i);
@@ -561,8 +605,8 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 
 public void OnClientPutInServer(int client)
 {
-	g_iPlayerDim[client] = 1;
-	g_iPeekDim[client] = 0;
+	SyncNativeClientDim(client, 1);
+	SyncNativePeekDim(client, 0);
 	g_fNextRiftWarp[client] = 0.0;
 	g_bGlobalVoice[client] = false;
 	g_fLastClientShotTime[client] = 0.0;
@@ -582,8 +626,8 @@ public void OnClientPutInServer(int client)
 public void OnClientDisconnect(int client)
 {
 	int privDim = PRIVATE_DIM_BASE + client;
-	g_iPlayerDim[client] = 1;
-	g_iPeekDim[client] = 0;
+	SyncNativeClientDim(client, 1);
+	SyncNativePeekDim(client, 0);
 	g_fNextRiftWarp[client] = 0.0;
 	g_bGlobalVoice[client] = false;
 	g_fLastClientShotTime[client] = 0.0;
@@ -606,7 +650,7 @@ public void OnClientDisconnect(int client)
 		}
 		if (IsClientInGame(i) && g_iPeekDim[i] == privDim)
 		{
-			g_iPeekDim[i] = 0;
+			SyncNativePeekDim(i, 0);
 		}
 	}
 
@@ -677,7 +721,8 @@ public void Frame_HookClientEquipment(int userid)
 
 void HookClientEntities(int client)
 {
-	SDKHook(client, SDKHook_SetTransmit, Hook_PlayerSetTransmit);
+	if (!HasNativeDimTransmit())
+		SDKHook(client, SDKHook_SetTransmit, Hook_PlayerSetTransmit);
 	SDKHook(client, SDKHook_PostThinkPost, Hook_PlayerPostThinkPost);
 	SDKHook(client, SDKHook_OnTakeDamage, Hook_OnTakeDamage);
 	SDKHook(client, SDKHook_TraceAttack, Hook_TraceAttack);
@@ -959,7 +1004,7 @@ public void OnEntityDestroyed(int entity)
 		}
 
 		int oldDim = g_iEntityDim[entity];
-		g_iEntityDim[entity] = 0;
+		SyncNativeEntityDim(entity, 0);
 		g_bEntityIsOwnedEquip[entity] = false;
 		g_bEntityDimHooked[entity] = false;
 		g_bEntityIsProj[entity] = false;
@@ -987,12 +1032,13 @@ public void Hook_ProjectileSpawnPost(int entity)
 
 	if (owner > 0 && owner <= MaxClients)
 	{
-		g_iEntityDim[entity] = g_iPlayerDim[owner];
+		SyncNativeEntityDim(entity, g_iPlayerDim[owner]);
 		g_fLastClientShotTime[owner] = GetGameTime();
 		if (!g_bEntityDimHooked[entity])
 		{
 			g_bEntityDimHooked[entity] = true;
-			SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
+			if (!HasNativeDimTransmit())
+				SDKHook(entity, SDKHook_SetTransmit, Hook_PropSetTransmit);
 		}
 	}
 }
@@ -1045,7 +1091,7 @@ public Action Hook_RagdollSetTransmit(int entity, int client)
 			dim = FindRecentDeathDim(pos, 220.0, 0.50);
 		}
 		if (dim > 0)
-			g_iEntityDim[entity] = dim;
+			SyncNativeEntityDim(entity, dim);
 	}
 
 	if (dim > 0 && dim != GetClientViewDim(client))
@@ -2763,13 +2809,13 @@ void ResetAllClientsToMainHub()
 	ResetAllDimRulesAndRifts();
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		g_iPeekDim[i] = 0;
+		SyncNativePeekDim(i, 0);
 		if (IsClientInGame(i))
 			SetEntityGravity(i, 1.0);
 		if (g_iPlayerDim[i] != 1)
 		{
 			int oldDim = g_iPlayerDim[i];
-			g_iPlayerDim[i] = 1;
+			SyncNativeClientDim(i, 1);
 			if (IsClientInGame(i))
 			{
 				SyncClientEquipmentDimension(i, 1);
@@ -2833,9 +2879,9 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 	}
 
 	int oldDim = g_iPlayerDim[client];
-	g_iPlayerDim[client] = newDim;
+	SyncNativeClientDim(client, newDim);
 	if (g_iPeekDim[client] > 0)
-		g_iPeekDim[client] = 0;
+		SyncNativePeekDim(client, 0);
 	SyncClientEquipmentDimension(client, newDim);
 	ApplyDimensionGravity(client);
 	RecalcNonDefaultDimFlag();
@@ -3121,7 +3167,7 @@ public Action Command_Dim(int client, int args)
 			{
 				if (g_iPeekDim[client] > 0)
 				{
-					g_iPeekDim[client] = 0;
+					SyncNativePeekDim(client, 0);
 					RecalcNonDefaultDimFlag();
 					PrintToChat(client, "%s Admin Ghost Peek \x07FFAA33disabled\x01.", DIM_TAG);
 				}
@@ -3135,7 +3181,7 @@ public Action Command_Dim(int client, int args)
 			GetCmdArg(2, arg2, sizeof(arg2));
 			if (StrEqual(arg2, "off", false) || StrEqual(arg2, "stop", false) || StrEqual(arg2, "0", false))
 			{
-				g_iPeekDim[client] = 0;
+				SyncNativePeekDim(client, 0);
 				RecalcNonDefaultDimFlag();
 				PrintToChat(client, "%s Admin Ghost Peek \x07FFAA33disabled\x01.", DIM_TAG);
 				return Plugin_Handled;
@@ -3151,12 +3197,12 @@ public Action Command_Dim(int client, int args)
 			}
 			if (peekDim == g_iPlayerDim[client])
 			{
-				g_iPeekDim[client] = 0;
+				SyncNativePeekDim(client, 0);
 				RecalcNonDefaultDimFlag();
 				PrintToChat(client, "%s You are already inside that dimension — Ghost Peek cleared.", DIM_TAG);
 				return Plugin_Handled;
 			}
-			g_iPeekDim[client] = peekDim;
+			SyncNativePeekDim(client, peekDim);
 			RecalcNonDefaultDimFlag();
 			char pLabel[64];
 			GetDimensionLabel(peekDim, pLabel, sizeof(pLabel));
@@ -3687,7 +3733,7 @@ public int Handler_WipeConfirmMenu(Menu menu, MenuAction action, int client, int
 					int owner = ResolvePropOwner(e);
 					if (owner > 0)
 					{
-						g_iEntityDim[e] = 0;
+						SyncNativeEntityDim(e, 0);
 						AcceptEntityInput(e, "Kill");
 						wiped++;
 					}
