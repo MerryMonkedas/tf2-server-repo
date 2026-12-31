@@ -31,6 +31,12 @@ float g_fPropBuoyancy[2049];
 int g_iBuoyantList[256];
 int g_iBuoyantPropCount = 0;
 
+int g_iPropMat[2049];
+int g_iCustomMatPropCount = 0;
+float g_fPrevVel[MAXPLAYERS + 1][3];
+int g_iLastGround[MAXPLAYERS + 1];
+float g_fNextStepSound[MAXPLAYERS + 1];
+
 // 100% verified Source Engine / TF2 surfaceproperties.txt names
 static const char g_sPhysMats[][] = {
 	"ice",
@@ -46,7 +52,7 @@ static const char g_sPhysMats[][] = {
 
 static const char g_sPhysMatLabels[][] = {
 	"Ice (Ultra Slippery)",
-	"Rubber (Bouncy)",
+	"Rubber (Bouncy Trampoline)",
 	"Rubber Tire (Grippy & Bouncy)",
 	"Metal",
 	"Wood",
@@ -54,6 +60,19 @@ static const char g_sPhysMatLabels[][] = {
 	"Concrete",
 	"Plastic",
 	"Flesh (Squishy)"
+};
+
+// 100% stock TF2/HL2 surface sounds (Zero-FastDL)
+static const char g_sPhysMatSounds[][] = {
+	"physics/glass/glass_sheet_impact_soft1.wav",
+	"physics/rubber/rubber_tire_impact_hard1.wav",
+	"physics/rubber/rubber_tire_impact_soft1.wav",
+	"physics/metal/metal_solid_impact_soft1.wav",
+	"physics/wood/wood_box_impact_soft1.wav",
+	"physics/glass/glass_impact_soft1.wav",
+	"physics/concrete/concrete_impact_soft1.wav",
+	"physics/plastic/plastic_box_impact_soft1.wav",
+	"physics/flesh/flesh_squishy_impact_hard1.wav"
 };
 
 public Plugin myinfo =
@@ -87,7 +106,7 @@ public void OnPluginStart()
 
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
 	g_hSvGravity = FindConVar("sv_gravity");
-	PrecacheSound(SOUND_APPLY, true);
+	PrecacheAllToolSounds();
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -95,11 +114,17 @@ public void OnPluginStart()
 		g_iSelectedMat[i] = 0;
 		g_fSelectedWeight[i] = 500.0;
 		g_fSelectedBuoyancy[i] = 1.5;
+		g_iLastGround[i] = -1;
+		g_fNextStepSound[i] = 0.0;
 	}
 
 	for (int e = 0; e <= 2048; e++)
+	{
 		g_fPropBuoyancy[e] = 0.0;
+		g_iPropMat[e] = -1;
+	}
 	g_iBuoyantPropCount = 0;
+	g_iCustomMatPropCount = 0;
 
 	if (IsForgeNativeReady())
 		TagAllExistingPropsCullable();
@@ -125,19 +150,32 @@ public void OnLibraryAdded(const char[] name)
 
 public void OnMapStart()
 {
-	PrecacheSound(SOUND_APPLY, true);
+	PrecacheAllToolSounds();
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_fClientRenderDist[i] = 0.0;
 		g_iSelectedMat[i] = 0;
 		g_fSelectedWeight[i] = 500.0;
 		g_fSelectedBuoyancy[i] = 1.5;
+		g_iLastGround[i] = -1;
+		g_fNextStepSound[i] = 0.0;
 	}
 	for (int e = 0; e <= 2048; e++)
+	{
 		g_fPropBuoyancy[e] = 0.0;
+		g_iPropMat[e] = -1;
+	}
 	g_iBuoyantPropCount = 0;
+	g_iCustomMatPropCount = 0;
 	if (IsForgeNativeReady())
 		ForgeNative_ResetTransmitState();
+}
+
+void PrecacheAllToolSounds()
+{
+	PrecacheSound(SOUND_APPLY, true);
+	for (int i = 0; i < sizeof(g_sPhysMatSounds); i++)
+		PrecacheSound(g_sPhysMatSounds[i], true);
 }
 
 public void OnClientPutInServer(int client)
@@ -186,6 +224,11 @@ public void OnEntityDestroyed(int entity)
 	{
 		if (g_fPropBuoyancy[entity] > 0.0)
 			RegisterPropBuoyancy(entity, 0.0);
+		if (g_iPropMat[entity] >= 0)
+		{
+			g_iPropMat[entity] = -1;
+			if (g_iCustomMatPropCount > 0) g_iCustomMatPropCount--;
+		}
 		if (IsForgeNativeReady())
 			ForgeNative_SetEntityCullable(entity, false);
 	}
@@ -558,6 +601,187 @@ int TraceAimPhysicsPropSilent(int client)
 	return ent;
 }
 
+int TraceAimMaterialProp(int client, bool silent)
+{
+	float eyePos[3], eyeAng[3], hitPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+
+	Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_IgnorePlayers, client);
+	if (!TR_DidHit(tr))
+	{
+		delete tr;
+		if (!silent)
+			PrintToChat(client, "%s Aim directly at a Sandbox prop (within 650 HU) to set its material.", FN_TAG);
+		return -1;
+	}
+	int ent = TR_GetEntityIndex(tr);
+	TR_GetEndPosition(hitPos, tr);
+	delete tr;
+
+	if (ent <= MaxClients || ent >= 2048 || !IsValidEntity(ent) || GetVectorDistance(eyePos, hitPos) > 650.0)
+	{
+		if (!silent)
+			PrintToChat(client, "%s Aim directly at a Sandbox prop (within 650 HU) to set its material.", FN_TAG);
+		return -1;
+	}
+	if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, ent))
+	{
+		if (!silent)
+			PrintToChat(client, "%s That prop is in another dimension.", FN_TAG);
+		return -1;
+	}
+
+	char cls[48];
+	GetEntityClassname(ent, cls, sizeof(cls));
+	if (StrContains(cls, "prop_physics", false) != 0 && StrContains(cls, "prop_dynamic", false) != 0)
+	{
+		if (!silent)
+			PrintToChat(client, "%s Aim at a Sandbox prop (physics or dynamic) to change its surface material.", FN_TAG);
+		return -1;
+	}
+	return ent;
+}
+
+int FindPhysMatIndex(const char[] mat)
+{
+	for (int i = 0; i < sizeof(g_sPhysMats); i++)
+	{
+		if (StrEqual(mat, g_sPhysMats[i], false))
+			return i;
+	}
+	return -1;
+}
+
+bool ApplyPropMaterial(int ent, const char[] mat)
+{
+	int matIdx = FindPhysMatIndex(mat);
+	bool appliedHavok = false;
+
+	if (IsForgeNativeReady() && ForgePhys_IsValid(ent))
+	{
+		appliedHavok = ForgePhys_SetMaterialName(ent, mat);
+		if (appliedHavok)
+		{
+			if (matIdx == 0) // ice: near-zero linear damping so pushed props glide across the map
+				ForgePhys_SetDamping(ent, 0.0, 0.02);
+			else if (matIdx == 8) // flesh: heavy dead-thud damping
+				ForgePhys_SetDamping(ent, 0.35, 0.35);
+			else
+				ForgePhys_SetDamping(ent, 0.05, 0.05);
+			ForgePhys_Wake(ent);
+		}
+	}
+
+	if (matIdx >= 0)
+	{
+		if (g_iPropMat[ent] < 0)
+			g_iCustomMatPropCount++;
+		g_iPropMat[ent] = matIdx;
+		return true;
+	}
+	return appliedHavok;
+}
+
+public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
+{
+	if (g_iCustomMatPropCount <= 0 || client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Continue;
+
+	if (!IsPlayerAlive(client))
+	{
+		g_iLastGround[client] = -1;
+		return Plugin_Continue;
+	}
+
+	float curVel[3];
+	GetEntPropVector(client, Prop_Data, "m_vecVelocity", curVel);
+	int ground = GetEntPropEnt(client, Prop_Send, "m_hGroundEntity");
+
+	if (ground > MaxClients && ground < 2048 && g_iPropMat[ground] >= 0)
+	{
+		int matIdx = g_iPropMat[ground];
+		float now = GetGameTime();
+
+		// 1. ICE (0): Genuine low-friction skating & drifting on the prop
+		if (matIdx == 0 && g_iLastGround[client] == ground && !(buttons & IN_JUMP))
+		{
+			float fwd[3], right[3];
+			GetAngleVectors(angles, fwd, right, NULL_VECTOR);
+			fwd[2] = 0.0;
+			right[2] = 0.0;
+			NormalizeVector(fwd, fwd);
+			NormalizeVector(right, right);
+
+			float wishX = 0.0, wishY = 0.0;
+			if (vel[0] > 10.0)       { wishX += fwd[0];   wishY += fwd[1]; }
+			else if (vel[0] < -10.0) { wishX -= fwd[0];   wishY -= fwd[1]; }
+			if (vel[1] > 10.0)       { wishX += right[0]; wishY += right[1]; }
+			else if (vel[1] < -10.0) { wishX -= right[0]; wishY -= right[1]; }
+
+			float wLen = SquareRoot(wishX * wishX + wishY * wishY);
+			if (wLen > 0.001)
+			{
+				wishX /= wLen;
+				wishY /= wLen;
+			}
+
+			// Preserve 98.6% of prior horizontal velocity + gentle skating thrust
+			float newVx = g_fPrevVel[client][0] * 0.986 + wishX * 7.5;
+			float newVy = g_fPrevVel[client][1] * 0.986 + wishY * 7.5;
+			float spd = SquareRoot(newVx * newVx + newVy * newVy);
+			if (spd > 480.0)
+			{
+				float scale = 480.0 / spd;
+				newVx *= scale;
+				newVy *= scale;
+			}
+
+			curVel[0] = newVx;
+			curVel[1] = newVy;
+			TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, curVel);
+		}
+		// 2. RUBBER (1) / RUBBER TIRE (2): Trampoline bounce on landing or jumping
+		else if (matIdx == 1 || matIdx == 2)
+		{
+			bool justLanded = (g_iLastGround[client] != ground && g_fPrevVel[client][2] < -130.0);
+			bool jumped = ((buttons & IN_JUMP) != 0);
+			if (justLanded || jumped)
+			{
+				float bounceZ;
+				if (justLanded)
+					bounceZ = -g_fPrevVel[client][2] * (matIdx == 1 ? 0.92 : 0.65);
+				else
+					bounceZ = (matIdx == 1) ? 470.0 : 340.0;
+
+				if (bounceZ < 240.0) bounceZ = 240.0;
+				if (bounceZ > 780.0) bounceZ = 780.0;
+
+				curVel[2] = bounceZ;
+				TeleportEntity(client, NULL_VECTOR, NULL_VECTOR, curVel);
+				EmitSoundToAll(g_sPhysMatSounds[matIdx], client, SNDCHAN_BODY, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.75, (matIdx == 1) ? 115 : 95);
+				g_fNextStepSound[client] = now + 0.25;
+			}
+		}
+
+		// 3. Matching surface footstep sounds while moving on the prop
+		float horizSpd = SquareRoot(curVel[0] * curVel[0] + curVel[1] * curVel[1]);
+		if (horizSpd > 65.0 && now >= g_fNextStepSound[client])
+		{
+			float vol = (matIdx == 8) ? 0.85 : 0.60;
+			int pitch = GetRandomInt(92, 110);
+			EmitSoundToAll(g_sPhysMatSounds[matIdx], client, SNDCHAN_BODY, SNDLEVEL_NORMAL, SND_NOFLAGS, vol, pitch);
+			g_fNextStepSound[client] = now + ((matIdx == 0) ? 0.42 : 0.30);
+		}
+	}
+
+	g_fPrevVel[client][0] = curVel[0];
+	g_fPrevVel[client][1] = curVel[1];
+	g_fPrevVel[client][2] = curVel[2];
+	g_iLastGround[client] = ground;
+	return Plugin_Continue;
+}
+
 public Action Command_PhysMat(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
@@ -575,7 +799,7 @@ public Action Command_PhysMat(int client, int args)
 
 	if (args >= 1)
 	{
-		int ent = TraceAimPhysicsProp(client);
+		int ent = TraceAimMaterialProp(client, false);
 		if (ent == -1)
 			return Plugin_Handled;
 		char mat[32];
@@ -583,9 +807,8 @@ public Action Command_PhysMat(int client, int args)
 		if (StrEqual(mat, "apply", false))
 			strcopy(mat, sizeof(mat), g_sPhysMats[g_iSelectedMat[client]]);
 
-		if (ForgePhys_SetMaterialName(ent, mat))
+		if (ApplyPropMaterial(ent, mat))
 		{
-			ForgePhys_Wake(ent);
 			EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
 			PrintToChat(client, "%s Applied physical surface material \x03%s\x01!", FN_TAG, mat);
 		}
@@ -614,12 +837,11 @@ public int Handler_PhysMat(Menu menu, MenuAction action, int client, int item)
 	if (item >= 0 && item < sizeof(g_sPhysMats))
 		g_iSelectedMat[client] = item;
 
-	int ent = TraceAimPhysicsPropSilent(client);
+	int ent = TraceAimMaterialProp(client, true);
 	if (ent != -1)
 	{
-		if (ForgePhys_SetMaterialName(ent, mat))
+		if (ApplyPropMaterial(ent, mat))
 		{
-			ForgePhys_Wake(ent);
 			EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
 			PrintToChat(client, "%s Set prop material to \x03%s\x01! (Left-Click to stamp onto more props.)", FN_TAG, disp);
 		}
@@ -630,7 +852,7 @@ public int Handler_PhysMat(Menu menu, MenuAction action, int client, int item)
 	}
 	else
 	{
-		PrintToChat(client, "%s Selected material \x03%s\x01 — Left-Click any physics prop with ToolGun #20 to apply!", FN_TAG, disp);
+		PrintToChat(client, "%s Selected material \x03%s\x01 — Left-Click any prop with ToolGun #20 to apply!", FN_TAG, disp);
 	}
 	return 0;
 }
