@@ -25,7 +25,7 @@ jobs:
       - name: Fetch SourceMod 1.13, Metamod:Source & HL2SDK-TF2
         run: |
           mkdir -p /tmp/sdk
-          git clone --depth 1 --branch 1.13-dev https://github.com/alliedmodders/sourcemod.git /tmp/sdk/sourcemod
+          git clone --depth 1 https://github.com/alliedmodders/sourcemod.git /tmp/sdk/sourcemod
           git clone --depth 1 https://github.com/alliedmodders/metamod-source.git /tmp/sdk/mmsource
           git clone --depth 1 --branch tf2 https://github.com/alliedmodders/hl2sdk.git /tmp/sdk/hl2sdk-tf2
 
