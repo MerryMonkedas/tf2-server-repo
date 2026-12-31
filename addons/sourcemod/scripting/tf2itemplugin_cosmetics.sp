@@ -133,6 +133,7 @@ public int Native_CosmeticsResetClassToStock(Handle plugin, int numParams)
         g_iAnyHatDef[client][cls][s] = -1;
         g_iAnyHatOrigDef[client][cls][s] = -1;
     }
+    g_bStripSteamHats[client][cls] = false;
     AnyHat_SaveClassCookie(client, cls);
     if (g_bCosmeticPrefsLoaded[client])
         TF2ItemPlugin_SQL_SavePlayerPreferences(client, true);

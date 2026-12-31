@@ -21,6 +21,7 @@ Cookie g_hAnyHatCookies[MAX_CLASSES + 1];
 int g_iAnyHatDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
 int g_iAnyHatOrigDef[MAXPLAYERS + 1][MAX_CLASSES + 1][MAX_ANYHAT_SLOTS];
 int g_iAnyHatEntRef[MAXPLAYERS + 1][MAX_ANYHAT_SLOTS];
+bool g_bStripSteamHats[MAXPLAYERS + 1][MAX_CLASSES + 1];
 
 bool g_bSearchingAnyHat[MAXPLAYERS + 1];
 int g_iSearchingAnyHatSlot[MAXPLAYERS + 1];
@@ -345,6 +346,23 @@ void AnyHat_ApplyClientHats(int client)
 	int cls = TF2_GetPlayerClassInt(client);
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
+
+	// When Web Studio owns this class loadout, cleanly remove personal Steam cosmetics
+	// (preserving wearable weapons like Gunboats, Razorback, Shields, Ali Baba's, etc.)
+	if (g_bStripSteamHats[client][cls])
+	{
+		int w = -1;
+		while ((w = FindEntityByClassname(w, "tf_wearable")) != -1)
+		{
+			if (GetEntPropEnt(w, Prop_Send, "m_hOwnerEntity") != client)
+				continue;
+			int wDef = GetEntProp(w, Prop_Send, "m_iItemDefinitionIndex");
+			if (TF2ItemPlugin_IsCosmeticWearableWeapon(wDef))
+				continue;
+			TF2_RemoveWearable(client, w);
+			AcceptEntityInput(w, "Kill");
+		}
+	}
 
 	// Spawn standalone wearables for empty slots (origDef <= 0).
 	// Also self-heal any previously corrupted slot where origDef > 0 but the player doesn't
