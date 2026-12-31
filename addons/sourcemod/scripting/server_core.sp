@@ -2829,6 +2829,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!physmat",             "Change a prop's surface material (Ice, Rubber, Metal, Flesh...).", "!physmat [material]",     "!physmat ice",            "sm_physmat" },
 	{ "regular", "!renderdist",          "Set your personal prop render distance for higher FPS.",        "!renderdist [dist|off]",    "!renderdist 1500",        "sm_renderdist" },
 	{ "regular", "!chaos",               "Vote or trigger Chaos Mod Roulette (15 wild 30s mutators!).",   "!chaos",                    "!chaos",                  "sm_chaos" },
+	{ "regular", "!event / !events",     "Check active Sandbox micro-events (Admins: !event supply|king|pinata).", "!event [supply|king|pinata|stop]", "!event", "sm_event" },
 	{ "regular", "!portal / !portalgun", "Fire Blue & Orange momentum-preserving portals on surfaces.",   "!portal [clear]",           "!portal",                 "sm_portal" },
 	{ "regular", "!gravgun / !gg",       "Equip the Gravity Gun to grab & launch physics props.",         "!gravgun",                  "!gg",                     "sm_gravgun" },
 	{ "regular", "!propcannon / !pc",    "Equip the Black Box Prop Cannon (Barrels, Pipes, TVs, Bombs!).","!propcannon [ammo]",        "!pc",                     "sm_propcannon" },
