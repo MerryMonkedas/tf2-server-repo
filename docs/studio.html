@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>[AU] The Forge — Cosmetic &amp; Hat Studio</title>
+  <style>
+    :root {
+      --bg: #0f1218;
+      --panel: #181c24;
+      --panel-2: #222836;
+      --accent: #00e5ff;
+      --accent-2: #aa66ff;
+      --gold: #ffd700;
+      --text: #f3f5f9;
+      --muted: #9aa4b5;
+      --ok: #46e38f;
+      --danger: #ff5c72;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #1d2438 0%, var(--bg) 58%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 1rem 1rem 3rem;
+    }
+    .app { max-width: 1220px; margin: 0 auto; display: flex; flex-direction: column; gap: 0.9rem; }
+
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
+      background: var(--panel); border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 14px; padding: 0.9rem 1.2rem;
+    }
+    .brand h1 {
+      margin: 0; font-size: 1.25rem;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .brand p { margin: 0.15rem 0 0; font-size: 0.82rem; color: var(--muted); }
+    .nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+    .nav a { text-decoration: none; }
+
+    .link-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem;
+      background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 0.75rem 1rem;
+    }
+    .pill { font-size: 0.78rem; padding: 0.3rem 0.7rem; border-radius: 999px; font-weight: 700; background: var(--panel-2); color: var(--muted); }
+    .pill.ok { background: rgba(70,227,143,0.16); color: var(--ok); }
+    .pill.err { background: rgba(255,92,114,0.16); color: var(--danger); }
+
+    .class-bar {
+      display: grid; grid-template-columns: repeat(9, 1fr); gap: 0.45rem;
+    }
+    @media (max-width: 820px) { .class-bar { grid-template-columns: repeat(3, 1fr); } }
+    .cls-btn {
+      background: var(--panel); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px;
+      padding: 0.55rem 0.4rem; color: var(--muted); font-weight: 700; font-size: 0.82rem; cursor: pointer;
+      transition: all 0.15s; text-align: center;
+    }
+    .cls-btn:hover { border-color: var(--accent); color: #fff; }
+    .cls-btn.active {
+      background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(170,102,255,0.22));
+      border-color: var(--accent); color: #fff; box-shadow: 0 0 14px rgba(0,229,255,0.18);
+    }
+
+    .grid { display: grid; grid-template-columns: 370px 1fr; gap: 0.9rem; align-items: start; }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+
+    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.15rem; }
+    .stage {
+      background: radial-gradient(circle at 50% 25%, #283148 0%, #141821 75%);
+      border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 1rem; margin-bottom: 0.85rem;
+    }
+    .stage-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.7rem; }
+    .stage-class { font-size: 1.05rem; font-weight: 800; letter-spacing: 0.3px; }
+
+    .slot-card {
+      background: rgba(15, 18, 24, 0.75); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 0.65rem 0.75rem; margin-bottom: 0.55rem; cursor: pointer;
+      transition: border-color 0.15s, transform 0.1s;
+    }
+    .slot-card:hover { border-color: rgba(0,229,255,0.5); }
+    .slot-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .slot-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
+    .slot-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); }
+    .slot-name { font-size: 0.94rem; font-weight: 700; margin: 0.2rem 0; color: #fff; }
+    .slot-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.3rem; font-size: 0.76rem; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.45rem;
+      border-radius: 6px; background: var(--panel-2); color: var(--text);
+    }
+    .badge.unusual { background: rgba(170, 102, 255, 0.24); color: #e2c2ff; border: 1px solid rgba(170,102,255,0.45); }
+    .swatch-dot { width: 11px; height: 11px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.45); display: inline-block; }
+
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px; padding: 0.5rem 0.85rem; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); background: #2c3345; }
+    button.primary {
+      background: linear-gradient(90deg, #00c4df, #7c4dff); border: none; color: #fff;
+      font-size: 0.95rem; padding: 0.7rem 1rem; width: 100%;
+    }
+    button.primary:hover { filter: brightness(1.08); }
+    button.sm { padding: 0.25rem 0.55rem; font-size: 0.75rem; }
+
+    input[type="text"], select {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+      padding: 0.52rem 0.75rem; color: var(--text); font-size: 0.88rem; outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--accent); }
+
+    .paints-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 0.35rem; margin-top: 0.45rem;
+    }
+    .paint-swatch {
+      width: 26px; height: 26px; border-radius: 6px; border: 2px solid rgba(255,255,255,0.18);
+      cursor: pointer; transition: transform 0.1s, border-color 0.1s;
+    }
+    .paint-swatch:hover { transform: scale(1.14); border-color: #fff; }
+    .paint-swatch.active { border-color: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+    .catalog-head { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 0.7rem; align-items: center; }
+    .catalog-head input { flex: 1 1 220px; }
+    .hat-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.5rem;
+      max-height: 490px; overflow-y: auto; padding-right: 0.25rem;
+    }
+    .hat-tile {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+      padding: 0.65rem 0.7rem; cursor: pointer; transition: border-color 0.12s, background 0.12s;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 0.35rem;
+    }
+    .hat-tile:hover { border-color: var(--accent); background: #2a3142; }
+    .hat-tile .ht-name { font-size: 0.84rem; font-weight: 600; line-height: 1.25; }
+    .hat-tile .ht-id { font-size: 0.72rem; color: var(--muted); }
+    .status { margin-top: 0.55rem; font-size: 0.83rem; min-height: 1.2em; color: var(--muted); }
+    .status.ok { color: var(--ok); }
+    .status.err { color: var(--danger); }
+
+    .preset-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>[AU] The Forge — Cosmetic &amp; Hat Studio</h1>
+        <p>Design your 3-slot loadout with Paints &amp; Unusuals, then <strong>Equip Live</strong> straight onto your TF2 character!</p>
+      </div>
+      <div class="nav">
+        <a href="radio.html"><button>Live Server DJ</button></a>
+        <a href="steam://connect/51.161.180.242:27015"><button>Join Server</button></a>
+      </div>
+    </header>
+
+    <div class="link-bar">
+      <strong style="font-size:0.86rem;">Link TF2 Account:</strong>
+      <input id="code-input" type="text" placeholder="Type !link in TF2 for 6-digit code" style="width:240px;" />
+      <button id="btn-link">Connect</button>
+      <span id="link-pill" class="pill">Not Linked</span>
+      <span style="margin-left:auto; font-size:0.78rem; color:var(--muted);" id="catalog-count">Loading hat catalog...</span>
+    </div>
+
+    <div id="class-bar" class="class-bar"></div>
+
+    <div class="grid">
+      <!-- LEFT: 3-Slot Merc Loadout Stage + Customizer -->
+      <div class="card">
+        <div class="stage">
+          <div class="stage-head">
+            <span id="stage-class" class="stage-class">Soldier Loadout</span>
+            <a id="btn-loadouttf" href="https://loadout.tf" target="_blank" rel="noopener"><button class="sm">3D Preview (Loadout.tf)</button></a>
+          </div>
+          <div id="slots-wrap"></div>
+        </div>
+
+        <div style="margin-bottom:0.85rem;">
+          <div style="font-size:0.78rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.6px;">
+            Customize Selected Slot (<span id="editing-slot-label">Slot 1</span>)
+          </div>
+          <div style="margin-top:0.5rem;">
+            <label style="font-size:0.8rem; color:var(--muted); display:block; margin-bottom:0.25rem;">Unusual Effect</label>
+            <select id="unusual-select" style="width:100%;"></select>
+          </div>
+          <div style="margin-top:0.65rem;">
+            <label style="font-size:0.8rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
+            <div id="paints-grid" class="paints-grid"></div>
+          </div>
+        </div>
+
+        <button id="btn-equip" class="primary">Equip Live in TF2</button>
+        <div id="equip-status" class="status"></div>
+
+        <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid rgba(255,255,255,0.08);">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:0.8rem; color:var(--muted);">Saved Browser Outfits</span>
+            <button id="btn-save-preset" class="sm">+ Save Current</button>
+          </div>
+          <div id="presets-wrap" class="preset-row"></div>
+        </div>
+      </div>
+
+      <!-- RIGHT: Searchable Live Hat Catalog -->
+      <div class="card">
+        <div class="catalog-head">
+          <input id="search-input" type="text" placeholder="Search 1,500+ TF2 hats (e.g. Team Captain, Hong Kong Cone, Max's)..." />
+          <label style="font-size:0.82rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
+            <input id="allclass-only" type="checkbox" /> All-Class Only
+          </label>
+        </div>
+        <div id="hat-grid" class="hat-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
+
+    const CLASSES = [
+      { id: 1, name: "Scout" },
+      { id: 2, name: "Sniper" },
+      { id: 3, name: "Soldier" },
+      { id: 4, name: "Demoman" },
+      { id: 5, name: "Medic" },
+      { id: 6, name: "Heavy" },
+      { id: 7, name: "Pyro" },
+      { id: 8, name: "Spy" },
+      { id: 9, name: "Engineer" }
+    ];
+
+    const PAINTS = [
+      { name: "Default (Unpainted)", c1: -1, c2: -1, hex: "transparent" },
+      { name: "An Extraordinary Abundance of Tinge", c1: 15132390, c2: 15132390, hex: "#E6E6E6" },
+      { name: "A Distinctive Lack of Hue", c1: 1315860, c2: 1315860, hex: "#141414" },
+      { name: "Australium Gold", c1: 15185211, c2: 15185211, hex: "#E7B53B" },
+      { name: "Pink as Hell", c1: 16738740, c2: 16738740, hex: "#FF69B4" },
+      { name: "The Bitter Taste of Defeat and Lime", c1: 3329330, c2: 3329330, hex: "#32CD32" },
+      { name: "A Deep Commitment to Purple", c1: 8208497, c2: 8208497, hex: "#7D4071" },
+      { name: "Mann Co. Orange", c1: 13595446, c2: 13595446, hex: "#CF7336" },
+      { name: "A Color Similar to Slate", c1: 3100495, c2: 3100495, hex: "#2F4F4F" },
+      { name: "Indubitably Green", c1: 7511618, c2: 7511618, hex: "#729E42" },
+      { name: "Zepheniah's Greed", c1: 4345659, c2: 4345659, hex: "#424F3B" },
+      { name: "Noble Hatter's Violet", c1: 5322826, c2: 5322826, hex: "#51384A" },
+      { name: "Color No. 216-190-216", c1: 14204632, c2: 14204632, hex: "#D8BED8" },
+      { name: "Peculiarly Drab Tincture", c1: 12955537, c2: 12955537, hex: "#C5AF91" },
+      { name: "Aged Moustache Grey", c1: 8289918, c2: 8289918, hex: "#7E7E7E" },
+      { name: "After Eight", c1: 2960676, c2: 2960676, hex: "#2D2D24" },
+      { name: "Muskelmannbraun", c1: 10843461, c2: 10843461, hex: "#A57545" },
+      { name: "Radigan Conagher Brown", c1: 6901050, c2: 6901050, hex: "#694D3A" },
+      { name: "Ye Olde Rustic Colour", c1: 8154199, c2: 8154199, hex: "#7C6C57" },
+      { name: "Dark Salmon Injustice", c1: 15308410, c2: 15308410, hex: "#E9967A" },
+      { name: "Drably Olive", c1: 8421376, c2: 8421376, hex: "#808000" },
+      { name: "The Color of a Gentlemann's Business Pants", c1: 15787660, c2: 15787660, hex: "#F0E68C" },
+      { name: "Team Spirit (RED / BLU)", c1: 12073019, c2: 5801378, hex: "linear-gradient(135deg,#B8383B 50%,#5885A2 50%)" },
+      { name: "Operator's Overalls (RED / BLU)", c1: 4732984, c2: 3686984, hex: "linear-gradient(135deg,#483838 50%,#384248 50%)" },
+      { name: "The Value of Teamwork (RED / BLU)", c1: 8400928, c2: 2452877, hex: "linear-gradient(135deg,#803020 50%,#256D8D 50%)" },
+      { name: "Balaclavas Are Forever (RED / BLU)", c1: 3874595, c2: 1581885, hex: "linear-gradient(135deg,#3B1F23 50%,#18233D 50%)" },
+      { name: "An Air of Debonair (RED / BLU)", c1: 6637376, c2: 2636109, hex: "linear-gradient(135deg,#654740 50%,#28394D 50%)" },
+      { name: "Cream Spirit (RED / BLU)", c1: 12807213, c2: 12091445, hex: "linear-gradient(135deg,#C36C2D 50%,#B88035 50%)" },
+      { name: "Waterlogged Lab Coat (RED / BLU)", c1: 11049612, c2: 8626083, hex: "linear-gradient(135deg,#A89A8C 50%,#839FA3 50%)" }
+    ];
+
+    const UNUSUALS = [
+      { id: -1, name: "None (Standard)" },
+      { id: 13, name: "Burning Flames" },
+      { id: 14, name: "Scorching Flames" },
+      { id: 17, name: "Sunbeams" },
+      { id: 9, name: "Green Energy" },
+      { id: 10, name: "Purple Energy" },
+      { id: 15, name: "Searing Plasma" },
+      { id: 16, name: "Vivid Plasma" },
+      { id: 6, name: "Green Confetti" },
+      { id: 7, name: "Purple Confetti" },
+      { id: 8, name: "Haunted Ghosts" },
+      { id: 11, name: "Circling TF Logo" },
+      { id: 12, name: "Massed Flies" },
+      { id: 18, name: "Circling Peace Sign" },
+      { id: 19, name: "Circling Heart" },
+      { id: 29, name: "Stormy Storm" },
+      { id: 30, name: "Blizzardy Storm" },
+      { id: 31, name: "Nuts n' Bolts" },
+      { id: 32, name: "Orbiting Planets" },
+      { id: 33, name: "Orbiting Fire" },
+      { id: 34, name: "Bubbling" },
+      { id: 35, name: "Smoking" },
+      { id: 36, name: "Steaming" },
+      { id: 37, name: "Flaming Lantern" },
+      { id: 38, name: "Cloudy Moon" },
+      { id: 39, name: "Cauldron Bubbles" },
+      { id: 40, name: "Eerie Orbiting Fire" },
+      { id: 43, name: "Knifestorm" },
+      { id: 44, name: "Misty Skull" },
+      { id: 45, name: "Harvest Moon" },
+      { id: 46, name: "It's A Secret To Everybody" },
+      { id: 47, name: "Stormy 13th Hour" },
+      { id: 56, name: "Kill-a-Watt" },
+      { id: 57, name: "Terror-Watt" },
+      { id: 58, name: "Cloud 9" },
+      { id: 60, name: "Dead Presidents" },
+      { id: 61, name: "Miami Nights" },
+      { id: 62, name: "Disco Beat Down" },
+      { id: 63, name: "Phosphorous" },
+      { id: 64, name: "Sulphurous" },
+      { id: 65, name: "Memory Leak" },
+      { id: 66, name: "Overclocked" },
+      { id: 67, name: "Electrostatic" },
+      { id: 68, name: "Power Surge" },
+      { id: 69, name: "Anti-Freeze" },
+      { id: 70, name: "Time Warp" },
+      { id: 71, name: "Green Black Hole" },
+      { id: 72, name: "Roboactive" },
+      { id: 73, name: "Arcana" },
+      { id: 74, name: "Spellbound" },
+      { id: 75, name: "Chiroptera Venenata" },
+      { id: 76, name: "Poisoned Shadows" },
+      { id: 77, name: "Something Burning This Way Comes" },
+      { id: 78, name: "Hellfire" },
+      { id: 79, name: "Darkblaze" },
+      { id: 80, name: "Demonflame" },
+      { id: 87, name: "Frostbite" },
+      { id: 88, name: "Molten Mallard" },
+      { id: 89, name: "Morning Glory" },
+      { id: 90, name: "Death at Dusk" },
+      { id: 99, name: "Nebula" }
+    ];
+
+    let catalog = [];
+    let currentClass = 3; // Soldier default
+    let activeSlot = 0;
+    let linkedCode = localStorage.getItem("forge_studio_code") || "";
+    let linkedName = "";
+    const slots = [
+      { def: -1, name: "", unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", unusual: -1, paintIdx: 0 },
+      { def: -1, name: "", unusual: -1, paintIdx: 0 }
+    ];
+
+    const classBar = document.getElementById("class-bar");
+    const slotsWrap = document.getElementById("slots-wrap");
+    const hatGrid = document.getElementById("hat-grid");
+    const searchInput = document.getElementById("search-input");
+    const allClassOnly = document.getElementById("allclass-only");
+    const unusualSelect = document.getElementById("unusual-select");
+    const paintsGrid = document.getElementById("paints-grid");
+    const paintLabel = document.getElementById("paint-label");
+    const codeInput = document.getElementById("code-input");
+    const linkPill = document.getElementById("link-pill");
+    const equipStatus = document.getElementById("equip-status");
+
+    codeInput.value = linkedCode;
+
+    function setEquipStatus(msg, cls = "") {
+      equipStatus.textContent = msg;
+      equipStatus.className = "status " + cls;
+    }
+
+    function buildClassBar() {
+      classBar.innerHTML = "";
+      CLASSES.forEach(c => {
+        const b = document.createElement("button");
+        b.className = "cls-btn" + (c.id === currentClass ? " active" : "");
+        b.textContent = c.name;
+        b.onclick = () => {
+          currentClass = c.id;
+          buildClassBar();
+          renderSlots();
+          renderCatalog();
+        };
+        classBar.appendChild(b);
+      });
+      const clsObj = CLASSES.find(c => c.id === currentClass);
+      document.getElementById("stage-class").textContent = `${clsObj.name} Loadout`;
+    }
+
+    function buildCustomizer() {
+      unusualSelect.innerHTML = "";
+      UNUSUALS.forEach(u => {
+        const opt = document.createElement("option");
+        opt.value = u.id;
+        opt.textContent = u.name;
+        unusualSelect.appendChild(opt);
+      });
+      unusualSelect.onchange = () => {
+        slots[activeSlot].unusual = parseInt(unusualSelect.value, 10);
+        renderSlots();
+      };
+
+      paintsGrid.innerHTML = "";
+      PAINTS.forEach((p, idx) => {
+        const d = document.createElement("div");
+        d.className = "paint-swatch" + (slots[activeSlot].paintIdx === idx ? " active" : "");
+        d.title = p.name;
+        d.style.background = p.hex === "transparent"
+          ? "repeating-conic-gradient(#333 0% 25%, #222 0% 50%) 50% / 10px 10px"
+          : p.hex;
+        d.onclick = () => {
+          slots[activeSlot].paintIdx = idx;
+          renderSlots();
+          syncCustomizerToActiveSlot();
+        };
+        paintsGrid.appendChild(d);
+      });
+    }
+
+    function syncCustomizerToActiveSlot() {
+      const st = slots[activeSlot];
+      document.getElementById("editing-slot-label").textContent = `Slot ${activeSlot + 1}`;
+      unusualSelect.value = String(st.unusual);
+      paintLabel.textContent = PAINTS[st.paintIdx].name;
+      [...paintsGrid.children].forEach((el, idx) => {
+        el.classList.toggle("active", idx === st.paintIdx);
+      });
+    }
+
+    function renderSlots() {
+      slotsWrap.innerHTML = "";
+      slots.forEach((st, idx) => {
+        const div = document.createElement("div");
+        div.className = "slot-card" + (idx === activeSlot ? " selected" : "");
+        div.onclick = () => {
+          activeSlot = idx;
+          renderSlots();
+          syncCustomizerToActiveSlot();
+        };
+
+        const p = PAINTS[st.paintIdx];
+        const u = UNUSUALS.find(x => x.id === st.unusual);
+        const badges = [];
+        if (st.unusual > 0 && u) badges.push(`<span class="badge unusual">★ ${u.name}</span>`);
+        if (p.c1 > 0) badges.push(`<span class="badge"><span class="swatch-dot" style="background:${p.hex}"></span>${p.name.split(" (")[0]}</span>`);
+
+        div.innerHTML = `
+          <div class="slot-top">
+            <span class="slot-label">Cosmetic Slot ${idx + 1}</span>
+            ${st.def > 0 ? `<button class="sm" data-clear="${idx}">Clear</button>` : ""}
+          </div>
+          <div class="slot-name">${st.def > 0 ? st.name : "<span style='color:var(--muted);font-weight:500;'>Empty — click a hat on the right</span>"}</div>
+          ${badges.length ? `<div class="slot-meta">${badges.join("")}</div>` : ""}
+        `;
+
+        const clr = div.querySelector("[data-clear]");
+        if (clr) {
+          clr.onclick = (e) => {
+            e.stopPropagation();
+            slots[idx] = { def: -1, name: "", unusual: -1, paintIdx: 0 };
+            renderSlots();
+            syncCustomizerToActiveSlot();
+          };
+        }
+        slotsWrap.appendChild(div);
+      });
+    }
+
+    function renderCatalog() {
+      const q = searchInput.value.trim().toLowerCase();
+      const allOnly = allClassOnly.checked;
+      const clsBit = (1 << currentClass);
+
+      const matches = [];
+      for (let i = 0; i < catalog.length; i++) {
+        const h = catalog[i];
+        const fitsClass = (h.c === 0) || ((h.c & clsBit) !== 0);
+        if (!fitsClass) continue;
+        if (allOnly && h.c !== 0 && h.c !== 1022) continue;
+        if (q && !h.n.toLowerCase().includes(q) && String(h.id) !== q) continue;
+        matches.push(h);
+        if (matches.length >= 160) break;
+      }
+
+      hatGrid.innerHTML = "";
+      if (matches.length === 0) {
+        hatGrid.innerHTML = `<div style="color:var(--muted);font-size:0.86rem;">No matching cosmetics found for this class.</div>`;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      matches.forEach(h => {
+        const tile = document.createElement("div");
+        tile.className = "hat-tile";
+        tile.innerHTML = `<div class="ht-name">${h.n}</div><div class="ht-id">Def #${h.id}</div>`;
+        tile.onclick = () => {
+          slots[activeSlot].def = h.id;
+          slots[activeSlot].name = h.n;
+          renderSlots();
+          syncCustomizerToActiveSlot();
+          setEquipStatus(`Selected "${h.n}" in Slot ${activeSlot + 1}. Click Equip Live in TF2!`, "");
+        };
+        frag.appendChild(tile);
+      });
+      hatGrid.appendChild(frag);
+    }
+
+    async function verifyLink(code) {
+      if (!code) return;
+      linkPill.textContent = "Checking...";
+      linkPill.className = "pill";
+      try {
+        const res = await fetch(`${API_BASE}/api/studio/link`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code })
+        });
+        const data = await res.json();
+        if (data.ok && data.player) {
+          linkedCode = code;
+          linkedName = data.player.name;
+          localStorage.setItem("forge_studio_code", code);
+          linkPill.textContent = `Linked: ${linkedName}`;
+          linkPill.className = "pill ok";
+          if (data.player.class >= 1 && data.player.class <= 9) {
+            currentClass = data.player.class;
+            buildClassBar();
+            renderCatalog();
+          }
+        } else {
+          linkPill.textContent = data.error || "Invalid Code";
+          linkPill.className = "pill err";
+        }
+      } catch {
+        linkPill.textContent = "API Offline";
+        linkPill.className = "pill err";
+      }
+    }
+
+    document.getElementById("btn-link").onclick = () => verifyLink(codeInput.value.trim());
+
+    document.getElementById("btn-equip").onclick = async () => {
+      const code = codeInput.value.trim() || linkedCode;
+      if (!code) {
+        return setEquipStatus("Type !link in TF2 chat and enter your 6-digit code at the top first!", "err");
+      }
+      setEquipStatus("Sending loadout to TF2 server...", "");
+      try {
+        const payload = {
+          code,
+          classId: currentClass,
+          slots: slots.map(st => ({
+            def: st.def,
+            unusual: st.unusual,
+            paint1: PAINTS[st.paintIdx].c1,
+            paint2: PAINTS[st.paintIdx].c2
+          }))
+        };
+        const res = await fetch(`${API_BASE}/api/studio/equip`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (data.ok) {
+          setEquipStatus(`Equipped live onto ${data.name}'s character in TF2!`, "ok");
+        } else {
+          setEquipStatus(data.error || "Equip failed.", "err");
+        }
+      } catch {
+        setEquipStatus("Could not reach Forge Studio API (" + API_BASE + ").", "err");
+      }
+    };
+
+    // Browser Saved Outfits
+    function renderPresets() {
+      const wrap = document.getElementById("presets-wrap");
+      const saved = JSON.parse(localStorage.getItem("forge_studio_presets") || "[]");
+      wrap.innerHTML = "";
+      saved.forEach((pr, idx) => {
+        const b = document.createElement("button");
+        b.className = "sm";
+        b.textContent = pr.label;
+        b.onclick = () => {
+          currentClass = pr.classId;
+          for (let i = 0; i < 3; i++) slots[i] = { ...pr.slots[i] };
+          buildClassBar();
+          renderSlots();
+          syncCustomizerToActiveSlot();
+          renderCatalog();
+        };
+        b.oncontextmenu = (e) => {
+          e.preventDefault();
+          saved.splice(idx, 1);
+          localStorage.setItem("forge_studio_presets", JSON.stringify(saved));
+          renderPresets();
+        };
+        wrap.appendChild(b);
+      });
+    }
+
+    document.getElementById("btn-save-preset").onclick = () => {
+      const label = prompt("Name this outfit preset (right-click a preset to delete):");
+      if (!label) return;
+      const saved = JSON.parse(localStorage.getItem("forge_studio_presets") || "[]");
+      saved.push({ label: label.slice(0, 24), classId: currentClass, slots: slots.map(s => ({ ...s })) });
+      localStorage.setItem("forge_studio_presets", JSON.stringify(saved));
+      renderPresets();
+    };
+
+    async function loadCatalog() {
+      try {
+        const res = await fetch(`${API_BASE}/api/studio/catalog`);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        catalog = await res.json();
+        document.getElementById("catalog-count").textContent = `${catalog.length.toLocaleString()} live TF2 hats loaded`;
+        renderCatalog();
+      } catch {
+        document.getElementById("catalog-count").textContent = "Reload tf2itemplugin_cosmetics on server to export catalog";
+      }
+    }
+
+    searchInput.oninput = renderCatalog;
+    allClassOnly.onchange = renderCatalog;
+
+    buildClassBar();
+    buildCustomizer();
+    renderSlots();
+    syncCustomizerToActiveSlot();
+    renderPresets();
+    loadCatalog();
+    if (linkedCode) verifyLink(linkedCode);
+  </script>
+</body>
+</html>

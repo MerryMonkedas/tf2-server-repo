@@ -283,8 +283,20 @@ class DjApiHandler(BaseHTTPRequestHandler):
                     "queue": list(g_queue),
                 }
             self._send_json(200, state)
+        elif path.endswith("/api/studio/catalog"):
+            cat_file = g_audio_dir.parent / "forge_studio" / "hats_catalog.json"
+            if cat_file.exists():
+                body = cat_file.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._send_json(404, {"ok": False, "error": "Hat catalog not exported yet — reload tf2itemplugin_cosmetics on the server."})
         else:
-            self._send_json(200, {"service": "Forge DJ API", "ok": True})
+            self._send_json(200, {"service": "Forge DJ & Cosmetic Studio API", "ok": True})
 
     def do_POST(self):
         path = self.path.split("?", 1)[0]
@@ -320,6 +332,56 @@ class DjApiHandler(BaseHTTPRequestHandler):
                     self._send_json(200, {"ok": True})
                     return
             self._send_json(400, {"ok": False, "error": "Invalid queue index."})
+        elif path.endswith("/api/studio/link"):
+            code = str(data.get("code", "")).strip()
+            links_file = g_audio_dir.parent / "forge_studio" / "links.json"
+            if not code or not links_file.exists():
+                self._send_json(404, {"ok": False, "error": "Code not found. Type !link in TF2 chat!"})
+                return
+            try:
+                links = json.loads(links_file.read_text(encoding="utf-8", errors="ignore") or "{}")
+            except Exception:
+                links = {}
+            info = links.get(code)
+            if not info:
+                self._send_json(404, {"ok": False, "error": "Invalid or expired code. Type !link in TF2 chat!"})
+                return
+            self._send_json(200, {"ok": True, "player": info})
+        elif path.endswith("/api/studio/equip"):
+            code = str(data.get("code", "")).strip()
+            class_id = int(data.get("classId", 1))
+            slots = data.get("slots", [])
+            studio_dir = g_audio_dir.parent / "forge_studio"
+            links_file = studio_dir / "links.json"
+            if not code or not links_file.exists():
+                self._send_json(403, {"ok": False, "error": "Not linked! Type !link in TF2 chat first."})
+                return
+            try:
+                links = json.loads(links_file.read_text(encoding="utf-8", errors="ignore") or "{}")
+            except Exception:
+                links = {}
+            info = links.get(code)
+            if not info or not info.get("steamid"):
+                self._send_json(403, {"ok": False, "error": "Link code expired. Type !link in TF2 chat for a fresh code."})
+                return
+
+            slot_parts = []
+            for s in range(3):
+                item = slots[s] if (isinstance(slots, list) and s < len(slots) and isinstance(slots[s], dict)) else {}
+                d = int(item.get("def", -1) or -1)
+                u = int(item.get("unusual", -1) or -1)
+                p1 = int(item.get("paint1", -1) or -1)
+                p2 = int(item.get("paint2", -1) or -1)
+                slot_parts.append(f"{d},{u},{p1},{p2}")
+
+            line = f"{info['steamid']}|{class_id}|" + "|".join(slot_parts) + "\n"
+            studio_dir.mkdir(parents=True, exist_ok=True)
+            q_file = studio_dir / "equip.queue"
+            with q_file.open("a", encoding="utf-8") as qf:
+                qf.write(line)
+            os.chmod(q_file, 0o644)
+            print(f"[ForgeStudio] Queued live equip for {info.get('name')} (class {class_id})", flush=True)
+            self._send_json(200, {"ok": True, "name": info.get("name", "Player")})
         else:
             self._send_json(404, {"ok": False, "error": "Not found"})
 

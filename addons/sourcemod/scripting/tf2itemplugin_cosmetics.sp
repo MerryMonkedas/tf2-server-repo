@@ -16,6 +16,7 @@ bool g_bCosmeticPrefsLoaded[MAXPLAYERS + 1];
 #include "tf2itemplugin/tf2itemplugin_cosmetics_sqlite.sp"
 #include "tf2itemplugin/tf2itemplugin_cosmetics_menus.sp"
 #include "tf2itemplugin/tf2itemplugin_cosmetics_anyhat.sp"
+#include "tf2itemplugin/tf2itemplugin_cosmetics_webstudio.sp"
 
 #pragma semicolon 1
 #pragma newdecls required
@@ -192,8 +193,14 @@ public void OnPluginStart()
     // Connect to the SQlite database.
     Database.Connect(TF2ItemPlugin_SQL_ConnectToDatabase, "tf2itemplugins_db");
 
-    // Initialize Any-Hat Equipper + Search.
+    // Initialize Any-Hat Equipper + Search + Web Cosmetic Studio.
     AnyHat_OnPluginStart();
+    WebStudio_OnPluginStart();
+}
+
+public void OnPluginEnd()
+{
+    WebStudio_OnPluginEnd();
 }
 
 public void OnClientDisconnect(int client)
@@ -207,6 +214,7 @@ public void OnClientDisconnect(int client)
         g_bCosmeticPrefsLoaded[client] = false;
     }
     AnyHat_ResetClient(client);
+    WebStudio_OnClientDisconnect(client);
 }
 
 public void OnAllPluginsLoaded()
