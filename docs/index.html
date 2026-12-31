@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>[AU] The Forge — Server Hub, Leaderboards &amp; 3D Blueprints</title>
+  <title>[AU] The Forge — Server Hub &amp; Live Leaderboards</title>
   <style>
     :root {
       --bg: #0f1218;
@@ -25,7 +25,7 @@
       min-height: 100vh;
       padding: 1rem 1rem 3rem;
     }
-    .app { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
+    .app { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 1rem; }
 
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -48,61 +48,20 @@
     button.join { background: #5865f2; border: none; color: #fff; }
     button.join:hover { background: #4752c4; }
 
-    .hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.8rem; }
+    .hero-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.85rem; }
     .hero-card {
       background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px;
-      padding: 1rem 1.15rem; text-decoration: none; color: var(--text);
+      padding: 1.05rem 1.2rem; text-decoration: none; color: var(--text);
       transition: border-color 0.15s, transform 0.12s;
     }
     .hero-card:hover { border-color: var(--accent); transform: translateY(-2px); }
     .hero-card h3 { margin: 0 0 0.3rem; font-size: 1rem; color: var(--accent); }
-    .hero-card p { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+    .hero-card p { margin: 0; font-size: 0.82rem; color: var(--muted); line-height: 1.45; }
 
-    .section-tabs { display: flex; gap: 0.5rem; }
-    .tab-btn {
-      flex: 1; padding: 0.65rem 1rem; border-radius: 10px; font-size: 0.92rem; font-weight: 700;
-      background: var(--panel); color: var(--muted); border: 1px solid rgba(255,255,255,0.09); cursor: pointer;
-    }
-    .tab-btn.active {
-      background: linear-gradient(135deg, rgba(0,229,255,0.2), rgba(170,102,255,0.22));
-      border-color: var(--accent); color: #fff;
-    }
+    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1.05rem 1.2rem; }
 
-    .card { background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 1rem 1.15rem; }
-
-    /* Blueprints 3D Grid */
-    .bp-head { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.8rem; }
-    input[type="text"] {
-      flex: 1 1 240px; background: var(--panel-2); border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 8px; padding: 0.52rem 0.8rem; color: var(--text); font-size: 0.88rem; outline: none;
-    }
-    input[type="text"]:focus { border-color: var(--accent); }
-
-    .bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0.85rem; }
-    .bp-card {
-      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;
-      overflow: hidden; display: flex; flex-direction: column;
-    }
-    .bp-canvas-wrap {
-      position: relative; width: 100%; height: 210px;
-      background: radial-gradient(circle at 50% 45%, #1d273c 0%, #0d1017 85%);
-      cursor: grab;
-    }
-    .bp-canvas-wrap:active { cursor: grabbing; }
-    .bp-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
-    .bp-drag-hint {
-      position: absolute; bottom: 6px; right: 8px; font-size: 0.68rem; color: rgba(154,164,181,0.7);
-      background: rgba(15,18,24,0.65); padding: 0.14rem 0.45rem; border-radius: 6px; pointer-events: none;
-    }
-    .bp-body { padding: 0.75rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
-    .bp-title { font-size: 0.96rem; font-weight: 700; color: #fff; }
-    .bp-meta { font-size: 0.78rem; color: var(--muted); }
-    .bp-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.25rem; font-size: 0.75rem; }
-    .chip { background: rgba(255,255,255,0.06); padding: 0.15rem 0.48rem; border-radius: 6px; color: #dce4f4; }
-
-    /* Leaderboard Table */
     table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 0.6rem 0.7rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    th, td { text-align: left; padding: 0.62rem 0.7rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
     th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.6px; }
     tr:hover td { background: rgba(255,255,255,0.025); }
     .rank-1 { color: var(--gold); font-weight: 800; }
@@ -116,10 +75,10 @@
     <header>
       <div class="brand">
         <h1>[AU] The Forge — Sandbox &amp; Party Portal</h1>
-        <p>Live Leaderboards, Interactive 3D Sandbox Blueprints, Cosmetic Studio, Weapon Forge &amp; Live DJ</p>
+        <p>Live XP &amp; Level Leaderboards, Cosmetic Studio, Weapon Forge &amp; Live Server DJ</p>
       </div>
       <div class="nav">
-        <a href="index.html"><button class="active-nav">Hub &amp; Blueprints</button></a>
+        <a href="index.html"><button class="active-nav">Hub &amp; Leaderboard</button></a>
         <a href="studio.html"><button>Cosmetic Studio</button></a>
         <a href="forge.html"><button>Weapon Forge</button></a>
         <a href="radio.html"><button>Live Server DJ</button></a>
@@ -134,7 +93,7 @@
       </a>
       <a class="hero-card" href="forge.html">
         <h3>Weapon Forge Studio</h3>
-        <p>Craft custom projectiles, fire rates, homing &amp; abilities or equip community weapons live in TF2.</p>
+        <p>Craft custom weapon stats, projectiles &amp; abilities or browse community recipes — Equip Live via <strong>!link</strong>.</p>
       </a>
       <a class="hero-card" href="radio.html">
         <h3>Live Server DJ Queue</h3>
@@ -142,24 +101,9 @@
       </a>
     </div>
 
-    <div class="section-tabs">
-      <button id="tab-bp" class="tab-btn active">3D Community Blueprints</button>
-      <button id="tab-lb" class="tab-btn">XP &amp; Level Leaderboard</button>
-    </div>
-
-    <!-- BLUEPRINTS PANE -->
-    <div id="pane-bp" class="card">
-      <div class="bp-head">
-        <input id="bp-search" type="text" placeholder="Search blueprints by title, author, or map (e.g. pk_bigcity_tf)..." />
-        <span id="bp-count" style="font-size:0.8rem; color:var(--muted);">Loading blueprints...</span>
-      </div>
-      <div id="bp-grid" class="bp-grid"></div>
-    </div>
-
-    <!-- LEADERBOARD PANE -->
-    <div id="pane-lb" class="card" style="display:none;">
+    <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
-        <h3 style="margin:0; font-size:1rem;">Top 50 Builders &amp; Players</h3>
+        <h3 style="margin:0; font-size:1.02rem;">XP &amp; Level Leaderboard — Top 50 Players</h3>
         <span id="lb-count" style="font-size:0.8rem; color:var(--muted);">Loading leaderboard...</span>
       </div>
       <div style="overflow-x:auto;">
@@ -184,292 +128,36 @@
   <script>
     const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
 
-    const tabBp = document.getElementById("tab-bp");
-    const tabLb = document.getElementById("tab-lb");
-    const paneBp = document.getElementById("pane-bp");
-    const paneLb = document.getElementById("pane-lb");
-
-    tabBp.onclick = () => {
-      tabBp.classList.add("active"); tabLb.classList.remove("active");
-      paneBp.style.display = "block"; paneLb.style.display = "none";
-    };
-    tabLb.onclick = () => {
-      tabLb.classList.add("active"); tabBp.classList.remove("active");
-      paneLb.style.display = "block"; paneBp.style.display = "none";
-    };
-
-    // Interactive 3D HTML5 Canvas Blueprint Renderer (drag to orbit, gentle auto-spin!)
-    const activeCanvases = [];
-
-    function attach3DPreview(canvas, points) {
-      const state = {
-        canvas,
-        points: points || [],
-        yaw: 0.65,
-        pitch: 0.48,
-        dragging: false,
-        lastX: 0,
-        lastY: 0
-      };
-
-      canvas.addEventListener("pointerdown", e => {
-        state.dragging = true;
-        state.lastX = e.clientX;
-        state.lastY = e.clientY;
-        canvas.setPointerCapture(e.pointerId);
-      });
-      canvas.addEventListener("pointermove", e => {
-        if (!state.dragging) return;
-        state.yaw += (e.clientX - state.lastX) * 0.012;
-        state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch + (e.clientY - state.lastY) * 0.01));
-        state.lastX = e.clientX;
-        state.lastY = e.clientY;
-      });
-      canvas.addEventListener("pointerup", () => { state.dragging = false; });
-      canvas.addEventListener("pointercancel", () => { state.dragging = false; });
-
-      activeCanvases.push(state);
-    }
-
-    function renderAll3DPreviews() {
-      for (const st of activeCanvases) {
-        const c = st.canvas;
-        const rect = c.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        if (c.width !== Math.round(rect.width) || c.height !== Math.round(rect.height)) {
-          c.width = Math.round(rect.width);
-          c.height = Math.round(rect.height);
-        }
-
-        if (!st.dragging) st.yaw += 0.008;
-
-        const ctx = c.getContext("2d");
-        const w = c.width, h = c.height;
-        ctx.clearRect(0, 0, w, h);
-
-        if (!st.points.length) {
-          ctx.fillStyle = "#64748b";
-          ctx.font = "12px system-ui";
-          ctx.textAlign = "center";
-          ctx.fillText("No prop geometry saved", w / 2, h / 2);
-          continue;
-        }
-
-        const cosY = Math.cos(st.yaw), sinY = Math.sin(st.yaw);
-        const cosP = Math.cos(st.pitch), sinP = Math.sin(st.pitch);
-        const scale = Math.min(w, h) * 0.44;
-
-        const project = (x, y, z) => {
-          const rx = x * cosY - y * sinY;
-          const ry = x * sinY + y * cosY;
-          const rz = ry * sinP + z * cosP;
-          const depth = ry * cosP - z * sinP + 3.1;
-          const persp = 2.6 / Math.max(0.55, depth);
-          return [w / 2 + rx * scale * persp, h / 2 - rz * scale * persp, depth];
-        };
-
-        // Find bottom Z of build so ground grid sits cleanly under the props
-        let floorZ = -0.85;
-        if (st.points.length && st.points[0].length >= 12) {
-          let mz = 99;
-          for (const b of st.points) mz = Math.min(mz, b[2] - Math.max(b[3], b[4], b[5]) * 0.75);
-          floorZ = Math.max(-1.1, Math.min(0.2, mz - 0.04));
-        }
-
-        // Subtle ground grid
-        ctx.strokeStyle = "rgba(0, 229, 255, 0.14)";
-        ctx.lineWidth = 1;
-        for (let g = -1; g <= 1.001; g += 0.5) {
-          const a = project(g, -1, floorZ), b = project(g, 1, floorZ);
-          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-          const c1 = project(-1, g, floorZ), d1 = project(1, g, floorZ);
-          ctx.beginPath(); ctx.moveTo(c1[0], c1[1]); ctx.lineTo(d1[0], d1[1]); ctx.stroke();
-        }
-
-        // 3D Shaded Rotated Cuboid Engine (handles 12-field boxes from daemon)
-        const BOX_FACES = [
-          [4, 5, 6, 7], // +Z top
-          [3, 2, 1, 0], // -Z bottom
-          [1, 2, 6, 5], // +X front
-          [0, 4, 7, 3], // -X back
-          [2, 3, 7, 6], // +Y left
-          [0, 1, 5, 4]  // -Y right
-        ];
-        const light = [0.42, -0.52, 0.74]; // normalized key light in world space
-        const facesToDraw = [];
-
-        for (const p of st.points) {
-          if (p.length < 12) continue;
-          const [cx, cy, cz, hx, hy, hz, pitchDeg, yawDeg, rollDeg, r, g, b] = p;
-          const pr = pitchDeg * Math.PI / 180;
-          const yr = yawDeg * Math.PI / 180;
-          const rr = rollDeg * Math.PI / 180;
-          const cp = Math.cos(pr), sp = Math.sin(pr);
-          const cyw = Math.cos(yr), syw = Math.sin(yr);
-          const cr = Math.cos(rr), sr = Math.sin(rr);
-
-          // Source Engine basis vectors (Forward=+X, Left=+Y, Up=+Z)
-          const fx = cp * cyw, fy = cp * syw, fz = -sp;
-          const rx = -sr * sp * cyw + cr * syw, ry = -sr * sp * syw - cr * cyw, rz = -sr * cp;
-          const ux = cr * sp * cyw + sr * syw, uy = cr * sp * syw - sr * cyw, uz = cr * cp;
-
-          const cornersW = [];
-          const cornersP = [];
-          const signs = [
-            [-1,-1,-1], [1,-1,-1], [1,1,-1], [-1,1,-1],
-            [-1,-1, 1], [1,-1, 1], [1,1, 1], [-1,1, 1]
-          ];
-          for (const [sx, sy, sz] of signs) {
-            const lx = sx * hx, ly = sy * hy, lz = sz * hz;
-            const wx = cx + lx * fx - ly * rx + lz * ux;
-            const wy = cy + lx * fy - ly * ry + lz * uy;
-            const wz = cz + lx * fz - ly * rz + lz * uz;
-            cornersW.push([wx, wy, wz]);
-            cornersP.push(project(wx, wy, wz));
-          }
-
-          for (const fi of BOX_FACES) {
-            const p0 = cornersP[fi[0]], p1 = cornersP[fi[1]], p2 = cornersP[fi[2]], p3 = cornersP[fi[3]];
-            // Backface cull in 2D screen space
-            const cross2d = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
-            if (cross2d >= 0) continue;
-
-            // Compute world-space face normal for directional lighting
-            const w0 = cornersW[fi[0]], w1 = cornersW[fi[1]], w2 = cornersW[fi[2]];
-            const e1x = w1[0] - w0[0], e1y = w1[1] - w0[1], e1z = w1[2] - w0[2];
-            const e2x = w2[0] - w0[0], e2y = w2[1] - w0[1], e2z = w2[2] - w0[2];
-            let nx = e1y * e2z - e1z * e2y;
-            let ny = e1z * e2x - e1x * e2z;
-            let nz = e1x * e2y - e1y * e2x;
-            const nlen = Math.hypot(nx, ny, nz) || 1;
-            nx /= nlen; ny /= nlen; nz /= nlen;
-
-            const ndotl = Math.max(0, nx * light[0] + ny * light[1] + nz * light[2]);
-            const shade = 0.44 + 0.56 * ndotl;
-            const avgDepth = (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25;
-
-            facesToDraw.push({
-              pts: [p0, p1, p2, p3],
-              depth: avgDepth,
-              fill: `rgb(${Math.round(r * shade)},${Math.round(g * shade)},${Math.round(b * shade)})`
-            });
-          }
-        }
-
-        facesToDraw.sort((a, b) => b.depth - a.depth);
-        ctx.strokeStyle = "rgba(10, 14, 22, 0.45)";
-        ctx.lineWidth = 0.85;
-        for (const f of facesToDraw) {
-          ctx.fillStyle = f.fill;
-          ctx.beginPath();
-          ctx.moveTo(f.pts[0][0], f.pts[0][1]);
-          ctx.lineTo(f.pts[1][0], f.pts[1][1]);
-          ctx.lineTo(f.pts[2][0], f.pts[2][1]);
-          ctx.lineTo(f.pts[3][0], f.pts[3][1]);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
-      requestAnimationFrame(renderAll3DPreviews);
-    }
-    requestAnimationFrame(renderAll3DPreviews);
-
-    let allBlueprints = [];
-    const bpGrid = document.getElementById("bp-grid");
-    const bpSearch = document.getElementById("bp-search");
-
-    function renderBlueprints() {
-      activeCanvases.length = 0;
-      bpGrid.innerHTML = "";
-      const q = bpSearch.value.trim().toLowerCase();
-      const filtered = allBlueprints.filter(bp =>
-        !q || (bp.title || "").toLowerCase().includes(q)
-           || (bp.author_name || "").toLowerCase().includes(q)
-           || (bp.map || "").toLowerCase().includes(q)
-      );
-      document.getElementById("bp-count").textContent = `${filtered.length} published blueprint(s)`;
-
-      if (!filtered.length) {
-        bpGrid.innerHTML = `<div style="color:var(--muted);font-size:0.88rem;">No blueprints published yet — use <strong>!publish &lt;slot&gt; [title]</strong> in TF2 Sandbox!</div>`;
-        return;
-      }
-
-      filtered.forEach(bp => {
-        const card = document.createElement("div");
-        card.className = "bp-card";
-
-        const wrap = document.createElement("div");
-        wrap.className = "bp-canvas-wrap";
-        const cv = document.createElement("canvas");
-        wrap.appendChild(cv);
-        wrap.innerHTML += `<span class="bp-drag-hint">Drag to rotate 3D</span>`;
-        card.appendChild(wrap);
-        attach3DPreview(wrap.querySelector("canvas"), bp.preview);
-
-        const body = document.createElement("div");
-        body.className = "bp-body";
-        body.innerHTML = `
-          <div class="bp-title">#${bp.id} — ${bp.title}</div>
-          <div class="bp-meta">by <strong>${bp.author_name}</strong> • Map: <code>${bp.map}</code></div>
-          <div class="bp-stats">
-            <span class="chip">${bp.prop_count} props</span>
-            <span class="chip">▲ ${bp.upvotes} upvotes</span>
-            <span class="chip">⬇ ${bp.downloads} loads</span>
-          </div>
-        `;
-        card.appendChild(body);
-        bpGrid.appendChild(card);
-      });
-    }
-
-    bpSearch.oninput = renderBlueprints;
-
-    async function loadPortalData() {
+    async function loadLeaderboard() {
       try {
-        const [bpRes, lbRes] = await Promise.all([
-          fetch(`${API_BASE}/api/portal/blueprints`).catch(() => null),
-          fetch(`${API_BASE}/api/portal/leaderboard`).catch(() => null)
-        ]);
-
-        if (bpRes && bpRes.ok) {
-          const data = await bpRes.json();
-          allBlueprints = data.blueprints || [];
-          renderBlueprints();
-        } else {
-          document.getElementById("bp-count").textContent = "API Offline";
-        }
-
-        if (lbRes && lbRes.ok) {
-          const data = await lbRes.json();
-          const players = data.players || [];
-          document.getElementById("lb-count").textContent = `${players.length} ranked players`;
-          const tbody = document.getElementById("lb-body");
-          tbody.innerHTML = "";
-          players.forEach((p, idx) => {
-            const tr = document.createElement("tr");
-            const rankCls = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
-            const hrs = ((p.playtime_mins || 0) / 60).toFixed(1);
-            tr.innerHTML = `
-              <td class="${rankCls}">#${idx + 1}</td>
-              <td><strong>${p.name}</strong></td>
-              <td style="color:var(--muted);">${p.title || "Newcomer"}</td>
-              <td><span class="lvl-badge">Lv. ${p.level}</span></td>
-              <td>${Number(p.xp || 0).toLocaleString()} XP</td>
-              <td style="color:var(--gold);">${Number(p.credits || 0).toLocaleString()}</td>
-              <td style="color:var(--muted);">${hrs}h</td>
-            `;
-            tbody.appendChild(tr);
-          });
-        } else {
-          document.getElementById("lb-count").textContent = "API Offline";
-        }
+        const res = await fetch(`${API_BASE}/api/portal/leaderboard`);
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        const players = data.players || [];
+        document.getElementById("lb-count").textContent = `${players.length} ranked players`;
+        const tbody = document.getElementById("lb-body");
+        tbody.innerHTML = "";
+        players.forEach((p, idx) => {
+          const tr = document.createElement("tr");
+          const rankCls = idx === 0 ? "rank-1" : idx === 1 ? "rank-2" : idx === 2 ? "rank-3" : "";
+          const hrs = ((p.playtime_mins || 0) / 60).toFixed(1);
+          tr.innerHTML = `
+            <td class="${rankCls}">#${idx + 1}</td>
+            <td><strong>${p.name}</strong></td>
+            <td style="color:var(--muted);">${p.title || "Newcomer"}</td>
+            <td><span class="lvl-badge">Lv. ${p.level}</span></td>
+            <td>${Number(p.xp || 0).toLocaleString()} XP</td>
+            <td style="color:var(--gold);">${Number(p.credits || 0).toLocaleString()}</td>
+            <td style="color:var(--muted);">${hrs}h</td>
+          `;
+          tbody.appendChild(tr);
+        });
       } catch {
-        document.getElementById("bp-count").textContent = "Could not reach Forge API";
+        document.getElementById("lb-count").textContent = "API Offline";
       }
     }
 
-    loadPortalData();
+    loadLeaderboard();
   </script>
 </body>
 </html>
