@@ -478,14 +478,14 @@
       }).join("");
     }
 
-    function wikiUnusualThumbUrl(name) {
-      const fn = "Unusual_" + String(name || "").trim().replace(/ /g, "_") + ".png";
+    function wikiUnusualThumbUrl(name, suffix = "") {
+      const fn = "Unusual_" + String(name || "").trim().replace(/ /g, "_") + suffix + ".png";
       const h = md5hex(fn);
       const encFn = encodeURIComponent(fn);
       return `https://wiki.teamfortress.com/w/images/thumb/${h[0]}/${h.slice(0, 2)}/${encFn}/120px-${encFn}`;
     }
 
-    function makeUnusualImg(id, name, sizePx) {
+    function makeUnusualImg(id, name, sizePx, teamTag = "") {
       const img = document.createElement("img");
       img.loading = "lazy";
       img.alt = name;
@@ -498,8 +498,20 @@
         );
         return img;
       }
-      img.src = wikiUnusualThumbUrl(name);
+      const baseName = String(name || "").replace(/\s+\((RED|BLU)\)$/i, "");
+      const candidates = teamTag
+        ? [wikiUnusualThumbUrl(baseName, `_${teamTag}`), wikiUnusualThumbUrl(baseName)]
+        : [wikiUnusualThumbUrl(baseName), wikiUnusualThumbUrl(baseName, "_RED"), wikiUnusualThumbUrl(baseName, "_BLU")];
+
+      img.dataset.idx = "0";
+      img.src = candidates[0];
       img.onerror = function () {
+        const nextIdx = parseInt(this.dataset.idx || "0", 10) + 1;
+        if (nextIdx < candidates.length) {
+          this.dataset.idx = String(nextIdx);
+          this.src = candidates[nextIdx];
+          return;
+        }
         this.onerror = null;
         const hue = (id * 47) % 360;
         const hue2 = (hue + 52) % 360;
@@ -648,7 +660,7 @@
 
         const imgBox = document.createElement("div");
         imgBox.className = "unu-img-box";
-        imgBox.appendChild(makeUnusualImg(u.id, u.name, 74));
+        imgBox.appendChild(makeUnusualImg(u.id, u.name, 74, u.teamTag || ""));
         tile.appendChild(imgBox);
 
         const nm = document.createElement("div");
@@ -744,7 +756,7 @@
           ped.appendChild(aura);
 
           const uObj = UNUSUALS.find(x => x.id === st.unusual);
-          const pImg = makeUnusualImg(st.unusual, uObj ? uObj.name : "", 90);
+          const pImg = makeUnusualImg(st.unusual, uObj ? uObj.name : "", 90, uObj ? (uObj.teamTag || "") : "");
           pImg.className = "ped-particle-img";
           ped.appendChild(pImg);
         }
@@ -1008,7 +1020,8 @@
         if (unuRes && unuRes.ok) {
           const rawUnu = await unuRes.json();
           const seen = new Set();
-          const list = [{ id: -1, name: "None (Standard)" }];
+          const nameCounts = new Map();
+          const filtered = [];
           rawUnu.forEach(u => {
             if (!u || typeof u.id !== "number" || u.id < 6 || !u.name) return;
             // Exclude Weapon Unusuals (700-799), Killstreak eye effects (2000-2999), and Taunt Unusuals (3000+)
@@ -1016,7 +1029,23 @@
             if (/^Particle\s+\d+$/i.test(u.name) || /Invalid/i.test(u.name)) return;
             if (seen.has(u.id)) return;
             seen.add(u.id);
-            list.push({ id: u.id, name: u.name });
+            nameCounts.set(u.name, (nameCounts.get(u.name) || 0) + 1);
+            filtered.push({ id: u.id, name: u.name });
+          });
+
+          // Tag duplicate-named team-colored Unusual pairs with (RED) / (BLU) so their Wiki _RED/_BLU thumbnails load!
+          const seenNames = new Map();
+          const list = [{ id: -1, name: "None (Standard)", teamTag: "" }];
+          filtered.forEach(u => {
+            let displayName = u.name;
+            let teamTag = "";
+            if ((nameCounts.get(u.name) || 0) === 2) {
+              const idx = seenNames.get(u.name) || 0;
+              seenNames.set(u.name, idx + 1);
+              teamTag = (idx === 0) ? "RED" : "BLU";
+              displayName = `${u.name} (${teamTag})`;
+            }
+            list.push({ id: u.id, name: displayName, teamTag });
           });
           list.sort((a, b) => (a.id === -1 ? -1 : b.id === -1 ? 1 : a.name.localeCompare(b.name)));
           UNUSUALS = list;
