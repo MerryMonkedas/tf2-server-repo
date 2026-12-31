@@ -251,6 +251,45 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 	if (cls < 1 || cls > MAX_CLASSES)
 		return;
 
+	// Collect any currently worn Steam cosmetics on this class so AnyHat cleanly replaces them
+	// instead of stacking Web Studio hats on top of existing Steam cosmetics!
+	int existingOrig[MAX_ANYHAT_SLOTS];
+	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
+		existingOrig[s] = g_iAnyHatOrigDef[client][cls][s];
+
+	if (TF2_GetPlayerClassInt(client) == cls)
+	{
+		int found = 0;
+		int w = -1;
+		while ((w = FindEntityByClassname(w, "tf_wearable")) != -1 && found < MAX_ANYHAT_SLOTS)
+		{
+			if (GetEntPropEnt(w, Prop_Send, "m_hOwnerEntity") != client)
+				continue;
+			int wDef = GetEntProp(w, Prop_Send, "m_iItemDefinitionIndex");
+			if (TF2ItemPlugin_IsCosmeticWearableWeapon(wDef))
+				continue;
+
+			// Skip wearables that we spawned ourselves as AnyHats
+			bool isSpawned = false;
+			for (int k = 0; k < MAX_ANYHAT_SLOTS; k++)
+			{
+				if (g_iAnyHatEntRef[client][k] != INVALID_ENT_REFERENCE && EntRefToEntIndex(g_iAnyHatEntRef[client][k]) == w)
+				{
+					isSpawned = true;
+					break;
+				}
+			}
+			if (isSpawned)
+				continue;
+
+			// Fill the next slot that doesn't already track an original Steam cosmetic
+			while (found < MAX_ANYHAT_SLOTS && existingOrig[found] > 0)
+				found++;
+			if (found < MAX_ANYHAT_SLOTS)
+				existingOrig[found++] = wDef;
+		}
+	}
+
 	for (int s = 0; s < MAX_ANYHAT_SLOTS; s++)
 	{
 		char vals[4][24];
@@ -265,7 +304,7 @@ static void WebStudio_ProcessEquipLine(const char[] line)
 
 		g_inventories[client][cls][s].Reset(true);
 		g_iAnyHatDef[client][cls][s] = (defIdx > 0) ? defIdx : -1;
-		g_iAnyHatOrigDef[client][cls][s] = -1;
+		g_iAnyHatOrigDef[client][cls][s] = (defIdx > 0 && existingOrig[s] > 0) ? existingOrig[s] : -1;
 
 		if (defIdx > 0)
 		{
