@@ -33,7 +33,6 @@ char g_sCurrentVideoId[24];
 char g_sCurrentTitle[128];
 char g_sCurrentRequester[64];
 int g_iCurrentRequesterUserId = 0;
-int g_iCurrentStartTime = 0;
 bool g_bTrackActive = false;
 float g_fNextPlayCooldown[MAXPLAYERS + 1];
 
@@ -287,7 +286,6 @@ public Action Timer_DjSyncTick(Handle timer)
 			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), "Requested Track");
 		}
 
-		g_iCurrentStartTime = GetTime();
 		SyncSourceTvSenderSlot();
 		if (IsForgeVoiceReady() && ForgeVoice_PlayFile("current.pcm", false))
 		{
