@@ -18,15 +18,14 @@ jobs:
 
       - name: Install 32-bit C++ toolchain
         run: |
-          sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y g++-multilib gcc-multilib libc6-dev-i386
+          sudo apt-get install -y --no-install-recommends g++-multilib
 
-      - name: Fetch SourceMod 1.13, Metamod:Source & HL2SDK-TF2
+      - name: Fetch SourceMod 1.13, Metamod:Source 1.12 & HL2SDK-TF2
         run: |
           mkdir -p /tmp/sdk
           git clone --depth 1 --recursive --shallow-submodules https://github.com/alliedmodders/sourcemod.git /tmp/sdk/sourcemod
-          git clone --depth 1 https://github.com/alliedmodders/metamod-source.git /tmp/sdk/mmsource
+          git clone --depth 1 --branch 1.12-dev https://github.com/alliedmodders/metamod-source.git /tmp/sdk/mmsource
           git clone --depth 1 --branch tf2 https://github.com/alliedmodders/hl2sdk.git /tmp/sdk/hl2sdk-tf2
 
       - name: Compile forge_native.ext.2.tf2.so (Linux i386 / SM 1.13 API)
@@ -59,9 +58,11 @@ jobs:
           )
 
           DEFINES=(
+            -DLINUX
             -D_LINUX
             -DPOSIX
             -DCOMPILER_GCC
+            -DPLATFORM_32BITS
             -DSOURCE_ENGINE=12
             -DSE_EPISODEONE=1
             -DSE_DARKMESSIAH=2
@@ -89,7 +90,6 @@ jobs:
             -DSE_MOCK=23
             -DSE_TF2_64=24
             -Dstricmp=strcasecmp
-            -D_stricmp=strcasecmp
             -D_snprintf=snprintf
             -D_vsnprintf=vsnprintf
             -DHAVE_STDINT_H
