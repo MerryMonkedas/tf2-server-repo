@@ -16,9 +16,11 @@
 #tryinclude <dimensions>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.0.0"
+#define PLUGIN_VERSION "1.1.0"
 #define FORGE_TAG "\x07FFAA00[The Forge]\x01"
 #define SOUND_LEVELUP "misc/achievement_earned.wav"
+#define OWNER_STEAMID2 "STEAM_0:0:3510396"
+#define OWNER_DEV_TITLE "Forge Supreme"
 
 #define QUOTE_UNLOCK_LEVEL 20
 
@@ -56,8 +58,12 @@ static ShopTitleDef g_ShopTitles[] =
 	{ "title_hoarder",   "Prop Hoarder",     350 },
 	{ "title_chaos",     "Chaos Architect",  450 },
 	{ "title_cookies",   "Cookie Enjoyer",   500 },
+	{ "title_phantom",   "Phantom Builder",  600 },
 	{ "title_golden",    "Golden Forger",    750 },
-	{ "title_architect", "The Architect",   1200 }
+	{ "title_wizard",    "Prop Wizard",      900 },
+	{ "title_vphysics",  "VPhysics Master", 1050 },
+	{ "title_architect", "The Architect",   1200 },
+	{ "title_grand",     "Grand Forgemaster", 1800 }
 };
 
 // ConVars
@@ -74,6 +80,7 @@ Database g_hDB = null;
 Handle g_hHoverHud = null;
 Handle g_hPlaytimeTimer = null;
 Handle g_hHoverTimer = null;
+Handle g_hStatusExportTimer = null;
 StringMap g_hSteamGroupMembers = null;
 float g_fLastGroupFetch = 0.0;
 bool g_bGroupFetchInFlight = false;
@@ -130,6 +137,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
 
 	MarkNativeAsOptional("FunExtras_IsClientAFK");
 	MarkNativeAsOptional("Core_IsClientVanished");
+	MarkNativeAsOptional("Core_GetActiveMode");
 
 	RegPluginLibrary("forge_economy");
 	return APLRes_Success;
@@ -177,6 +185,8 @@ public void OnPluginStart()
 
 	InitDatabase();
 	FetchSteamGroupMembers(true);
+	g_hStatusExportTimer = CreateTimer(10.0, Timer_ExportServerStatus, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	ExportServerStatusJson();
 }
 
 public void OnMapStart()
@@ -185,8 +195,11 @@ public void OnMapStart()
 
 	delete g_hPlaytimeTimer;
 	delete g_hHoverTimer;
-	g_hPlaytimeTimer = CreateTimer(60.0, Timer_PlaytimeReward, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
-	g_hHoverTimer    = CreateTimer(0.20, Timer_UpdateHoverHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	delete g_hStatusExportTimer;
+	g_hPlaytimeTimer     = CreateTimer(60.0, Timer_PlaytimeReward, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hHoverTimer        = CreateTimer(0.20, Timer_UpdateHoverHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hStatusExportTimer = CreateTimer(10.0, Timer_ExportServerStatus, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	ExportServerStatusJson();
 	FetchSteamGroupMembers(false);
 }
 
@@ -194,6 +207,93 @@ public void OnMapEnd()
 {
 	g_hPlaytimeTimer = null;
 	g_hHoverTimer = null;
+	g_hStatusExportTimer = null;
+}
+
+bool IsForgeOwner(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return false;
+	char sid[32];
+	if (!GetClientAuthId(client, AuthId_Steam2, sid, sizeof(sid)))
+		return false;
+	return StrEqual(sid, OWNER_STEAMID2, false);
+}
+
+static void EscapeJsonStr(const char[] src, char[] dst, int maxlen)
+{
+	int out = 0;
+	for (int i = 0; src[i] != '\0' && out < maxlen - 2; i++)
+	{
+		char c = src[i];
+		if (c == '"' || c == '\\')
+		{
+			if (out + 2 >= maxlen) break;
+			dst[out++] = '\\';
+			dst[out++] = c;
+		}
+		else if (c >= 32)
+		{
+			dst[out++] = c;
+		}
+	}
+	dst[out] = '\0';
+}
+
+public Action Timer_ExportServerStatus(Handle timer)
+{
+	ExportServerStatusJson();
+	return Plugin_Continue;
+}
+
+void ExportServerStatusJson()
+{
+	char studioDir[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, studioDir, sizeof(studioDir), "data/forge_studio");
+	if (!DirExists(studioDir))
+		CreateDirectory(studioDir, 511);
+
+	char statusPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_studio/server_status.json");
+
+	File f = OpenFile(statusPath, "w");
+	if (f == null)
+		return;
+
+	char mapName[64], modeName[32], safeMap[128], safeMode[64];
+	GetCurrentMap(mapName, sizeof(mapName));
+	strcopy(modeName, sizeof(modeName), "sandbox");
+	if (GetFeatureStatus(FeatureType_Native, "Core_GetActiveMode") == FeatureStatus_Available)
+		Core_GetActiveMode(modeName, sizeof(modeName));
+
+	EscapeJsonStr(mapName, safeMap, sizeof(safeMap));
+	EscapeJsonStr(modeName, safeMode, sizeof(safeMode));
+
+	char hdr[320];
+	FormatEx(hdr, sizeof(hdr), "{\"map\":\"%s\",\"mode\":\"%s\",\"max_players\":%d,\"updated_at\":%d,\"players\":[",
+		safeMap, safeMode, MaxClients, GetTime());
+	f.WriteString(hdr, false);
+
+	bool first = true;
+	char pName[MAX_NAME_LENGTH], safeName[128], safeTitle[64], entry[280];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (GetFeatureStatus(FeatureType_Native, "Core_IsClientVanished") == FeatureStatus_Available && Core_IsClientVanished(i))
+			continue;
+
+		GetClientName(i, pName, sizeof(pName));
+		EscapeJsonStr(pName, safeName, sizeof(safeName));
+		EscapeJsonStr(g_sTitle[i], safeTitle, sizeof(safeTitle));
+		FormatEx(entry, sizeof(entry), "%s{\"name\":\"%s\",\"level\":%d,\"title\":\"%s\",\"team\":%d}",
+			first ? "" : ",", safeName, g_iLevel[i], safeTitle, GetClientTeam(i));
+		f.WriteString(entry, false);
+		first = false;
+	}
+
+	f.WriteString("]}", false);
+	delete f;
 }
 
 public void OnPluginEnd()
@@ -239,6 +339,8 @@ void ResetClientState(int client)
 public void OnClientPutInServer(int client)
 {
 	ResetClientState(client);
+	if (client > 0 && client <= MaxClients && !IsFakeClient(client))
+		ExportServerStatusJson();
 }
 
 public void OnClientPostAdminCheck(int client)
@@ -255,6 +357,13 @@ public void OnClientDisconnect(int client)
 	if (client > 0 && client <= MaxClients && !IsFakeClient(client) && g_bLoaded[client])
 		SaveClientProfile(client);
 	ResetClientState(client);
+	if (client > 0 && client <= MaxClients && !IsFakeClient(client))
+		RequestFrame(Frame_RefreshServerStatus);
+}
+
+public void Frame_RefreshServerStatus()
+{
+	ExportServerStatusJson();
 }
 
 // =========================================================================
@@ -872,6 +981,13 @@ public Action Command_Titles(int client, int args)
 	menu.AddItem("", StrEqual(g_sTitle[client], "") ? "[X] None" : "None (Hide Title)");
 
 	char line[64];
+	if (IsForgeOwner(client))
+	{
+		bool devEq = StrEqual(g_sTitle[client], OWNER_DEV_TITLE, false);
+		FormatEx(line, sizeof(line), "%s★ %s (Exclusive Dev)", devEq ? "[X] " : "", OWNER_DEV_TITLE);
+		menu.AddItem(OWNER_DEV_TITLE, line);
+	}
+
 	for (int i = 0; i < sizeof(g_Titles); i++)
 	{
 		bool unlocked = (g_iLevel[client] >= g_Titles[i].reqLevel);

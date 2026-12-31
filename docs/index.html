@@ -68,6 +68,30 @@
     .rank-2 { color: #d8e2ef; font-weight: 800; }
     .rank-3 { color: #e29555; font-weight: 800; }
     .lvl-badge { background: rgba(0,229,255,0.16); color: var(--accent); padding: 0.16rem 0.5rem; border-radius: 999px; font-weight: 700; font-size: 0.78rem; }
+    .dev-badge {
+      display: inline-block; padding: 0.14rem 0.52rem; border-radius: 999px; font-weight: 800; font-size: 0.76rem;
+      background: linear-gradient(90deg, rgba(255,215,0,0.22), rgba(0,229,255,0.22));
+      border: 1px solid rgba(255,215,0,0.55); color: var(--gold);
+    }
+
+    /* Live Server Status Banner */
+    .status-banner {
+      background: var(--panel); border: 1px solid rgba(70,227,143,0.24); border-radius: 14px;
+      padding: 0.9rem 1.2rem; display: flex; flex-direction: column; gap: 0.65rem;
+    }
+    .status-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #64748b; display: inline-block; }
+    .dot.online { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+    .dot.offline { background: #ff5c72; }
+    .stat-pill { background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 0.3rem 0.65rem; font-size: 0.82rem; }
+    .stat-pill strong { color: var(--accent); }
+    .player-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .p-chip {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 999px;
+      padding: 0.22rem 0.65rem; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 0.35rem;
+    }
+    .p-chip.team-red { border-color: rgba(255,92,114,0.45); }
+    .p-chip.team-blu { border-color: rgba(0,229,255,0.45); }
   </style>
 </head>
 <body>
@@ -85,6 +109,21 @@
         <a href="steam://connect/51.161.180.242:27015"><button class="join">Join Server</button></a>
       </div>
     </header>
+
+    <!-- Live Server Status Banner -->
+    <div class="status-banner" id="status-banner">
+      <div class="status-top">
+        <span style="display:inline-flex;align-items:center;gap:0.45rem;font-weight:800;font-size:0.9rem;">
+          <span id="srv-dot" class="dot"></span>
+          <span id="srv-state">Checking server...</span>
+        </span>
+        <span class="stat-pill">Mode: <strong id="srv-mode">—</strong></span>
+        <span class="stat-pill">Map: <strong id="srv-map">—</strong></span>
+        <span class="stat-pill">Players: <strong id="srv-players">0 / 32</strong></span>
+        <span style="margin-left:auto;font-size:0.76rem;color:var(--muted);">51.161.180.242:27015</span>
+      </div>
+      <div class="player-chips" id="srv-player-list"></div>
+    </div>
 
     <div class="hero-cards">
       <a class="hero-card" href="studio.html">
@@ -128,6 +167,67 @@
   <script>
     const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
 
+    const MODE_LABELS = {
+      sandbox: "Sandbox", deathrun: "Deathrun", dodgeball: "Dodgeball",
+      smashbros: "Super Smash Bros", bowling: "TF2 Bowling", microtf2: "WarioWare",
+      prophunt: "Prop Hunt", vsh: "Vs Saxton Hale", jailbreak: "Jailbreak",
+      zi: "Zombie Infection", surf: "Surf", trade: "Trade"
+    };
+
+    function formatTitleHtml(title) {
+      const t = title || "Newcomer";
+      if (t === "Forge Supreme") return `<span class="dev-badge">★ Forge Supreme</span>`;
+      return `<span style="color:var(--muted);">${t}</span>`;
+    }
+
+    async function loadServerStatus() {
+      try {
+        const res = await fetch(`${API_BASE}/api/portal/status`);
+        if (!res.ok) throw new Error();
+        const st = await res.json();
+        const dot = document.getElementById("srv-dot");
+        const stateEl = document.getElementById("srv-state");
+        const modeEl = document.getElementById("srv-mode");
+        const mapEl = document.getElementById("srv-map");
+        const plEl = document.getElementById("srv-players");
+        const listEl = document.getElementById("srv-player-list");
+
+        if (st.online) {
+          dot.className = "dot online";
+          stateEl.textContent = "SERVER ONLINE";
+          stateEl.style.color = "var(--ok)";
+          const mKey = (st.mode || "sandbox").toLowerCase();
+          modeEl.textContent = MODE_LABELS[mKey] || st.mode || "Sandbox";
+          mapEl.textContent = st.map || "—";
+          const players = st.players || [];
+          plEl.textContent = `${players.length} / ${st.max_players || 32}`;
+          listEl.innerHTML = "";
+          if (!players.length) {
+            listEl.innerHTML = `<span style="font-size:0.78rem;color:var(--muted);">Server is open &amp; ready — be the first to jump in!</span>`;
+          } else {
+            players.forEach(p => {
+              const cls = p.team === 2 ? "team-red" : (p.team === 3 ? "team-blu" : "");
+              const dev = p.title === "Forge Supreme" ? ` <span class="dev-badge" style="font-size:0.68rem;padding:0.05rem 0.38rem;">★ Forge Supreme</span>` : "";
+              const chip = document.createElement("span");
+              chip.className = `p-chip ${cls}`;
+              chip.innerHTML = `<strong>${p.name}</strong> <span style="color:var(--muted);">Lv.${p.level || 1}</span>${dev}`;
+              listEl.appendChild(chip);
+            });
+          }
+        } else {
+          dot.className = "dot offline";
+          stateEl.textContent = "OFFLINE / RESTARTING";
+          stateEl.style.color = "#ff5c72";
+          modeEl.textContent = "—";
+          mapEl.textContent = "—";
+          plEl.textContent = "0 / 32";
+          listEl.innerHTML = "";
+        }
+      } catch {
+        document.getElementById("srv-state").textContent = "API Offline";
+      }
+    }
+
     async function loadLeaderboard() {
       try {
         const res = await fetch(`${API_BASE}/api/portal/leaderboard`);
@@ -144,7 +244,7 @@
           tr.innerHTML = `
             <td class="${rankCls}">#${idx + 1}</td>
             <td><strong>${p.name}</strong></td>
-            <td style="color:var(--muted);">${p.title || "Newcomer"}</td>
+            <td>${formatTitleHtml(p.title)}</td>
             <td><span class="lvl-badge">Lv. ${p.level}</span></td>
             <td>${Number(p.xp || 0).toLocaleString()} XP</td>
             <td style="color:var(--gold);">${Number(p.credits || 0).toLocaleString()}</td>
@@ -157,7 +257,9 @@
       }
     }
 
+    loadServerStatus();
     loadLeaderboard();
+    setInterval(loadServerStatus, 15000);
   </script>
 </body>
 </html>

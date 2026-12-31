@@ -565,6 +565,20 @@ class DjApiHandler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             else:
                 self._send_json(404, {"ok": False, "error": "Hat catalog not exported yet — reload tf2itemplugin_cosmetics on the server."})
+        elif path.endswith("/api/portal/status"):
+            status_file = g_audio_dir.parent / "forge_studio" / "server_status.json"
+            if status_file.exists():
+                try:
+                    st = json.loads(status_file.read_text(encoding="utf-8", errors="ignore"))
+                    age = int(time.time()) - int(st.get("updated_at", 0))
+                    st["ok"] = True
+                    st["online"] = (age < 45)
+                    st["age_sec"] = max(0, age)
+                    self._send_json(200, st)
+                except Exception:
+                    self._send_json(200, {"ok": True, "online": False, "map": "", "mode": "", "max_players": 32, "players": []})
+            else:
+                self._send_json(200, {"ok": True, "online": False, "map": "", "mode": "", "max_players": 32, "players": []})
         elif path.endswith("/api/portal/leaderboard"):
             db = g_audio_dir.parent / "sqlite" / "sourcemod-local.sq3"
             rows = query_sqlite_readonly(
