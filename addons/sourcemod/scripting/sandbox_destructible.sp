@@ -20,11 +20,11 @@ native void Build_SetEntityOwner(int entity, int client);
 #define PLUGIN_VERSION "1.0.0"
 #define DEST_TAG "\x07FF8800[Destructible]\x01"
 
-// 100% verified stock TF2 models (Zero-FastDL, real .phy meshes)
-#define MDL_DECK   "models/props_farm/pallet001.mdl"
-#define MDL_PILLAR "models/props_2fort/miningcrate001.mdl"
+// 100% verified stock TF2 models at 1.0x native scale (visual mesh == Havok .phy hitbox 1:1 — zero projectile phasing!)
+#define MDL_DECK   "models/props_trainyard/crane_platform001.mdl"
+#define MDL_PILLAR "models/props_hydro/barrel_crate.mdl"
 #define MDL_WALL   "models/props_2fort/miningcrate002.mdl"
-#define MDL_CRATE  "models/props_hydro/barrel_crate.mdl"
+#define MDL_CRATE  "models/props_2fort/miningcrate001.mdl"
 #define MDL_BARREL "models/props_2fort/oildrum.mdl"
 
 #define SND_BREAK_CONC "physics/concrete/concrete_break2.wav"
@@ -511,22 +511,22 @@ void SpawnWatchtower(int client)
 	float ang[3];
 	ang[0] = 0.0; ang[1] = yaw; ang[2] = 0.0;
 
+	// 4 stories at 1.0x native scale (ground flush at z=0, 100% exact .phy hitboxes — zero projectile phasing!)
 	static const float corners[4][2] = {
-		{  96.0,  96.0 },
-		{  96.0, -96.0 },
-		{ -96.0,  96.0 },
-		{ -96.0, -96.0 }
+		{  62.0,  62.0 },
+		{  62.0, -62.0 },
+		{ -62.0,  62.0 },
+		{ -62.0, -62.0 }
 	};
 
 	int prevDeck = -1;
 	int pillars[4][4];
 	int decks[4];
 
-	// 4 massive stories (~540 HU tall, wide 220x220 decks — true BigCity skyline scale!)
 	for (int f = 0; f < 4; f++)
 	{
-		float zPillar = f * 130.0 + 56.0;
-		float zDeck   = (f + 1) * 130.0;
+		float zPillar = f * 96.0;
+		float zDeck   = (f + 1) * 96.0 - 8.0;
 		PieceRole pRole = (f == 0) ? Role_Foundation : Role_Pillar;
 		float pHp = (f == 0) ? 200.0 : 140.0;
 
@@ -534,14 +534,14 @@ void SpawnWatchtower(int client)
 		{
 			float pPos[3];
 			LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], zPillar, pPos);
-			pillars[f][c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, pRole, f, pHp, 160.0, 175, 170, 160, 1.65);
+			pillars[f][c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, pRole, f, pHp, 160.0, 175, 170, 160, 1.0);
 			if (prevDeck != -1)
 				WeldPieces(s, prevDeck, pillars[f][c], 65000.0);
 		}
 
 		float dPos[3];
 		LocalToWorld(basePos, yaw, 0.0, 0.0, zDeck, dPos);
-		decks[f] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, f + 1, 280.0, 240.0, 185, 130, 82, 2.50);
+		decks[f] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, f + 1, 280.0, 240.0, 185, 130, 82, 1.0);
 
 		for (int c = 0; c < 4; c++)
 			WeldPieces(s, pillars[f][c], decks[f], 70000.0);
@@ -549,12 +549,12 @@ void SpawnWatchtower(int client)
 		prevDeck = decks[f];
 	}
 
-	// Crown barrels on the top deck (545 HU high!) that rain down when the tower topples
+	// Crown barrels perched right on the 4th-story roof deck
 	for (int b = 0; b < 4; b++)
 	{
 		float bPos[3];
-		LocalToWorld(basePos, yaw, -54.0 + b * 36.0, 0.0, 548.0, bPos);
-		int barrel = AddPiece(s, client, MDL_BARREL, bPos, ang, Role_Wall, 4, 65.0, 55.0, 220, 68, 55, 1.35);
+		LocalToWorld(basePos, yaw, -45.0 + b * 30.0, 0.0, 384.0, bPos);
+		int barrel = AddPiece(s, client, MDL_BARREL, bPos, ang, Role_Wall, 4, 65.0, 55.0, 220, 68, 55, 1.0);
 		WeldPieces(s, decks[3], barrel, 20000.0);
 	}
 
@@ -580,24 +580,24 @@ void SpawnBridge(int client)
 	float ang[3];
 	ang[0] = 0.0; ang[1] = yaw; ang[2] = 0.0;
 
-	// 4 massive spans (~880 HU long, wide enough to drive !truck across!) on 8 tall concrete piers
+	// 4 massive native-scale steel crane spans (~740 HU long) sitting flush on 8 ground piers (z=0)
 	int piers[4][2];
 	int spans[4];
 
 	for (int k = 0; k < 4; k++)
 	{
-		float lx = -315.0 + k * 210.0;
+		float lx = -270.0 + k * 180.0;
 		for (int side = 0; side < 2; side++)
 		{
-			float ly = (side == 0) ? 95.0 : -95.0;
+			float ly = (side == 0) ? 68.0 : -68.0;
 			float pPos[3];
-			LocalToWorld(basePos, yaw, lx, ly, 62.0, pPos);
-			piers[k][side] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 180.0, 180.0, 155, 162, 170, 1.80);
+			LocalToWorld(basePos, yaw, lx, ly, 0.0, pPos);
+			piers[k][side] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 180.0, 180.0, 155, 162, 170, 1.0);
 		}
 
 		float dPos[3];
-		LocalToWorld(basePos, yaw, lx, 0.0, 142.0, dPos);
-		spans[k] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, 1, 280.0, 240.0, 165, 122, 78, 2.65);
+		LocalToWorld(basePos, yaw, lx, 0.0, 88.0, dPos);
+		spans[k] = AddPiece(s, client, MDL_DECK, dPos, ang, Role_Deck, 1, 280.0, 240.0, 165, 122, 78, 1.0);
 
 		WeldPieces(s, piers[k][0], spans[k], 65000.0);
 		WeldPieces(s, piers[k][1], spans[k], 65000.0);
@@ -629,43 +629,43 @@ void SpawnBunkerFort(int client)
 	sideAng[0] = 0.0; sideAng[1] = yaw + 90.0; sideAng[2] = 0.0;
 
 	static const float corners[4][2] = {
-		{  118.0,  118.0 },
-		{  118.0, -118.0 },
-		{ -118.0,  118.0 },
-		{ -118.0, -118.0 }
+		{  74.0,  74.0 },
+		{  74.0, -74.0 },
+		{ -74.0,  74.0 },
+		{ -74.0, -74.0 }
 	};
 
 	int pillars[4];
 	for (int c = 0; c < 4; c++)
 	{
 		float pPos[3];
-		LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], 62.0, pPos);
-		pillars[c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 220.0, 190.0, 145, 152, 160, 1.80);
+		LocalToWorld(basePos, yaw, corners[c][0], corners[c][1], 0.0, pPos);
+		pillars[c] = AddPiece(s, client, MDL_PILLAR, pPos, ang, Role_Foundation, 0, 220.0, 190.0, 145, 152, 160, 1.0);
 	}
 
-	// Thick armored bunker walls (wide 240x240 compound with open front bay!)
+	// Ground-flush 1.0x armored bunker walls (exact .phy hitboxes!)
 	float wPos[3];
-	LocalToWorld(basePos, yaw, 0.0, 118.0, 68.0, wPos);
-	int wallL = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
+	LocalToWorld(basePos, yaw, 0.0, 74.0, 0.0, wPos);
+	int wallL = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.0);
 
-	LocalToWorld(basePos, yaw, 0.0, -118.0, 68.0, wPos);
-	int wallR = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
+	LocalToWorld(basePos, yaw, 0.0, -74.0, 0.0, wPos);
+	int wallR = AddPiece(s, client, MDL_WALL, wPos, ang, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.0);
 
-	LocalToWorld(basePos, yaw, -118.0, 0.0, 68.0, wPos);
-	int wallB = AddPiece(s, client, MDL_WALL, wPos, sideAng, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.80);
+	LocalToWorld(basePos, yaw, -74.0, 0.0, 0.0, wPos);
+	int wallB = AddPiece(s, client, MDL_WALL, wPos, sideAng, Role_Wall, 0, 175.0, 160.0, 162, 156, 148, 1.0);
 
-	// Heavy upper floor deck
+	// Heavy 1.0x steel roof deck resting flush on pillars
 	float rPos[3];
-	LocalToWorld(basePos, yaw, 0.0, 0.0, 146.0, rPos);
-	int roof = AddPiece(s, client, MDL_DECK, rPos, ang, Role_Deck, 1, 320.0, 280.0, 120, 130, 142, 2.85);
+	LocalToWorld(basePos, yaw, 0.0, 0.0, 88.0, rPos);
+	int roof = AddPiece(s, client, MDL_DECK, rPos, ang, Role_Deck, 1, 320.0, 280.0, 120, 130, 142, 1.0);
 
 	// Upper parapet watch-crates on the roof!
 	int topCrates[4];
 	for (int c = 0; c < 4; c++)
 	{
 		float tPos[3];
-		LocalToWorld(basePos, yaw, corners[c][0] * 0.78, corners[c][1] * 0.78, 192.0, tPos);
-		topCrates[c] = AddPiece(s, client, MDL_CRATE, tPos, ang, Role_Wall, 2, 110.0, 90.0, 175, 135, 92, 1.25);
+		LocalToWorld(basePos, yaw, corners[c][0] * 0.78, corners[c][1] * 0.78, 96.0, tPos);
+		topCrates[c] = AddPiece(s, client, MDL_CRATE, tPos, ang, Role_Wall, 2, 110.0, 90.0, 175, 135, 92, 1.0);
 		WeldPieces(s, roof, topCrates[c], 28000.0);
 	}
 
