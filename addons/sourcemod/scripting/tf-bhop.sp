@@ -57,6 +57,7 @@ ConVar sm_bhop_duckjump;
 bool g_bIsBunnyHopping[MAXPLAYERS + 1];
 bool g_bInJumpRelease[MAXPLAYERS + 1];
 bool g_bDisabledAutoBhop[MAXPLAYERS + 1];
+float g_fSuppressFallSoundUntil[MAXPLAYERS + 1];
 bool g_bInTriggerPush;
 
 public Plugin myinfo =
@@ -91,6 +92,7 @@ public void OnPluginStart()
 	g_hCookieAutoJumpDisabled = new Cookie("bhop_autojump_disable", "Do not automatically re-jump while holding jump button", CookieAccess_Protected);
 	
 	RegConsoleCmd("sm_bhop", ConCmd_ToggleAutoBunnyhopping, "Toggle auto-bunnyhopping preference");
+	AddNormalSoundHook(Hook_BhopFallSound);
 	
 	GameData gameconf = new GameData("tf-bhop");
 	if (!gameconf)
@@ -254,10 +256,26 @@ Action OnClientTakeDamage(int victim, int &attacker, int &inflictor, float &dama
 {
 	if (sm_bhop_autojump.BoolValue && !sm_bhop_autojump_falldamage.BoolValue && g_bIsBunnyHopping[victim] && (attacker == 0) && (damagetype & DMG_FALL))
 	{
+		g_fSuppressFallSoundUntil[victim] = GetGameTime() + 0.25;
+		SetEntPropFloat(victim, Prop_Send, "m_flFallVelocity", 0.0);
 		damage = 0.0;
-		return Plugin_Changed;
+		return Plugin_Handled;
 	}
 	
+	return Plugin_Continue;
+}
+
+Action Hook_BhopFallSound(int clients[MAXPLAYERS], int &numClients, char sample[PLATFORM_MAX_PATH], int &entity, int &channel, float &volume, int &level, int &pitch, int &flags, char soundEntry[PLATFORM_MAX_PATH], int &seed)
+{
+	if (entity <= 0 || entity > MaxClients || !IsClientInGame(entity))
+		return Plugin_Continue;
+
+	if (StrContains(sample, "fallpain", false) == -1 && StrContains(sample, "fall_damage", false) == -1)
+		return Plugin_Continue;
+
+	if (g_bIsBunnyHopping[entity] || GetGameTime() < g_fSuppressFallSoundUntil[entity])
+		return Plugin_Stop;
+
 	return Plugin_Continue;
 }
 

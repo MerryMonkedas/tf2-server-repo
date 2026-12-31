@@ -108,6 +108,7 @@ public void OnPluginStart()
 	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
 	g_hSvGravity = FindConVar("sv_gravity");
 	PrecacheAllToolSounds();
+	AddNormalSoundHook(Hook_RubberFallSound);
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
@@ -207,11 +208,18 @@ public Action OnTakeDamage_RubberSafe(int victim, int &attacker, int &inflictor,
 		return Plugin_Continue;
 
 	if (GetGameTime() < g_fRubberSafeUntil[victim])
+	{
+		SetEntPropFloat(victim, Prop_Send, "m_flFallVelocity", 0.0);
 		return Plugin_Handled;
+	}
 
 	int ground = GetEntPropEnt(victim, Prop_Send, "m_hGroundEntity");
 	if (ground > MaxClients && ground < 2048 && (g_iPropMat[ground] == 1 || g_iPropMat[ground] == 2))
+	{
+		g_fRubberSafeUntil[victim] = GetGameTime() + 0.30;
+		SetEntPropFloat(victim, Prop_Send, "m_flFallVelocity", 0.0);
 		return Plugin_Handled;
+	}
 
 	// Fallback check 24 HU below feet in case DMG_FALL fires right before m_hGroundEntity updates
 	float pos[3], end[3];
@@ -222,7 +230,29 @@ public Action OnTakeDamage_RubberSafe(int victim, int &attacker, int &inflictor,
 	int hit = TR_DidHit(tr) ? TR_GetEntityIndex(tr) : -1;
 	delete tr;
 	if (hit > MaxClients && hit < 2048 && (g_iPropMat[hit] == 1 || g_iPropMat[hit] == 2))
+	{
+		g_fRubberSafeUntil[victim] = GetGameTime() + 0.30;
+		SetEntPropFloat(victim, Prop_Send, "m_flFallVelocity", 0.0);
 		return Plugin_Handled;
+	}
+
+	return Plugin_Continue;
+}
+
+public Action Hook_RubberFallSound(int clients[MAXPLAYERS], int &numClients, char sample[PLATFORM_MAX_PATH], int &entity, int &channel, float &volume, int &level, int &pitch, int &flags, char soundEntry[PLATFORM_MAX_PATH], int &seed)
+{
+	if (g_iCustomMatPropCount <= 0 || entity <= 0 || entity > MaxClients || !IsClientInGame(entity))
+		return Plugin_Continue;
+
+	if (StrContains(sample, "fallpain", false) == -1 && StrContains(sample, "fall_damage", false) == -1)
+		return Plugin_Continue;
+
+	if (GetGameTime() < g_fRubberSafeUntil[entity])
+		return Plugin_Stop;
+
+	int ground = GetEntPropEnt(entity, Prop_Send, "m_hGroundEntity");
+	if (ground > MaxClients && ground < 2048 && (g_iPropMat[ground] == 1 || g_iPropMat[ground] == 2))
+		return Plugin_Stop;
 
 	return Plugin_Continue;
 }
