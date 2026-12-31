@@ -25,9 +25,14 @@ static constexpr int MAX_VOICE_CLIENTS = 66;
 static constexpr int SVC_VOICEDATA_MSG_ID = 15;
 static constexpr int NETMSG_TYPE_BITS = 6;
 
-static OpusEncoder *g_pOpusEnc = nullptr;
+static constexpr int NUM_VOL_BUCKETS = 4; // 1=25%, 2=50%, 3=75%, 4=100%
+static const float g_fBucketScale[NUM_VOL_BUCKETS] = { 0.25f, 0.50f, 0.75f, 1.00f };
+
+static OpusEncoder *g_pOpusEnc[NUM_VOL_BUCKETS] = { nullptr, nullptr, nullptr, nullptr };
 static bool g_bClientMuted[MAX_VOICE_CLIENTS];
-static float g_fGlobalGain = 0.75f;
+static int g_iClientVolBucket[MAX_VOICE_CLIENTS]; // 0..3 -> 25%..100%
+static bool g_bClientStalled[MAX_VOICE_CLIENTS];
+static float g_fGlobalGain = 0.25f;
 static uint16_t g_u16OpusSeq = 0;
 static int g_iCustomSenderSlot = -1; // 0-indexed client slot (e.g. SourceTV), -1 = auto
 
@@ -261,79 +266,36 @@ static void PollUdpSocket()
 	}
 }
 
-static void BroadcastOpusFrame(const int16_t *pcm480)
+static void SendOpusResetPacket(INetChannel *pChan, uint32_t fromSlot)
 {
-	if (!g_pOpusEnc || !g_pEngine)
-		return;
-
-	// Apply gain safely
-	int16_t scaled[VOICE_FRAME_SAMPLES];
-	float gain = g_fGlobalGain;
-	for (int i = 0; i < VOICE_FRAME_SAMPLES; i++)
-	{
-		float s = static_cast<float>(pcm480[i]) * gain;
-		if (s > 32767.0f) s = 32767.0f;
-		if (s < -32768.0f) s = -32768.0f;
-		scaled[i] = static_cast<int16_t>(s);
-	}
-
-	uint8_t opusBuf[256];
-	int opusLen = opus_encode(g_pOpusEnc, scaled, VOICE_FRAME_SAMPLES, opusBuf, sizeof(opusBuf));
-	if (opusLen <= 0)
-		return;
-
-	// Build Steam Voice (OPUS_PLC) payload (exact Valve ISteamUser::DecompressVoice wire format):
-	//   [8B SteamID64]
-	//   [1B 0x0B][2B 24000]
-	//   [1B 0x06][2B sectionLen = 4 + opusLen]
-	//     [2B opusLen][2B seqNum][opusBuf]
-	//   [4B IEEE CRC32]
-	uint8_t steamVoice[320];
+	// Steam Voice OPUS_PLC reset packet (opusLen = 0) flushes client jitter buffer cleanly after Alt-Tab
+	uint8_t steamVoice[32];
 	size_t svPos = 0;
 
 	uint64_t virtualSteamId = 76561197960265729ULL;
 	std::memcpy(steamVoice + svPos, &virtualSteamId, 8); svPos += 8;
 
-	steamVoice[svPos++] = 0x0B; // Sample rate payload tag
+	steamVoice[svPos++] = 0x0B;
 	uint16_t sr = static_cast<uint16_t>(VOICE_SAMPLE_RATE);
 	std::memcpy(steamVoice + svPos, &sr, 2); svPos += 2;
 
-	steamVoice[svPos++] = 0x06; // Opus PLC payload tag
-	uint16_t sectionLen = static_cast<uint16_t>(4 + opusLen);
+	steamVoice[svPos++] = 0x06;
+	uint16_t sectionLen = 2;
 	std::memcpy(steamVoice + svPos, &sectionLen, 2); svPos += 2;
 
-	uint16_t oLen = static_cast<uint16_t>(opusLen);
-	std::memcpy(steamVoice + svPos, &oLen, 2); svPos += 2;
-
-	uint16_t seq = g_u16OpusSeq++;
-	std::memcpy(steamVoice + svPos, &seq, 2); svPos += 2;
-
-	std::memcpy(steamVoice + svPos, opusBuf, static_cast<size_t>(opusLen));
-	svPos += static_cast<size_t>(opusLen);
+	uint16_t zeroLen = 0;
+	std::memcpy(steamVoice + svPos, &zeroLen, 2); svPos += 2;
 
 	uint32_t crc = ComputeCrc32(steamVoice, svPos);
 	std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
 
-	// Wrap in SVC_VoiceData net message (exact TF2 SDK2013 WriteToBuffer layout):
-	//   6 bits: svc_VoiceData (15)
-	//   8 bits: m_nFromClient (byte)
-	//   8 bits: m_bProximity  (byte! NOT 1 bit!)
-	//  16 bits: m_nLength     (word, length in bits)
-	//   N bits: Steam Voice OPUS_PLC payload
-	int maxClients = playerhelpers->GetMaxClients();
-	if (maxClients >= MAX_VOICE_CLIENTS)
-		maxClients = MAX_VOICE_CLIENTS - 1;
-	uint32_t fromSlot = (g_iCustomSenderSlot >= 0 && g_iCustomSenderSlot < maxClients)
-		? static_cast<uint32_t>(g_iCustomSenderSlot)
-		: ((maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u);
-
-	alignas(4) uint8_t netBuf[384];
+	alignas(4) uint8_t netBuf[64];
 	MiniBitWriter bw;
 	bw.Init(netBuf, sizeof(netBuf));
-	bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS); // svc_VoiceData (15)
-	bw.WriteUBits(fromSlot, 8);                             // m_nFromClient (byte)
-	bw.WriteUBits(0, 8);                                    // m_bProximity = 0 (byte, 2D audio)
-	bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);    // m_nLength in bits (word)
+	bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS);
+	bw.WriteUBits(fromSlot, 8);
+	bw.WriteUBits(0, 8);
+	bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);
 	bw.WriteBytes(steamVoice, static_cast<int>(svPos));
 
 	alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
@@ -343,6 +305,25 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	msg.m_nDataBytes = sizeof(netBuf);
 	msg.m_nDataBits = sizeof(netBuf) * 8;
 	msg.m_iCurBit = bw.bitPos;
+	pChan->SendData(msg, false);
+}
+
+static void BroadcastOpusFrame(const int16_t *pcm480)
+{
+	if (!g_pEngine)
+		return;
+
+	int maxClients = playerhelpers->GetMaxClients();
+	if (maxClients >= MAX_VOICE_CLIENTS)
+		maxClients = MAX_VOICE_CLIENTS - 1;
+	uint32_t fromSlot = (g_iCustomSenderSlot >= 0 && g_iCustomSenderSlot < maxClients)
+		? static_cast<uint32_t>(g_iCustomSenderSlot)
+		: ((maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u);
+
+	// Discover which volume buckets actually have active, non-stalled listeners
+	bool bucketUsed[NUM_VOL_BUCKETS] = { false, false, false, false };
+	INetChannel *clientChans[MAX_VOICE_CLIENTS];
+	std::memset(clientChans, 0, sizeof(clientChans));
 
 	for (int client = 1; client <= maxClients; client++)
 	{
@@ -353,10 +334,105 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 			continue;
 
 		INetChannel *pChan = static_cast<INetChannel *>(g_pEngine->GetPlayerNetInfo(client));
-		if (pChan)
+		if (!pChan)
+			continue;
+
+		// Alt-Tab / stall guard: pause sending while client is tabbed out so voice ring buffer never overflows!
+		if (pChan->GetTimeSinceLastReceived() > 0.35f)
 		{
-			pChan->SendData(msg, false);
+			g_bClientStalled[client] = true;
+			continue;
 		}
+		if (g_bClientStalled[client])
+		{
+			g_bClientStalled[client] = false;
+			SendOpusResetPacket(pChan, fromSlot);
+		}
+
+		int b = g_iClientVolBucket[client];
+		if (b < 0 || b >= NUM_VOL_BUCKETS) b = NUM_VOL_BUCKETS - 1;
+		bucketUsed[b] = true;
+		clientChans[client] = pChan;
+	}
+
+	uint16_t seq = g_u16OpusSeq++;
+
+	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+	{
+		if (!bucketUsed[b] || !g_pOpusEnc[b])
+			continue;
+
+		int16_t scaled[VOICE_FRAME_SAMPLES];
+		float gain = g_fGlobalGain * g_fBucketScale[b];
+		for (int i = 0; i < VOICE_FRAME_SAMPLES; i++)
+		{
+			float s = static_cast<float>(pcm480[i]) * gain;
+			if (s > 32767.0f) s = 32767.0f;
+			if (s < -32768.0f) s = -32768.0f;
+			scaled[i] = static_cast<int16_t>(s);
+		}
+
+		uint8_t opusBuf[256];
+		int opusLen = opus_encode(g_pOpusEnc[b], scaled, VOICE_FRAME_SAMPLES, opusBuf, sizeof(opusBuf));
+		if (opusLen <= 0)
+			continue;
+
+		uint8_t steamVoice[320];
+		size_t svPos = 0;
+
+		uint64_t virtualSteamId = 76561197960265729ULL;
+		std::memcpy(steamVoice + svPos, &virtualSteamId, 8); svPos += 8;
+
+		steamVoice[svPos++] = 0x0B;
+		uint16_t sr = static_cast<uint16_t>(VOICE_SAMPLE_RATE);
+		std::memcpy(steamVoice + svPos, &sr, 2); svPos += 2;
+
+		steamVoice[svPos++] = 0x06;
+		uint16_t sectionLen = static_cast<uint16_t>(4 + opusLen);
+		std::memcpy(steamVoice + svPos, &sectionLen, 2); svPos += 2;
+
+		uint16_t oLen = static_cast<uint16_t>(opusLen);
+		std::memcpy(steamVoice + svPos, &oLen, 2); svPos += 2;
+
+		std::memcpy(steamVoice + svPos, &seq, 2); svPos += 2;
+
+		std::memcpy(steamVoice + svPos, opusBuf, static_cast<size_t>(opusLen));
+		svPos += static_cast<size_t>(opusLen);
+
+		uint32_t crc = ComputeCrc32(steamVoice, svPos);
+		std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
+
+		alignas(4) uint8_t netBuf[384];
+		MiniBitWriter bw;
+		bw.Init(netBuf, sizeof(netBuf));
+		bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS);
+		bw.WriteUBits(fromSlot, 8);
+		bw.WriteUBits(0, 8);
+		bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);
+		bw.WriteBytes(steamVoice, static_cast<int>(svPos));
+
+		alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
+		std::memset(msgStorage, 0, sizeof(msgStorage));
+		bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
+		msg.m_pData = reinterpret_cast<uint32 *>(netBuf);
+		msg.m_nDataBytes = sizeof(netBuf);
+		msg.m_nDataBits = sizeof(netBuf) * 8;
+		msg.m_iCurBit = bw.bitPos;
+
+		for (int client = 1; client <= maxClients; client++)
+		{
+			if (clientChans[client] && g_iClientVolBucket[client] == b)
+				clientChans[client]->SendData(msg, false);
+		}
+	}
+}
+
+static void ResetAllOpusEncoders()
+{
+	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+	{
+		if (g_pOpusEnc[b])
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_RESET_STATE);
 	}
 }
 
@@ -364,21 +440,28 @@ void VoiceDSP_OnLoad()
 {
 	InitCrc32Table();
 	for (int i = 0; i < MAX_VOICE_CLIENTS; i++)
+	{
 		g_bClientMuted[i] = false;
-
-	int err = 0;
-	g_pOpusEnc = opus_encoder_create(VOICE_SAMPLE_RATE, 1, OPUS_APPLICATION_AUDIO, &err);
-	if (g_pOpusEnc && err == OPUS_OK)
-	{
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_BITRATE(64000));
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_INBAND_FEC(1));
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_PACKET_LOSS_PERC(10));
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_COMPLEXITY(7));
+		g_iClientVolBucket[i] = NUM_VOL_BUCKETS - 1; // 100% of global gain by default
+		g_bClientStalled[i] = false;
 	}
-	else
+
+	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
 	{
-		g_pOpusEnc = nullptr;
+		int err = 0;
+		g_pOpusEnc[b] = opus_encoder_create(VOICE_SAMPLE_RATE, 1, OPUS_APPLICATION_AUDIO, &err);
+		if (g_pOpusEnc[b] && err == OPUS_OK)
+		{
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BITRATE(64000));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_INBAND_FEC(1));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_PACKET_LOSS_PERC(10));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_COMPLEXITY(6));
+		}
+		else
+		{
+			g_pOpusEnc[b] = nullptr;
+		}
 	}
 
 	g_LastFrameTime = std::chrono::steady_clock::now();
@@ -402,16 +485,19 @@ void VoiceDSP_OnUnload()
 	g_FilePCM.clear();
 	CloseStreamFile();
 	CloseUdpSocket();
-	if (g_pOpusEnc)
+	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
 	{
-		opus_encoder_destroy(g_pOpusEnc);
-		g_pOpusEnc = nullptr;
+		if (g_pOpusEnc[b])
+		{
+			opus_encoder_destroy(g_pOpusEnc[b]);
+			g_pOpusEnc[b] = nullptr;
+		}
 	}
 }
 
 void VoiceDSP_OnGameFrame(bool simulating)
 {
-	if (!g_pOpusEnc)
+	if (!g_pOpusEnc[0])
 		return;
 
 	if (g_bUdpActive)
@@ -538,8 +624,7 @@ static cell_t Native_VoicePlayFile(IPluginContext *pContext, const cell_t *param
 		g_iStreamEofTicks = 0;
 		g_dAccumMs = 0.0;
 		g_u16OpusSeq = 0;
-		if (g_pOpusEnc)
-			opus_encoder_ctl(g_pOpusEnc, OPUS_RESET_STATE);
+		ResetAllOpusEncoders();
 		return 1;
 	}
 
@@ -553,8 +638,7 @@ static cell_t Native_VoicePlayFile(IPluginContext *pContext, const cell_t *param
 	g_bFilePlaying = true;
 	g_dAccumMs = 0.0;
 	g_u16OpusSeq = 0;
-	if (g_pOpusEnc)
-		opus_encoder_ctl(g_pOpusEnc, OPUS_RESET_STATE);
+	ResetAllOpusEncoders();
 	return 1;
 }
 
@@ -640,6 +724,26 @@ static cell_t Native_VoiceSetSenderSlot(IPluginContext *pContext, const cell_t *
 	return 1;
 }
 
+static cell_t Native_VoiceSetClientVol(IPluginContext *pContext, const cell_t *params)
+{
+	int client = params[1];
+	int pct = params[2];
+	if (client <= 0 || client >= MAX_VOICE_CLIENTS)
+		return 0;
+
+	if (pct <= 0)
+	{
+		g_bClientMuted[client] = true;
+		return 1;
+	}
+	g_bClientMuted[client] = false;
+	if (pct <= 35)      g_iClientVolBucket[client] = 0; // 25%
+	else if (pct <= 62) g_iClientVolBucket[client] = 1; // 50%
+	else if (pct <= 87) g_iClientVolBucket[client] = 2; // 75%
+	else                g_iClientVolBucket[client] = 3; // 100%
+	return 1;
+}
+
 const sp_nativeinfo_t g_VoiceDSPNatives[] =
 {
 	{ "ForgeVoice_PlayFile",      Native_VoicePlayFile },
@@ -649,5 +753,6 @@ const sp_nativeinfo_t g_VoiceDSPNatives[] =
 	{ "ForgeVoice_SetGain",       Native_VoiceSetGain },
 	{ "ForgeVoice_IsPlaying",     Native_VoiceIsPlaying },
 	{ "ForgeVoice_SetSenderSlot", Native_VoiceSetSenderSlot },
+	{ "ForgeVoice_SetClientVol",  Native_VoiceSetClientVol },
 	{ nullptr, nullptr }
 };

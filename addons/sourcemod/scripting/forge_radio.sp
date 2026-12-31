@@ -26,6 +26,7 @@ ConVar g_cvVoiceGain;
 bool g_bProxVoice[MAXPLAYERS + 1];
 int g_iRadioFreq[MAXPLAYERS + 1];      // 0 = off, otherwise freq * 10 (e.g. 1015 = 101.5 FM)
 bool g_bOpusMuted[MAXPLAYERS + 1];
+int g_iClientVolPct[MAXPLAYERS + 1]; // Personal music volume: 0, 25, 50, 75, 100
 Handle g_hProxTimer = null;
 Handle g_hDjSyncTimer = null;
 
@@ -66,6 +67,7 @@ public void OnPluginStart()
 	AutoExecConfig(true, "forge_radio");
 
 	RegConsoleCmd("sm_radio", Command_Radio, "Open Forge Radio & Walkie-Talkie menu: !radio [freq|off|mute|open]");
+	RegConsoleCmd("sm_vol", Command_ClientVol, "Set your personal in-game music volume (0, 25, 50, 75, 100): !vol <0-100>");
 	RegConsoleCmd("sm_dj", Command_Play, "Queue or play any song in-game via Opus voice: !dj <song name or URL>");
 	RegConsoleCmd("sm_song", Command_Play, "Queue or play any song in-game via Opus voice: !song <song name or URL>");
 	RegConsoleCmd("sm_queue", Command_Queue, "View the live shared music queue");
@@ -91,6 +93,7 @@ public void OnPluginStart()
 		g_bProxVoice[i] = false;
 		g_iRadioFreq[i] = 0;
 		g_bOpusMuted[i] = false;
+		g_iClientVolPct[i] = 100;
 		g_fNextPlayCooldown[i] = 0.0;
 	}
 
@@ -160,10 +163,13 @@ public void OnClientPutInServer(int client)
 	g_bProxVoice[client] = false;
 	g_iRadioFreq[client] = 0;
 	g_bOpusMuted[client] = false;
+	g_iClientVolPct[client] = 100;
 	g_fNextPlayCooldown[client] = 0.0;
 	if (IsClientSourceTV(client))
 		SyncSourceTvSenderSlot();
-	if (IsForgeVoiceReady())
+	if (GetFeatureStatus(FeatureType_Native, "ForgeVoice_SetClientVol") == FeatureStatus_Available)
+		ForgeVoice_SetClientVol(client, 100);
+	else if (IsForgeVoiceReady())
 		ForgeVoice_SetClientMute(client, false);
 }
 
@@ -509,6 +515,50 @@ public Action Command_StopMusic(int client, int args)
 	return Plugin_Handled;
 }
 
+void ApplyClientPersonalVol(int client, int pct)
+{
+	if (pct <= 0)
+	{
+		g_bOpusMuted[client] = true;
+		g_iClientVolPct[client] = 0;
+	}
+	else
+	{
+		g_bOpusMuted[client] = false;
+		if (pct <= 35)      g_iClientVolPct[client] = 25;
+		else if (pct <= 62) g_iClientVolPct[client] = 50;
+		else if (pct <= 87) g_iClientVolPct[client] = 75;
+		else                g_iClientVolPct[client] = 100;
+	}
+
+	if (GetFeatureStatus(FeatureType_Native, "ForgeVoice_SetClientVol") == FeatureStatus_Available)
+		ForgeVoice_SetClientVol(client, g_iClientVolPct[client]);
+	else if (IsForgeVoiceReady())
+		ForgeVoice_SetClientMute(client, g_bOpusMuted[client]);
+}
+
+public Action Command_ClientVol(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Your personal music volume is \x03%d%%\x01. Usage: \x03!vol <0 | 25 | 50 | 75 | 100>\x01", RADIO_TAG, g_iClientVolPct[client]);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	int pct = StringToInt(arg);
+	ApplyClientPersonalVol(client, pct);
+	if (g_iClientVolPct[client] == 0)
+		PrintToChat(client, "%s Personal music volume: \x07FF5555MUTED\x01 (type \x03!vol 100\x01 to unmute).", RADIO_TAG);
+	else
+		PrintToChat(client, "%s Personal music volume set to \x0755FF55%d%%\x01 (does not affect voice chat!).", RADIO_TAG, g_iClientVolPct[client]);
+	return Plugin_Handled;
+}
+
 public Action Command_Radio(int client, int args)
 {
 	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
@@ -566,7 +616,13 @@ void DisplayRadioMenu(int client)
 	else
 		menu.SetTitle("Forge Radio & Shared Server DJ\nType !dj <song or URL> to play/queue in-game!\nWalkie-Talkie: %s | 3D Prox: %s", freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
 
-	menu.AddItem("mute", g_bOpusMuted[client] ? "In-Game Music: [MUTED] (Click to Unmute)" : "In-Game Music: [ACTIVE] (Click to Mute)");
+	char volLabel[48];
+	if (g_bOpusMuted[client] || g_iClientVolPct[client] == 0)
+		strcopy(volLabel, sizeof(volLabel), "Personal Music Volume: [MUTED] -> Click to Cycle");
+	else
+		Format(volLabel, sizeof(volLabel), "Personal Music Volume: [%d%%] -> Click to Cycle", g_iClientVolPct[client]);
+
+	menu.AddItem("volcycle", volLabel);
 	menu.AddItem("queue", "View Shared Music Queue (!queue)");
 	menu.AddItem("open", "Open Synced Web DJ Hub (Browser Link)");
 	menu.AddItem("prox", g_bProxVoice[client] ? "3D Proximity Voice: [ON] (Click to Disable)" : "3D Proximity Voice: [OFF] (Click to Enable)");
@@ -598,12 +654,19 @@ public int Handler_RadioMenu(Menu menu, MenuAction action, int client, int item)
 	{
 		Command_ProxVoice(client, 0);
 	}
-	else if (StrEqual(info, "mute"))
+	else if (StrEqual(info, "volcycle"))
 	{
-		g_bOpusMuted[client] = !g_bOpusMuted[client];
-		if (IsForgeVoiceReady())
-			ForgeVoice_SetClientMute(client, g_bOpusMuted[client]);
-		PrintToChat(client, "%s In-game music stream %s.", RADIO_TAG, g_bOpusMuted[client] ? "\x07FF5555muted\x01" : "\x0755FF55unmuted\x01");
+		int nextVol = 100;
+		if (g_iClientVolPct[client] >= 100)     nextVol = 75;
+		else if (g_iClientVolPct[client] >= 75) nextVol = 50;
+		else if (g_iClientVolPct[client] >= 50) nextVol = 25;
+		else if (g_iClientVolPct[client] >= 25) nextVol = 0;
+		else                                    nextVol = 100;
+		ApplyClientPersonalVol(client, nextVol);
+		if (g_iClientVolPct[client] == 0)
+			PrintToChat(client, "%s Personal music volume: \x07FF5555MUTED\x01.", RADIO_TAG);
+		else
+			PrintToChat(client, "%s Personal music volume: \x0755FF55%d%%\x01.", RADIO_TAG, g_iClientVolPct[client]);
 	}
 	else if (StrEqual(info, "f1015"))
 	{

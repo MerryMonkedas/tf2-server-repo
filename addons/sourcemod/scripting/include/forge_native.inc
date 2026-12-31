@@ -41,6 +41,7 @@ native bool ForgeVoice_SetClientMute(int client, bool muted);
 native bool ForgeVoice_SetGain(float gain);
 native bool ForgeVoice_IsPlaying();
 native bool ForgeVoice_SetSenderSlot(int clientIndex);
+native bool ForgeVoice_SetClientVol(int client, int percent);
 
 public Extension __ext_forge_native =
 {
@@ -92,5 +93,6 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeVoice_SetGain");
 	MarkNativeAsOptional("ForgeVoice_IsPlaying");
 	MarkNativeAsOptional("ForgeVoice_SetSenderSlot");
+	MarkNativeAsOptional("ForgeVoice_SetClientVol");
 }
 #endif
