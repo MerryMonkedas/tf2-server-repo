@@ -26,58 +26,45 @@ def sanitize_title(title: str) -> str:
     return clean[:96] if clean else "Requested Track"
 
 
-def process_request(audio_dir: Path, query: str) -> None:
-    status_file = audio_dir / "ready.status"
+def try_fetch_and_transcode(audio_dir: Path, target: str, use_cookies: bool) -> tuple[bool, str]:
     tmp_pcm = audio_dir / "current.pcm.tmp"
     out_pcm = audio_dir / "current.pcm"
+    dl_dir = Path("/tmp/forge_dj_dl")
+    shutil.rmtree(dl_dir, ignore_errors=True)
+    dl_dir.mkdir(parents=True, exist_ok=True)
 
-    has_cookies = COOKIES_PATH.exists() and COOKIES_PATH.stat().st_size > 0
-    target = query.strip()
-    if not target.startswith("http://") and not target.startswith("https://"):
-        if re.fullmatch(r"[A-Za-z0-9_-]{11}", target):
-            target = f"https://www.youtube.com/watch?v={target}"
-        else:
-            # Use SoundCloud search by default (works cleanly on VPS IPs without YouTube sign-in),
-            # or YouTube search if the server owner configured /etc/forge-dj-cookies.txt.
-            target = f"ytsearch1:{target}" if has_cookies else f"scsearch1:{target}"
+    print(f"[ForgeDJ] Fetching: {target} (cookies={use_cookies})", flush=True)
 
-    print(f"[ForgeDJ] Fetching: {target} (cookies={has_cookies})", flush=True)
-
-    # 1. Resolve direct audio stream URL, video/track ID, title, and duration
     cmd = [
         "yt-dlp",
         "--no-playlist",
         "--no-warnings",
-        "-f", "bestaudio/best",
-        "--print", "%(id)s",
-        "--print", "%(title)s",
-        "--print", "%(duration)s",
-        "--print", "%(url)s",
+        "-f", "bestaudio/best/b",
+        "--max-filesize", "35M",
+        "--print", "after_move:%(id)s",
+        "--print", "after_move:%(title)s",
+        "--print", "after_move:%(duration)s",
+        "--print", "after_move:%(filepath)s",
+        "-o", str(dl_dir / "track.%(ext)s"),
     ]
-    if has_cookies:
+    if use_cookies:
         cmd.extend(["--cookies", str(COOKIES_PATH)])
     cmd.append(target)
 
     try:
-        meta = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=25,
-            check=False,
-        )
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=45, check=False)
     except Exception as exc:
-        status_file.write_text(f"ERR|yt-dlp failed: {exc}\n", encoding="utf-8")
-        return
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        return False, f"yt-dlp failed: {exc}"
 
-    lines = [ln.strip() for ln in meta.stdout.splitlines() if ln.strip()]
-    if meta.returncode != 0 or len(lines) < 4:
-        err = (meta.stderr or "Could not resolve YouTube audio.").strip().splitlines()[-1:] or ["Lookup failed"]
-        status_file.write_text(f"ERR|{err[0][:140]}\n", encoding="utf-8")
-        print(f"[ForgeDJ] Lookup error: {err[0]}", flush=True)
-        return
+    lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+    if res.returncode != 0 or len(lines) < 4:
+        err = (res.stderr or "Could not fetch audio.").strip().splitlines()[-1:] or ["Lookup failed"]
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        print(f"[ForgeDJ] Fetch error: {err[0]}", flush=True)
+        return False, err[0][:140]
 
-    vid_id, raw_title, dur_str, stream_url = lines[0], lines[1], lines[2], lines[3]
+    vid_id, raw_title, dur_str, filepath = lines[-4], lines[-3], lines[-2], lines[-1]
     title = sanitize_title(raw_title)
 
     try:
@@ -86,17 +73,16 @@ def process_request(audio_dir: Path, query: str) -> None:
         dur = 0.0
 
     if dur > MAX_DURATION_SEC:
-        status_file.write_text(f"ERR|Track too long ({int(dur)}s > {MAX_DURATION_SEC}s max).\n", encoding="utf-8")
-        return
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        return False, f"Track too long ({int(dur)}s > {MAX_DURATION_SEC}s max)."
 
-    # 2. Transcode directly to 24kHz mono signed 16-bit LE PCM (capped at MAX_DURATION_SEC)
     try:
         ff = subprocess.run(
             [
                 "ffmpeg",
                 "-y",
                 "-loglevel", "error",
-                "-i", stream_url,
+                "-i", filepath,
                 "-t", str(MAX_DURATION_SEC),
                 "-vn",
                 "-ac", "1",
@@ -106,26 +92,51 @@ def process_request(audio_dir: Path, query: str) -> None:
             ],
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=60,
             check=False,
         )
     except Exception as exc:
-        status_file.write_text(f"ERR|ffmpeg failed: {exc}\n", encoding="utf-8")
-        return
+        shutil.rmtree(dl_dir, ignore_errors=True)
+        return False, f"ffmpeg failed: {exc}"
+
+    shutil.rmtree(dl_dir, ignore_errors=True)
 
     if ff.returncode != 0 or not tmp_pcm.exists() or tmp_pcm.stat().st_size < 4800:
         if tmp_pcm.exists():
             tmp_pcm.unlink(missing_ok=True)
-        status_file.write_text("ERR|Audio transcode failed.\n", encoding="utf-8")
         print(f"[ForgeDJ] ffmpeg error: {ff.stderr}", flush=True)
-        return
+        return False, "Audio transcode failed."
 
-    # Make readable by Pterodactyl container user and atomically swap into place
     os.chmod(tmp_pcm, 0o644)
     shutil.move(str(tmp_pcm), str(out_pcm))
-    status_file.write_text(f"OK|{vid_id}|{title}\n", encoding="utf-8")
-    os.chmod(status_file, 0o644)
     print(f"[ForgeDJ] Ready: {title} ({vid_id}, {out_pcm.stat().st_size // 1024} KB)", flush=True)
+    return True, f"OK|{vid_id}|{title}"
+
+
+def process_request(audio_dir: Path, query: str) -> None:
+    status_file = audio_dir / "ready.status"
+    has_cookies = COOKIES_PATH.exists() and COOKIES_PATH.stat().st_size > 0
+    raw = query.strip()
+
+    is_url = raw.startswith("http://") or raw.startswith("https://")
+    is_yt_id = bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", raw))
+
+    if is_url:
+        ok, msg = try_fetch_and_transcode(audio_dir, raw, has_cookies)
+    elif is_yt_id:
+        ok, msg = try_fetch_and_transcode(audio_dir, f"https://www.youtube.com/watch?v={raw}", has_cookies)
+    else:
+        # Free-text song search: try YouTube (if cookies present), auto-fallback to SoundCloud
+        if has_cookies:
+            ok, msg = try_fetch_and_transcode(audio_dir, f"ytsearch1:{raw}", True)
+            if not ok:
+                print("[ForgeDJ] YouTube search failed, falling back to SoundCloud...", flush=True)
+                ok, msg = try_fetch_and_transcode(audio_dir, f"scsearch1:{raw}", False)
+        else:
+            ok, msg = try_fetch_and_transcode(audio_dir, f"scsearch1:{raw}", False)
+
+    status_file.write_text((msg if ok else f"ERR|{msg}") + "\n", encoding="utf-8")
+    os.chmod(status_file, 0o644)
 
 
 def main() -> None:
