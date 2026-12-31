@@ -188,6 +188,11 @@ public void OnPluginEnd()
 	delete g_smDimTempUntil;
 }
 
+public void Dim_OnClientChanged(int client, int oldDim, int newDim)
+{
+	SyncAllClientsNow();
+}
+
 public void OnMapStart()
 {
 	g_smDimPreset.Clear();

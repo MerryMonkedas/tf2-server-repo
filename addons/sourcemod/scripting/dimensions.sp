@@ -21,8 +21,37 @@ native int Build_ReturnEntityOwner(int entity);
 
 #define MAX_PUBLIC_DIMS 4
 #define PRIVATE_DIM_BASE 100
+#define MAX_DIM_RULE_SLOTS (MAX_PUBLIC_DIMS + MAXPLAYERS + 2)
+#define MAX_DIM_RIFTS 16
+#define RIFT_DURATION 180.0
 #define RECENT_PROJ_SLOTS 24
 #define RECENT_DEATH_SLOTS 24
+
+enum struct DimRules
+{
+	bool pvpDisabled;
+	int gravityPreset;   // 0=Normal(1.0), 1=Moon(0.35), 2=Zero-G(0.12), 3=Heavy(1.75)
+	bool locked;         // Private dim only: blocks new invites/rift entries
+}
+
+enum struct DimRift
+{
+	bool active;
+	int ownerUserId;
+	int srcDim;
+	int destDim;
+	float pos[3];
+	float expiresAt;
+	bool permanent;
+}
+
+static const float g_fGravMults[4] = { 1.0, 0.35, 0.12, 1.75 };
+static const char g_sGravNames[4][] = {
+	"Normal (1.0x)",
+	"Moon (0.35x)",
+	"Zero-G (0.12x)",
+	"Heavy (1.75x)"
+};
 
 static const char g_sPublicDimNames[MAX_PUBLIC_DIMS + 1][] = {
 	"Shared",
@@ -44,6 +73,16 @@ GlobalForward g_hFwdClientDimChanged = null;
 
 // State
 int g_iPlayerDim[MAXPLAYERS + 1];
+int g_iPeekDim[MAXPLAYERS + 1];      // Admin Ghost Peek (0 = off, >0 = observed dim)
+float g_fNextRiftWarp[MAXPLAYERS + 1];
+DimRules g_DimRules[MAX_DIM_RULE_SLOTS];
+DimRift g_DimRifts[MAX_DIM_RIFTS];
+int g_iActiveRiftCount = 0;
+int g_iRiftBeamSprite = -1;
+int g_iRiftHaloSprite = -1;
+int g_iRiftGlowSprite = -1;
+Handle g_hRiftTimer = null;
+
 int g_iEntityDim[2049];              // 0 = shared world/map entity, >0 = dimension ID
 bool g_bEntityIsOwnedEquip[2049];    // true for wearables/weapons that dynamically follow owner's dim
 bool g_bEntityDimHooked[2049];       // prevents duplicate SDKHook_SetTransmit / OnTakeDamage stacking!
@@ -240,7 +279,7 @@ public void OnPluginStart()
 	g_cvVoiceIsolation = CreateConVar("sm_dimensions_voice_isolation", "1", "Enable microphone voice chat isolation across dimensions (1=on, 0=off)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvVoiceIsolation.AddChangeHook(OnVoiceCvarChanged);
 
-	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | bring | invite <player> | accept | voice | list]");
+	RegConsoleCmd("sm_dim", Command_Dim, "Switch parallel dimensions: !dim [1-4 | private | settings | rift | bring | invite | accept | voice | list]");
 	RegConsoleCmd("sm_dimension", Command_Dim, "Switch parallel dimensions");
 	RegConsoleCmd("sm_dims", Command_Dim, "Switch parallel dimensions");
 
@@ -278,9 +317,13 @@ public void OnPluginStart()
 		g_fRecentDeathTime[r] = 0.0;
 	}
 
+	ResetAllDimRulesAndRifts();
+
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iPlayerDim[i] = 1;
+		g_iPeekDim[i] = 0;
+		g_fNextRiftWarp[i] = 0.0;
 		g_bGlobalVoice[i] = false;
 		g_fLastClientShotTime[i] = 0.0;
 		for (int j = 1; j <= MaxClients; j++)
@@ -332,6 +375,7 @@ public void OnPluginStart()
 	}
 
 	g_hHudTimer = CreateTimer(1.0, Timer_DimensionHud, _, TIMER_REPEAT);
+	g_hRiftTimer = CreateTimer(0.20, Timer_RiftTick, _, TIMER_REPEAT);
 }
 
 public void OnPluginEnd()
@@ -343,7 +387,13 @@ public void OnPluginEnd()
 	{
 		RemoveTempEntHook(g_sHookedTempEnts[i], Hook_TempEnt);
 	}
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i))
+			SetEntityGravity(i, 1.0);
+	}
 	delete g_hHudTimer;
+	delete g_hRiftTimer;
 	delete g_hHudSync;
 	delete g_aStripAlwaysEnts;
 	delete g_hPassFilterDetour;
@@ -390,8 +440,13 @@ void FlushStripAlwaysEntities()
 public void OnMapStart()
 {
 	PrecacheSound(WARP_SOUND, true);
+	g_iRiftBeamSprite = PrecacheModel("materials/sprites/laserbeam.vmt", true);
+	g_iRiftHaloSprite = PrecacheModel("materials/sprites/halo01.vmt", true);
+	g_iRiftGlowSprite = PrecacheModel("materials/sprites/glow01.vmt", true);
 	if (g_aStripAlwaysEnts != null)
 		g_aStripAlwaysEnts.Clear();
+
+	ResetAllDimRulesAndRifts();
 
 	for (int i = 0; i <= 2048; i++)
 	{
@@ -413,6 +468,8 @@ public void OnMapStart()
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		g_iPlayerDim[i] = 1;
+		g_iPeekDim[i] = 0;
+		g_fNextRiftWarp[i] = 0.0;
 		g_fLastClientShotTime[i] = 0.0;
 		ClearPendingInvite(i);
 		ResetPeaceTipState(i);
@@ -503,8 +560,11 @@ public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast
 public void OnClientPutInServer(int client)
 {
 	g_iPlayerDim[client] = 1;
+	g_iPeekDim[client] = 0;
+	g_fNextRiftWarp[client] = 0.0;
 	g_bGlobalVoice[client] = false;
 	g_fLastClientShotTime[client] = 0.0;
+	ResetDimRuleSlot(GetDimRuleSlot(PRIVATE_DIM_BASE + client));
 	for (int j = 1; j <= MaxClients; j++)
 	{
 		g_bDimVoiceMuted[client][j] = false;
@@ -521,8 +581,12 @@ public void OnClientDisconnect(int client)
 {
 	int privDim = PRIVATE_DIM_BASE + client;
 	g_iPlayerDim[client] = 1;
+	g_iPeekDim[client] = 0;
+	g_fNextRiftWarp[client] = 0.0;
 	g_bGlobalVoice[client] = false;
 	g_fLastClientShotTime[client] = 0.0;
+	ResetDimRuleSlot(GetDimRuleSlot(privDim));
+	ClearRiftsOwnedByClient(client, privDim);
 	for (int j = 1; j <= MaxClients; j++)
 	{
 		g_bDimVoiceMuted[client][j] = false;
@@ -537,6 +601,10 @@ public void OnClientDisconnect(int client)
 		{
 			SetClientDimension(i, 1, true);
 			PrintToChat(i, "%s Host disconnected — returned you to \x07AA66FFDimension 1 (Main Hub)\x01.", DIM_TAG);
+		}
+		if (IsClientInGame(i) && g_iPeekDim[i] == privDim)
+		{
+			g_iPeekDim[i] = 0;
 		}
 	}
 
@@ -602,6 +670,7 @@ public void Frame_HookClientEquipment(int userid)
 		return;
 
 	SyncClientEquipmentDimension(client, g_iPlayerDim[client]);
+	ApplyDimensionGravity(client);
 }
 
 void HookClientEntities(int client)
@@ -977,7 +1046,7 @@ public Action Hook_RagdollSetTransmit(int entity, int client)
 			g_iEntityDim[entity] = dim;
 	}
 
-	if (dim > 0 && dim != g_iPlayerDim[client])
+	if (dim > 0 && dim != GetClientViewDim(client))
 		return Plugin_Handled;
 
 	return Plugin_Continue;
@@ -1225,7 +1294,7 @@ public Action Hook_PlayerSetTransmit(int entity, int client)
 	if (flags & FL_EDICT_ALWAYS)
 		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
-	if (g_iPlayerDim[entity] != g_iPlayerDim[client])
+	if (g_iPlayerDim[entity] != GetClientViewDim(client))
 		return Plugin_Handled;
 
 	return Plugin_Continue;
@@ -1243,7 +1312,7 @@ public Action Hook_EquipSetTransmit(int entity, int client)
 	int owner = ResolveEquipOwnerClient(entity);
 	if (owner > 0 && owner <= MaxClients && owner != client)
 	{
-		if (g_iPlayerDim[owner] != g_iPlayerDim[client])
+		if (g_iPlayerDim[owner] != GetClientViewDim(client))
 			return Plugin_Handled;
 	}
 
@@ -1261,7 +1330,7 @@ public Action Hook_PropSetTransmit(int entity, int client)
 		SetEdictFlags(entity, flags & ~FL_EDICT_ALWAYS);
 
 	int dim = g_iEntityDim[entity];
-	if (dim > 0 && dim != g_iPlayerDim[client])
+	if (dim > 0 && dim != GetClientViewDim(client))
 		return Plugin_Handled;
 
 	return Plugin_Continue;
@@ -1269,6 +1338,16 @@ public Action Hook_PropSetTransmit(int entity, int client)
 
 public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &weapon, float damageForce[3], float damagePosition[3])
 {
+	// Per-dimension Peaceful (No PvP) enforcement (allows self-blast-jumping & NPC/boss fights)
+	if (victim > 0 && victim <= MaxClients && attacker > 0 && attacker <= MaxClients && victim != attacker)
+	{
+		if (IsDimPvpDisabled(g_iPlayerDim[victim]))
+		{
+			damage = 0.0;
+			return Plugin_Handled;
+		}
+	}
+
 	if (!g_bAnyNonDefaultDim)
 		return Plugin_Continue;
 
@@ -1288,6 +1367,15 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 
 public Action Hook_TraceAttack(int victim, int &attacker, int &inflictor, float &damage, int &damagetype, int &ammotype, int hitbox, int hitgroup)
 {
+	if (victim > 0 && victim <= MaxClients && attacker > 0 && attacker <= MaxClients && victim != attacker)
+	{
+		if (IsDimPvpDisabled(g_iPlayerDim[victim]))
+		{
+			damage = 0.0;
+			return Plugin_Handled;
+		}
+	}
+
 	if (!g_bAnyNonDefaultDim)
 		return Plugin_Continue;
 
@@ -1323,7 +1411,7 @@ public Action Hook_NormalSound(int clients[MAXPLAYERS], int &numClients, char sa
 	for (int i = 0; i < numClients; i++)
 	{
 		int target = clients[i];
-		if (target > 0 && target <= MaxClients && g_iPlayerDim[target] == srcDim)
+		if (target > 0 && target <= MaxClients && GetClientViewDim(target) == srcDim)
 		{
 			clients[outCount++] = target;
 		}
@@ -1363,7 +1451,7 @@ public Action Hook_AmbientSound(char sample[PLATFORM_MAX_PATH], int &entity, flo
 	{
 		if (!IsClientInGame(i) || IsFakeClient(i))
 			continue;
-		if (g_iPlayerDim[i] == srcDim)
+		if (GetClientViewDim(i) == srcDim)
 			targets[count++] = i;
 		else
 			hasOtherDim = true;
@@ -1678,7 +1766,7 @@ public Action Hook_TempEnt(const char[] te_name, const int[] Players, int numCli
 	for (int i = 0; i < numClients; i++)
 	{
 		int p = Players[i];
-		if (p > 0 && p <= MaxClients && IsClientInGame(p) && g_iPlayerDim[p] == srcDim)
+		if (p > 0 && p <= MaxClients && IsClientInGame(p) && GetClientViewDim(p) == srcDim)
 		{
 			filteredUserIds[count++] = GetClientUserId(p);
 		}
@@ -2051,7 +2139,7 @@ public void Frame_RebroadcastTempEnt(DataPack dp)
 	for (int i = 0; i < count; i++)
 	{
 		int c = GetClientOfUserId(dp.ReadCell());
-		if (c > 0 && c <= MaxClients && IsClientInGame(c) && g_iPlayerDim[c] == srcDim)
+		if (c > 0 && c <= MaxClients && IsClientInGame(c) && GetClientViewDim(c) == srcDim)
 		{
 			targets[outCount++] = c;
 		}
@@ -2529,7 +2617,7 @@ void RecalcNonDefaultDimFlag()
 	g_bAnyNonDefaultDim = false;
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && g_iPlayerDim[i] != 1)
+		if (IsClientInGame(i) && (g_iPlayerDim[i] != 1 || g_iPeekDim[i] > 0))
 		{
 			g_bAnyNonDefaultDim = true;
 			return;
@@ -2547,6 +2635,115 @@ void RecalcNonDefaultDimFlag()
 	}
 }
 
+int GetClientViewDim(int client)
+{
+	if (client <= 0 || client > MaxClients)
+		return 1;
+	return (g_iPeekDim[client] > 0) ? g_iPeekDim[client] : g_iPlayerDim[client];
+}
+
+int GetDimRuleSlot(int dim)
+{
+	if (dim >= 1 && dim <= MAX_PUBLIC_DIMS)
+		return dim;
+	if (dim > PRIVATE_DIM_BASE && dim <= PRIVATE_DIM_BASE + MAXPLAYERS)
+		return MAX_PUBLIC_DIMS + (dim - PRIVATE_DIM_BASE);
+	return 0;
+}
+
+void ResetDimRuleSlot(int slot)
+{
+	if (slot < 0 || slot >= MAX_DIM_RULE_SLOTS)
+		return;
+	g_DimRules[slot].pvpDisabled = false;
+	g_DimRules[slot].gravityPreset = 0;
+	g_DimRules[slot].locked = false;
+}
+
+void ResetAllDimRulesAndRifts()
+{
+	for (int s = 0; s < MAX_DIM_RULE_SLOTS; s++)
+		ResetDimRuleSlot(s);
+
+	for (int r = 0; r < MAX_DIM_RIFTS; r++)
+	{
+		g_DimRifts[r].active = false;
+		g_DimRifts[r].ownerUserId = 0;
+		g_DimRifts[r].srcDim = 0;
+		g_DimRifts[r].destDim = 0;
+		g_DimRifts[r].expiresAt = 0.0;
+		g_DimRifts[r].permanent = false;
+	}
+	g_iActiveRiftCount = 0;
+}
+
+bool IsDimPvpDisabled(int dim)
+{
+	int slot = GetDimRuleSlot(dim);
+	return (slot > 0 && g_DimRules[slot].pvpDisabled);
+}
+
+bool IsDimLocked(int dim)
+{
+	int slot = GetDimRuleSlot(dim);
+	return (slot > 0 && g_DimRules[slot].locked);
+}
+
+float GetDimGravityMult(int dim)
+{
+	int slot = GetDimRuleSlot(dim);
+	if (slot <= 0)
+		return 1.0;
+	int preset = g_DimRules[slot].gravityPreset;
+	if (preset < 0 || preset >= sizeof(g_fGravMults))
+		return 1.0;
+	return g_fGravMults[preset];
+}
+
+void ApplyDimensionGravity(int client)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return;
+
+	float mult = AreDimensionsAllowed() ? GetDimGravityMult(g_iPlayerDim[client]) : 1.0;
+	SetEntityGravity(client, mult);
+}
+
+void ApplyDimensionGravityToAllInDim(int dim)
+{
+	float mult = GetDimGravityMult(dim);
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && g_iPlayerDim[i] == dim)
+			SetEntityGravity(i, mult);
+	}
+}
+
+bool CanManageDimSettings(int client, int dim)
+{
+	if (CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+		return true;
+	return (dim > PRIVATE_DIM_BASE && dim == PRIVATE_DIM_BASE + client);
+}
+
+void ClearRiftsOwnedByClient(int client, int privDim)
+{
+	int uid = GetClientUserId(client);
+	int count = 0;
+	for (int r = 0; r < MAX_DIM_RIFTS; r++)
+	{
+		if (!g_DimRifts[r].active)
+			continue;
+		if (g_DimRifts[r].ownerUserId == uid || g_DimRifts[r].srcDim == privDim || g_DimRifts[r].destDim == privDim)
+		{
+			g_DimRifts[r].active = false;
+			continue;
+		}
+		count++;
+	}
+	g_iActiveRiftCount = count;
+}
+
 void FireDimChangedForward(int client, int oldDim, int newDim)
 {
 	if (g_hFwdClientDimChanged == null || oldDim == newDim)
@@ -2561,8 +2758,12 @@ void FireDimChangedForward(int client, int oldDim, int newDim)
 
 void ResetAllClientsToMainHub()
 {
+	ResetAllDimRulesAndRifts();
 	for (int i = 1; i <= MaxClients; i++)
 	{
+		g_iPeekDim[i] = 0;
+		if (IsClientInGame(i))
+			SetEntityGravity(i, 1.0);
 		if (g_iPlayerDim[i] != 1)
 		{
 			int oldDim = g_iPlayerDim[i];
@@ -2631,7 +2832,10 @@ void SetClientDimension(int client, int newDim, bool silent = false)
 
 	int oldDim = g_iPlayerDim[client];
 	g_iPlayerDim[client] = newDim;
+	if (g_iPeekDim[client] > 0)
+		g_iPeekDim[client] = 0;
 	SyncClientEquipmentDimension(client, newDim);
+	ApplyDimensionGravity(client);
 	RecalcNonDefaultDimFlag();
 	RefreshVoiceIsolationForClient(client);
 	FireDimChangedForward(client, oldDim, newDim);
@@ -2666,7 +2870,7 @@ void SendWarpFade(int client)
 
 public Action Timer_DimensionHud(Handle timer)
 {
-	if (!g_bAnyNonDefaultDim || g_hHudSync == null)
+	if (g_hHudSync == null)
 		return Plugin_Continue;
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -2674,16 +2878,134 @@ public Action Timer_DimensionHud(Handle timer)
 		if (!IsClientInGame(i) || IsFakeClient(i))
 			continue;
 
+		if (g_iPeekDim[i] > 0)
+		{
+			char peekLabel[64];
+			GetDimensionLabel(g_iPeekDim[i], peekLabel, sizeof(peekLabel));
+			SetHudTextParams(0.02, 0.08, 1.2, 255, 200, 75, 255, 0, 0.0, 0.0, 0.0);
+			ShowSyncHudText(i, g_hHudSync, "GHOST PEEK: %s\n(!dim peek off)", peekLabel);
+			continue;
+		}
+
 		int dim = g_iPlayerDim[i];
-		if (dim == 1)
+		int slot = GetDimRuleSlot(dim);
+		bool hasCustomRule = (slot > 0 && (g_DimRules[slot].pvpDisabled || g_DimRules[slot].gravityPreset != 0));
+		if (dim == 1 && !hasCustomRule)
 			continue;
 
-		char label[64];
+		char label[64], ruleLine[96];
 		GetDimensionLabel(dim, label, sizeof(label));
+		ruleLine[0] = '\0';
+		if (hasCustomRule)
+		{
+			if (g_DimRules[slot].pvpDisabled && g_DimRules[slot].gravityPreset != 0)
+				FormatEx(ruleLine, sizeof(ruleLine), "\nPeaceful • %s", g_sGravNames[g_DimRules[slot].gravityPreset]);
+			else if (g_DimRules[slot].pvpDisabled)
+				strcopy(ruleLine, sizeof(ruleLine), "\nPeaceful (No PvP)");
+			else
+				FormatEx(ruleLine, sizeof(ruleLine), "\nGravity: %s", g_sGravNames[g_DimRules[slot].gravityPreset]);
+		}
+
 		SetHudTextParams(0.02, 0.08, 1.2, 185, 130, 255, 255, 0, 0.0, 0.0, 0.0);
-		ShowSyncHudText(i, g_hHudSync, "%s\n(!dim to switch)", label);
+		ShowSyncHudText(i, g_hHudSync, "%s%s\n(!dim to switch)", label, ruleLine);
 	}
 
+	return Plugin_Continue;
+}
+
+public Action Timer_RiftTick(Handle timer)
+{
+	if (g_iActiveRiftCount <= 0 || !AreDimensionsAllowed())
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	int activeCount = 0;
+
+	for (int r = 0; r < MAX_DIM_RIFTS; r++)
+	{
+		if (!g_DimRifts[r].active)
+			continue;
+
+		if (!g_DimRifts[r].permanent && now >= g_DimRifts[r].expiresAt)
+		{
+			g_DimRifts[r].active = false;
+			continue;
+		}
+		activeCount++;
+
+		int srcDim = g_DimRifts[r].srcDim;
+		int destDim = g_DimRifts[r].destDim;
+		float pos[3];
+		pos = g_DimRifts[r].pos;
+
+		// Build recipient list (viewers of srcDim, including Admin Ghost Peek)
+		int viewers[MAXPLAYERS + 1];
+		int vCount = 0;
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && GetClientViewDim(i) == srcDim)
+				viewers[vCount++] = i;
+		}
+
+		// 0-edict swirling purple/cyan TempEnt Rift Portal
+		if (vCount > 0 && g_iRiftBeamSprite > 0)
+		{
+			float ringPos[3];
+			ringPos = pos;
+			ringPos[2] += 10.0;
+
+			int colOuter[4] = { 165, 65, 255, 235 };
+			int colInner[4] = { 70, 225, 255, 220 };
+			TE_SetupBeamRingPoint(ringPos, 18.0, 58.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.25, 3.2, 2.5, colOuter, 14, FBEAM_FADEOUT);
+			TE_Send(viewers, vCount);
+
+			ringPos[2] += 26.0;
+			TE_SetupBeamRingPoint(ringPos, 48.0, 12.0, g_iRiftBeamSprite, g_iRiftHaloSprite, 0, 15, 0.25, 2.4, 1.5, colInner, 18, FBEAM_FADEOUT);
+			TE_Send(viewers, vCount);
+
+			if (g_iRiftGlowSprite > 0)
+			{
+				TE_SetupGlowSprite(ringPos, g_iRiftGlowSprite, 0.26, 1.25, 210);
+				TE_Send(viewers, vCount);
+			}
+
+			TE_Start("Dynamic Light");
+			TE_WriteVector("m_vecOrigin", ringPos);
+			TE_WriteNum("r", 155);
+			TE_WriteNum("g", 70);
+			TE_WriteNum("b", 255);
+			TE_WriteNum("exponent", 5);
+			TE_WriteFloat("m_fRadius", 160.0);
+			TE_WriteFloat("m_fTime", 0.28);
+			TE_WriteFloat("m_fDecay", 200.0);
+			TE_Send(viewers, vCount);
+		}
+
+		// Warp any alive player in srcDim who walks into the rift
+		for (int p = 1; p <= MaxClients; p++)
+		{
+			if (!IsClientInGame(p) || !IsPlayerAlive(p) || IsFakeClient(p))
+				continue;
+			if (g_iPlayerDim[p] != srcDim || now < g_fNextRiftWarp[p])
+				continue;
+
+			float pPos[3];
+			GetClientAbsOrigin(p, pPos);
+			if (GetVectorDistance(pPos, pos, true) <= (56.0 * 56.0))
+			{
+				g_fNextRiftWarp[p] = now + 3.0;
+				if (destDim > PRIVATE_DIM_BASE && IsDimLocked(destDim) && destDim != PRIVATE_DIM_BASE + p
+					&& !CheckCommandAccess(p, "sm_admin", ADMFLAG_GENERIC, true))
+				{
+					PrintToChat(p, "%s That private dimension is currently \x07FF5555Locked\x01.", DIM_TAG);
+					continue;
+				}
+				SetClientDimension(p, destDim);
+			}
+		}
+	}
+
+	g_iActiveRiftCount = activeCount;
 	return Plugin_Continue;
 }
 
@@ -2720,6 +3042,103 @@ public Action Command_Dim(int client, int args)
 		if (StrEqual(arg1, "bring", false) || StrEqual(arg1, "bringprops", false))
 		{
 			BringClientPropsToCurrentDimension(client);
+			return Plugin_Handled;
+		}
+		if (StrEqual(arg1, "settings", false) || StrEqual(arg1, "rules", false) || StrEqual(arg1, "config", false))
+		{
+			DisplayDimSettingsMenu(client);
+			return Plugin_Handled;
+		}
+		if (StrEqual(arg1, "rift", false) || StrEqual(arg1, "portal", false))
+		{
+			if (args < 2)
+			{
+				DisplayRiftMenu(client);
+				return Plugin_Handled;
+			}
+			char arg2[32];
+			GetCmdArg(2, arg2, sizeof(arg2));
+			if (StrEqual(arg2, "clear", false) || StrEqual(arg2, "off", false) || StrEqual(arg2, "remove", false))
+			{
+				int uid = GetClientUserId(client);
+				int removed = 0, remaining = 0;
+				for (int r = 0; r < MAX_DIM_RIFTS; r++)
+				{
+					if (!g_DimRifts[r].active) continue;
+					if (g_DimRifts[r].ownerUserId == uid)
+					{
+						g_DimRifts[r].active = false;
+						removed++;
+					}
+					else
+					{
+						remaining++;
+					}
+				}
+				g_iActiveRiftCount = remaining;
+				PrintToChat(client, "%s Cleared \x03%d\x01 active Rift Portal(s).", DIM_TAG, removed);
+				return Plugin_Handled;
+			}
+			int destDim = 0;
+			if (StrEqual(arg2, "private", false) || StrEqual(arg2, "priv", false))
+				destDim = PRIVATE_DIM_BASE + client;
+			else if (StrEqual(arg2, "hub", false) || StrEqual(arg2, "main", false))
+				destDim = 1;
+			else
+				destDim = StringToInt(arg2);
+
+			if ((destDim >= 1 && destDim <= MAX_PUBLIC_DIMS) || destDim == PRIVATE_DIM_BASE + client)
+				SpawnRiftPortal(client, destDim);
+			else
+				PrintToChat(client, "%s Usage: \x03!dim rift <1-4 | private | clear>\x01", DIM_TAG);
+			return Plugin_Handled;
+		}
+		if (StrEqual(arg1, "peek", false) && CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+		{
+			if (args < 2)
+			{
+				if (g_iPeekDim[client] > 0)
+				{
+					g_iPeekDim[client] = 0;
+					RecalcNonDefaultDimFlag();
+					PrintToChat(client, "%s Admin Ghost Peek \x07FFAA33disabled\x01.", DIM_TAG);
+				}
+				else
+				{
+					PrintToChat(client, "%s Usage: \x03!dim peek <1-4 | player | off>\x01", DIM_TAG);
+				}
+				return Plugin_Handled;
+			}
+			char arg2[64];
+			GetCmdArg(2, arg2, sizeof(arg2));
+			if (StrEqual(arg2, "off", false) || StrEqual(arg2, "stop", false) || StrEqual(arg2, "0", false))
+			{
+				g_iPeekDim[client] = 0;
+				RecalcNonDefaultDimFlag();
+				PrintToChat(client, "%s Admin Ghost Peek \x07FFAA33disabled\x01.", DIM_TAG);
+				return Plugin_Handled;
+			}
+			int peekDim = StringToInt(arg2);
+			if (peekDim < 1 || peekDim > MAX_PUBLIC_DIMS)
+			{
+				int target = FindTarget(client, arg2, true, false);
+				if (target > 0)
+					peekDim = g_iPlayerDim[target];
+				else
+					return Plugin_Handled;
+			}
+			if (peekDim == g_iPlayerDim[client])
+			{
+				g_iPeekDim[client] = 0;
+				RecalcNonDefaultDimFlag();
+				PrintToChat(client, "%s You are already inside that dimension — Ghost Peek cleared.", DIM_TAG);
+				return Plugin_Handled;
+			}
+			g_iPeekDim[client] = peekDim;
+			RecalcNonDefaultDimFlag();
+			char pLabel[64];
+			GetDimensionLabel(peekDim, pLabel, sizeof(pLabel));
+			PrintToChat(client, "%s \x07FFD700Ghost Peeking\x01 \x07AA66FF%s\x01 (invisible & silent to them). Type \x03!dim peek off\x01 to exit.", DIM_TAG, pLabel);
 			return Plugin_Handled;
 		}
 		if (StrEqual(arg1, "accept", false))
@@ -2834,6 +3253,9 @@ void DisplayDimensionMenu(int client)
 		(g_iPlayerDim[client] == myPriv) ? "[*] " : "", CountPlayersInDimension(myPriv));
 	menu.AddItem("private", line);
 
+	if (CanManageDimSettings(client, g_iPlayerDim[client]))
+		menu.AddItem("settings", "Dimension Settings (PvP / Gravity / Lock / Wipe)");
+	menu.AddItem("rift", "Open Cross-Dimension Rift Portal...");
 	menu.AddItem("bring", "Bring My Props to This Dimension");
 	menu.AddItem("invite", "Invite a Player to My Dimension...");
 	if (g_iPendingInviteDim[client] > 0 && GetGameTime() <= g_fPendingInviteExpires[client])
@@ -2858,6 +3280,10 @@ public int Handler_DimMenu(Menu menu, MenuAction action, int client, int item)
 
 		if (StrEqual(info, "private"))
 			SetClientDimension(client, PRIVATE_DIM_BASE + client);
+		else if (StrEqual(info, "settings"))
+			DisplayDimSettingsMenu(client);
+		else if (StrEqual(info, "rift"))
+			DisplayRiftMenu(client);
 		else if (StrEqual(info, "bring"))
 		{
 			BringClientPropsToCurrentDimension(client);
@@ -2956,6 +3382,11 @@ void AcceptDimensionInvite(int client)
 
 	int targetDim = g_iPendingInviteDim[client];
 	ClearPendingInvite(client);
+	if (targetDim > PRIVATE_DIM_BASE && IsDimLocked(targetDim) && !CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true))
+	{
+		PrintToChat(client, "%s That private dimension is currently \x07FF5555Locked\x01.", DIM_TAG);
+		return;
+	}
 	SetClientDimension(client, targetDim);
 }
 
@@ -3044,4 +3475,361 @@ void PrintDimensionList(int client)
 			PrintToChat(client, "  \x07AA66FF%N's Private Dim:\x01 %d player(s)", i, CountPlayersInDimension(g_iPlayerDim[i]));
 		}
 	}
+}
+
+// =========================================================================
+// Dimensions 2.0: Pocket Universe Settings, Wipe, Kick & Physical Rift Portals
+// =========================================================================
+
+void DisplayDimSettingsMenu(int client)
+{
+	int dim = g_iPlayerDim[client];
+	if (!CanManageDimSettings(client, dim))
+	{
+		PrintToChat(client, "%s Only Admins can edit Public Dimension settings. Type \x03!dim private\x01 to customize your own Private Dimension!", DIM_TAG);
+		return;
+	}
+
+	int slot = GetDimRuleSlot(dim);
+	if (slot <= 0)
+		return;
+
+	char label[64], line[96];
+	GetDimensionLabel(dim, label, sizeof(label));
+
+	Menu menu = new Menu(Handler_DimSettingsMenu);
+	menu.SetTitle("Pocket Universe Settings\n%s", label);
+	menu.ExitBackButton = true;
+
+	FormatEx(line, sizeof(line), "PvP Mode: %s", g_DimRules[slot].pvpDisabled ? "Peaceful (No PvP)" : "Enabled");
+	menu.AddItem("pvp", line);
+
+	FormatEx(line, sizeof(line), "Gravity: %s", g_sGravNames[g_DimRules[slot].gravityPreset]);
+	menu.AddItem("grav", line);
+
+	menu.AddItem("weather", "Atmosphere / Weather (!weather)...");
+
+	if (dim > PRIVATE_DIM_BASE)
+	{
+		FormatEx(line, sizeof(line), "Private Access: %s", g_DimRules[slot].locked ? "Locked" : "Invite Only");
+		menu.AddItem("lock", line);
+		menu.AddItem("kick", "Kick a Guest...");
+		menu.AddItem("wipe", "Wipe All Props in This Dimension...");
+	}
+
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_DimSettingsMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		DisplayDimensionMenu(client);
+		return 0;
+	}
+	if (action == MenuAction_Select)
+	{
+		if (!IsClientInGame(client) || !AreDimensionsAllowed())
+			return 0;
+
+		int dim = g_iPlayerDim[client];
+		if (!CanManageDimSettings(client, dim))
+			return 0;
+
+		int slot = GetDimRuleSlot(dim);
+		if (slot <= 0)
+			return 0;
+
+		char info[16];
+		menu.GetItem(item, info, sizeof(info));
+
+		if (StrEqual(info, "pvp"))
+		{
+			g_DimRules[slot].pvpDisabled = !g_DimRules[slot].pvpDisabled;
+			char label[64];
+			GetDimensionLabel(dim, label, sizeof(label));
+			for (int i = 1; i <= MaxClients; i++)
+			{
+				if (IsClientInGame(i) && g_iPlayerDim[i] == dim)
+					PrintToChat(i, "%s \x07AA66FF%s\x01 PvP is now \x03%s\x01.", DIM_TAG, label, g_DimRules[slot].pvpDisabled ? "Peaceful (No PvP)" : "Enabled");
+			}
+			DisplayDimSettingsMenu(client);
+		}
+		else if (StrEqual(info, "grav"))
+		{
+			g_DimRules[slot].gravityPreset = (g_DimRules[slot].gravityPreset + 1) % sizeof(g_fGravMults);
+			ApplyDimensionGravityToAllInDim(dim);
+			for (int i = 1; i <= MaxClients; i++)
+			{
+				if (IsClientInGame(i) && g_iPlayerDim[i] == dim)
+					PrintToChat(i, "%s Dimension gravity set to \x07AA66FF%s\x01.", DIM_TAG, g_sGravNames[g_DimRules[slot].gravityPreset]);
+			}
+			DisplayDimSettingsMenu(client);
+		}
+		else if (StrEqual(info, "weather"))
+		{
+			FakeClientCommand(client, "sm_weather");
+		}
+		else if (StrEqual(info, "lock") && dim > PRIVATE_DIM_BASE)
+		{
+			g_DimRules[slot].locked = !g_DimRules[slot].locked;
+			PrintToChat(client, "%s Private dimension access is now \x03%s\x01.", DIM_TAG, g_DimRules[slot].locked ? "Locked" : "Invite Only");
+			DisplayDimSettingsMenu(client);
+		}
+		else if (StrEqual(info, "kick") && dim > PRIVATE_DIM_BASE)
+		{
+			DisplayKickGuestMenu(client);
+		}
+		else if (StrEqual(info, "wipe") && dim > PRIVATE_DIM_BASE)
+		{
+			DisplayWipeConfirmMenu(client);
+		}
+	}
+	return 0;
+}
+
+void DisplayKickGuestMenu(int client)
+{
+	int myPriv = PRIVATE_DIM_BASE + client;
+	Menu menu = new Menu(Handler_KickGuestMenu);
+	menu.SetTitle("Kick Guest from Your Private Dimension:");
+	menu.ExitBackButton = true;
+
+	int added = 0;
+	char uidStr[12], name[64];
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (i == client || !IsClientInGame(i) || IsFakeClient(i))
+			continue;
+		if (g_iPlayerDim[i] != myPriv)
+			continue;
+
+		IntToString(GetClientUserId(i), uidStr, sizeof(uidStr));
+		GetClientName(i, name, sizeof(name));
+		menu.AddItem(uidStr, name);
+		added++;
+	}
+	if (added == 0)
+		menu.AddItem("", "(No guests currently in your dimension)", ITEMDRAW_DISABLED);
+
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_KickGuestMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		DisplayDimSettingsMenu(client);
+		return 0;
+	}
+	if (action == MenuAction_Select)
+	{
+		char uidStr[12];
+		menu.GetItem(item, uidStr, sizeof(uidStr));
+		int target = GetClientOfUserId(StringToInt(uidStr));
+		if (target > 0 && IsClientInGame(target))
+			KickFromPrivateDimension(client, target);
+		DisplayDimSettingsMenu(client);
+	}
+	return 0;
+}
+
+void DisplayWipeConfirmMenu(int client)
+{
+	Menu menu = new Menu(Handler_WipeConfirmMenu);
+	menu.SetTitle("Wipe ALL props inside this Private Dimension?\nThis cannot be undone!");
+	menu.AddItem("no", "Cancel — Keep My Props");
+	menu.AddItem("yes", "YES — Delete All Props in This Dimension");
+	menu.Display(client, 15);
+}
+
+public int Handler_WipeConfirmMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action == MenuAction_Select)
+	{
+		char info[8];
+		menu.GetItem(item, info, sizeof(info));
+		if (StrEqual(info, "yes"))
+		{
+			int dim = g_iPlayerDim[client];
+			if (dim > PRIVATE_DIM_BASE && CanManageDimSettings(client, dim))
+			{
+				int wiped = 0;
+				for (int e = MaxClients + 1; e < 2048; e++)
+				{
+					if (g_iEntityDim[e] != dim || g_bEntityIsOwnedEquip[e] || !IsValidEntity(e))
+						continue;
+					int owner = ResolvePropOwner(e);
+					if (owner > 0)
+					{
+						g_iEntityDim[e] = 0;
+						AcceptEntityInput(e, "Kill");
+						wiped++;
+					}
+				}
+				RecalcNonDefaultDimFlag();
+				PrintToChat(client, "%s Wiped \x03%d\x01 prop(s) from your Private Dimension.", DIM_TAG, wiped);
+			}
+		}
+		DisplayDimSettingsMenu(client);
+	}
+	return 0;
+}
+
+void DisplayRiftMenu(int client)
+{
+	Menu menu = new Menu(Handler_RiftMenu);
+	menu.SetTitle("Open 0-Edict Rift Portal\nWalk through to warp dimensions:");
+	menu.ExitBackButton = true;
+
+	char key[16], line[96];
+	for (int d = 1; d <= MAX_PUBLIC_DIMS; d++)
+	{
+		if (d == g_iPlayerDim[client])
+			continue;
+		IntToString(d, key, sizeof(key));
+		FormatEx(line, sizeof(line), "Rift -> Dim %d (%s)", d, g_sPublicDimNames[d]);
+		menu.AddItem(key, line);
+	}
+	if (g_iPlayerDim[client] != PRIVATE_DIM_BASE + client)
+		menu.AddItem("private", "Rift -> My Private Dimension");
+	menu.AddItem("clear", "Close My Active Rift Portal(s)");
+
+	menu.Display(client, MENU_TIME_FOREVER);
+}
+
+public int Handler_RiftMenu(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		DisplayDimensionMenu(client);
+		return 0;
+	}
+	if (action == MenuAction_Select)
+	{
+		if (!IsClientInGame(client) || !AreDimensionsAllowed())
+			return 0;
+
+		char info[16];
+		menu.GetItem(item, info, sizeof(info));
+		if (StrEqual(info, "clear"))
+		{
+			FakeClientCommand(client, "sm_dim rift clear");
+		}
+		else if (StrEqual(info, "private"))
+		{
+			SpawnRiftPortal(client, PRIVATE_DIM_BASE + client);
+		}
+		else
+		{
+			int dest = StringToInt(info);
+			if (dest >= 1 && dest <= MAX_PUBLIC_DIMS)
+				SpawnRiftPortal(client, dest);
+		}
+	}
+	return 0;
+}
+
+void SpawnRiftPortal(int client, int destDim)
+{
+	if (!IsPlayerAlive(client))
+	{
+		PrintToChat(client, "%s You must be alive to open a Rift Portal.", DIM_TAG);
+		return;
+	}
+
+	int srcDim = g_iPlayerDim[client];
+	if (destDim == srcDim)
+	{
+		PrintToChat(client, "%s You are already in that dimension!", DIM_TAG);
+		return;
+	}
+
+	// Place rift ~110 HU in front of the player (clamped by wall trace so it never spawns inside walls)
+	float eyePos[3], eyeAng[3], fwd[3], targetPos[3], groundPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+	eyeAng[0] = 0.0;
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	targetPos[0] = eyePos[0] + fwd[0] * 110.0;
+	targetPos[1] = eyePos[1] + fwd[1] * 110.0;
+	targetPos[2] = eyePos[2] - 24.0;
+
+	Handle tr = TR_TraceRayFilterEx(eyePos, targetPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+	if (TR_DidHit(tr))
+	{
+		TR_GetEndPosition(targetPos, tr);
+		targetPos[0] -= fwd[0] * 24.0;
+		targetPos[1] -= fwd[1] * 24.0;
+	}
+	delete tr;
+
+	// Drop onto floor smoothly
+	groundPos = targetPos;
+	groundPos[2] -= 128.0;
+	Handle trDown = TR_TraceRayFilterEx(targetPos, groundPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+	if (TR_DidHit(trDown))
+		TR_GetEndPosition(targetPos, trDown);
+	delete trDown;
+
+	// Replace this player's existing rift (non-admins get 1 active rift; admins can place multiple)
+	int uid = GetClientUserId(client);
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
+	int slot = -1;
+	if (!isAdmin)
+	{
+		for (int r = 0; r < MAX_DIM_RIFTS; r++)
+		{
+			if (g_DimRifts[r].active && g_DimRifts[r].ownerUserId == uid)
+			{
+				slot = r;
+				break;
+			}
+		}
+	}
+	if (slot == -1)
+	{
+		for (int r = 0; r < MAX_DIM_RIFTS; r++)
+		{
+			if (!g_DimRifts[r].active)
+			{
+				slot = r;
+				break;
+			}
+		}
+	}
+	if (slot == -1)
+	{
+		PrintToChat(client, "%s Maximum active Rift Portals (%d) reached on this map.", DIM_TAG, MAX_DIM_RIFTS);
+		return;
+	}
+
+	g_DimRifts[slot].active = true;
+	g_DimRifts[slot].ownerUserId = uid;
+	g_DimRifts[slot].srcDim = srcDim;
+	g_DimRifts[slot].destDim = destDim;
+	g_DimRifts[slot].pos = targetPos;
+	g_DimRifts[slot].permanent = isAdmin;
+	g_DimRifts[slot].expiresAt = GetGameTime() + RIFT_DURATION;
+
+	int cnt = 0;
+	for (int r = 0; r < MAX_DIM_RIFTS; r++)
+	{
+		if (g_DimRifts[r].active) cnt++;
+	}
+	g_iActiveRiftCount = cnt;
+
+	EmitSoundToClient(client, WARP_SOUND, client, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
+	char destLabel[64];
+	GetDimensionLabel(destDim, destLabel, sizeof(destLabel));
+	PrintToChat(client, "%s Opened a swirling \x07AA66FFRift Portal\x01 to \x03%s\x01! Walk into it to warp (\x03!dim rift clear\x01 to close).", DIM_TAG, destLabel);
+}
+
+public bool TraceFilter_WorldOnly(int entity, int contentsMask)
+{
+	return (entity == 0);
 }
