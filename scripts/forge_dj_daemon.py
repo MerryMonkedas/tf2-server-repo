@@ -1,33 +1,59 @@
 #!/usr/bin/env python3
 """
-[AU] The Forge — Live Progressive YouTube/SoundCloud -> forge_native Opus DJ Daemon
-Streams ANY length track (3-min song, 50-min mix, or live stream!) progressively into
-addons/sourcemod/data/forge_audio/current.pcm so TF2 begins playing in ~2-3 seconds!
+[AU] The Forge — Shared In-Game + Web YouTube/SoundCloud Opus DJ Daemon
+- Progressive streaming: yt-dlp -o - | ffmpeg -> current.pcm (~2s startup for ANY length!)
+- Shared server queue synced between TF2 (!dj / !queue / !skip / !stopmusic) and docs/radio.html
+- Built-in CORS HTTP JSON API on 127.0.0.1:8765 (reverse-proxy via Nginx/Caddy at https://monkemusic.duckdns.org)
 
 Zero pip dependencies — requires only python3, yt-dlp, and ffmpeg on the VPS host.
 """
 
+import json
 import os
 import re
 import sys
 import time
+import threading
 import subprocess
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 COOKIES_PATH = Path("/etc/forge-dj-cookies.txt")
-PREBUFFER_BYTES = 96000  # 2.0 seconds of 24kHz mono s16le PCM before starting playback
+PREBUFFER_BYTES = 96000  # 2.0s of 24kHz mono s16le PCM before starting playback
+API_HOST = "127.0.0.1"
+API_PORT = 8765
+MAX_QUEUE_LEN = 25
 
+g_lock = threading.Lock()
+g_audio_dir: Path = Path(".")
 g_ytdlp_proc = None
 g_ffmpeg_proc = None
+g_now_playing = None  # {"id", "title", "requester", "started_at"}
+g_queue = []          # list of {"query", "requester", "title"}
 
 
-def sanitize_title(title: str) -> str:
-    clean = re.sub(r"[|\r\n]+", " ", title or "Requested Track").strip()
-    return clean[:96] if clean else "Requested Track"
+def sanitize_text(text: str, maxlen: int = 96) -> str:
+    clean = re.sub(r"[|\r\n]+", " ", text or "").strip()
+    return clean[:maxlen] if clean else "Unknown"
 
 
-def stop_active_stream() -> None:
-    global g_ytdlp_proc, g_ffmpeg_proc
+def write_queue_snapshot() -> None:
+    """Write human-readable queue.txt so TF2's !queue command displays the live queue."""
+    try:
+        qfile = g_audio_dir / "queue.txt"
+        lines = []
+        if g_now_playing:
+            lines.append(f"NOW|{g_now_playing['title']}|{g_now_playing['requester']}")
+        for item in g_queue:
+            lines.append(f"Q|{item.get('title') or item['query']}|{item['requester']}")
+        qfile.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        os.chmod(qfile, 0o644)
+    except Exception as exc:
+        print(f"[ForgeDJ] queue.txt write error: {exc}", flush=True)
+
+
+def stop_active_stream_locked() -> None:
+    global g_ytdlp_proc, g_ffmpeg_proc, g_now_playing
     for proc in (g_ffmpeg_proc, g_ytdlp_proc):
         if proc is not None and proc.poll() is None:
             try:
@@ -40,16 +66,17 @@ def stop_active_stream() -> None:
                     pass
     g_ytdlp_proc = None
     g_ffmpeg_proc = None
+    g_now_playing = None
+    write_queue_snapshot()
 
 
-def try_start_stream(audio_dir: Path, target: str, use_cookies: bool) -> tuple[bool, str]:
+def try_start_stream(target: str, use_cookies: bool) -> tuple[bool, str, str, str]:
+    """Returns (ok, vid_id, title_or_err, stream_started)."""
     global g_ytdlp_proc, g_ffmpeg_proc
-    stop_active_stream()
 
-    out_pcm = audio_dir / "current.pcm"
+    out_pcm = g_audio_dir / "current.pcm"
     print(f"[ForgeDJ] Resolving: {target} (cookies={use_cookies})", flush=True)
 
-    # 1. Fast metadata-only lookup (ID + Title, ~1 second regardless of video length!)
     meta_cmd = [
         "yt-dlp",
         "--no-playlist",
@@ -65,18 +92,17 @@ def try_start_stream(audio_dir: Path, target: str, use_cookies: bool) -> tuple[b
     try:
         meta = subprocess.run(meta_cmd, capture_output=True, text=True, timeout=18, check=False)
     except Exception as exc:
-        return False, f"yt-dlp metadata failed: {exc}"
+        return False, "", f"yt-dlp metadata failed: {exc}", ""
 
     lines = [ln.strip() for ln in meta.stdout.splitlines() if ln.strip()]
     if meta.returncode != 0 or len(lines) < 2:
         err = (meta.stderr or "Could not find track.").strip().splitlines()[-1:] or ["Lookup failed"]
         print(f"[ForgeDJ] Lookup error: {err[0]}", flush=True)
-        return False, err[0][:140]
+        return False, "", err[0][:140], ""
 
     vid_id = lines[-2]
-    title = sanitize_title(lines[-1])
+    title = sanitize_text(lines[-1], 96)
 
-    # 2. Launch progressive background pipeline: yt-dlp -o - | ffmpeg -> current.pcm
     if out_pcm.exists():
         out_pcm.unlink(missing_ok=True)
 
@@ -105,88 +131,242 @@ def try_start_stream(audio_dir: Path, target: str, use_cookies: bool) -> tuple[b
     ]
 
     try:
-        g_ytdlp_proc = subprocess.Popen(dl_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        g_ffmpeg_proc = subprocess.Popen(ff_cmd, stdin=g_ytdlp_proc.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        if g_ytdlp_proc.stdout:
-            g_ytdlp_proc.stdout.close()
+        yt_p = subprocess.Popen(dl_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        ff_p = subprocess.Popen(ff_cmd, stdin=yt_p.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if yt_p.stdout:
+            yt_p.stdout.close()
+        g_ytdlp_proc = yt_p
+        g_ffmpeg_proc = ff_p
     except Exception as exc:
-        stop_active_stream()
-        return False, f"Failed to start stream: {exc}"
+        stop_active_stream_locked()
+        return False, "", f"Failed to start stream: {exc}", ""
 
-    # 3. Wait ~1-3 seconds until 2s of PCM is buffered (starts playing immediately!)
     deadline = time.monotonic() + 20.0
     while time.monotonic() < deadline:
-        if out_pcm.exists():
-            size = out_pcm.stat().st_size
-            if size >= PREBUFFER_BYTES:
-                os.chmod(out_pcm, 0o644)
-                print(f"[ForgeDJ] Streaming live: {title} ({vid_id})", flush=True)
-                return True, f"OK|{vid_id}|{title}"
-        if g_ffmpeg_proc.poll() is not None:
-            # Finished fast (short clip!) or errored
+        if out_pcm.exists() and out_pcm.stat().st_size >= PREBUFFER_BYTES:
+            os.chmod(out_pcm, 0o644)
+            print(f"[ForgeDJ] Streaming live: {title} ({vid_id})", flush=True)
+            return True, vid_id, title, "ok"
+        if ff_p.poll() is not None:
             if out_pcm.exists() and out_pcm.stat().st_size >= 4800:
                 os.chmod(out_pcm, 0o644)
                 print(f"[ForgeDJ] Ready (short clip): {title} ({vid_id})", flush=True)
-                return True, f"OK|{vid_id}|{title}"
+                return True, vid_id, title, "ok"
             err_txt = ""
-            if g_ffmpeg_proc.stderr:
-                err_txt = g_ffmpeg_proc.stderr.read().decode("utf-8", errors="ignore").strip()
-            stop_active_stream()
+            if ff_p.stderr:
+                err_txt = ff_p.stderr.read().decode("utf-8", errors="ignore").strip()
+            stop_active_stream_locked()
             print(f"[ForgeDJ] Stream error: {err_txt}", flush=True)
-            return False, (err_txt[:120] if err_txt else "Audio stream failed.")
+            return False, "", (err_txt[:120] if err_txt else "Audio stream failed."), ""
         time.sleep(0.15)
 
-    stop_active_stream()
-    return False, "Timed out buffering audio stream."
+    stop_active_stream_locked()
+    return False, "", "Timed out buffering audio stream.", ""
 
 
-def process_request(audio_dir: Path, query: str) -> None:
-    status_file = audio_dir / "ready.status"
+def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
+    global g_now_playing
+    status_file = g_audio_dir / "ready.status"
     has_cookies = COOKIES_PATH.exists() and COOKIES_PATH.stat().st_size > 0
     raw = query.strip()
 
     is_url = raw.startswith("http://") or raw.startswith("https://")
     is_yt_id = bool(re.fullmatch(r"[A-Za-z0-9_-]{11}", raw))
 
-    if is_url:
-        ok, msg = try_start_stream(audio_dir, raw, has_cookies)
-    elif is_yt_id:
-        ok, msg = try_start_stream(audio_dir, f"https://www.youtube.com/watch?v={raw}", has_cookies)
-    else:
-        if has_cookies:
-            ok, msg = try_start_stream(audio_dir, f"ytsearch1:{raw}", True)
-            if not ok:
-                print("[ForgeDJ] YouTube search failed, falling back to SoundCloud...", flush=True)
-                ok, msg = try_start_stream(audio_dir, f"scsearch1:{raw}", False)
-        else:
-            ok, msg = try_start_stream(audio_dir, f"scsearch1:{raw}", False)
+    with g_lock:
+        stop_active_stream_locked()
 
-    status_file.write_text((msg if ok else f"ERR|{msg}") + "\n", encoding="utf-8")
-    os.chmod(status_file, 0o644)
+        if is_url:
+            ok, vid_id, msg, _ = try_start_stream(raw, has_cookies)
+        elif is_yt_id:
+            ok, vid_id, msg, _ = try_start_stream(f"https://www.youtube.com/watch?v={raw}", has_cookies)
+        else:
+            if has_cookies:
+                ok, vid_id, msg, _ = try_start_stream(f"ytsearch1:{raw}", True)
+                if not ok:
+                    print("[ForgeDJ] YouTube search failed, falling back to SoundCloud...", flush=True)
+                    ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{raw}", False)
+            else:
+                ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{raw}", False)
+
+        if ok:
+            g_now_playing = {
+                "id": vid_id,
+                "title": msg,
+                "requester": sanitize_text(requester, 48),
+                "started_at": int(time.time()),
+            }
+            write_queue_snapshot()
+            status_file.write_text(f"OK|{vid_id}|{msg}|{g_now_playing['requester']}\n", encoding="utf-8")
+            os.chmod(status_file, 0o644)
+            return True, msg
+        else:
+            write_queue_snapshot()
+            status_file.write_text(f"ERR|{msg}\n", encoding="utf-8")
+            os.chmod(status_file, 0o644)
+            return False, msg
+
+
+def enqueue_or_play(query: str, requester: str) -> dict:
+    clean_req = sanitize_text(requester or "Web DJ", 48)
+    clean_q = sanitize_text(query, 240)
+    if not clean_q:
+        return {"ok": False, "error": "Empty song query."}
+
+    with g_lock:
+        if g_now_playing is not None:
+            if len(g_queue) >= MAX_QUEUE_LEN:
+                return {"ok": False, "error": f"Queue is full ({MAX_QUEUE_LEN} tracks max)."}
+            g_queue.append({"query": clean_q, "title": clean_q, "requester": clean_req})
+            pos = len(g_queue)
+            write_queue_snapshot()
+            status_file = g_audio_dir / "ready.status"
+            status_file.write_text(f"QUEUED|{pos}|{clean_q}|{clean_req}\n", encoding="utf-8")
+            os.chmod(status_file, 0o644)
+            print(f"[ForgeDJ] Queued #{pos}: {clean_q} (by {clean_req})", flush=True)
+            return {"ok": True, "queued": True, "position": pos}
+
+    # Nothing currently playing -> start immediately!
+    ok, msg = play_entry_now(clean_q, clean_req)
+    return {"ok": ok, "queued": False, "title": msg if ok else "", "error": "" if ok else msg}
+
+
+def advance_queue() -> dict:
+    next_item = None
+    with g_lock:
+        if g_queue:
+            next_item = g_queue.pop(0)
+            write_queue_snapshot()
+        else:
+            stop_active_stream_locked()
+            status_file = g_audio_dir / "ready.status"
+            status_file.write_text("STOPPED\n", encoding="utf-8")
+            os.chmod(status_file, 0o644)
+            return {"ok": True, "playing": False}
+
+    ok, msg = play_entry_now(next_item["query"], next_item["requester"])
+    return {"ok": ok, "playing": ok, "title": msg if ok else "", "error": "" if ok else msg}
+
+
+class DjApiHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return  # quiet HTTP access logs
+
+    def _send_json(self, code: int, payload: dict):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path.endswith("/api/state") or path == "/state":
+            with g_lock:
+                elapsed = 0
+                if g_now_playing:
+                    elapsed = max(0, int(time.time()) - g_now_playing["started_at"])
+                state = {
+                    "now_playing": g_now_playing,
+                    "elapsed": elapsed,
+                    "queue": list(g_queue),
+                }
+            self._send_json(200, state)
+        else:
+            self._send_json(200, {"service": "Forge DJ API", "ok": True})
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw = self.rfile.read(min(length, 8192)) if length > 0 else b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except Exception:
+            data = {}
+
+        if path.endswith("/api/queue") or path == "/queue":
+            query = str(data.get("query", "")).strip()
+            requester = str(data.get("requester", "Web DJ")).strip() or "Web DJ"
+            res = enqueue_or_play(query, requester)
+            self._send_json(200 if res.get("ok") else 400, res)
+        elif path.endswith("/api/skip") or path == "/skip":
+            res = advance_queue()
+            self._send_json(200, res)
+        elif path.endswith("/api/stop") or path == "/stop":
+            with g_lock:
+                g_queue.clear()
+                stop_active_stream_locked()
+            status_file = g_audio_dir / "ready.status"
+            status_file.write_text("STOPPED\n", encoding="utf-8")
+            os.chmod(status_file, 0o644)
+            self._send_json(200, {"ok": True})
+        elif path.endswith("/api/remove") or path == "/remove":
+            idx = int(data.get("index", -1))
+            with g_lock:
+                if 0 <= idx < len(g_queue):
+                    g_queue.pop(idx)
+                    write_queue_snapshot()
+                    self._send_json(200, {"ok": True})
+                    return
+            self._send_json(400, {"ok": False, "error": "Invalid queue index."})
+        else:
+            self._send_json(404, {"ok": False, "error": "Not found"})
+
+
+def start_api_server():
+    server = ThreadingHTTPServer((API_HOST, API_PORT), DjApiHandler)
+    print(f"[ForgeDJ] HTTP Queue API listening on http://{API_HOST}:{API_PORT}", flush=True)
+    server.serve_forever()
 
 
 def main() -> None:
+    global g_audio_dir
     if len(sys.argv) < 2:
         print("Usage: forge_dj_daemon.py <path/to/addons/sourcemod/data/forge_audio>")
         sys.exit(1)
 
-    audio_dir = Path(sys.argv[1])
-    audio_dir.mkdir(parents=True, exist_ok=True)
-    trigger_file = audio_dir / "request.trigger"
-    stop_file = audio_dir / "stop.trigger"
+    g_audio_dir = Path(sys.argv[1])
+    g_audio_dir.mkdir(parents=True, exist_ok=True)
+    write_queue_snapshot()
 
-    print(f"[ForgeDJ] Watching {audio_dir} (progressive streaming mode) ...", flush=True)
+    api_thread = threading.Thread(target=start_api_server, daemon=True)
+    api_thread.start()
+
+    trigger_file = g_audio_dir / "request.trigger"
+    stop_file = g_audio_dir / "stop.trigger"
+    next_file = g_audio_dir / "next.trigger"
+
+    print(f"[ForgeDJ] Watching {g_audio_dir} (shared queue + progressive streaming) ...", flush=True)
     while True:
         try:
             if stop_file.exists():
                 stop_file.unlink(missing_ok=True)
-                stop_active_stream()
-                print("[ForgeDJ] Stopped active stream via stop.trigger.", flush=True)
+                with g_lock:
+                    g_queue.clear()
+                    stop_active_stream_locked()
+                print("[ForgeDJ] Stopped & cleared queue via stop.trigger.", flush=True)
+            if next_file.exists():
+                next_file.unlink(missing_ok=True)
+                print("[ForgeDJ] Advancing to next queued track...", flush=True)
+                advance_queue()
             if trigger_file.exists():
                 content = trigger_file.read_text(encoding="utf-8", errors="ignore").splitlines()
                 trigger_file.unlink(missing_ok=True)
                 if content and content[0].strip():
-                    process_request(audio_dir, content[0].strip())
+                    q = content[0].strip()
+                    req = content[1].strip() if len(content) >= 2 and content[1].strip() else "Player"
+                    enqueue_or_play(q, req)
         except Exception as exc:
             print(f"[ForgeDJ] Loop error: {exc}", flush=True)
         time.sleep(0.20)

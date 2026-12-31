@@ -14,7 +14,7 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
-#define PLUGIN_VERSION "1.2.0"
+#define PLUGIN_VERSION "1.3.0"
 #define RADIO_TAG "\x0700E5FF[Forge Radio]\x01"
 #define RADIO_BASE_URL "https://merrymonkedas.github.io/tf2-server-repo/radio.html"
 
@@ -26,23 +26,22 @@ bool g_bProxVoice[MAXPLAYERS + 1];
 int g_iRadioFreq[MAXPLAYERS + 1];      // 0 = off, otherwise freq * 10 (e.g. 1015 = 101.5 FM)
 bool g_bOpusMuted[MAXPLAYERS + 1];
 Handle g_hProxTimer = null;
+Handle g_hDjSyncTimer = null;
 
-// Live YouTube Music request state (feeds both in-game Opus voice daemon & docs/radio.html)
+// Live shared queue & playback state
 char g_sCurrentVideoId[24];
 char g_sCurrentTitle[128];
 char g_sCurrentRequester[64];
 int g_iCurrentRequesterUserId = 0;
 int g_iCurrentStartTime = 0;
-
-Handle g_hDjPollTimer = null;
-float g_fDjRequestTime = 0.0;
+bool g_bTrackActive = false;
 float g_fNextPlayCooldown[MAXPLAYERS + 1];
 
 public Plugin myinfo =
 {
-	name = "Forge Radio, Live YouTube Opus DJ & 3D Proximity Voice",
+	name = "Forge Radio, Shared Queue Opus DJ & 3D Proximity Voice",
 	author = "The Forge",
-	description = "In-game YouTube Music Opus DJ (!play / !stopmusic), 3D Proximity Voice (!proxvoice), Walkie-Talkie channels & Web Hub (!radio)",
+	description = "In-game & Web-synced Opus DJ (!dj / !queue / !skip / !stopmusic), 3D Proximity Voice (!proxvoice) & Walkie-Talkie (!radio)",
 	version = PLUGIN_VERSION,
 	url = ""
 };
@@ -61,20 +60,21 @@ public void OnPluginStart()
 {
 	CreateConVar("sm_forge_radio_version", PLUGIN_VERSION, "Forge Radio version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	g_cvProxRange = CreateConVar("sm_proxvoice_range", "1200.0", "3D Proximity Voice hearing range in Hammer units.", FCVAR_NONE, true, 250.0, true, 5000.0);
-	g_cvRadioBaseUrl = CreateConVar("sm_forge_radio_url", RADIO_BASE_URL, "Live GitHub Pages Radio URL for YouTube Music playback.");
+	g_cvRadioBaseUrl = CreateConVar("sm_forge_radio_url", RADIO_BASE_URL, "Live GitHub Pages Radio URL for synced Web DJ & Queue.");
 
 	RegConsoleCmd("sm_radio", Command_Radio, "Open Forge Radio & Walkie-Talkie menu: !radio [freq|off|mute|open]");
-	RegConsoleCmd("sm_dj", Command_Play, "Play any song in-game via Opus voice: !dj <song name or SoundCloud/YouTube URL>");
-	RegConsoleCmd("sm_song", Command_Play, "Play any song in-game via Opus voice: !song <song name or SoundCloud/YouTube URL>");
+	RegConsoleCmd("sm_dj", Command_Play, "Queue or play any song in-game via Opus voice: !dj <song name or URL>");
+	RegConsoleCmd("sm_song", Command_Play, "Queue or play any song in-game via Opus voice: !song <song name or URL>");
+	RegConsoleCmd("sm_queue", Command_Queue, "View the live shared music queue");
 	RegConsoleCmd("sm_music", Command_Radio, "Open Forge Live Music & Radio Hub");
-	RegConsoleCmd("sm_stopmusic", Command_StopMusic, "Stop the currently playing in-game music track");
-	RegConsoleCmd("sm_skip", Command_StopMusic, "Stop the currently playing in-game music track");
+	RegConsoleCmd("sm_skip", Command_Skip, "Skip to the next song in the shared queue");
+	RegConsoleCmd("sm_stopmusic", Command_StopMusic, "Stop music and clear the shared queue");
 	RegConsoleCmd("sm_proxvoice", Command_ProxVoice, "Toggle 3D Proximity Voice chat");
 	RegConsoleCmd("sm_prox", Command_ProxVoice, "Toggle 3D Proximity Voice chat");
 
 	RegAdminCmd("sm_voiceplay", Command_VoicePlay, ADMFLAG_GENERIC, "Stream a local .wav/.pcm file from data/forge_audio/ via Opus voice: !voiceplay <file> [loop]");
 	RegAdminCmd("sm_voicestop", Command_VoiceStop, ADMFLAG_GENERIC, "Stop active Opus voice stream");
-	RegAdminCmd("sm_voiceudp", Command_VoiceUDP, ADMFLAG_GENERIC, "Start local UDP 24kHz mono PCM listener for live Opus streaming: !voiceudp [port]");
+	RegAdminCmd("sm_voiceudp", Command_VoiceUDP, ADMFLAG_GENERIC, "Start local UDP 24kHz mono PCM listener: !voiceudp [port]");
 	RegAdminCmd("sm_voicegain", Command_VoiceGain, ADMFLAG_GENERIC, "Set Opus voice stream volume gain (0.0-2.0): !voicegain <gain>");
 	RegAdminCmd("sm_dimdebug", Command_DimDebug, ADMFLAG_GENERIC, "Inspect forge_native C++ CheckTransmit stats");
 
@@ -92,6 +92,7 @@ public void OnPluginStart()
 	}
 
 	g_hProxTimer = CreateTimer(0.25, Timer_ProxVoiceTick, _, TIMER_REPEAT);
+	g_hDjSyncTimer = CreateTimer(0.50, Timer_DjSyncTick, _, TIMER_REPEAT);
 	SyncSourceTvSenderSlot();
 }
 
@@ -119,7 +120,7 @@ public void OnMapStart()
 public void OnPluginEnd()
 {
 	delete g_hProxTimer;
-	delete g_hDjPollTimer;
+	delete g_hDjSyncTimer;
 	for (int i = 1; i <= MaxClients; i++)
 	{
 		if (!IsClientInGame(i))
@@ -236,59 +237,106 @@ public Action Command_ProxVoice(int client, int args)
 }
 
 // =========================================================================
-// Live In-Game YouTube Opus DJ (!play) + Companion Web Hub (!radio)
+// Continuous Shared Queue Sync Timer (In-Game + Web Page!)
 // =========================================================================
 
-bool ExtractYouTubeVideoId(const char[] input, char[] outId, int maxlen)
+public Action Timer_DjSyncTick(Handle timer)
 {
-	outId[0] = '\0';
-	char s[256];
-	strcopy(s, sizeof(s), input);
-	TrimString(s);
-
-	int start = -1;
-	int pos = StrContains(s, "v=", false);
-	if (pos != -1)
-		start = pos + 2;
-	else if ((pos = StrContains(s, "youtu.be/", false)) != -1)
-		start = pos + 9;
-	else if ((pos = StrContains(s, "/shorts/", false)) != -1)
-		start = pos + 8;
-	else if ((pos = StrContains(s, "/embed/", false)) != -1)
-		start = pos + 7;
-	else if (strlen(s) == 11 && StrContains(s, " ") == -1)
-		start = 0;
-
-	if (start < 0)
-		return false;
-
-	int len = 0;
-	for (int i = start; s[i] != '\0' && len < 11 && len < maxlen - 1; i++)
+	// 1. Check if current track finished playing -> ask daemon to advance shared queue
+	if (g_bTrackActive && IsForgeVoiceReady() && !ForgeVoice_IsPlaying())
 	{
-		char c = s[i];
-		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
-			outId[len++] = c;
-		else
-			break;
+		g_bTrackActive = false;
+		g_sCurrentTitle[0] = '\0';
+		WriteTriggerFile("next.trigger", "next");
 	}
-	outId[len] = '\0';
-	return (len == 11);
+
+	// 2. Poll ready.status continuously so Web DJ requests auto-play in TF2 too!
+	char statusPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_audio/ready.status");
+	if (!FileExists(statusPath))
+		return Plugin_Continue;
+
+	char line[320];
+	File f = OpenFile(statusPath, "r");
+	if (f != null)
+	{
+		f.ReadLine(line, sizeof(line));
+		delete f;
+	}
+	DeleteFile(statusPath);
+	TrimString(line);
+
+	if (StrContains(line, "OK|", false) == 0)
+	{
+		// Format: OK|<videoId>|<title>|<requester>
+		char parts[4][128];
+		int count = ExplodeString(line, "|", parts, sizeof(parts), sizeof(parts[]));
+		if (count >= 4)
+		{
+			strcopy(g_sCurrentVideoId, sizeof(g_sCurrentVideoId), parts[1]);
+			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), parts[2]);
+			strcopy(g_sCurrentRequester, sizeof(g_sCurrentRequester), parts[3]);
+		}
+		else if (count >= 3)
+		{
+			strcopy(g_sCurrentVideoId, sizeof(g_sCurrentVideoId), parts[1]);
+			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), parts[2]);
+		}
+		else
+		{
+			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), "Requested Track");
+		}
+
+		g_iCurrentStartTime = GetTime();
+		SyncSourceTvSenderSlot();
+		if (IsForgeVoiceReady() && ForgeVoice_PlayFile("current.pcm", false))
+		{
+			g_bTrackActive = true;
+			PrintToChatAll("%s Now Playing: \x0755FF55%s\x01 (by \x03%s\x01) — \x03!radio mute\x01 to mute | \x03!queue\x01 to view queue.", RADIO_TAG, g_sCurrentTitle, g_sCurrentRequester);
+		}
+	}
+	else if (StrContains(line, "QUEUED|", false) == 0)
+	{
+		// Format: QUEUED|<pos>|<query>|<requester>
+		char parts[4][128];
+		int count = ExplodeString(line, "|", parts, sizeof(parts), sizeof(parts[]));
+		if (count >= 4)
+			PrintToChatAll("%s Queued \x03#%s\x01: \x0755FF55%s\x01 (by \x03%s\x01) — will play automatically next!", RADIO_TAG, parts[1], parts[2], parts[3]);
+	}
+	else if (StrEqual(line, "STOPPED", false))
+	{
+		if (IsForgeVoiceReady())
+			ForgeVoice_Stop();
+		g_bTrackActive = false;
+		g_sCurrentTitle[0] = '\0';
+	}
+	else if (StrContains(line, "ERR|", false) == 0)
+	{
+		PrintToChatAll("%s %s", RADIO_TAG, line[4]);
+	}
+
+	return Plugin_Continue;
+}
+
+void WriteTriggerFile(const char[] filename, const char[] line1, const char[] line2 = "")
+{
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/forge_audio/%s", filename);
+	File f = OpenFile(path, "w");
+	if (f != null)
+	{
+		f.WriteLine("%s", line1);
+		if (line2[0] != '\0')
+			f.WriteLine("%s", line2);
+		delete f;
+	}
 }
 
 void BuildSyncedRadioUrl(char[] outUrl, int maxlen)
 {
 	char base[192];
 	g_cvRadioBaseUrl.GetString(base, sizeof(base));
-	if (g_sCurrentVideoId[0] != '\0')
-	{
-		int elapsed = GetTime() - g_iCurrentStartTime;
-		if (elapsed < 0) elapsed = 0;
-		Format(outUrl, maxlen, "%s?v=%s&t=%d", base, g_sCurrentVideoId, elapsed);
-	}
-	else
-	{
-		strcopy(outUrl, maxlen, base);
-	}
+	strcopy(outUrl, maxlen, base);
 }
 
 void OpenLiveRadioForClient(int client)
@@ -304,8 +352,8 @@ void OpenLiveRadioForClient(int client)
 	ShowVGUIPanel(client, "info", kv, true);
 	delete kv;
 
-	PrintToChat(client, "%s Web Music Hub: \x0755FF55%s\x01", RADIO_TAG, url);
-	PrintToConsole(client, "[Forge Radio] Open in browser for HD stereo playback: %s", url);
+	PrintToChat(client, "%s Live Synced Web DJ Hub: \x0755FF55%s\x01", RADIO_TAG, url);
+	PrintToConsole(client, "[Forge Radio] Open in browser to view/add to the live server queue: %s", url);
 }
 
 public Action Command_Play(int client, int args)
@@ -315,8 +363,8 @@ public Action Command_Play(int client, int args)
 
 	if (args < 1)
 	{
-		PrintToChat(client, "%s Usage: \x03!dj <song name or URL>\x01 (streams directly in-game via Opus voice!)", RADIO_TAG);
-		PrintToChat(client, "%s Use \x03!radio mute\x01 to mute music, or \x03!stopmusic\x01 to stop.", RADIO_TAG);
+		PrintToChat(client, "%s Usage: \x03!dj <song name or URL>\x01 (plays now or adds to the shared queue!)", RADIO_TAG);
+		PrintToChat(client, "%s Commands: \x03!queue\x01 | \x03!skip\x01 | \x03!radio mute\x01", RADIO_TAG);
 		return Plugin_Handled;
 	}
 
@@ -335,113 +383,88 @@ public Action Command_Play(int client, int args)
 	if (rawQuery[0] == '\0')
 		return Plugin_Handled;
 
-	// Strip newlines/control chars for clean trigger file handoff
 	ReplaceString(rawQuery, sizeof(rawQuery), "\n", " ");
 	ReplaceString(rawQuery, sizeof(rawQuery), "\r", " ");
 
-	char vid[24];
-	if (ExtractYouTubeVideoId(rawQuery, vid, sizeof(vid)))
-		strcopy(g_sCurrentVideoId, sizeof(g_sCurrentVideoId), vid);
-	else
-		g_sCurrentVideoId[0] = '\0';
-
-	GetClientName(client, g_sCurrentRequester, sizeof(g_sCurrentRequester));
+	char reqName[64];
+	GetClientName(client, reqName, sizeof(reqName));
 	g_iCurrentRequesterUserId = GetClientUserId(client);
-	g_sCurrentTitle[0] = '\0';
-	g_fNextPlayCooldown[client] = now + 8.0;
+	g_fNextPlayCooldown[client] = now + 6.0;
 
-	// Write request trigger for host forge_dj_daemon.py (shared Pterodactyl volume)
-	char trigPath[PLATFORM_MAX_PATH], statusPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, trigPath, sizeof(trigPath), "data/forge_audio/request.trigger");
-	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_audio/ready.status");
-
-	if (FileExists(statusPath))
-		DeleteFile(statusPath);
-
-	File f = OpenFile(trigPath, "w");
-	if (f == null)
-	{
-		PrintToChat(client, "%s Could not queue track (failed to write audio trigger).", RADIO_TAG);
-		return Plugin_Handled;
-	}
-	f.WriteLine("%s", rawQuery);
-	f.WriteLine("%s", g_sCurrentRequester);
-	delete f;
-
-	g_fDjRequestTime = now;
-	delete g_hDjPollTimer;
-	g_hDjPollTimer = CreateTimer(0.5, Timer_PollDjStatus, _, TIMER_REPEAT);
-
-	PrintToChatAll("%s \x03%N\x01 requested a track! Fetching live audio for in-game playback...", RADIO_TAG, client);
+	WriteTriggerFile("request.trigger", rawQuery, reqName);
+	if (!g_bTrackActive)
+		PrintToChatAll("%s \x03%N\x01 requested a track! Buffering live audio...", RADIO_TAG, client);
 	return Plugin_Handled;
 }
 
-public Action Timer_PollDjStatus(Handle timer)
+public Action Command_Queue(int client, int args)
 {
-	if ((GetEngineTime() - g_fDjRequestTime) > 30.0)
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	char qPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, qPath, sizeof(qPath), "data/forge_audio/queue.txt");
+	if (!FileExists(qPath))
 	{
-		PrintToChatAll("%s Music request timed out (is the VPS DJ service running?).", RADIO_TAG);
-		g_hDjPollTimer = null;
-		return Plugin_Stop;
+		PrintToChat(client, "%s Queue is empty! Type \x03!dj <song or URL>\x01 to start playing.", RADIO_TAG);
+		return Plugin_Handled;
 	}
 
-	char statusPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, statusPath, sizeof(statusPath), "data/forge_audio/ready.status");
-	if (!FileExists(statusPath))
-		return Plugin_Continue;
+	File f = OpenFile(qPath, "r");
+	if (f == null)
+		return Plugin_Handled;
 
 	char line[256];
-	File f = OpenFile(statusPath, "r");
-	if (f != null)
+	int qNum = 0;
+	bool any = false;
+	while (!f.EndOfFile() && f.ReadLine(line, sizeof(line)))
 	{
-		f.ReadLine(line, sizeof(line));
-		delete f;
-	}
-	DeleteFile(statusPath);
-	TrimString(line);
+		TrimString(line);
+		if (line[0] == '\0')
+			continue;
 
-	if (StrContains(line, "OK|", false) == 0)
-	{
-		// Format: OK|<videoId>|<title>
 		char parts[3][128];
 		int count = ExplodeString(line, "|", parts, sizeof(parts), sizeof(parts[]));
-		if (count >= 3)
-		{
-			strcopy(g_sCurrentVideoId, sizeof(g_sCurrentVideoId), parts[1]);
-			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), parts[2]);
-		}
-		else if (count == 2)
-		{
-			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), parts[1]);
-		}
-		else
-		{
-			strcopy(g_sCurrentTitle, sizeof(g_sCurrentTitle), "Requested Track");
-		}
+		if (count < 3)
+			continue;
 
-		g_iCurrentStartTime = GetTime();
-		SyncSourceTvSenderSlot();
-		if (IsForgeVoiceReady() && ForgeVoice_PlayFile("current.pcm", false))
+		any = true;
+		if (StrEqual(parts[0], "NOW"))
 		{
-			PrintToChatAll("%s Now Playing in-game: \x0755FF55%s\x01 (requested by \x03%s\x01) — type \x03!radio mute\x01 to mute.", RADIO_TAG, g_sCurrentTitle, g_sCurrentRequester);
+			PrintToChat(client, "%s Now Playing: \x0755FF55%s\x01 (by \x03%s\x01)", RADIO_TAG, parts[1], parts[2]);
 		}
-		else
+		else if (StrEqual(parts[0], "Q") && qNum < 6)
 		{
-			PrintToChatAll("%s Track ready (\x0755FF55%s\x01), but Forge Native Opus voice streamer is not loaded.", RADIO_TAG, g_sCurrentTitle);
+			qNum++;
+			PrintToChat(client, "%s   #%d: \x03%s\x01 (by %s)", RADIO_TAG, qNum, parts[1], parts[2]);
 		}
 	}
-	else
+	delete f;
+
+	if (!any)
+		PrintToChat(client, "%s Queue is empty! Type \x03!dj <song or URL>\x01 to start playing.", RADIO_TAG);
+	return Plugin_Handled;
+}
+
+public Action Command_Skip(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
+	if (!isAdmin && GetClientUserId(client) != g_iCurrentRequesterUserId)
 	{
-		char errMsg[192];
-		if (StrContains(line, "ERR|", false) == 0)
-			strcopy(errMsg, sizeof(errMsg), line[4]);
-		else
-			strcopy(errMsg, sizeof(errMsg), "Could not fetch that YouTube track.");
-		PrintToChatAll("%s %s", RADIO_TAG, errMsg);
+		PrintToChat(client, "%s Only admins or the track requester can skip. Type \x03!radio mute\x01 to mute it for yourself!", RADIO_TAG);
+		return Plugin_Handled;
 	}
 
-	g_hDjPollTimer = null;
-	return Plugin_Stop;
+	if (IsForgeVoiceReady())
+		ForgeVoice_Stop();
+	g_bTrackActive = false;
+	g_sCurrentTitle[0] = '\0';
+	WriteTriggerFile("next.trigger", "next");
+	PrintToChatAll("%s \x03%N\x01 skipped to the next track in the queue.", RADIO_TAG, client);
+	return Plugin_Handled;
 }
 
 public Action Command_StopMusic(int client, int args)
@@ -452,26 +475,16 @@ public Action Command_StopMusic(int client, int args)
 	bool isAdmin = CheckCommandAccess(client, "sm_admin", ADMFLAG_GENERIC, true);
 	if (!isAdmin && GetClientUserId(client) != g_iCurrentRequesterUserId)
 	{
-		PrintToChat(client, "%s Only admins or the requester can stop the server track. Type \x03!radio mute\x01 to mute it for yourself!", RADIO_TAG);
+		PrintToChat(client, "%s Only admins or the requester can stop music. Type \x03!radio mute\x01 to mute it for yourself!", RADIO_TAG);
 		return Plugin_Handled;
 	}
 
 	if (IsForgeVoiceReady())
 		ForgeVoice_Stop();
-	delete g_hDjPollTimer;
+	g_bTrackActive = false;
 	g_sCurrentTitle[0] = '\0';
-
-	// Signal host forge_dj_daemon.py to terminate any active yt-dlp | ffmpeg pipeline
-	char stopPath[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, stopPath, sizeof(stopPath), "data/forge_audio/stop.trigger");
-	File sf = OpenFile(stopPath, "w");
-	if (sf != null)
-	{
-		sf.WriteLine("stop");
-		delete sf;
-	}
-
-	PrintToChatAll("%s \x03%N\x01 stopped the current music track.", RADIO_TAG, client);
+	WriteTriggerFile("stop.trigger", "stop");
+	PrintToChatAll("%s \x03%N\x01 stopped music and cleared the queue.", RADIO_TAG, client);
 	return Plugin_Handled;
 }
 
@@ -528,12 +541,13 @@ void DisplayRadioMenu(int client)
 		strcopy(freqLabel, sizeof(freqLabel), "Off");
 
 	if (g_sCurrentTitle[0] != '\0')
-		menu.SetTitle("Forge Radio & Live YouTube DJ\nNow Playing: %s\nRequested by: %s | Radio: %s | 3D Prox: %s", g_sCurrentTitle, g_sCurrentRequester, freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
+		menu.SetTitle("Forge Radio & Shared Server DJ\nNow Playing: %s\nBy: %s | Radio: %s | 3D Prox: %s", g_sCurrentTitle, g_sCurrentRequester, freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
 	else
-		menu.SetTitle("Forge Radio & Live In-Game DJ\nType !dj <song name or URL> to play music in-game!\nWalkie-Talkie: %s | 3D Prox: %s", freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
+		menu.SetTitle("Forge Radio & Shared Server DJ\nType !dj <song or URL> to play/queue in-game!\nWalkie-Talkie: %s | 3D Prox: %s", freqLabel, g_bProxVoice[client] ? "ON" : "OFF");
 
 	menu.AddItem("mute", g_bOpusMuted[client] ? "In-Game Music: [MUTED] (Click to Unmute)" : "In-Game Music: [ACTIVE] (Click to Mute)");
-	menu.AddItem("open", "Open Companion Web Music Hub (Browser Link)");
+	menu.AddItem("queue", "View Shared Music Queue (!queue)");
+	menu.AddItem("open", "Open Synced Web DJ Hub (Browser Link)");
 	menu.AddItem("prox", g_bProxVoice[client] ? "3D Proximity Voice: [ON] (Click to Disable)" : "3D Proximity Voice: [OFF] (Click to Enable)");
 	menu.AddItem("f1015", "Tune Walkie-Talkie: 101.5 FM (Squad A)");
 	menu.AddItem("f1042", "Tune Walkie-Talkie: 104.2 FM (Squad B)");
@@ -555,7 +569,11 @@ public int Handler_RadioMenu(Menu menu, MenuAction action, int client, int item)
 		OpenLiveRadioForClient(client);
 		return 0;
 	}
-	if (StrEqual(info, "prox"))
+	if (StrEqual(info, "queue"))
+	{
+		Command_Queue(client, 0);
+	}
+	else if (StrEqual(info, "prox"))
 	{
 		Command_ProxVoice(client, 0);
 	}
@@ -618,10 +636,11 @@ public Action Command_VoicePlay(int client, int args)
 		loop = (StringToInt(lArg) != 0);
 	}
 
+	SyncSourceTvSenderSlot();
 	if (ForgeVoice_PlayFile(file, loop))
 		ReplyToCommand(client, "[Forge Radio] Streaming '%s' via native Opus voice (loop=%d).", file, loop ? 1 : 0);
 	else
-		ReplyToCommand(client, "[Forge Radio] Failed to load 'addons/sourcemod/data/forge_audio/%s' (must be 16-bit PCM .wav or 24kHz mono .pcm).", file);
+		ReplyToCommand(client, "[Forge Radio] Failed to load 'addons/sourcemod/data/forge_audio/%s'.", file);
 	return Plugin_Handled;
 }
 
@@ -629,6 +648,8 @@ public Action Command_VoiceStop(int client, int args)
 {
 	if (IsForgeVoiceReady())
 		ForgeVoice_Stop();
+	g_bTrackActive = false;
+	WriteTriggerFile("stop.trigger", "stop");
 	ReplyToCommand(client, "[Forge Radio] Stopped Opus audio stream.");
 	return Plugin_Handled;
 }
