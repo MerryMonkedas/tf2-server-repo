@@ -31,11 +31,15 @@ static float g_fGlobalGain = 0.75f;
 static uint16_t g_u16OpusSeq = 0;
 static int g_iCustomSenderSlot = -1; // 0-indexed client slot (e.g. SourceTV), -1 = auto
 
-// File playback buffer (already resampled to 24kHz mono s16le)
+// File playback buffer (for .wav) & progressive streaming handle (for .pcm of ANY length!)
 static std::vector<int16_t> g_FilePCM;
 static size_t g_nFileCursor = 0;
 static bool g_bFilePlaying = false;
 static bool g_bFileLoop = false;
+
+static FILE *g_pStreamFp = nullptr;
+static bool g_bStreamPlaying = false;
+static int g_iStreamEofTicks = 0; // 200 ticks * 20ms = 4 seconds of EOF before auto-stop
 
 // Optional local UDP PCM stream (127.0.0.1:port, raw s16le 24kHz mono)
 static int g_iUdpSocket = -1;
@@ -381,10 +385,22 @@ void VoiceDSP_OnLoad()
 	g_dAccumMs = 0.0;
 }
 
+static void CloseStreamFile()
+{
+	if (g_pStreamFp)
+	{
+		std::fclose(g_pStreamFp);
+		g_pStreamFp = nullptr;
+	}
+	g_bStreamPlaying = false;
+	g_iStreamEofTicks = 0;
+}
+
 void VoiceDSP_OnUnload()
 {
 	g_bFilePlaying = false;
 	g_FilePCM.clear();
+	CloseStreamFile();
 	CloseUdpSocket();
 	if (g_pOpusEnc)
 	{
@@ -401,7 +417,7 @@ void VoiceDSP_OnGameFrame(bool simulating)
 	if (g_bUdpActive)
 		PollUdpSocket();
 
-	bool hasAudio = g_bFilePlaying || (g_bUdpActive && g_UdpPCM.size() >= VOICE_FRAME_SAMPLES);
+	bool hasAudio = g_bStreamPlaying || g_bFilePlaying || (g_bUdpActive && g_UdpPCM.size() >= VOICE_FRAME_SAMPLES);
 	auto now = std::chrono::steady_clock::now();
 	double elapsedMs = std::chrono::duration<double, std::milli>(now - g_LastFrameTime).count();
 	g_LastFrameTime = now;
@@ -430,6 +446,29 @@ void VoiceDSP_OnGameFrame(bool simulating)
 				g_UdpPCM.pop_front();
 			}
 			gotFrame = true;
+		}
+		else if (g_bStreamPlaying && g_pStreamFp)
+		{
+			size_t nRead = std::fread(frame, sizeof(int16_t), VOICE_FRAME_SAMPLES, g_pStreamFp);
+			if (nRead == VOICE_FRAME_SAMPLES)
+			{
+				g_iStreamEofTicks = 0;
+				gotFrame = true;
+			}
+			else
+			{
+				// Seek back partial read if ffmpeg is still writing, wait up to 4s before ending
+				if (nRead > 0)
+					std::fseek(g_pStreamFp, -static_cast<long>(nRead * sizeof(int16_t)), SEEK_CUR);
+				std::clearerr(g_pStreamFp);
+				g_iStreamEofTicks++;
+				if (g_iStreamEofTicks >= 200)
+				{
+					CloseStreamFile();
+				}
+				g_dAccumMs -= 20.0;
+				break;
+			}
 		}
 		else if (g_bFilePlaying && !g_FilePCM.empty())
 		{
@@ -482,6 +521,28 @@ static cell_t Native_VoicePlayFile(IPluginContext *pContext, const cell_t *param
 	char fullPath[PLATFORM_MAX_PATH];
 	smutils->BuildPath(Path_SM, fullPath, sizeof(fullPath), "data/forge_audio/%s", relPath);
 
+	g_bFilePlaying = false;
+	g_FilePCM.clear();
+	g_nFileCursor = 0;
+	CloseStreamFile();
+
+	// Progressive streaming for raw 24kHz mono .pcm files (supports 50+ min mixes & live streams with 0 MB RAM!)
+	size_t pathLen = std::strlen(relPath);
+	if (!loop && pathLen >= 4 && strcasecmp(relPath + pathLen - 4, ".pcm") == 0)
+	{
+		FILE *fp = std::fopen(fullPath, "rb");
+		if (!fp)
+			return 0;
+		g_pStreamFp = fp;
+		g_bStreamPlaying = true;
+		g_iStreamEofTicks = 0;
+		g_dAccumMs = 0.0;
+		g_u16OpusSeq = 0;
+		if (g_pOpusEnc)
+			opus_encoder_ctl(g_pOpusEnc, OPUS_RESET_STATE);
+		return 1;
+	}
+
 	std::vector<int16_t> pcm;
 	if (!LoadAudioTo24kMono(fullPath, pcm))
 		return 0;
@@ -502,6 +563,7 @@ static cell_t Native_VoiceStop(IPluginContext *pContext, const cell_t *params)
 	g_bFilePlaying = false;
 	g_FilePCM.clear();
 	g_nFileCursor = 0;
+	CloseStreamFile();
 	CloseUdpSocket();
 	return 1;
 }
@@ -563,7 +625,7 @@ static cell_t Native_VoiceSetGain(IPluginContext *pContext, const cell_t *params
 
 static cell_t Native_VoiceIsPlaying(IPluginContext *pContext, const cell_t *params)
 {
-	return (g_bFilePlaying || (g_bUdpActive && !g_UdpPCM.empty())) ? 1 : 0;
+	return (g_bStreamPlaying || g_bFilePlaying || (g_bUdpActive && !g_UdpPCM.empty())) ? 1 : 0;
 }
 
 static cell_t Native_VoiceSetSenderSlot(IPluginContext *pContext, const cell_t *params)

@@ -460,6 +460,17 @@ public Action Command_StopMusic(int client, int args)
 		ForgeVoice_Stop();
 	delete g_hDjPollTimer;
 	g_sCurrentTitle[0] = '\0';
+
+	// Signal host forge_dj_daemon.py to terminate any active yt-dlp | ffmpeg pipeline
+	char stopPath[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, stopPath, sizeof(stopPath), "data/forge_audio/stop.trigger");
+	File sf = OpenFile(stopPath, "w");
+	if (sf != null)
+	{
+		sf.WriteLine("stop");
+		delete sf;
+	}
+
 	PrintToChatAll("%s \x03%N\x01 stopped the current music track.", RADIO_TAG, client);
 	return Plugin_Handled;
 }
