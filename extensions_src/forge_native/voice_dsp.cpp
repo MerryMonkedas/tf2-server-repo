@@ -299,7 +299,7 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
 
 	// Wrap in SVC_VoiceData net message
-	uint8_t netBuf[384];
+	alignas(4) uint8_t netBuf[384];
 	MiniBitWriter bw;
 	bw.Init(netBuf, sizeof(netBuf));
 	bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS); // svc_VoiceData (15)
@@ -309,13 +309,11 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	bw.WriteBytes(steamVoice, static_cast<int>(svPos));
 
 	bf_write msg;
-	msg.m_pData = netBuf;
+	std::memset(&msg, 0, sizeof(msg));
+	msg.m_pData = reinterpret_cast<uint32 *>(netBuf);
 	msg.m_nDataBytes = sizeof(netBuf);
 	msg.m_nDataBits = sizeof(netBuf) * 8;
 	msg.m_iCurBit = bw.bitPos;
-	msg.m_bOverflow = false;
-	msg.m_bAssertOnOverflow = false;
-	msg.m_pDebugName = "ForgeVoice";
 
 	int maxClients = playerhelpers->GetMaxClients();
 	if (maxClients >= MAX_VOICE_CLIENTS)
