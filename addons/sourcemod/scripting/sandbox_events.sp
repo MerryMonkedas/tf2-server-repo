@@ -15,7 +15,7 @@
 #define PLUGIN_VERSION "1.0.0"
 #define EVT_TAG "\x07FFD700[Forge Events]\x01"
 
-#define MDL_CRATE  "models/props_2fort/miningcrate002b.mdl"
+#define MDL_CRATE  "models/items/ammopack_large.mdl"
 #define MDL_PINATA "models/props_gameplay/ball001.mdl"
 #define SND_START  "items/spawn_item.wav"
 #define SND_WIN    "misc/achievement_earned.wav"
@@ -367,8 +367,11 @@ void StartEvent(ForgeEventType ev)
 
 			SetEntityModel(crate, MDL_CRATE);
 			DispatchKeyValue(crate, "solid", "6");
+			DispatchKeyValue(crate, "modelscale", "1.8");
 			DispatchSpawn(crate);
 			TeleportEntity(crate, pos, NULL_VECTOR, NULL_VECTOR);
+			SetEntProp(crate, Prop_Data, "m_takedamage", 2);
+			SetEntProp(crate, Prop_Data, "m_iHealth", 99999);
 			SetEntityRenderColor(crate, 255, 215, 0, 255);
 			SetEntProp(crate, Prop_Send, "m_bGlowEnabled", 1);
 			TagDimensionOne(crate);
@@ -427,6 +430,8 @@ void StartEvent(ForgeEventType ev)
 		DispatchKeyValue(ball, "modelscale", "2.2");
 		DispatchSpawn(ball);
 		TeleportEntity(ball, pos, NULL_VECTOR, NULL_VECTOR);
+		SetEntProp(ball, Prop_Data, "m_takedamage", 2);
+		SetEntProp(ball, Prop_Data, "m_iHealth", 99999);
 		SetEntityRenderColor(ball, 255, 215, 0, 255);
 		SetEntProp(ball, Prop_Send, "m_bGlowEnabled", 1);
 		TagDimensionOne(ball);
