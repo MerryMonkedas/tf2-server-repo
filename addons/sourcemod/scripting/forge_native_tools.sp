@@ -1091,13 +1091,15 @@ public Action Command_ForgePerf(int client, int args)
 
 	int spatialCnt = (GetFeatureStatus(FeatureType_Native, "ForgeSpatial_GetCachedCount") == FeatureStatus_Available)
 		? ForgeSpatial_GetCachedCount() : 0;
+	int jointCnt = (GetFeatureStatus(FeatureType_Native, "ForgeJoint_GetActiveCount") == FeatureStatus_Available)
+		? ForgeJoint_GetActiveCount() : 0;
 
 	int fWritten = 0, ipcIn = 0, ipcOut = 0, qDepth = 0;
 	if (GetFeatureStatus(FeatureType_Native, "ForgeAsync_GetStats") == FeatureStatus_Available)
 		ForgeAsync_GetStats(fWritten, ipcIn, ipcOut, qDepth);
 
 	ReplyToCommand(client, "[Forge Native v%s] Tick: %.2fms avg / %.2fms peak (spikes>24ms: %d)", ver, avgMs, maxMs, spikes);
-	ReplyToCommand(client, "[Forge Native] Edicts: %d / %d (%d free) | Havok Anti-Crash Clamps: %d", used, maxEdicts, headroom, clamps);
+	ReplyToCommand(client, "[Forge Native] Edicts: %d / %d (%d free) | Havok Clamps: %d | Active Joints: %d", used, maxEdicts, headroom, clamps, jointCnt);
 	ReplyToCommand(client, "[Forge Native] Spatial Index: %d ents | Async Worker: %d atomic writes, IPC %d in / %d out (q=%d)",
 		spatialCnt, fWritten, ipcIn, ipcOut, qDepth);
 	return Plugin_Handled;

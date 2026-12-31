@@ -5,6 +5,7 @@ SMEXT_LINK(&g_ForgeNative);
 
 IVEngineServer *g_pEngine = nullptr;
 IServerGameEnts *g_pGameEnts = nullptr;
+IPhysics *g_pPhysics = nullptr;
 IPhysicsSurfaceProps *g_pPhysProps = nullptr;
 
 static cell_t Native_GetVersion(IPluginContext *pContext, const cell_t *params)
@@ -23,6 +24,7 @@ bool ForgeNative::SDK_OnMetamodLoad(ISmmAPI *ismm, char *error, size_t maxlen, b
 {
 	GET_V_IFACE_CURRENT(GetEngineFactory, g_pEngine, IVEngineServer, INTERFACEVERSION_VENGINESERVER);
 	GET_V_IFACE_CURRENT(GetServerFactory, g_pGameEnts, IServerGameEnts, INTERFACEVERSION_SERVERGAMEENTS);
+	GET_V_IFACE_ANY(GetPhysicsFactory, g_pPhysics, IPhysics, VPHYSICS_INTERFACE_VERSION);
 	GET_V_IFACE_ANY(GetPhysicsFactory, g_pPhysProps, IPhysicsSurfaceProps, VPHYSICS_SURFACEPROPS_INTERFACE_VERSION);
 
 	DimTransmit_OnMetamodLoad();
@@ -38,6 +40,7 @@ bool ForgeNative::SDK_OnMetamodUnload(char *error, size_t maxlen)
 static void ForgeNative_OnGameFrame(bool simulating)
 {
 	SpatialBridge_OnGameFrame();
+	HavokJoints_OnGameFrame(simulating);
 	StabilityGuard_OnGameFrame(simulating);
 	VoiceDSP_OnGameFrame(simulating);
 }
@@ -51,11 +54,13 @@ bool ForgeNative::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	sharesys->AddNatives(myself, g_SpatialBridgeNatives);
 	sharesys->AddNatives(myself, g_AsyncBridgeNatives);
 	sharesys->AddNatives(myself, g_StabilityGuardNatives);
+	sharesys->AddNatives(myself, g_HavokJointsNatives);
 	sharesys->RegisterLibrary(myself, "forge_native");
 
 	DimTransmit_ResetAll();
 	VPhysicsBridge_ResetCache();
 	SpatialBridge_Reset();
+	HavokJoints_OnLoad();
 	StabilityGuard_OnLoad();
 	AsyncBridge_OnLoad();
 	VoiceDSP_OnLoad();
@@ -72,6 +77,7 @@ void ForgeNative::SDK_OnUnload()
 	smutils->RemoveGameFrameHook(ForgeNative_OnGameFrame);
 	VoiceDSP_OnUnload();
 	AsyncBridge_OnUnload();
+	HavokJoints_OnUnload();
 	SpatialBridge_Reset();
 	DimTransmit_ResetAll();
 }

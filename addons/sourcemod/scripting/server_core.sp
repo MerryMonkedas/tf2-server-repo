@@ -2851,6 +2851,7 @@ static HelpCmdEntry g_HelpCommands[] =
 	{ "regular", "!fly",                 "Toggle flight/noclip (Sandbox / Trade).",                       "!fly",                      "!fly",                    "sm_fly" },
 	{ "regular", "!resupply",            "Refill health and ammo instantly (Sandbox / Trade).",           "!resupply",                 "!resupply",               "sm_resupply" },
 	{ "regular", "!car / !vehicle",      "Spawn a driveable buggy (Low-Pop Sandbox/Trade).",              "!car",                      "!car",                    "sm_car" },
+	{ "regular", "!heli / !truck / !vbuild","Spawn multi-part Havok Helicopter/Truck or weld custom vehicles (!seat).", "!heli / !truck / !vbuild", "!heli",     "sm_vbuild" },
 	{ "regular", "!kart / !bumpercar",   "Toggle a Halloween Bumper Car (Sandbox / Trade / Admin).",      "!kart",                     "!kart",                   "sm_kart" },
 	{ "regular", "!speed / !speedo",     "Toggle the on-screen speedometer HUD (u/s).",                   "!speed",                    "!speed",                  "sm_speed" },
 	{ "regular", "!tpa",                 "Request to teleport to another player (Sandbox / Trade).",      "!tpa <player>",             "!tpa PlayerName",         "" },

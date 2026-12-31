@@ -65,6 +65,19 @@ native bool ForgeGuard_IsEdictSafe(int reserveNeeded = 128);
 native bool ForgeGuard_GetTickStats(float &avgMs, float &maxMs, int &spikes, int &havokClamps);
 native bool ForgeGuard_SetSanitizerEnabled(bool enabled);
 
+// Module G: Native Havok Constraints, Motorized Axles, Suspension Springs & Helicopter Rotors (v1.3)
+native int ForgeJoint_CreateWeld(int entA, int entB, float breakForce = 0.0, float breakTorque = 0.0);
+native int ForgeJoint_CreateHinge(int entA, int entB, const float worldPos[3], const float worldAxis[3], float breakForce = 0.0);
+native int ForgeJoint_CreateBallSocket(int entA, int entB, const float worldPos[3], float breakForce = 0.0);
+native int ForgeJoint_CreateSpring(int entA, int entB, const float posA[3], const float posB[3], float stiffness, float damping, float restLen = 0.0);
+native bool ForgeJoint_SetMotor(int jointId, float angularSpeed, float maxTorque);
+native int ForgeJoint_CreateRotor(int chassisEnt, int rotorEnt, float maxLift = 1.45);
+native bool ForgeJoint_SetRotorControl(int jointId, float throttle, float pitch, float roll, float yaw);
+native bool ForgeJoint_Destroy(int jointId);
+native int ForgeJoint_CleanupEntity(int entity);
+native void ForgeJoint_DestroyAll();
+native int ForgeJoint_GetActiveCount();
+
 public Extension __ext_forge_native =
 {
 	name = "Forge Native",
@@ -128,5 +141,16 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeGuard_IsEdictSafe");
 	MarkNativeAsOptional("ForgeGuard_GetTickStats");
 	MarkNativeAsOptional("ForgeGuard_SetSanitizerEnabled");
+	MarkNativeAsOptional("ForgeJoint_CreateWeld");
+	MarkNativeAsOptional("ForgeJoint_CreateHinge");
+	MarkNativeAsOptional("ForgeJoint_CreateBallSocket");
+	MarkNativeAsOptional("ForgeJoint_CreateSpring");
+	MarkNativeAsOptional("ForgeJoint_SetMotor");
+	MarkNativeAsOptional("ForgeJoint_CreateRotor");
+	MarkNativeAsOptional("ForgeJoint_SetRotorControl");
+	MarkNativeAsOptional("ForgeJoint_Destroy");
+	MarkNativeAsOptional("ForgeJoint_CleanupEntity");
+	MarkNativeAsOptional("ForgeJoint_DestroyAll");
+	MarkNativeAsOptional("ForgeJoint_GetActiveCount");
 }
 #endif

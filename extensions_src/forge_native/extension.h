@@ -18,6 +18,7 @@ public:
 extern ForgeNative g_ForgeNative;
 extern IVEngineServer *g_pEngine;
 extern IServerGameEnts *g_pGameEnts;
+extern IPhysics *g_pPhysics;
 extern IPhysicsSurfaceProps *g_pPhysProps;
 
 // Module init / shutdown & native tables
@@ -47,5 +48,10 @@ extern const sp_nativeinfo_t g_AsyncBridgeNatives[];
 void StabilityGuard_OnLoad();
 void StabilityGuard_OnGameFrame(bool simulating);
 extern const sp_nativeinfo_t g_StabilityGuardNatives[];
+
+void HavokJoints_OnLoad();
+void HavokJoints_OnUnload();
+void HavokJoints_OnGameFrame(bool simulating);
+extern const sp_nativeinfo_t g_HavokJointsNatives[];
 
 #endif // _INCLUDE_FORGE_NATIVE_EXTENSION_H_
