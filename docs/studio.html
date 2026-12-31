@@ -188,6 +188,32 @@
     .paint-swatch:hover { transform: scale(1.14); border-color: #fff; }
     .paint-swatch.active { border-color: var(--accent); box-shadow: 0 0 8px var(--accent); }
 
+    .catalog-tabs { display: flex; gap: 0.45rem; margin-bottom: 0.65rem; }
+    .tab-btn {
+      flex: 1; padding: 0.55rem 0.8rem; border-radius: 10px; font-size: 0.86rem; font-weight: 700;
+      background: var(--panel-2); color: var(--muted); border: 1px solid rgba(255,255,255,0.09); cursor: pointer;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(0,229,255,0.22), rgba(170,102,255,0.24));
+      border-color: var(--accent); color: #fff;
+    }
+    .unu-tile {
+      background: var(--panel-2); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+      padding: 0.55rem 0.5rem; cursor: pointer; transition: border-color 0.12s, background 0.12s, transform 0.1s;
+      display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.3rem;
+    }
+    .unu-tile:hover { border-color: var(--accent-2); background: #2a2842; transform: translateY(-1px); }
+    .unu-tile.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .unu-img-box {
+      width: 78px; height: 78px; border-radius: 10px; position: relative; overflow: hidden;
+      background: radial-gradient(circle, rgba(170,102,255,0.16) 0%, #141720 75%);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .unu-img-box img { width: 74px; height: 74px; object-fit: contain; }
+    .ped-particle-img {
+      position: absolute; top: 44px; left: 50%; width: 92px; height: 92px;
+      transform: translate(-50%, -50%); object-fit: contain; pointer-events: none; z-index: 1; opacity: 0.92;
+    }
     .catalog-head { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.55rem; align-items: center; }
     .catalog-head input { flex: 1 1 220px; }
     .region-bar { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.55rem; align-items: center; }
@@ -263,11 +289,13 @@
           </div>
           <div style="margin-top:0.45rem;">
             <label style="font-size:0.78rem; color:var(--muted); display:flex; justify-content:space-between; margin-bottom:0.25rem;">
-              <span>Unusual Effect</span>
+              <span>Unusual Effect (Cosmetic-Only)</span>
               <span id="unusual-count" style="font-size:0.72rem;">Loading...</span>
             </label>
-            <input id="unusual-search" type="text" placeholder="Filter 400+ Unusuals (e.g. Frostbite, Nebula, Bonzo)..." style="width:100%; margin-bottom:0.35rem;" />
-            <select id="unusual-select" style="width:100%;"></select>
+            <div style="display:flex; gap:0.4rem;">
+              <select id="unusual-select" style="flex:1;"></select>
+              <button id="btn-browse-unusuals" class="sm">Visual Picker</button>
+            </div>
           </div>
           <div style="margin-top:0.6rem;">
             <label style="font-size:0.78rem; color:var(--muted); display:block;">Paint Color (<span id="paint-label">Default</span>)</label>
@@ -287,20 +315,35 @@
         </div>
       </div>
 
-      <!-- RIGHT: Searchable Live Hat Catalog with Valve Steam CDN Thumbnails -->
+      <!-- RIGHT: Tabbed Visual Catalog (Cosmetics | Cosmetic Unusual Effects) -->
       <div class="card">
-        <div class="catalog-head">
-          <input id="search-input" type="text" placeholder="Search all cosmetics (e.g. Team Captain, Hong Kong Cone, Max's)..." />
-          <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
-            <input id="allclass-only" type="checkbox" /> All-Class
-          </label>
-          <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;" title="When unchecked, prevents equipping two items that occupy the same TF2 equip region.">
-            <input id="allow-clipping" type="checkbox" /> Allow Clipping
-          </label>
+        <div class="catalog-tabs">
+          <button id="tab-hats" class="tab-btn active">Cosmetics</button>
+          <button id="tab-unusuals" class="tab-btn">Unusual Effects (Visual)</button>
         </div>
-        <div id="region-bar" class="region-bar"></div>
-        <div id="hat-grid" class="hat-grid"></div>
-        <div id="load-more-wrap" class="load-more-wrap"></div>
+
+        <div id="hats-pane">
+          <div class="catalog-head">
+            <input id="search-input" type="text" placeholder="Search all cosmetics (e.g. Team Captain, Hong Kong Cone, Max's)..." />
+            <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;">
+              <input id="allclass-only" type="checkbox" /> All-Class
+            </label>
+            <label style="font-size:0.8rem; color:var(--muted); display:flex; align-items:center; gap:0.35rem;" title="When unchecked, prevents equipping two items that occupy the same TF2 equip region.">
+              <input id="allow-clipping" type="checkbox" /> Allow Clipping
+            </label>
+          </div>
+          <div id="region-bar" class="region-bar"></div>
+          <div id="hat-grid" class="hat-grid"></div>
+          <div id="load-more-wrap" class="load-more-wrap"></div>
+        </div>
+
+        <div id="unusuals-pane" style="display:none;">
+          <div class="catalog-head">
+            <input id="unusual-search" type="text" placeholder="Search cosmetic Unusual effects (e.g. Burning Flames, Frostbite, Nebula, Spellbound)..." />
+            <button id="btn-clear-unusual" class="sm">Clear Unusual</button>
+          </div>
+          <div id="unusual-grid" class="hat-grid"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -400,6 +443,31 @@
       return "head";
     }
 
+    function makeUnusualImg(id, name, sizePx) {
+      const img = document.createElement("img");
+      img.loading = "lazy";
+      img.alt = name;
+      img.referrerPolicy = "no-referrer";
+      img.style.maxWidth = sizePx + "px";
+      img.style.maxHeight = sizePx + "px";
+      if (id <= 0) {
+        img.src = "data:image/svg+xml;utf8," + encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='32' r='22' fill='none' stroke='%2364748b' stroke-width='3' stroke-dasharray='5 5'/></svg>`
+        );
+        return img;
+      }
+      img.src = `https://backpack.tf/images/440/particles/${id}_94x94.png`;
+      img.onerror = function () {
+        this.onerror = null;
+        const hue = (id * 47) % 360;
+        const hue2 = (hue + 52) % 360;
+        this.src = "data:image/svg+xml;utf8," + encodeURIComponent(
+          `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><radialGradient id='g'><stop offset='0%' stop-color='hsl(${hue},95%,65%)'/><stop offset='60%' stop-color='hsl(${hue2},90%,50%)' stop-opacity='0.6'/><stop offset='100%' stop-color='transparent'/></radialGradient></defs><circle cx='32' cy='32' r='28' fill='url(%23g)'/><text x='32' y='37' text-anchor='middle' fill='white' font-size='18' font-family='sans-serif'>★</text></svg>`
+        );
+      };
+      return img;
+    }
+
     function makeHatImg(defId, name, sizePx) {
       const img = document.createElement("img");
       img.loading = "lazy";
@@ -436,8 +504,31 @@
     const searchInput = document.getElementById("search-input");
     const allClassOnly = document.getElementById("allclass-only");
     const allowClipping = document.getElementById("allow-clipping");
+    const tabHats = document.getElementById("tab-hats");
+    const tabUnusuals = document.getElementById("tab-unusuals");
+    const hatsPane = document.getElementById("hats-pane");
+    const unusualsPane = document.getElementById("unusuals-pane");
+    const unusualGrid = document.getElementById("unusual-grid");
     const unusualSearch = document.getElementById("unusual-search");
     const unusualSelect = document.getElementById("unusual-select");
+
+    function switchCatalogTab(tab) {
+      const showUnu = (tab === "unusuals");
+      tabHats.classList.toggle("active", !showUnu);
+      tabUnusuals.classList.toggle("active", showUnu);
+      hatsPane.style.display = showUnu ? "none" : "block";
+      unusualsPane.style.display = showUnu ? "block" : "none";
+      if (showUnu) renderUnusualGrid();
+    }
+    tabHats.onclick = () => switchCatalogTab("hats");
+    tabUnusuals.onclick = () => switchCatalogTab("unusuals");
+    document.getElementById("btn-browse-unusuals").onclick = () => switchCatalogTab("unusuals");
+    document.getElementById("btn-clear-unusual").onclick = () => {
+      slots[activeSlot].unusual = -1;
+      renderPedestals();
+      syncCustomizerToActiveSlot();
+      renderUnusualGrid();
+    };
     const paintsGrid = document.getElementById("paints-grid");
     const paintLabel = document.getElementById("paint-label");
     const codeInput = document.getElementById("code-input");
@@ -490,13 +581,9 @@
     }
 
     function renderUnusualDropdown() {
-      const q = unusualSearch.value.trim().toLowerCase();
       const curVal = slots[activeSlot].unusual;
       unusualSelect.innerHTML = "";
-
       UNUSUALS.forEach(u => {
-        if (q && u.id !== -1 && u.id !== curVal && !u.name.toLowerCase().includes(q) && String(u.id) !== q)
-          return;
         const opt = document.createElement("option");
         opt.value = u.id;
         opt.textContent = u.id > 0 ? `${u.name} (#${u.id})` : u.name;
@@ -505,12 +592,52 @@
       unusualSelect.value = String(curVal);
     }
 
+    function renderUnusualGrid() {
+      const q = unusualSearch.value.trim().toLowerCase();
+      const curVal = slots[activeSlot].unusual;
+      unusualGrid.innerHTML = "";
+
+      const frag = document.createDocumentFragment();
+      UNUSUALS.forEach(u => {
+        if (q && u.id !== -1 && !u.name.toLowerCase().includes(q) && String(u.id) !== q)
+          return;
+        const tile = document.createElement("div");
+        tile.className = "unu-tile" + (u.id === curVal ? " selected" : "");
+
+        const imgBox = document.createElement("div");
+        imgBox.className = "unu-img-box";
+        imgBox.appendChild(makeUnusualImg(u.id, u.name, 74));
+        tile.appendChild(imgBox);
+
+        const nm = document.createElement("div");
+        nm.className = "ht-name";
+        nm.textContent = u.name;
+        tile.appendChild(nm);
+
+        const mt = document.createElement("div");
+        mt.className = "ht-meta";
+        mt.textContent = u.id > 0 ? `Effect #${u.id}` : "Default";
+        tile.appendChild(mt);
+
+        tile.onclick = () => {
+          slots[activeSlot].unusual = u.id;
+          renderPedestals();
+          syncCustomizerToActiveSlot();
+          renderUnusualGrid();
+          setEquipStatus(`Applied "${u.name}" to Slot ${activeSlot + 1}. Click Equip Live in TF2!`, "");
+        };
+        frag.appendChild(tile);
+      });
+      unusualGrid.appendChild(frag);
+    }
+
     function buildCustomizer() {
       unusualSelect.onchange = () => {
         slots[activeSlot].unusual = parseInt(unusualSelect.value, 10);
         renderPedestals();
+        if (unusualsPane.style.display !== "none") renderUnusualGrid();
       };
-      unusualSearch.oninput = renderUnusualDropdown;
+      unusualSearch.oninput = renderUnusualGrid;
 
       paintsGrid.innerHTML = "";
       PAINTS.forEach((p, idx) => {
@@ -573,6 +700,10 @@
           aura.className = "ped-aura";
           aura.style.background = auraForUnusual(st.unusual);
           ped.appendChild(aura);
+
+          const pImg = makeUnusualImg(st.unusual, "Unusual", 90);
+          pImg.className = "ped-particle-img";
+          ped.appendChild(pImg);
         }
         if (p.c1 > 0 && st.def > 0) {
           const dot = document.createElement("span");
@@ -837,6 +968,8 @@
           const list = [{ id: -1, name: "None (Standard)" }];
           rawUnu.forEach(u => {
             if (!u || typeof u.id !== "number" || u.id < 6 || !u.name) return;
+            // Exclude Weapon Unusuals (700-799), Killstreak eye effects (2000-2999), and Taunt Unusuals (3000+)
+            if ((u.id >= 700 && u.id <= 799) || u.id >= 2000) return;
             if (/^Particle\s+\d+$/i.test(u.name) || /Invalid/i.test(u.name)) return;
             if (seen.has(u.id)) return;
             seen.add(u.id);
@@ -844,7 +977,8 @@
           });
           list.sort((a, b) => (a.id === -1 ? -1 : b.id === -1 ? 1 : a.name.localeCompare(b.name)));
           UNUSUALS = list;
-          document.getElementById("unusual-count").textContent = `${UNUSUALS.length - 1} effects`;
+          document.getElementById("unusual-count").textContent = `${UNUSUALS.length - 1} cosmetic effects`;
+          tabUnusuals.textContent = `Unusual Effects (${UNUSUALS.length - 1})`;
         }
 
         if (imgRes && imgRes.ok) {
