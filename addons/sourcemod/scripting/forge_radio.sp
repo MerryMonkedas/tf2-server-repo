@@ -92,6 +92,28 @@ public void OnPluginStart()
 	}
 
 	g_hProxTimer = CreateTimer(0.25, Timer_ProxVoiceTick, _, TIMER_REPEAT);
+	SyncSourceTvSenderSlot();
+}
+
+void SyncSourceTvSenderSlot()
+{
+	if (GetFeatureStatus(FeatureType_Native, "ForgeVoice_SetSenderSlot") != FeatureStatus_Available)
+		return;
+
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && IsClientSourceTV(i))
+		{
+			ForgeVoice_SetSenderSlot(i);
+			return;
+		}
+	}
+	ForgeVoice_SetSenderSlot(0);
+}
+
+public void OnMapStart()
+{
+	SyncSourceTvSenderSlot();
 }
 
 public void OnPluginEnd()
@@ -116,6 +138,8 @@ public void OnClientPutInServer(int client)
 	g_iRadioFreq[client] = 0;
 	g_bOpusMuted[client] = false;
 	g_fNextPlayCooldown[client] = 0.0;
+	if (IsClientSourceTV(client))
+		SyncSourceTvSenderSlot();
 	if (IsForgeVoiceReady())
 		ForgeVoice_SetClientMute(client, false);
 }
@@ -396,6 +420,7 @@ public Action Timer_PollDjStatus(Handle timer)
 		}
 
 		g_iCurrentStartTime = GetTime();
+		SyncSourceTvSenderSlot();
 		if (IsForgeVoiceReady() && ForgeVoice_PlayFile("current.pcm", false))
 		{
 			PrintToChatAll("%s Now Playing in-game: \x0755FF55%s\x01 (requested by \x03%s\x01) — type \x03!radio mute\x01 to mute.", RADIO_TAG, g_sCurrentTitle, g_sCurrentRequester);

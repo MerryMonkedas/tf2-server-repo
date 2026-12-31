@@ -29,6 +29,7 @@ static OpusEncoder *g_pOpusEnc = nullptr;
 static bool g_bClientMuted[MAX_VOICE_CLIENTS];
 static float g_fGlobalGain = 0.75f;
 static uint16_t g_u16OpusSeq = 0;
+static int g_iCustomSenderSlot = -1; // 0-indexed client slot (e.g. SourceTV), -1 = auto
 
 // File playback buffer (already resampled to 24kHz mono s16le)
 static std::vector<int16_t> g_FilePCM;
@@ -318,7 +319,9 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	int maxClients = playerhelpers->GetMaxClients();
 	if (maxClients >= MAX_VOICE_CLIENTS)
 		maxClients = MAX_VOICE_CLIENTS - 1;
-	uint32_t fromSlot = (maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u;
+	uint32_t fromSlot = (g_iCustomSenderSlot >= 0 && g_iCustomSenderSlot < maxClients)
+		? static_cast<uint32_t>(g_iCustomSenderSlot)
+		: ((maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u);
 
 	alignas(4) uint8_t netBuf[384];
 	MiniBitWriter bw;
@@ -363,8 +366,11 @@ void VoiceDSP_OnLoad()
 	g_pOpusEnc = opus_encoder_create(VOICE_SAMPLE_RATE, 1, OPUS_APPLICATION_AUDIO, &err);
 	if (g_pOpusEnc && err == OPUS_OK)
 	{
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_BITRATE(48000));
-		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_COMPLEXITY(5));
+		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_BITRATE(64000));
+		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
+		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_INBAND_FEC(1));
+		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_PACKET_LOSS_PERC(10));
+		opus_encoder_ctl(g_pOpusEnc, OPUS_SET_COMPLEXITY(7));
 	}
 	else
 	{
@@ -560,6 +566,18 @@ static cell_t Native_VoiceIsPlaying(IPluginContext *pContext, const cell_t *para
 	return (g_bFilePlaying || (g_bUdpActive && !g_UdpPCM.empty())) ? 1 : 0;
 }
 
+static cell_t Native_VoiceSetSenderSlot(IPluginContext *pContext, const cell_t *params)
+{
+	int client = params[1];
+	if (client <= 0 || client >= MAX_VOICE_CLIENTS)
+	{
+		g_iCustomSenderSlot = -1;
+		return 1;
+	}
+	g_iCustomSenderSlot = client - 1; // SVC_VoiceData m_nFromClient is 0-indexed
+	return 1;
+}
+
 const sp_nativeinfo_t g_VoiceDSPNatives[] =
 {
 	{ "ForgeVoice_PlayFile",      Native_VoicePlayFile },
@@ -568,5 +586,6 @@ const sp_nativeinfo_t g_VoiceDSPNatives[] =
 	{ "ForgeVoice_SetClientMute", Native_VoiceSetClientMute },
 	{ "ForgeVoice_SetGain",       Native_VoiceSetGain },
 	{ "ForgeVoice_IsPlaying",     Native_VoiceIsPlaying },
+	{ "ForgeVoice_SetSenderSlot", Native_VoiceSetSenderSlot },
 	{ nullptr, nullptr }
 };

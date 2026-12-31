@@ -40,6 +40,7 @@ native bool ForgeVoice_StartUDP(int port = 27099);
 native bool ForgeVoice_SetClientMute(int client, bool muted);
 native bool ForgeVoice_SetGain(float gain);
 native bool ForgeVoice_IsPlaying();
+native bool ForgeVoice_SetSenderSlot(int clientIndex);
 
 public Extension __ext_forge_native =
 {
@@ -90,5 +91,6 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeVoice_SetClientMute");
 	MarkNativeAsOptional("ForgeVoice_SetGain");
 	MarkNativeAsOptional("ForgeVoice_IsPlaying");
+	MarkNativeAsOptional("ForgeVoice_SetSenderSlot");
 }
 #endif
