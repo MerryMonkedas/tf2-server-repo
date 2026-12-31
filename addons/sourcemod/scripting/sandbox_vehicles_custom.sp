@@ -636,12 +636,14 @@ public Action Command_SpawnTruck(int client, int args)
 	float angChassis[3];
 	angChassis[0] = 0.0; angChassis[1] = yaw; angChassis[2] = 0.0;
 
-	int chassis = SpawnVehPart(client, MDL_CHASSIS_PALLET, basePos, angChassis, 260.0, 195, 78, 62, 0, 1.4);
+	int chassis = SpawnVehPart(client, MDL_CHASSIS_PALLET, basePos, angChassis, 200.0, 195, 78, 62, 0, 1.0);
 	if (chassis == -1)
 		return Plugin_Handled;
+	if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetMaterialName") == FeatureStatus_Available)
+		ForgePhys_SetMaterialName(chassis, "ice"); // belly glides smoothly over curbs without snagging
 
 	float seatPos[3];
-	OffsetLocalToWorld(basePos, yaw, -6.0, 0.0, 18.0, seatPos);
+	OffsetLocalToWorld(basePos, yaw, -6.0, 0.0, 14.0, seatPos);
 	int seat = SpawnVisualChildPart(client, chassis, MDL_SEAT_CHAIR, seatPos, angChassis, 235, 200, 90, 1.0);
 
 	ResetVehicleSlot(slot);
@@ -665,12 +667,12 @@ public Action Command_SpawnTruck(int client, int args)
 	// Rear 2 wheels = real motorized Havok RWD axles + suspension springs
 	// Front 2 wheels = real steerable front knuckles that visually turn ±30° on A/D and spin with ground speed!
 	static const float rearWheelOffsets[2][3] = {
-		{ -58.0,  58.0, -18.0 }, // Rear-Left
-		{ -58.0, -58.0, -18.0 }  // Rear-Right
+		{ -46.0,  54.0, -14.0 }, // Rear-Left (cleanly outside 1.0x pallet!)
+		{ -46.0, -54.0, -14.0 }  // Rear-Right
 	};
 	static const float frontWheelOffsets[2][3] = {
-		{  58.0,  58.0, -18.0 }, // Front-Left
-		{  58.0, -58.0, -18.0 }  // Front-Right
+		{  46.0,  54.0, -14.0 }, // Front-Left
+		{  46.0, -54.0, -14.0 }  // Front-Right
 	};
 
 	float wheelAng[3];
@@ -708,17 +710,17 @@ public Action Command_SpawnTruck(int client, int args)
 		float fPos[3];
 		OffsetLocalToWorld(basePos, yaw, frontWheelOffsets[f][0], frontWheelOffsets[f][1], frontWheelOffsets[f][2], fPos);
 
-		int fHub = SpawnVehPart(client, MDL_WHEEL_TIRE, fPos, wheelAng, 30.0, 255, 255, 255, 1, 1.05);
+		int fHub = SpawnVehPart(client, MDL_WHEEL_TIRE, fPos, wheelAng, 25.0, 255, 255, 255, 1, 1.0);
 		if (fHub != -1)
 		{
-			SetEntityRenderMode(fHub, RENDER_NONE);
+			SetEntProp(fHub, Prop_Send, "m_fEffects", GetEntProp(fHub, Prop_Send, "m_fEffects") | 32); // EF_NODRAW
 			if (GetFeatureStatus(FeatureType_Native, "ForgePhys_SetMaterialName") == FeatureStatus_Available)
 				ForgePhys_SetMaterialName(fHub, "ice"); // zero lateral scrub when steering!
 			AddPartToVeh(slot, fHub);
 			AddJointToVeh(slot, ForgeJoint_CreateWeld(chassis, fHub, 0.0, 0.0));
 		}
 
-		int fWheel = SpawnVisualChildPart(client, chassis, MDL_WHEEL_TIRE, fPos, wheelAng, 52, 55, 62, 1.05);
+		int fWheel = SpawnVisualChildPart(client, chassis, MDL_WHEEL_TIRE, fPos, wheelAng, 52, 55, 62, 1.0);
 		if (fWheel != -1)
 		{
 			AddPartToVeh(slot, fWheel);
@@ -1275,7 +1277,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 			if (fwdIn != 0.0 && !handbrake)
 			{
-				float accel = fwdIn * 14.5;
+				float accel = fwdIn * 24.0;
 				cVel[0] += chFwd[0] * accel;
 				cVel[1] += chFwd[1] * accel;
 			}
