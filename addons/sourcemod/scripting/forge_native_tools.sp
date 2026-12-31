@@ -23,27 +23,33 @@ native int Build_ReturnEntityOwner(int entity);
 
 bool g_bHasBuild = false;
 float g_fClientRenderDist[MAXPLAYERS + 1];
+int g_iSelectedMat[MAXPLAYERS + 1];
+float g_fSelectedWeight[MAXPLAYERS + 1];
+float g_fSelectedBuoyancy[MAXPLAYERS + 1];
 
+// 100% verified Source Engine / TF2 surfaceproperties.txt names
 static const char g_sPhysMats[][] = {
 	"ice",
-	"bouncy_ball",
 	"rubber",
+	"rubbertire",
 	"metal",
 	"wood",
 	"glass",
 	"concrete",
-	"slipperyslime"
+	"plastic",
+	"flesh"
 };
 
 static const char g_sPhysMatLabels[][] = {
 	"Ice (Ultra Slippery)",
-	"Bouncy Ball (Super Bouncy)",
-	"Rubber (Bouncy & Grippy)",
-	"Heavy Metal",
+	"Rubber (Bouncy)",
+	"Rubber Tire (Grippy & Bouncy)",
+	"Metal",
 	"Wood",
 	"Glass",
 	"Concrete",
-	"Slippery Slime"
+	"Plastic",
+	"Flesh (Squishy)"
 };
 
 public Plugin myinfo =
@@ -79,7 +85,12 @@ public void OnPluginStart()
 	PrecacheSound(SOUND_APPLY, true);
 
 	for (int i = 1; i <= MaxClients; i++)
+	{
 		g_fClientRenderDist[i] = 0.0;
+		g_iSelectedMat[i] = 0;
+		g_fSelectedWeight[i] = 500.0;
+		g_fSelectedBuoyancy[i] = 1.5;
+	}
 
 	if (IsForgeNativeReady())
 		TagAllExistingPropsCullable();
@@ -102,7 +113,12 @@ public void OnMapStart()
 {
 	PrecacheSound(SOUND_APPLY, true);
 	for (int i = 1; i <= MaxClients; i++)
+	{
 		g_fClientRenderDist[i] = 0.0;
+		g_iSelectedMat[i] = 0;
+		g_fSelectedWeight[i] = 500.0;
+		g_fSelectedBuoyancy[i] = 1.5;
+	}
 	if (IsForgeNativeReady())
 		ForgeNative_ResetTransmitState();
 }
@@ -110,6 +126,9 @@ public void OnMapStart()
 public void OnClientPutInServer(int client)
 {
 	g_fClientRenderDist[client] = 0.0;
+	g_iSelectedMat[client] = 0;
+	g_fSelectedWeight[client] = 500.0;
+	g_fSelectedBuoyancy[client] = 1.5;
 	if (IsForgeNativeReady())
 		ForgeNative_SetClientRenderDist(client, 0.0);
 }
@@ -317,9 +336,10 @@ public Action Command_Weight(int client, int args)
 
 		char arg[16];
 		GetCmdArg(1, arg, sizeof(arg));
-		float mass = StringToFloat(arg);
+		float mass = StrEqual(arg, "apply", false) ? g_fSelectedWeight[client] : StringToFloat(arg);
 		if (mass < 1.0) mass = 1.0;
 		if (mass > 5000.0) mass = 5000.0;
+		g_fSelectedWeight[client] = mass;
 
 		ForgePhys_SetMass(ent, mass);
 		ForgePhys_Wake(ent);
@@ -329,7 +349,7 @@ public Action Command_Weight(int client, int args)
 	}
 
 	Menu menu = new Menu(Handler_WeightMenu);
-	menu.SetTitle("Prop Weight (Havok Mass)\nAim at a physics prop & pick:");
+	menu.SetTitle("Prop Weight (Selected: %.0f kg)\nPick a preset (Left-Click ToolGun to stamp):", g_fSelectedWeight[client]);
 	menu.AddItem("5",    "5 kg (Featherweight)");
 	menu.AddItem("25",   "25 kg (Light)");
 	menu.AddItem("100",  "100 kg (Standard)");
@@ -345,17 +365,49 @@ public int Handler_WeightMenu(Menu menu, MenuAction action, int client, int item
 	if (action == MenuAction_End) { delete menu; return 0; }
 	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
 
-	int ent = TraceAimPhysicsProp(client);
-	if (ent == -1) return 0;
-
 	char info[16];
 	menu.GetItem(item, info, sizeof(info));
 	float mass = StringToFloat(info);
-	ForgePhys_SetMass(ent, mass);
-	ForgePhys_Wake(ent);
-	EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 110);
-	PrintToChat(client, "%s Set prop mass to \x03%.1f kg\x01!", FN_TAG, mass);
+	g_fSelectedWeight[client] = mass;
+
+	int ent = TraceAimPhysicsPropSilent(client);
+	if (ent != -1)
+	{
+		ForgePhys_SetMass(ent, mass);
+		ForgePhys_Wake(ent);
+		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 110);
+		PrintToChat(client, "%s Set prop mass to \x03%.1f kg\x01! (Left-Click to apply to more props.)", FN_TAG, mass);
+	}
+	else
+	{
+		PrintToChat(client, "%s Selected weight \x03%.1f kg\x01 — Left-Click any physics prop with ToolGun #19 to apply!", FN_TAG, mass);
+	}
 	return 0;
+}
+
+int TraceAimPhysicsPropSilent(int client)
+{
+	float eyePos[3], eyeAng[3], hitPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+
+	Handle tr = TR_TraceRayFilterEx(eyePos, eyeAng, MASK_SOLID, RayType_Infinite, TraceFilter_IgnorePlayers, client);
+	if (!TR_DidHit(tr))
+	{
+		delete tr;
+		return -1;
+	}
+	int ent = TR_GetEntityIndex(tr);
+	TR_GetEndPosition(hitPos, tr);
+	delete tr;
+
+	if (ent <= MaxClients || !IsValidEntity(ent) || GetVectorDistance(eyePos, hitPos) > 650.0)
+		return -1;
+	if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, ent))
+		return -1;
+	if (!ForgePhys_IsValid(ent))
+		return -1;
+	return ent;
 }
 
 public Action Command_PhysMat(int client, int args)
@@ -380,6 +432,9 @@ public Action Command_PhysMat(int client, int args)
 			return Plugin_Handled;
 		char mat[32];
 		GetCmdArg(1, mat, sizeof(mat));
+		if (StrEqual(mat, "apply", false))
+			strcopy(mat, sizeof(mat), g_sPhysMats[g_iSelectedMat[client]]);
+
 		if (ForgePhys_SetMaterialName(ent, mat))
 		{
 			ForgePhys_Wake(ent);
@@ -388,13 +443,13 @@ public Action Command_PhysMat(int client, int args)
 		}
 		else
 		{
-			PrintToChat(client, "%s Unknown surface material '%s'. Try: ice, rubber, bouncy_ball, metal, wood, glass, concrete.", FN_TAG, mat);
+			PrintToChat(client, "%s Unknown surface material '%s'. Try: ice, rubber, rubbertire, metal, wood, glass, concrete, plastic, flesh.", FN_TAG, mat);
 		}
 		return Plugin_Handled;
 	}
 
 	Menu menu = new Menu(Handler_PhysMat);
-	menu.SetTitle("Physical Surface Material\nAim at a physics prop & pick:");
+	menu.SetTitle("Physical Surface Material\nSelected: %s", g_sPhysMatLabels[g_iSelectedMat[client]]);
 	for (int i = 0; i < sizeof(g_sPhysMats); i++)
 		menu.AddItem(g_sPhysMats[i], g_sPhysMatLabels[i]);
 	menu.Display(client, 30);
@@ -406,16 +461,28 @@ public int Handler_PhysMat(Menu menu, MenuAction action, int client, int item)
 	if (action == MenuAction_End) { delete menu; return 0; }
 	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
 
-	int ent = TraceAimPhysicsProp(client);
-	if (ent == -1) return 0;
-
 	char mat[32], disp[48];
 	menu.GetItem(item, mat, sizeof(mat), _, disp, sizeof(disp));
-	if (ForgePhys_SetMaterialName(ent, mat))
+	if (item >= 0 && item < sizeof(g_sPhysMats))
+		g_iSelectedMat[client] = item;
+
+	int ent = TraceAimPhysicsPropSilent(client);
+	if (ent != -1)
 	{
-		ForgePhys_Wake(ent);
-		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
-		PrintToChat(client, "%s Set prop material to \x03%s\x01!", FN_TAG, disp);
+		if (ForgePhys_SetMaterialName(ent, mat))
+		{
+			ForgePhys_Wake(ent);
+			EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 120);
+			PrintToChat(client, "%s Set prop material to \x03%s\x01! (Left-Click to stamp onto more props.)", FN_TAG, disp);
+		}
+		else
+		{
+			PrintToChat(client, "%s Engine rejected surface material '%s' on this map.", FN_TAG, mat);
+		}
+	}
+	else
+	{
+		PrintToChat(client, "%s Selected material \x03%s\x01 — Left-Click any physics prop with ToolGun #20 to apply!", FN_TAG, disp);
 	}
 	return 0;
 }
@@ -443,9 +510,10 @@ public Action Command_Buoyancy(int client, int args)
 
 		char arg[16];
 		GetCmdArg(1, arg, sizeof(arg));
-		float ratio = StringToFloat(arg);
+		float ratio = StrEqual(arg, "apply", false) ? g_fSelectedBuoyancy[client] : StringToFloat(arg);
 		if (ratio < 0.0) ratio = 0.0;
 		if (ratio > 2.0) ratio = 2.0;
+		g_fSelectedBuoyancy[client] = ratio;
 
 		ForgePhys_SetBuoyancyRatio(ent, ratio);
 		ForgePhys_Wake(ent);
@@ -455,7 +523,7 @@ public Action Command_Buoyancy(int client, int args)
 	}
 
 	Menu menu = new Menu(Handler_BuoyancyMenu);
-	menu.SetTitle("Prop Water Buoyancy\nAim at a physics prop & pick:");
+	menu.SetTitle("Prop Water Buoyancy (Selected: %.2f)\nPick a preset (Left-Click ToolGun to stamp):", g_fSelectedBuoyancy[client]);
 	menu.AddItem("0.0", "0.00 (Sink Like a Rock)");
 	menu.AddItem("0.5", "0.50 (Half Submerged)");
 	menu.AddItem("1.0", "1.00 (Float on Water)");
@@ -470,15 +538,22 @@ public int Handler_BuoyancyMenu(Menu menu, MenuAction action, int client, int it
 	if (action == MenuAction_End) { delete menu; return 0; }
 	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
 
-	int ent = TraceAimPhysicsProp(client);
-	if (ent == -1) return 0;
-
 	char info[16];
 	menu.GetItem(item, info, sizeof(info));
 	float ratio = StringToFloat(info);
-	ForgePhys_SetBuoyancyRatio(ent, ratio);
-	ForgePhys_Wake(ent);
-	EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
-	PrintToChat(client, "%s Set prop water buoyancy ratio to \x03%.2f\x01!", FN_TAG, ratio);
+	g_fSelectedBuoyancy[client] = ratio;
+
+	int ent = TraceAimPhysicsPropSilent(client);
+	if (ent != -1)
+	{
+		ForgePhys_SetBuoyancyRatio(ent, ratio);
+		ForgePhys_Wake(ent);
+		EmitSoundToClient(client, SOUND_APPLY, SOUND_FROM_PLAYER, SNDCHAN_AUTO, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.8, 105);
+		PrintToChat(client, "%s Set prop water buoyancy to \x03%.2f\x01! (Left-Click to apply to more props.)", FN_TAG, ratio);
+	}
+	else
+	{
+		PrintToChat(client, "%s Selected buoyancy \x03%.2f\x01 — Left-Click any physics prop with ToolGun #21 to apply!", FN_TAG, ratio);
+	}
 	return 0;
 }

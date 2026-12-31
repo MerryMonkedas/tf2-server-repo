@@ -882,15 +882,15 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			case (19):
 			{
 				if (buttons & IN_ATTACK)
-					FakeClientCommand(client, "sm_weight");
+					FakeClientCommand(client, "sm_weight apply");
 				else if (buttons & IN_ATTACK2)
-					FakeClientCommand(client, "sm_weight 2000");
+					FakeClientCommand(client, "sm_weight");
 			}
 			//Forge Native Physical Material
 			case (20):
 			{
 				if (buttons & IN_ATTACK)
-					FakeClientCommand(client, "sm_physmat ice");
+					FakeClientCommand(client, "sm_physmat apply");
 				else if (buttons & IN_ATTACK2)
 					FakeClientCommand(client, "sm_physmat");
 			}
@@ -898,7 +898,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			case (21):
 			{
 				if (buttons & IN_ATTACK)
-					FakeClientCommand(client, "sm_buoyancy 1.5");
+					FakeClientCommand(client, "sm_buoyancy apply");
 				else if (buttons & IN_ATTACK2)
 					FakeClientCommand(client, "sm_buoyancy");
 			}
@@ -1517,9 +1517,9 @@ char[] GetToolMouse1(int tool)
 		case (16): mouse1 = "Attach Hoverball";
 		case (17): mouse1 = "Mount Rocket Pod";
 		case (18): mouse1 = "Clone Static Prop";
-		case (19): mouse1 = "Weight Menu";
-		case (20): mouse1 = "Apply Ice Surface";
-		case (21): mouse1 = "Make Float (1.5)";
+		case (19): mouse1 = "Apply Selected Weight";
+		case (20): mouse1 = "Apply Selected Material";
+		case (21): mouse1 = "Apply Selected Buoyancy";
 	}
 	
 	return mouse1;
@@ -1549,9 +1549,9 @@ char[] GetToolMouse2(int tool)
 		case (16): mouse2 = "Raise Hoverballs (+80)";
 		case (17): mouse2 = "Toggle Rocket Pods";
 		case (18): mouse2 = "Clone Physics Prop";
-		case (19): mouse2 = "Set Heavy (2000kg)";
-		case (20): mouse2 = "Material Menu";
-		case (21): mouse2 = "Buoyancy Menu";
+		case (19): mouse2 = "Choose Weight Preset";
+		case (20): mouse2 = "Choose Material";
+		case (21): mouse2 = "Choose Buoyancy";
 	}
 	
 	return mouse2;
