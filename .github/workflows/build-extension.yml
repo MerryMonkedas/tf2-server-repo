@@ -1,0 +1,157 @@
+name: Build & Deploy Forge Native C++ Extension
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'extensions_src/forge_native/**'
+      - '.github/workflows/build-extension.yml'
+  workflow_dispatch:
+
+jobs:
+  build-extension:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install 32-bit C++ toolchain
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y g++-multilib gcc-multilib libc6-dev-i386
+
+      - name: Fetch SourceMod 1.13, Metamod:Source & HL2SDK-TF2
+        run: |
+          mkdir -p /tmp/sdk
+          git clone --depth 1 --branch 1.13-dev https://github.com/alliedmodders/sourcemod.git /tmp/sdk/sourcemod
+          git clone --depth 1 https://github.com/alliedmodders/metamod-source.git /tmp/sdk/mmsource
+          git clone --depth 1 --branch tf2 https://github.com/alliedmodders/hl2sdk.git /tmp/sdk/hl2sdk-tf2
+
+      - name: Compile forge_native.ext.2.tf2.so (Linux i386 / SM 1.13 API)
+        run: |
+          set -euo pipefail
+          SM=/tmp/sdk/sourcemod
+          MM=/tmp/sdk/mmsource
+          HL2=/tmp/sdk/hl2sdk-tf2
+          SRC=extensions_src/forge_native
+          mkdir -p dist/extensions
+
+          INCLUDES=(
+            -I"$SRC"
+            -I"$SM/public"
+            -I"$SM/public/extensions"
+            -I"$SM/public/sourcepawn"
+            -I"$SM/public/amtl"
+            -I"$SM/public/amtl/amtl"
+            -I"$SM/sourcepawn/include"
+            -I"$MM/core"
+            -I"$MM/core/sourcehook"
+            -I"$HL2/public"
+            -I"$HL2/public/engine"
+            -I"$HL2/public/game/server"
+            -I"$HL2/public/tier0"
+            -I"$HL2/public/tier1"
+            -I"$HL2/public/mathlib"
+            -I"$HL2/public/vstdlib"
+            -I"$HL2/game/shared"
+          )
+
+          DEFINES=(
+            -D_LINUX
+            -DPOSIX
+            -DCOMPILER_GCC
+            -DSOURCE_ENGINE=12
+            -DSE_EPISODEONE=1
+            -DSE_DARKMESSIAH=2
+            -DSE_ORANGEBOX=3
+            -DSE_BLOODYGOODTIME=4
+            -DSE_EYE=5
+            -DSE_CSS=6
+            -DSE_ORANGEBOXVALVE=7
+            -DSE_HL2DM=7
+            -DSE_DODS=8
+            -DSE_SDK2013=9
+            -DSE_PVKII=10
+            -DSE_BMS=11
+            -DSE_TF2=12
+            -DSE_LEFT4DEAD=13
+            -DSE_NUCLEARDAWN=14
+            -DSE_CONTAGION=15
+            -DSE_LEFT4DEAD2=16
+            -DSE_ALIENSWARM=17
+            -DSE_PORTAL2=18
+            -DSE_BLADE=19
+            -DSE_INSURGENCY=20
+            -DSE_DOI=21
+            -DSE_CSGO=22
+            -DSE_MOCK=23
+            -DSE_TF2_64=24
+            -Dstricmp=strcasecmp
+            -D_stricmp=strcasecmp
+            -D_snprintf=snprintf
+            -D_vsnprintf=vsnprintf
+            -DHAVE_STDINT_H
+            -DGNUC
+          )
+
+          g++ -m32 -std=c++17 -O2 -shared -fPIC \
+            -fno-exceptions -fno-rtti -fno-strict-aliasing \
+            -Wno-invalid-offsetof -Wno-non-virtual-dtor -Wno-overloaded-virtual -Wno-unused-parameter -Wno-deprecated-declarations \
+            "${DEFINES[@]}" "${INCLUDES[@]}" \
+            "$SRC/extension.cpp" \
+            "$SRC/dim_transmit.cpp" \
+            "$SRC/vphysics_bridge.cpp" \
+            "$SM/public/smsdk_ext.cpp" \
+            -L"$HL2/lib/linux" -Wl,--no-undefined -ldl -lm \
+            -o dist/extensions/forge_native.ext.2.tf2.so || \
+          g++ -m32 -std=c++17 -O2 -shared -fPIC \
+            -fno-exceptions -fno-rtti -fno-strict-aliasing \
+            -Wno-invalid-offsetof -Wno-non-virtual-dtor -Wno-overloaded-virtual -Wno-unused-parameter -Wno-deprecated-declarations \
+            "${DEFINES[@]}" "${INCLUDES[@]}" \
+            "$SRC/extension.cpp" \
+            "$SRC/dim_transmit.cpp" \
+            "$SRC/vphysics_bridge.cpp" \
+            "$SM/public/smsdk_ext.cpp" \
+            -ldl -lm \
+            -o dist/extensions/forge_native.ext.2.tf2.so
+
+          touch dist/extensions/forge_native.autoload
+          ls -lh dist/extensions/
+          file dist/extensions/forge_native.ext.2.tf2.so
+
+      - name: Upload compiled extension artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-native-extension
+          path: dist/extensions/*
+
+      - name: Deploy forge_native.ext.2.tf2.so to Pterodactyl SFTP
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_KEY: ${{ secrets.SERVER_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+
+          cat > /tmp/sftp_ext_batch <<'EOF'
+          -mkdir tf/addons/sourcemod/extensions
+          put "dist/extensions/forge_native.ext.2.tf2.so" "tf/addons/sourcemod/extensions/forge_native.ext.2.tf2.so"
+          put "dist/extensions/forge_native.autoload" "tf/addons/sourcemod/extensions/forge_native.autoload"
+          EOF
+
+          sftp -b /tmp/sftp_ext_batch \
+            -i ~/.ssh/id_deploy \
+            -P "$SERVER_PORT" \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            "${SERVER_USER}@${SERVER_HOST}"
+
+          rm -f ~/.ssh/id_deploy /tmp/sftp_ext_batch

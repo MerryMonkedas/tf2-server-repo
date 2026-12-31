@@ -1,0 +1,367 @@
+#pragma semicolon 1
+#pragma newdecls required
+
+#include <sourcemod>
+#include <sdktools>
+#include <sdkhooks>
+#include <tf2_stocks>
+
+#undef REQUIRE_EXTENSIONS
+#include <forge_native>
+#define REQUIRE_EXTENSIONS
+
+#undef REQUIRE_PLUGIN
+#include <server_core>
+#include <dimensions>
+#define REQUIRE_PLUGIN
+
+native int Build_ReturnEntityOwner(int entity);
+
+#define PLUGIN_VERSION "1.0.0"
+#define FN_TAG "\x0700E5FF[Forge Native]\x01"
+
+bool g_bHasForgeNative = false;
+bool g_bHasBuild = false;
+float g_fClientRenderDist[MAXPLAYERS + 1];
+
+static const char g_sPhysMats[][] = {
+	"ice",
+	"bouncy_ball",
+	"rubber",
+	"metal",
+	"wood",
+	"glass",
+	"concrete",
+	"slipperyslime"
+};
+
+static const char g_sPhysMatLabels[][] = {
+	"Ice (Ultra Slippery)",
+	"Bouncy Ball (Super Bouncy)",
+	"Rubber (Bouncy & Grippy)",
+	"Heavy Metal",
+	"Wood",
+	"Glass",
+	"Concrete",
+	"Slippery Slime"
+};
+
+public Plugin myinfo =
+{
+	name = "Forge Native Tools (!renderdist, !weight, !physmat, !buoyancy)",
+	author = "The Forge",
+	description = "Sandbox tools powered by forge_native.ext.2.tf2.so (C++ Render-Distance Culler & VPhysics031 Havok Bridge)",
+	version = PLUGIN_VERSION,
+	url = ""
+};
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	MarkNativeAsOptional("Build_ReturnEntityOwner");
+	return APLRes_Success;
+}
+
+public void OnPluginStart()
+{
+	CreateConVar("sm_forge_native_tools_version", PLUGIN_VERSION, "Forge Native Tools version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
+
+	RegConsoleCmd("sm_renderdist", Command_RenderDist, "Set your personal prop render distance for higher FPS: !renderdist [distance|off]");
+	RegConsoleCmd("sm_weight", Command_Weight, "Set the real Havok mass (kg) of the physics prop you aim at: !weight <1-5000>");
+	RegConsoleCmd("sm_physmat", Command_PhysMat, "Set the physical surface material of the prop you aim at: !physmat [ice|rubber|metal|...]");
+	RegConsoleCmd("sm_buoyancy", Command_Buoyancy, "Set the water buoyancy ratio of the prop you aim at: !buoyancy <0.0-2.0>");
+
+	g_bHasForgeNative = (GetFeatureStatus(FeatureType_Native, "ForgeNative_GetVersion") == FeatureStatus_Available);
+	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+
+	for (int i = 1; i <= MaxClients; i++)
+		g_fClientRenderDist[i] = 0.0;
+
+	if (g_bHasForgeNative)
+		TagAllExistingPropsCullable();
+}
+
+public void OnAllPluginsLoaded()
+{
+	g_bHasForgeNative = (GetFeatureStatus(FeatureType_Native, "ForgeNative_GetVersion") == FeatureStatus_Available);
+	g_bHasBuild = (GetFeatureStatus(FeatureType_Native, "Build_ReturnEntityOwner") == FeatureStatus_Available);
+	if (g_bHasForgeNative)
+		TagAllExistingPropsCullable();
+}
+
+public void OnMapStart()
+{
+	for (int i = 1; i <= MaxClients; i++)
+		g_fClientRenderDist[i] = 0.0;
+	if (g_bHasForgeNative)
+		ForgeNative_ResetTransmitState();
+}
+
+public void OnClientPutInServer(int client)
+{
+	g_fClientRenderDist[client] = 0.0;
+	if (g_bHasForgeNative)
+		ForgeNative_SetClientRenderDist(client, 0.0);
+}
+
+public void OnClientDisconnect(int client)
+{
+	g_fClientRenderDist[client] = 0.0;
+	if (g_bHasForgeNative)
+		ForgeNative_SetClientRenderDist(client, 0.0);
+}
+
+public void OnEntityCreated(int entity, const char[] classname)
+{
+	if (!g_bHasForgeNative || entity <= MaxClients || entity >= 2048)
+		return;
+
+	if (StrContains(classname, "prop_dynamic", false) == 0 || StrContains(classname, "prop_physics", false) == 0)
+	{
+		RequestFrame(Frame_CheckPropCullable, EntIndexToEntRef(entity));
+	}
+}
+
+public void Frame_CheckPropCullable(int ref)
+{
+	if (!g_bHasForgeNative)
+		return;
+	int ent = EntRefToEntIndex(ref);
+	if (ent == INVALID_ENT_REFERENCE || ent <= MaxClients || ent >= 2048 || !IsValidEntity(ent))
+		return;
+
+	// Only cull player-spawned Sandbox props so map geometry/doors never disappear
+	if (!g_bHasBuild || Build_ReturnEntityOwner(ent) > 0)
+		ForgeNative_SetEntityCullable(ent, true);
+}
+
+public void OnEntityDestroyed(int entity)
+{
+	if (g_bHasForgeNative && entity > MaxClients && entity < 2048)
+		ForgeNative_SetEntityCullable(entity, false);
+}
+
+void TagAllExistingPropsCullable()
+{
+	static const char clsNames[][] = { "prop_dynamic*", "prop_physics*" };
+	for (int c = 0; c < sizeof(clsNames); c++)
+	{
+		int ent = -1;
+		while ((ent = FindEntityByClassname(ent, clsNames[c])) != -1)
+		{
+			if (ent <= MaxClients || ent >= 2048)
+				continue;
+			if (!g_bHasBuild || Build_ReturnEntityOwner(ent) > 0)
+				ForgeNative_SetEntityCullable(ent, true);
+		}
+	}
+}
+
+bool IsSandboxAllowed()
+{
+	if (!LibraryExists("server_core"))
+		return true;
+	if (Core_IsLowPopActive())
+		return true;
+	char mode[32];
+	Core_GetActiveMode(mode, sizeof(mode));
+	return (StrEqual(mode, "sandbox", false) || StrEqual(mode, "trade", false) || StrEqual(mode, "idle", false));
+}
+
+int TraceAimPhysicsProp(int client)
+{
+	int ent = GetClientAimTarget(client, false);
+	if (ent <= MaxClients || !IsValidEntity(ent))
+	{
+		PrintToChat(client, "%s Aim at a physics prop first!", FN_TAG);
+		return -1;
+	}
+	if (!ForgePhys_IsValid(ent))
+	{
+		PrintToChat(client, "%s That prop does not have a live physics body (unfreeze it or spawn a physics prop).", FN_TAG);
+		return -1;
+	}
+	if (LibraryExists("dimensions") && !Dim_IsSameDimension(client, ent))
+		return -1;
+	return ent;
+}
+
+// =========================================================================
+// 1. Per-Client Render Distance Prop Culler (!renderdist)
+// =========================================================================
+
+public Action Command_RenderDist(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+
+	if (!g_bHasForgeNative)
+	{
+		PrintToChat(client, "%s forge_native extension is not loaded yet.", FN_TAG);
+		return Plugin_Handled;
+	}
+
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (StrEqual(arg, "off", false) || StrEqual(arg, "0", false) || StrEqual(arg, "max", false))
+		{
+			g_fClientRenderDist[client] = 0.0;
+			ForgeNative_SetClientRenderDist(client, 0.0);
+			PrintToChat(client, "%s Prop Render Distance set to \x03Unlimited (Default)\x01.", FN_TAG);
+			return Plugin_Handled;
+		}
+		float dist = StringToFloat(arg);
+		if (dist < 400.0) dist = 400.0;
+		if (dist > 12000.0) dist = 12000.0;
+		g_fClientRenderDist[client] = dist;
+		ForgeNative_SetClientRenderDist(client, dist);
+		PrintToChat(client, "%s Prop Render Distance set to \x03%.0f HU\x01 (distant Sandbox props culled for higher FPS!).", FN_TAG, dist);
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(Handler_RenderDist);
+	if (g_fClientRenderDist[client] > 0.0)
+		menu.SetTitle("Prop Render Distance (FPS Booster)\nCurrent: %.0f HU", g_fClientRenderDist[client]);
+	else
+		menu.SetTitle("Prop Render Distance (FPS Booster)\nCurrent: Unlimited (Default)");
+
+	menu.AddItem("0",    "Unlimited (Default)");
+	menu.AddItem("1200", "1200 HU (Max FPS — Close Builds Only)");
+	menu.AddItem("2200", "2200 HU (Balanced)");
+	menu.AddItem("3500", "3500 HU (Far)");
+	menu.AddItem("5500", "5500 HU (Ultra Far)");
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int Handler_RenderDist(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
+
+	char info[16];
+	menu.GetItem(item, info, sizeof(info));
+	float dist = StringToFloat(info);
+	g_fClientRenderDist[client] = dist;
+	ForgeNative_SetClientRenderDist(client, dist);
+	if (dist <= 0.0)
+		PrintToChat(client, "%s Prop Render Distance set to \x03Unlimited\x01.", FN_TAG);
+	else
+		PrintToChat(client, "%s Prop Render Distance set to \x03%.0f HU\x01.", FN_TAG, dist);
+	return 0;
+}
+
+// =========================================================================
+// 2. Native Havok Tools (!weight, !physmat, !buoyancy)
+// =========================================================================
+
+public Action Command_Weight(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+	if (!IsSandboxAllowed() || !g_bHasForgeNative)
+		return Plugin_Handled;
+
+	int ent = TraceAimPhysicsProp(client);
+	if (ent == -1)
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Current prop mass: \x03%.1f kg\x01. Usage: \x03!weight <1-5000>\x01", FN_TAG, ForgePhys_GetMass(ent));
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	float mass = StringToFloat(arg);
+	if (mass < 1.0) mass = 1.0;
+	if (mass > 5000.0) mass = 5000.0;
+
+	ForgePhys_SetMass(ent, mass);
+	ForgePhys_Wake(ent);
+	PrintToChat(client, "%s Set prop mass to \x03%.1f kg\x01!", FN_TAG, mass);
+	return Plugin_Handled;
+}
+
+public Action Command_PhysMat(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+	if (!IsSandboxAllowed() || !g_bHasForgeNative)
+		return Plugin_Handled;
+
+	if (args >= 1)
+	{
+		int ent = TraceAimPhysicsProp(client);
+		if (ent == -1)
+			return Plugin_Handled;
+		char mat[32];
+		GetCmdArg(1, mat, sizeof(mat));
+		if (ForgePhys_SetMaterialName(ent, mat))
+		{
+			ForgePhys_Wake(ent);
+			PrintToChat(client, "%s Applied physical surface material \x03%s\x01!", FN_TAG, mat);
+		}
+		else
+		{
+			PrintToChat(client, "%s Unknown surface material '%s'. Try: ice, rubber, bouncy_ball, metal, wood, glass, concrete.", FN_TAG, mat);
+		}
+		return Plugin_Handled;
+	}
+
+	Menu menu = new Menu(Handler_PhysMat);
+	menu.SetTitle("Physical Surface Material\nAim at a physics prop & pick:");
+	for (int i = 0; i < sizeof(g_sPhysMats); i++)
+		menu.AddItem(g_sPhysMats[i], g_sPhysMatLabels[i]);
+	menu.Display(client, 30);
+	return Plugin_Handled;
+}
+
+public int Handler_PhysMat(Menu menu, MenuAction action, int client, int item)
+{
+	if (action == MenuAction_End) { delete menu; return 0; }
+	if (action != MenuAction_Select || !IsClientInGame(client)) return 0;
+
+	int ent = TraceAimPhysicsProp(client);
+	if (ent == -1) return 0;
+
+	char mat[32], disp[48];
+	menu.GetItem(item, mat, sizeof(mat), _, disp, sizeof(disp));
+	if (ForgePhys_SetMaterialName(ent, mat))
+	{
+		ForgePhys_Wake(ent);
+		PrintToChat(client, "%s Set prop material to \x03%s\x01!", FN_TAG, disp);
+	}
+	return 0;
+}
+
+public Action Command_Buoyancy(int client, int args)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client))
+		return Plugin_Handled;
+	if (!IsSandboxAllowed() || !g_bHasForgeNative)
+		return Plugin_Handled;
+
+	int ent = TraceAimPhysicsProp(client);
+	if (ent == -1)
+		return Plugin_Handled;
+
+	if (args < 1)
+	{
+		PrintToChat(client, "%s Usage: \x03!buoyancy <0.0 - 2.0>\x01 (0.0 = sink, 1.0 = float, 2.0 = super buoyant)", FN_TAG);
+		return Plugin_Handled;
+	}
+
+	char arg[16];
+	GetCmdArg(1, arg, sizeof(arg));
+	float ratio = StringToFloat(arg);
+	if (ratio < 0.0) ratio = 0.0;
+	if (ratio > 2.0) ratio = 2.0;
+
+	ForgePhys_SetBuoyancyRatio(ent, ratio);
+	ForgePhys_Wake(ent);
+	PrintToChat(client, "%s Set prop water buoyancy ratio to \x03%.2f\x01!", FN_TAG, ratio);
+	return Plugin_Handled;
+}
