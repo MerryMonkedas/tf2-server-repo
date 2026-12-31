@@ -20,6 +20,7 @@
 
 ConVar g_cvProxRange;
 ConVar g_cvRadioBaseUrl;
+ConVar g_cvVoiceGain;
 
 // Proximity Voice & Walkie-Talkie Radio state
 bool g_bProxVoice[MAXPLAYERS + 1];
@@ -60,6 +61,9 @@ public void OnPluginStart()
 	CreateConVar("sm_forge_radio_version", PLUGIN_VERSION, "Forge Radio version", FCVAR_SPONLY | FCVAR_NOTIFY | FCVAR_DONTRECORD);
 	g_cvProxRange = CreateConVar("sm_proxvoice_range", "1200.0", "3D Proximity Voice hearing range in Hammer units.", FCVAR_NONE, true, 250.0, true, 5000.0);
 	g_cvRadioBaseUrl = CreateConVar("sm_forge_radio_url", RADIO_BASE_URL, "Live GitHub Pages Radio URL for synced Web DJ & Queue.");
+	g_cvVoiceGain = CreateConVar("sm_forge_voice_gain", "0.75", "Global Opus music stream volume gain (0.0 - 2.0).", FCVAR_NONE, true, 0.0, true, 2.0);
+	g_cvVoiceGain.AddChangeHook(OnVoiceGainChanged);
+	AutoExecConfig(true, "forge_radio");
 
 	RegConsoleCmd("sm_radio", Command_Radio, "Open Forge Radio & Walkie-Talkie menu: !radio [freq|off|mute|open]");
 	RegConsoleCmd("sm_dj", Command_Play, "Queue or play any song in-game via Opus voice: !dj <song name or URL>");
@@ -115,6 +119,19 @@ public void OnClientConnected(int client)
 {
 	if (IsClientSourceTV(client))
 		SyncSourceTvSenderSlot();
+}
+
+public void OnConfigsExecuted()
+{
+	if (IsForgeVoiceReady())
+		ForgeVoice_SetGain(g_cvVoiceGain.FloatValue);
+	SyncSourceTvSenderSlot();
+}
+
+public void OnVoiceGainChanged(ConVar convar, const char[] oldValue, const char[] newValue)
+{
+	if (IsForgeVoiceReady())
+		ForgeVoice_SetGain(convar.FloatValue);
 }
 
 public void OnMapStart()
@@ -689,8 +706,11 @@ public Action Command_VoiceGain(int client, int args)
 	char gArg[16];
 	GetCmdArg(1, gArg, sizeof(gArg));
 	float g = StringToFloat(gArg);
+	if (g < 0.0) g = 0.0;
+	if (g > 2.0) g = 2.0;
+	g_cvVoiceGain.FloatValue = g;
 	ForgeVoice_SetGain(g);
-	ReplyToCommand(client, "[Forge Radio] Set Opus stream gain to %.2f.", g);
+	ReplyToCommand(client, "[Forge Radio] Set Opus stream gain to %.2f (cvar: sm_forge_voice_gain).", g);
 	return Plugin_Handled;
 }
 
