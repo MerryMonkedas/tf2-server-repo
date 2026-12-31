@@ -143,6 +143,7 @@ public void OnPluginStart()
 	HookEvent("player_death", Event_PlayerLeaveSeat, EventHookMode_Post);
 	HookEvent("player_changeclass", Event_PlayerLeaveSeat, EventHookMode_Post);
 	HookEvent("teamplay_round_start", Event_RoundStart, EventHookMode_PostNoCopy);
+	AddCommandListener(Listener_MedicUseKey, "voicemenu");
 
 	g_hHudSync = CreateHudSynchronizer();
 
@@ -224,6 +225,45 @@ public void Event_PlayerLeaveSeat(Event event, const char[] name, bool dontBroad
 	int client = GetClientOfUserId(event.GetInt("userid"));
 	if (client > 0 && client <= MaxClients && g_iDrivingVeh[client] != -1)
 		ExitDriverSeat(client, false);
+}
+
+// TF2 binds 'E' to "voicemenu 0 0" (MEDIC!) by default — intercept it seamlessly for mounting/dismounting & tools!
+public Action Listener_MedicUseKey(int client, const char[] command, int argc)
+{
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client))
+		return Plugin_Continue;
+	if (argc < 2)
+		return Plugin_Continue;
+
+	char a1[8], a2[8];
+	GetCmdArg(1, a1, sizeof(a1));
+	GetCmdArg(2, a2, sizeof(a2));
+	if (!StrEqual(a1, "0") || !StrEqual(a2, "0"))
+		return Plugin_Continue;
+
+	if (g_iDrivingVeh[client] != -1)
+	{
+		if (GetGameTime() >= g_fNextMountTime[client])
+			ExitDriverSeat(client, true);
+		return Plugin_Handled;
+	}
+
+	if (g_eBuildTool[client] != Tool_None)
+	{
+		ProcessTwoClickAim(client);
+		return Plugin_Handled;
+	}
+
+	if (IsPlayerAlive(client) && GetGameTime() >= g_fNextMountTime[client])
+	{
+		int nearSlot = FindNearestVehicleSeat(client, 130.0);
+		if (nearSlot != -1)
+		{
+			EnterDriverSeat(client, nearSlot);
+			return Plugin_Handled;
+		}
+	}
+	return Plugin_Continue;
 }
 
 void ResetClientVehState(int client)
@@ -372,6 +412,29 @@ int SpawnVehPart(int client, const char[] model, const float pos[3], const float
 	return ent;
 }
 
+int SpawnVisualChildPart(int client, int parentEnt, const char[] model, const float pos[3], const float ang[3], int r, int g, int b, float scale = 1.0)
+{
+	int ent = CreateEntityByName("prop_dynamic_override");
+	if (ent <= MaxClients || !IsValidEntity(ent))
+		return -1;
+
+	SetEntityModel(ent, model);
+	DispatchKeyValue(ent, "solid", "0");
+	if (scale != 1.0)
+	{
+		char scStr[16];
+		FormatEx(scStr, sizeof(scStr), "%.2f", scale);
+		DispatchKeyValue(ent, "modelscale", scStr);
+	}
+	DispatchSpawn(ent);
+	TeleportEntity(ent, pos, ang, NULL_VECTOR);
+	SetEntityRenderColor(ent, r, g, b, 255);
+	SetVariantString("!activator");
+	AcceptEntityInput(ent, "SetParent", parentEnt);
+	TagClientDim(client, ent);
+	return ent;
+}
+
 void AddPartToVeh(int slot, int ent)
 {
 	if (g_Vehicles[slot].partCount < MAX_VEH_PARTS && ent > MaxClients)
@@ -480,26 +543,26 @@ public Action Command_SpawnHeli(int client, int args)
 	angRotorB[0]  = 0.0; angRotorB[1]  = yaw + 90.0; angRotorB[2] = 0.0;
 	angBoom[0]    = 0.0; angBoom[1]    = yaw; angBoom[2]    = 0.0;
 
-	// 1. Main Chassis (220 kg steel-tinted pallet frame)
-	int chassis = SpawnVehPart(client, MDL_CHASSIS_PALLET, basePos, angChassis, 220.0, 95, 115, 140, 0, 1.35);
+	// 1. Main Chassis (260 kg steel-tinted pallet frame — sole world collider so attached parts never self-collide!)
+	int chassis = SpawnVehPart(client, MDL_CHASSIS_PALLET, basePos, angChassis, 260.0, 95, 115, 140, 0, 1.35);
 	if (chassis == -1)
 		return Plugin_Handled;
 
-	// 2. Pilot Seat welded on top of chassis
+	// 2. Decorative Pilot Seat & Tail Boom parented cleanly to chassis (zero overlap/self-collision spaz!)
 	float seatPos[3];
-	OffsetLocalToWorld(basePos, yaw, 8.0, 0.0, 12.0, seatPos);
-	int seat = SpawnVehPart(client, MDL_SEAT_CHAIR, seatPos, angSeat, 20.0, 220, 180, 75, 2, 1.0);
+	OffsetLocalToWorld(basePos, yaw, 6.0, 0.0, 18.0, seatPos);
+	int seat = SpawnVisualChildPart(client, chassis, MDL_SEAT_CHAIR, seatPos, angSeat, 220, 180, 75, 1.0);
 
-	// 3. Tail Boom welded to rear of chassis
 	float boomPos[3];
-	OffsetLocalToWorld(basePos, yaw, -68.0, 0.0, 14.0, boomPos);
-	int boom = SpawnVehPart(client, MDL_TAIL_BOOM, boomPos, angBoom, 25.0, 80, 95, 115, 2, 0.85);
+	OffsetLocalToWorld(basePos, yaw, -82.0, 0.0, 16.0, boomPos);
+	int boom = SpawnVisualChildPart(client, chassis, MDL_TAIL_BOOM, boomPos, angBoom, 80, 95, 115, 0.85);
 
-	// 4. Real Spinning Main Rotor Cross-Blades (2 crossed steel beams welded to each other, hinged via Havok Rotor!)
+	// 3. Real Spinning Main Rotor: 1 physical Havok blade (COLLISION_GROUP_DEBRIS=1 so it NEVER collides with chassis!)
+	//    + 2nd crossed blade parented cleanly at 90 degrees for a razor-sharp 4-blade X-rotor!
 	float rotorPos[3];
-	OffsetLocalToWorld(basePos, yaw, 0.0, 0.0, 72.0, rotorPos);
-	int bladeA = SpawnVehPart(client, MDL_ROTOR_BEAM, rotorPos, angRotorA, 22.0, 235, 190, 45, 2, 1.25);
-	int bladeB = SpawnVehPart(client, MDL_ROTOR_BEAM, rotorPos, angRotorB, 18.0, 235, 190, 45, 2, 1.25);
+	OffsetLocalToWorld(basePos, yaw, 0.0, 0.0, 82.0, rotorPos);
+	int bladeA = SpawnVehPart(client, MDL_ROTOR_BEAM, rotorPos, angRotorA, 22.0, 235, 190, 45, 1, 1.25);
+	int bladeB = (bladeA != -1) ? SpawnVisualChildPart(client, bladeA, MDL_ROTOR_BEAM, rotorPos, angRotorB, 235, 190, 45, 1.25) : -1;
 
 	ResetVehicleSlot(slot);
 	g_Vehicles[slot].active = true;
@@ -513,14 +576,6 @@ public Action Command_SpawnHeli(int client, int args)
 	AddPartToVeh(slot, boom);
 	AddPartToVeh(slot, bladeA);
 	AddPartToVeh(slot, bladeB);
-
-	// True C++ Havok Constraints!
-	if (seat != -1)
-		AddJointToVeh(slot, ForgeJoint_CreateWeld(chassis, seat, 0.0, 0.0));
-	if (boom != -1)
-		AddJointToVeh(slot, ForgeJoint_CreateWeld(chassis, boom, 65000.0, 65000.0)); // Destructible tail boom!
-	if (bladeA != -1 && bladeB != -1)
-		AddJointToVeh(slot, ForgeJoint_CreateWeld(bladeA, bladeB, 0.0, 0.0));
 
 	if (bladeA != -1)
 	{
@@ -579,8 +634,8 @@ public Action Command_SpawnTruck(int client, int args)
 		return Plugin_Handled;
 
 	float seatPos[3];
-	OffsetLocalToWorld(basePos, yaw, -6.0, 0.0, 12.0, seatPos);
-	int seat = SpawnVehPart(client, MDL_SEAT_CHAIR, seatPos, angChassis, 20.0, 235, 200, 90, 2, 1.0);
+	OffsetLocalToWorld(basePos, yaw, -6.0, 0.0, 18.0, seatPos);
+	int seat = SpawnVisualChildPart(client, chassis, MDL_SEAT_CHAIR, seatPos, angChassis, 235, 200, 90, 1.0);
 
 	ResetVehicleSlot(slot);
 	g_Vehicles[slot].active = true;
@@ -591,8 +646,6 @@ public Action Command_SpawnTruck(int client, int args)
 
 	AddPartToVeh(slot, chassis);
 	AddPartToVeh(slot, seat);
-	if (seat != -1)
-		AddJointToVeh(slot, ForgeJoint_CreateWeld(chassis, seat, 0.0, 0.0));
 
 	// Axle direction = Chassis Left vector (+Y local) so positive motor rolls wheels forward!
 	float rad = DegToRad(yaw);
@@ -935,7 +988,7 @@ int FindNearestVehicleSeat(int client, float maxDist)
 		int seat = EntRefToEntIndex(g_Vehicles[i].seatRef);
 		if (seat <= MaxClients || !IsValidEntity(seat))
 			continue;
-		GetEntPropVector(seat, Prop_Send, "m_vecOrigin", sPos);
+		GetEntPropVector(seat, Prop_Data, "m_vecAbsOrigin", sPos);
 		float d = GetVectorDistance(pPos, sPos);
 		if (d < bestD)
 		{
@@ -1073,7 +1126,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 
 	// Track pilot smoothly onto the moving seat
 	float sPos[3], cVel[3], cAngVel[3];
-	GetEntPropVector(seat, Prop_Send, "m_vecOrigin", sPos);
+	GetEntPropVector(seat, Prop_Data, "m_vecAbsOrigin", sPos);
 	sPos[2] += 18.0;
 	if (GetFeatureStatus(FeatureType_Native, "ForgePhys_GetVelocity") == FeatureStatus_Available && ForgePhys_IsValid(chassis))
 		ForgePhys_GetVelocity(chassis, cVel, cAngVel);
@@ -1167,12 +1220,17 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 			}
 			if (sideIn != 0.0)
 			{
-				float steerTorque[3];
-				steerTorque[0] = 0.0;
-				steerTorque[1] = 0.0;
-				steerTorque[2] = -sideIn * 24000.0;
+				// Smooth realistic steering angular velocity (capped at 75 deg/s instead of tornado torque!)
+				float targetYaw = -sideIn * 75.0;
+				cAngVel[2] = cAngVel[2] + (targetYaw - cAngVel[2]) * 0.16;
 				ForgePhys_Wake(chassis);
-				ForgePhys_ApplyTorqueCenter(chassis, steerTorque);
+				ForgePhys_SetVelocityInstantaneous(chassis, cVel, cAngVel);
+			}
+			else if (FloatAbs(cAngVel[2]) > 4.0)
+			{
+				// Gentle steering self-centering when A/D released
+				cAngVel[2] *= 0.85;
+				ForgePhys_SetVelocityInstantaneous(chassis, cVel, cAngVel);
 			}
 		}
 

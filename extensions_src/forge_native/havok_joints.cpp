@@ -181,8 +181,8 @@ void HavokJoints_OnGameFrame(bool simulating)
 		if (throttle > 1.0f) throttle = 1.0f;
 
 		// 1. Spin the physical rotor blade prop smoothly via Havok hinge motor
-		float targetDegPerSec = (throttle > 0.02f) ? (180.0f + throttle * 820.0f) : 0.0f;
-		float motorTorque = (throttle > 0.02f) ? 120000.0f : 1500.0f;
+		float targetDegPerSec = (throttle > 0.02f) ? (220.0f + throttle * 780.0f) : 0.0f;
+		float motorTorque = (throttle > 0.02f) ? 35000.0f : 800.0f;
 		s.pConstraint->SetAngularMotor(targetDegPerSec, motorTorque);
 
 		if (throttle <= 0.02f)
@@ -202,48 +202,47 @@ void HavokJoints_OnGameFrame(bool simulating)
 		AngularImpulse angVel(0.0f, 0.0f, 0.0f);
 		s.pObjA->GetVelocity(&vel, &angVel);
 
-		// Combined mass of chassis + rotor so lift feels identical regardless of prop weights
 		float totalMass = s.pObjA->GetMass() + s.pObjB->GetMass();
 		if (totalMass < 10.0f) totalMass = 10.0f;
 		if (totalMass > 4000.0f) totalMass = 4000.0f;
 
-		// TF2 default gravity = 800 in/s^2; hover throttle ~0.55 counters gravity + vertical damping
+		// TF2 gravity = 800 in/s^2; hover throttle 0.55 matches gravity cleanly
 		float hoverScale = (throttle / 0.55f);
 		if (hoverScale > s.rotorMaxLift)
 			hoverScale = s.rotorMaxLift;
 
-		// Apply aerodynamic lift along chassis Up axis + gentle forward/side thrust from cyclic tilt
+		// Smooth aerodynamic lift + horizontal cyclic thrust + critically-damped air drag
 		float liftAcc = 800.0f * hoverScale;
-		float liftFx = up.x * liftAcc * totalMass + fwd.x * (s.rotorPitch * 520.0f * totalMass) - left.x * (s.rotorRoll * 460.0f * totalMass);
-		float liftFy = up.y * liftAcc * totalMass + fwd.y * (s.rotorPitch * 520.0f * totalMass) - left.y * (s.rotorRoll * 460.0f * totalMass);
-		float liftFz = up.z * liftAcc * totalMass - vel.z * (1.8f * totalMass);
-
-		// Gentle horizontal air drag so the helicopter doesn't drift infinitely
-		liftFx -= vel.x * (0.65f * totalMass);
-		liftFy -= vel.y * (0.65f * totalMass);
+		float liftFx = fwd.x * (s.rotorPitch * 560.0f * totalMass) - left.x * (s.rotorRoll * 460.0f * totalMass) - vel.x * (1.25f * totalMass);
+		float liftFy = fwd.y * (s.rotorPitch * 560.0f * totalMass) - left.y * (s.rotorRoll * 460.0f * totalMass) - vel.y * (1.25f * totalMass);
+		float liftFz = liftAcc * totalMass - vel.z * (2.6f * totalMass);
 
 		// Convert force to per-tick Havok impulse (dt = 0.015s)
 		Vector impulse(liftFx * 0.015f, liftFy * 0.015f, liftFz * 0.015f);
 		s.pObjA->ApplyForceCenter(impulse);
 
-		// 3. Auto-leveling self-righting torque + responsive pilot yaw/pitch/roll torque
-		// Cross(up, worldUp) produces restoring torque back to upright (0,0,1)
-		Vector worldUp(0.0f, 0.0f, 1.0f);
-		float tiltX = up.y * worldUp.z - up.z * worldUp.y;
-		float tiltY = up.z * worldUp.x - up.x * worldUp.z;
+		// 3. Critically-damped local-space auto-leveling + gentle pilot yaw/pitch/roll!
+		// Transform world Up (0,0,1) into chassis local space: localUp = R^T * (0,0,1) = (mat[2][0], mat[2][1], mat[2][2])
+		float localUpX = mat[2][0]; // >0 means nose pitched UP
+		float localUpY = mat[2][1]; // >0 means rolled RIGHT
 
-		// Desired slight visual lean when pitching/rolling
-		float desiredLeanFwd = s.rotorPitch * 0.28f;
-		float desiredLeanSide = s.rotorRoll * 0.28f;
+		// Target slight visual lean when pitching/rolling forward
+		float targetPitchErr = localUpX + s.rotorPitch * 0.22f;
+		float targetRollErr  = -localUpY - s.rotorRoll * 0.22f;
 
-		// Transform world angular velocity into local torques / apply yaw directly around world Z
-		float torqueScale = totalMass * 14.0f;
-		AngularImpulse torque(
-			(tiltX * 5.5f - desiredLeanSide * 2.2f - angVel.x * 0.06f) * torqueScale,
-			(tiltY * 5.5f + desiredLeanFwd * 2.2f - angVel.y * 0.06f) * torqueScale,
-			(s.rotorYaw * 3.8f - angVel.z * 0.08f) * torqueScale
+		// Directly set smooth, jitter-free angular velocity (zero overshoot / zero GMod spaz!)
+		AngularImpulse desiredAng(
+			targetRollErr * 120.0f - angVel.x * 0.25f,
+			targetPitchErr * 120.0f - angVel.y * 0.25f,
+			s.rotorYaw * 95.0f
 		);
-		s.pObjA->ApplyTorqueCenter(torque);
+		// Blend smoothly toward desired angular velocity (15% per tick = rock-solid critically damped flight)
+		AngularImpulse nextAng(
+			angVel.x + (desiredAng.x - angVel.x) * 0.18f,
+			angVel.y + (desiredAng.y - angVel.y) * 0.18f,
+			angVel.z + (desiredAng.z - angVel.z) * 0.22f
+		);
+		s.pObjA->SetVelocityInstantaneous(&vel, &nextAng);
 	}
 }
 
