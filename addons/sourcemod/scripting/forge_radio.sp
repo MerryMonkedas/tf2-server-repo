@@ -102,13 +102,19 @@ void SyncSourceTvSenderSlot()
 
 	for (int i = 1; i <= MaxClients; i++)
 	{
-		if (IsClientInGame(i) && IsClientSourceTV(i))
+		if (IsClientConnected(i) && IsClientSourceTV(i))
 		{
 			ForgeVoice_SetSenderSlot(i);
 			return;
 		}
 	}
 	ForgeVoice_SetSenderSlot(0);
+}
+
+public void OnClientConnected(int client)
+{
+	if (IsClientSourceTV(client))
+		SyncSourceTvSenderSlot();
 }
 
 public void OnMapStart()
