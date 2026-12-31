@@ -298,14 +298,24 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	uint32_t crc = ComputeCrc32(steamVoice, svPos);
 	std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
 
-	// Wrap in SVC_VoiceData net message
+	// Wrap in SVC_VoiceData net message (exact TF2 SDK2013 WriteToBuffer layout):
+	//   6 bits: svc_VoiceData (15)
+	//   8 bits: m_nFromClient (byte)
+	//   8 bits: m_bProximity  (byte! NOT 1 bit!)
+	//  16 bits: m_nLength     (word, length in bits)
+	//   N bits: Steam Voice OPUS_PLC payload
+	int maxClients = playerhelpers->GetMaxClients();
+	if (maxClients >= MAX_VOICE_CLIENTS)
+		maxClients = MAX_VOICE_CLIENTS - 1;
+	uint32_t fromSlot = (maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u;
+
 	alignas(4) uint8_t netBuf[384];
 	MiniBitWriter bw;
 	bw.Init(netBuf, sizeof(netBuf));
 	bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS); // svc_VoiceData (15)
-	bw.WriteUBits(0, 8);                                    // m_nFromClient (slot 0)
-	bw.WriteUBits(0, 1);                                    // m_bProximity = false (2D crisp audio)
-	bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);    // m_nLength in bits
+	bw.WriteUBits(fromSlot, 8);                             // m_nFromClient (byte)
+	bw.WriteUBits(0, 8);                                    // m_bProximity = 0 (byte, 2D audio)
+	bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);    // m_nLength in bits (word)
 	bw.WriteBytes(steamVoice, static_cast<int>(svPos));
 
 	alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
@@ -315,10 +325,6 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 	msg.m_nDataBytes = sizeof(netBuf);
 	msg.m_nDataBits = sizeof(netBuf) * 8;
 	msg.m_iCurBit = bw.bitPos;
-
-	int maxClients = playerhelpers->GetMaxClients();
-	if (maxClients >= MAX_VOICE_CLIENTS)
-		maxClients = MAX_VOICE_CLIENTS - 1;
 
 	for (int client = 1; client <= maxClients; client++)
 	{
