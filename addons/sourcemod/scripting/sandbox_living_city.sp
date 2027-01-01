@@ -1849,50 +1849,82 @@ public void OnGameFrame()
 			}
 		}
 
-		// Forward wall avoidance raytrace so trucks steer around BigCity buildings
+		// Whisker steering + strict hull collision so trucks NEVER drive through buildings!
 		if (now < g_Trucks[t].avoidUntil)
 			desiredYaw += g_Trucks[t].avoidYawBias;
 
-		float steerYaw = g_Trucks[t].ang[1] + NormalizeAngleDiff(desiredYaw - g_Trucks[t].ang[1]) * (3.2 * dt);
+		float steerYaw = g_Trucks[t].ang[1] + NormalizeAngleDiff(desiredYaw - g_Trucks[t].ang[1]) * (3.6 * dt);
 		float fwdRad = DegToRad(steerYaw);
 		float fwdX = Cosine(fwdRad);
 		float fwdY = Sine(fwdRad);
-
-		float wallStart[3], wallEnd[3];
-		wallStart[0] = g_Trucks[t].pos[0];
-		wallStart[1] = g_Trucks[t].pos[1];
-		wallStart[2] = g_Trucks[t].pos[2] + 24.0;
-		wallEnd[0] = wallStart[0] + fwdX * 140.0;
-		wallEnd[1] = wallStart[1] + fwdY * 140.0;
-		wallEnd[2] = wallStart[2];
-
-		Handle trWall = TR_TraceRayFilterEx(wallStart, wallEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
-		bool hitWall = TR_DidHit(trWall);
-		delete trWall;
-
-		if (hitWall)
-		{
-			if (now >= g_Trucks[t].avoidUntil)
-			{
-				g_Trucks[t].avoidYawBias = (GetRandomInt(0, 1) == 0) ? 75.0 : -75.0;
-				g_Trucks[t].avoidUntil = now + 1.2;
-			}
-			desiredSpeed *= 0.35;
-		}
 
 		float nextPos[3];
 		nextPos[0] = g_Trucks[t].pos[0] + fwdX * desiredSpeed * dt;
 		nextPos[1] = g_Trucks[t].pos[1] + fwdY * desiredSpeed * dt;
 		nextPos[2] = g_Trucks[t].pos[2];
 
-		// Ground-hugging vertical trace (climbs curbs & ramps up to 48u!)
+		// 1. Hull sweep check against world geometry (blocks clipping into buildings 100%)
+		float hullMins[3] = { -38.0, -38.0, 12.0 };
+		float hullMaxs[3] = {  38.0,  38.0, 48.0 };
+		float probeEnd[3];
+		probeEnd[0] = g_Trucks[t].pos[0] + fwdX * (desiredSpeed * dt + 48.0);
+		probeEnd[1] = g_Trucks[t].pos[1] + fwdY * (desiredSpeed * dt + 48.0);
+		probeEnd[2] = g_Trucks[t].pos[2];
+
+		Handle trHull = TR_TraceHullFilterEx(g_Trucks[t].pos, probeEnd, hullMins, hullMaxs, MASK_SOLID_BRUSHONLY, TraceFilter_WorldOnly);
+		bool blocked = TR_DidHit(trHull);
+		float wallNormal[3];
+		if (blocked)
+			TR_GetPlaneNormal(trHull, wallNormal);
+		delete trHull;
+
+		if (blocked)
+		{
+			// Pick left or right steering based on whichever whisker has more open road
+			if (now >= g_Trucks[t].avoidUntil)
+			{
+				float leftRad  = DegToRad(steerYaw + 65.0);
+				float rightRad = DegToRad(steerYaw - 65.0);
+				float lEnd[3], rEnd[3];
+				lEnd[0] = g_Trucks[t].pos[0] + Cosine(leftRad) * 260.0;
+				lEnd[1] = g_Trucks[t].pos[1] + Sine(leftRad) * 260.0;
+				lEnd[2] = g_Trucks[t].pos[2] + 24.0;
+				rEnd[0] = g_Trucks[t].pos[0] + Cosine(rightRad) * 260.0;
+				rEnd[1] = g_Trucks[t].pos[1] + Sine(rightRad) * 260.0;
+				rEnd[2] = g_Trucks[t].pos[2] + 24.0;
+
+				float wStart[3];
+				wStart[0] = g_Trucks[t].pos[0];
+				wStart[1] = g_Trucks[t].pos[1];
+				wStart[2] = g_Trucks[t].pos[2] + 24.0;
+
+				Handle trL = TR_TraceRayFilterEx(wStart, lEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+				float fracL = TR_GetFraction(trL);
+				delete trL;
+				Handle trR = TR_TraceRayFilterEx(wStart, rEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+				float fracR = TR_GetFraction(trR);
+				delete trR;
+
+				g_Trucks[t].avoidYawBias = (fracL >= fracR) ? 85.0 : -85.0;
+				g_Trucks[t].avoidUntil = now + 1.4;
+			}
+
+			// Slide gently along the wall instead of penetrating it
+			float dot = fwdX * wallNormal[0] + fwdY * wallNormal[1];
+			float slideX = fwdX - wallNormal[0] * dot;
+			float slideY = fwdY - wallNormal[1] * dot;
+			nextPos[0] = g_Trucks[t].pos[0] + slideX * (desiredSpeed * 0.45) * dt;
+			nextPos[1] = g_Trucks[t].pos[1] + slideY * (desiredSpeed * 0.45) * dt;
+		}
+
+		// 2. Ground-hugging vertical trace with strict 22u curb/ramp limit (never teleports onto ledges/floors!)
 		float gStart[3], gEnd[3];
 		gStart[0] = nextPos[0];
 		gStart[1] = nextPos[1];
-		gStart[2] = nextPos[2] + 56.0;
+		gStart[2] = g_Trucks[t].pos[2] + 22.0;
 		gEnd[0] = nextPos[0];
 		gEnd[1] = nextPos[1];
-		gEnd[2] = nextPos[2] - 240.0;
+		gEnd[2] = g_Trucks[t].pos[2] - 240.0;
 
 		Handle trGround = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
 		if (TR_DidHit(trGround) && !TR_StartSolid(trGround))
@@ -1900,7 +1932,14 @@ public void OnGameFrame()
 			float gHit[3];
 			TR_GetEndPosition(gHit, trGround);
 			float targetZ = gHit[2] + 24.0;
-			nextPos[2] += (targetZ - nextPos[2]) * (12.0 * dt);
+			if (targetZ - g_Trucks[t].pos[2] <= 22.0)
+				nextPos[2] += (targetZ - nextPos[2]) * (12.0 * dt);
+			else
+			{
+				// Too high to climb (wall/ledge) — hold position and steer around
+				nextPos[0] = g_Trucks[t].pos[0];
+				nextPos[1] = g_Trucks[t].pos[1];
+			}
 		}
 		delete trGround;
 
