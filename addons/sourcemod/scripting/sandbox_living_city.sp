@@ -933,6 +933,7 @@ static int SpawnAircraft(AircraftKind kind, int anchorClient, int initialAggro)
 		return -1;
 
 	DispatchKeyValue(hull, "model", (kind == AirKind_Heli) ? MDL_HELI_BODY : MDL_DRONE_BODY);
+	DispatchKeyValue(hull, "targetname", "forge_livingcity_ai");
 	DispatchKeyValue(hull, "solid", "6");
 	DispatchKeyValueFloat(hull, "modelscale", 1.0);
 	DispatchSpawn(hull);
@@ -945,12 +946,15 @@ static int SpawnAircraft(AircraftKind kind, int anchorClient, int initialAggro)
 
 	SetEntProp(hull, Prop_Data, "m_takedamage", 2);
 	SetEntProp(hull, Prop_Data, "m_iHealth", 99999);
+	SetEntProp(hull, Prop_Data, "m_iMaxHealth", 99999);
+	SetEntProp(hull, Prop_Send, "m_CollisionGroup", 0);
 	if (kind == AirKind_Heli)
 		SetEntityRenderColor(hull, 75, 95, 115, 255);
 	else
 		SetEntityRenderColor(hull, 40, 200, 255, 255);
 
 	SDKHook(hull, SDKHook_OnTakeDamage, OnAircraftTakeDamage);
+	SDKHook(hull, SDKHook_StartTouch, OnCityUnitTouch);
 
 	float now = GetGameTime();
 	g_Aircraft[slot].active = true;
@@ -1043,6 +1047,7 @@ static int SpawnPursuitTruck(int anchorClient, int targetClient)
 		return -1;
 
 	DispatchKeyValue(hull, "model", MDL_TRUCK_BODY);
+	DispatchKeyValue(hull, "targetname", "forge_livingcity_ai");
 	DispatchKeyValue(hull, "solid", "6");
 	DispatchKeyValueFloat(hull, "modelscale", 1.0);
 	DispatchSpawn(hull);
@@ -1051,9 +1056,12 @@ static int SpawnPursuitTruck(int anchorClient, int targetClient)
 	TeleportEntity(hull, spawnPos, startAng, NULL_VECTOR);
 	SetEntProp(hull, Prop_Data, "m_takedamage", 2);
 	SetEntProp(hull, Prop_Data, "m_iHealth", 99999);
+	SetEntProp(hull, Prop_Data, "m_iMaxHealth", 99999);
+	SetEntProp(hull, Prop_Send, "m_CollisionGroup", 0);
 	SetEntityRenderColor(hull, 45, 55, 70, 255); // Tactical SWAT dark slate
 
 	SDKHook(hull, SDKHook_OnTakeDamage, OnTruckTakeDamage);
+	SDKHook(hull, SDKHook_StartTouch, OnCityUnitTouch);
 
 	g_Trucks[slot].active = true;
 	g_Trucks[slot].hullRef = EntIndexToEntRef(hull);
@@ -1160,6 +1168,15 @@ public Action OnAircraftTakeDamage(int victim, int &attacker, int &inflictor, fl
 	if (slot == -1) return Plugin_Continue;
 	if (g_Aircraft[slot].state == AirState_Crashing) return Plugin_Handled;
 
+	ApplyAircraftDamage(slot, victim, attacker, damage);
+	return Plugin_Handled;
+}
+
+static void ApplyAircraftDamage(int slot, int victim, int attacker, float damage)
+{
+	if (slot < 0 || slot >= MAX_AIRCRAFT || !g_Aircraft[slot].active || g_Aircraft[slot].state == AirState_Crashing)
+		return;
+
 	int dmg = RoundToCeil(damage);
 	if (dmg < 1) dmg = 1;
 
@@ -1181,7 +1198,6 @@ public Action OnAircraftTakeDamage(int victim, int &attacker, int &inflictor, fl
 			EmitAmbientSound(SND_LOCKON, g_Aircraft[slot].pos, victim, SNDLEVEL_GUNFIRE);
 		}
 
-		// Raise GTA Wanted Heat!
 		AddWantedHeat(attacker, (g_Aircraft[slot].kind == AirKind_Heli) ? 18 : 10, 1);
 
 		if (g_hHudSync != null)
@@ -1199,8 +1215,8 @@ public Action OnAircraftTakeDamage(int victim, int &attacker, int &inflictor, fl
 	if (g_Aircraft[slot].hp <= 0)
 		StartCrashSequence(slot);
 
-	SetEntProp(victim, Prop_Data, "m_iHealth", 99999);
-	return Plugin_Handled;
+	if (IsValidEntity(victim))
+		SetEntProp(victim, Prop_Data, "m_iHealth", 99999);
 }
 
 public Action OnTruckTakeDamage(int victim, int &attacker, int &inflictor, float &damage, int &damagetype)
@@ -1215,6 +1231,15 @@ public Action OnTruckTakeDamage(int victim, int &attacker, int &inflictor, float
 		}
 	}
 	if (slot == -1) return Plugin_Continue;
+
+	ApplyTruckDamage(slot, victim, attacker, damage);
+	return Plugin_Handled;
+}
+
+static void ApplyTruckDamage(int slot, int victim, int attacker, float damage)
+{
+	if (slot < 0 || slot >= MAX_TRUCKS || !g_Trucks[slot].active)
+		return;
 
 	int dmg = RoundToCeil(damage);
 	if (dmg < 1) dmg = 1;
@@ -1258,10 +1283,162 @@ public Action OnTruckTakeDamage(int victim, int &attacker, int &inflictor, float
 			AddWantedHeat(killer, 130, (g_iWantedStars[killer] < 3) ? 3 : g_iWantedStars[killer] + 1);
 			PrintToChatAll("%s \x07FFD700%N\x01 blew up a \x07FFAA00Pursuit Turret Truck\x01! (+\x0755FF5550 Credits\x01, +\x0700E5FF25 XP\x01)", CITY_TAG, killer);
 		}
+		return;
 	}
 
-	SetEntProp(victim, Prop_Data, "m_iHealth", 99999);
-	return Plugin_Handled;
+	if (IsValidEntity(victim))
+		SetEntProp(victim, Prop_Data, "m_iHealth", 99999);
+}
+
+// Catch ALL player projectiles (rockets, pipes, stickies, arrows, flares, energy balls, syringes, balls)
+public Action OnCityUnitTouch(int hull, int other)
+{
+	if (other <= MaxClients || !IsValidEntity(other))
+		return Plugin_Continue;
+
+	char cls[48];
+	GetEntityClassname(other, cls, sizeof(cls));
+	if (StrContains(cls, "tf_projectile_", false) != 0)
+		return Plugin_Continue;
+
+	int owner = HasEntProp(other, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(other, Prop_Send, "m_hOwnerEntity") : -1;
+	if (owner <= 0 && HasEntProp(other, Prop_Send, "m_hThrower"))
+		owner = GetEntPropEnt(other, Prop_Send, "m_hThrower");
+	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner))
+		return Plugin_Continue;
+
+	float dmg = 45.0;
+	if (StrContains(cls, "rocket", false) != -1 || StrContains(cls, "pipe", false) != -1 || StrContains(cls, "energy_ball", false) != -1)
+		dmg = 95.0;
+	else if (StrContains(cls, "arrow", false) != -1 || StrContains(cls, "flare", false) != -1 || StrContains(cls, "cleaver", false) != -1)
+		dmg = 65.0;
+	else if (StrContains(cls, "syringe", false) != -1)
+		dmg = 15.0;
+
+	for (int i = 0; i < MAX_AIRCRAFT; i++)
+	{
+		if (g_Aircraft[i].active && EntRefToEntIndex(g_Aircraft[i].hullRef) == hull)
+		{
+			ApplyAircraftDamage(i, hull, owner, dmg);
+			AcceptEntityInput(other, "Kill");
+			return Plugin_Handled;
+		}
+	}
+	for (int t = 0; t < MAX_TRUCKS; t++)
+	{
+		if (g_Trucks[t].active && EntRefToEntIndex(g_Trucks[t].hullRef) == hull)
+		{
+			ApplyTruckDamage(t, hull, owner, dmg);
+			AcceptEntityInput(other, "Kill");
+			return Plugin_Handled;
+		}
+	}
+	return Plugin_Continue;
+}
+
+// Splash damage from player rockets, stickies, pipes & energy balls exploding near aircraft/trucks
+public void OnEntityDestroyed(int entity)
+{
+	if (!g_bMapAllowed || entity <= MaxClients || !IsValidEntity(entity))
+		return;
+
+	char cls[48];
+	GetEntityClassname(entity, cls, sizeof(cls));
+	if (StrContains(cls, "tf_projectile_rocket", false) != 0
+		&& StrContains(cls, "tf_projectile_pipe", false) != 0
+		&& StrContains(cls, "tf_projectile_energy_ball", false) != 0)
+		return;
+
+	int owner = HasEntProp(entity, Prop_Send, "m_hOwnerEntity") ? GetEntPropEnt(entity, Prop_Send, "m_hOwnerEntity") : -1;
+	if (owner <= 0 && HasEntProp(entity, Prop_Send, "m_hThrower"))
+		owner = GetEntPropEnt(entity, Prop_Send, "m_hThrower");
+	if (owner < 1 || owner > MaxClients || !IsClientInGame(owner))
+		return;
+
+	float boomPos[3];
+	GetEntPropVector(entity, Prop_Send, "m_vecOrigin", boomPos);
+	float splashRad = 185.0;
+
+	for (int i = 0; i < MAX_AIRCRAFT; i++)
+	{
+		if (!g_Aircraft[i].active || g_Aircraft[i].state == AirState_Crashing) continue;
+		float dist = GetVectorDistance(boomPos, g_Aircraft[i].pos);
+		if (dist <= splashRad)
+		{
+			int hull = EntRefToEntIndex(g_Aircraft[i].hullRef);
+			if (hull > MaxClients && IsValidEntity(hull))
+				ApplyAircraftDamage(i, hull, owner, 85.0 * (1.0 - (dist / splashRad) * 0.5));
+		}
+	}
+	for (int t = 0; t < MAX_TRUCKS; t++)
+	{
+		if (!g_Trucks[t].active) continue;
+		float dist = GetVectorDistance(boomPos, g_Trucks[t].pos);
+		if (dist <= splashRad)
+		{
+			int hull = EntRefToEntIndex(g_Trucks[t].hullRef);
+			if (hull > MaxClients && IsValidEntity(hull))
+				ApplyTruckDamage(t, hull, owner, 85.0 * (1.0 - (dist / splashRad) * 0.5));
+		}
+	}
+}
+
+// Flamethrower fire damage support against Living City aircraft & trucks
+float g_fNextFlameTick[MAXPLAYERS + 1];
+
+public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
+{
+	if (!g_bMapAllowed || !(buttons & IN_ATTACK))
+		return Plugin_Continue;
+	if (client <= 0 || client > MaxClients || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Continue;
+
+	float now = GetGameTime();
+	if (now < g_fNextFlameTick[client])
+		return Plugin_Continue;
+
+	int activeWep = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	if (activeWep <= MaxClients || !IsValidEntity(activeWep))
+		return Plugin_Continue;
+
+	char wCls[48];
+	GetEntityClassname(activeWep, wCls, sizeof(wCls));
+	if (StrContains(wCls, "tf_weapon_flamethrower", false) != 0)
+		return Plugin_Continue;
+
+	g_fNextFlameTick[client] = now + 0.10;
+
+	float eyePos[3], eyeAng[3], fwd[3], endPos[3];
+	GetClientEyePosition(client, eyePos);
+	GetClientEyeAngles(client, eyeAng);
+	GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+	ScaleVector(fwd, 360.0);
+	AddVectors(eyePos, fwd, endPos);
+
+	Handle tr = TR_TraceRayFilterEx(eyePos, endPos, MASK_SHOT, RayType_EndPoint, TraceFilter_SkipShooter, client);
+	int hit = TR_GetEntityIndex(tr);
+	delete tr;
+
+	if (hit > MaxClients && IsValidEntity(hit))
+	{
+		for (int i = 0; i < MAX_AIRCRAFT; i++)
+		{
+			if (g_Aircraft[i].active && EntRefToEntIndex(g_Aircraft[i].hullRef) == hit)
+			{
+				ApplyAircraftDamage(i, hit, client, 12.0);
+				return Plugin_Continue;
+			}
+		}
+		for (int t = 0; t < MAX_TRUCKS; t++)
+		{
+			if (g_Trucks[t].active && EntRefToEntIndex(g_Trucks[t].hullRef) == hit)
+			{
+				ApplyTruckDamage(t, hit, client, 12.0);
+				return Plugin_Continue;
+			}
+		}
+	}
+	return Plugin_Continue;
 }
 
 public Action Timer_RestoreHullColor(Handle timer, int hullRef)

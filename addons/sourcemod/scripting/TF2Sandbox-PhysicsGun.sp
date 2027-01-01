@@ -733,6 +733,13 @@ float[] GetPointAimPosition(float pos[3], float angles[3], float maxtracedistanc
 				// Never grab an occupied vehicle (causes physics desync/lag)
 				g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
 			}
+			else
+			{
+				char aiName[32];
+				GetEntPropString(entity, Prop_Data, "m_iName", aiName, sizeof(aiName));
+				if (StrEqual(aiName, "forge_livingcity_ai"))
+					g_iAimingEntityRef[client] = INVALID_ENT_REFERENCE;
+			}
 		}
 		else
 		{
