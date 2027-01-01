@@ -153,65 +153,102 @@
         <div class="field" id="wrap-proj">
           <label>Projectile Override</label>
           <select id="f-proj">
-            <option value="0">Default (Stock)</option>
+            <option value="0">Default (Weapon Stock)</option>
             <option value="2">Rockets</option>
-            <option value="3">Pipe Grenades</option>
-            <option value="6">Flares</option>
+            <option value="3">Grenade Pills</option>
             <option value="8">Huntsman Arrows</option>
-            <option value="11">Crusader's Bolts</option>
-            <option value="13">Energy Ring (Bison)</option>
+            <option value="11">Medic Crossbow Bolts (Heals Allies!)</option>
+            <option value="17">Loose Cannonballs</option>
+            <option value="6">Flare Gun Flares</option>
+            <option value="5">Syringes</option>
             <option value="18">Rescue Ranger Bolts</option>
-            <option value="23">Flying Guillotine</option>
-            <option value="26">Dragon's Fury Fireball</option>
+            <option value="1">Bullets (Instant Hit)</option>
+          </select>
+        </div>
+
+        <div class="field" id="wrap-pmdl">
+          <label>Custom Projectile Model</label>
+          <select id="f-pmdl">
+            <option value="0">Default</option>
+            <option value="1">Explosive Barrel</option>
+            <option value="2">Beach Ball</option>
+            <option value="3">Sandvich</option>
+            <option value="4">Medkit</option>
+            <option value="5">Frying Pan</option>
+            <option value="6">Boulder</option>
+            <option value="7">Propane Tank</option>
           </select>
         </div>
 
         <div class="two-col">
           <div class="field" id="wrap-dmg">
             <label>Damage <strong id="v-dmg">1.00x</strong></label>
-            <input id="f-dmg" type="range" min="0.25" max="3.0" step="0.25" value="1.0" />
+            <input id="f-dmg" type="range" min="0.10" max="3.0" step="0.05" value="1.0" />
           </div>
           <div class="field" id="wrap-fire">
             <label>Fire Rate Delay <strong id="v-fire">1.00x</strong></label>
-            <input id="f-fire" type="range" min="0.20" max="2.0" step="0.10" value="1.0" />
+            <input id="f-fire" type="range" min="0.20" max="3.0" step="0.05" value="1.0" />
           </div>
           <div class="field" id="wrap-clip">
             <label>Clip / Ammo Size <strong id="v-clip">1.00x</strong></label>
-            <input id="f-clip" type="range" min="0.5" max="4.0" step="0.5" value="1.0" />
+            <input id="f-clip" type="range" min="0.5" max="5.0" step="0.5" value="1.0" />
           </div>
           <div class="field" id="wrap-reload">
             <label>Reload Time <strong id="v-reload">1.00x</strong></label>
-            <input id="f-reload" type="range" min="0.25" max="1.5" step="0.25" value="1.0" />
+            <input id="f-reload" type="range" min="0.15" max="3.0" step="0.05" value="1.0" />
           </div>
           <div class="field" id="wrap-blast">
             <label>Blast Radius <strong id="v-blast">1.00x</strong></label>
-            <input id="f-blast" type="range" min="0.5" max="2.5" step="0.25" value="1.0" />
+            <input id="f-blast" type="range" min="1.0" max="2.5" step="0.25" value="1.0" />
           </div>
           <div class="field" id="wrap-speed">
             <label>Proj Speed <strong id="v-speed">1.00x</strong></label>
             <input id="f-speed" type="range" min="0.5" max="2.5" step="0.25" value="1.0" />
           </div>
           <div class="field" id="wrap-pellets">
-            <label>Multishot Pellets <strong id="v-pellets">1.0x</strong></label>
+            <label>Multishot Pellets <strong id="v-pellets">1.00x</strong></label>
             <input id="f-pellets" type="range" min="1.0" max="3.0" step="0.5" value="1.0" />
           </div>
           <div class="field" id="wrap-melee">
-            <label>Melee Reach <strong id="v-melee">1.0x</strong></label>
-            <input id="f-melee" type="range" min="1.0" max="2.5" step="0.25" value="1.0" />
+            <label>Melee Reach <strong id="v-melee">1.00x</strong></label>
+            <input id="f-melee" type="range" min="1.0" max="3.0" step="0.25" value="1.0" />
+          </div>
+          <div class="field" id="wrap-special">
+            <label>Class Special Boost <strong id="v-special">1.00x</strong></label>
+            <input id="f-special" type="range" min="1.0" max="4.0" step="0.5" value="1.0" />
           </div>
         </div>
 
         <div class="two-col">
+          <div class="field" id="wrap-spread">
+            <label>Weapon Spread</label>
+            <select id="f-spread">
+              <option value="0.0">Pinpoint (OFF)</option>
+              <option value="0.5">Tight (0.5x)</option>
+              <option value="1.0" selected>Normal (1.0x)</option>
+              <option value="2.0">Wide (2.0x)</option>
+              <option value="4.0">Scatter (4.0x)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Ammo / Metal On Hit</label>
+            <select id="f-ammo">
+              <option value="0">Off</option>
+              <option value="10">+10 Ammo &amp; Metal/hit</option>
+              <option value="25">+25 Ammo &amp; Metal/hit</option>
+              <option value="50">+50 Ammo &amp; Metal/hit</option>
+            </select>
+          </div>
           <div class="field">
             <label>On-Hit Effect</label>
             <select id="f-onhit">
               <option value="0">None</option>
               <option value="1">Ignite (Fire)</option>
               <option value="2">Bleed</option>
-              <option value="3">Jarate</option>
-              <option value="4">Mad Milk</option>
-              <option value="5">Speed Boost</option>
-              <option value="6">Mini-Crits</option>
+              <option value="3">Jarate (5s)</option>
+              <option value="4">Mad Milk (5s)</option>
+              <option value="5">Speed Boost (3s)</option>
+              <option value="6">Mini-Crits (3s)</option>
             </select>
           </div>
           <div class="field">
@@ -226,10 +263,10 @@
           <div class="field">
             <label>Lifesteal (HP/hit)</label>
             <select id="f-ls">
-              <option value="0">0 HP</option>
-              <option value="10">+10 HP</option>
-              <option value="25">+25 HP</option>
-              <option value="50">+50 HP</option>
+              <option value="0">Off</option>
+              <option value="10">+10 HP/hit</option>
+              <option value="25">+25 HP/hit</option>
+              <option value="50">+50 HP/hit</option>
             </select>
           </div>
           <div class="field">
@@ -238,10 +275,30 @@
               <option value="0">None</option>
               <option value="1">Laser Beam</option>
               <option value="2">Throw Grenade</option>
-              <option value="3">Cleaver Throw</option>
-              <option value="4">Fireball</option>
+              <option value="3">Knife/Cleaver Throw</option>
+              <option value="4">Throw Flare/Fireball</option>
             </select>
           </div>
+        </div>
+
+        <div class="field">
+          <label>Passive / On-Kill Perk</label>
+          <select id="f-perk">
+            <option value="0">None</option>
+            <option value="1">Crits on Kill (3s)</option>
+            <option value="2">Crit vs Burning</option>
+            <option value="3">Crit vs Wet / Milked</option>
+            <option value="4">Heal +50 on Kill</option>
+            <option value="5">Speed Boost on Kill (4s)</option>
+            <option value="6">Piercing Shots</option>
+            <option value="7">See Enemy Health</option>
+            <option value="8">Super Jump on Kill (5s)</option>
+            <option value="9">+75 Max HP on Kill (8s)</option>
+            <option value="10">Turn Victims to Gold</option>
+            <option value="11">Center-Fire Projectiles</option>
+            <option value="12">Giant Smoke Explosions</option>
+            <option value="13">Speed Boost While Held (+30%)</option>
+          </select>
         </div>
 
         <div class="toggles" id="wrap-nofalloff">
@@ -269,11 +326,16 @@
     const API_BASE = new URLSearchParams(window.location.search).get("api") || "https://monkemusic.duckdns.org";
 
     const PROJ_NAMES = {
-      0: "Stock", 2: "Rockets", 3: "Grenades", 6: "Flares", 8: "Arrows",
-      11: "Crossbow", 13: "Energy Ring", 18: "Rescue Bolts", 23: "Cleaver", 26: "Fireball"
+      0: "Stock", 1: "Bullets", 2: "Rockets", 3: "Grenades", 5: "Syringes",
+      6: "Flares", 8: "Arrows", 11: "Crossbow", 17: "Cannonballs", 18: "Rescue Bolts"
     };
     const ONHIT_NAMES = ["None", "Ignite", "Bleed", "Jarate", "Mad Milk", "Speed", "Mini-Crits"];
     const KB_NAMES = ["Normal", "Airblast", "Sky Launch", "Mega Yeet"];
+    const PERK_NAMES = [
+      "None", "Crits on Kill", "Crit vs Burning", "Crit vs Wet", "Heal +50 on Kill",
+      "Speed on Kill", "Piercing", "See Enemy HP", "Super Jump", "+75 Max HP",
+      "Gold Victims", "Center-Fire", "Giant Smoke", "+30% Speed Held"
+    ];
 
     const codeInput = document.getElementById("code-input");
     const linkPill = document.getElementById("link-pill");
@@ -289,7 +351,7 @@
     const sliders = [
       ["f-dmg", "v-dmg", "x"], ["f-fire", "v-fire", "x"], ["f-clip", "v-clip", "x"],
       ["f-reload", "v-reload", "x"], ["f-blast", "v-blast", "x"], ["f-speed", "v-speed", "x"],
-      ["f-pellets", "v-pellets", "x"], ["f-melee", "v-melee", "x"]
+      ["f-pellets", "v-pellets", "x"], ["f-melee", "v-melee", "x"], ["f-special", "v-special", "x"]
     ];
     function syncSliderLabels() {
       sliders.forEach(([id, vid, suf]) => {
@@ -315,29 +377,35 @@
       };
 
       show("wrap-proj", allowProjOverride);
+      show("wrap-pmdl", hasProj);
       show("wrap-fire", !isFlame);
       show("wrap-reload", !isMelee && !isFlame && !isMini);
       show("wrap-clip", !isMelee);
+      show("wrap-spread", !isMelee && !isFlame);
       show("wrap-nofalloff", !isMelee && !isFlame);
       show("wrap-pellets", !isMelee && !isFlame);
       show("wrap-melee", isMelee);
       show("wrap-blast", hasProj);
       show("wrap-speed", hasProj);
+      show("wrap-special", isFlame || isSniper);
 
       // Reset hidden fields back to stock so stale values don't leak
       if (!allowProjOverride) document.getElementById("f-proj").value = "0";
+      if (!hasProj) document.getElementById("f-pmdl").value = "0";
       if (isFlame) document.getElementById("f-fire").value = "1.0";
       if (isMelee || isFlame || isMini) document.getElementById("f-reload").value = "1.0";
       if (isMelee) document.getElementById("f-clip").value = "1.0";
       if (isMelee || isFlame) {
         document.getElementById("f-nofalloff").checked = false;
         document.getElementById("f-pellets").value = "1.0";
+        document.getElementById("f-spread").value = "1.0";
       }
       if (!isMelee) document.getElementById("f-melee").value = "1.0";
       if (!hasProj) {
         document.getElementById("f-blast").value = "1.0";
         document.getElementById("f-speed").value = "1.0";
       }
+      if (!isFlame && !isSniper) document.getElementById("f-special").value = "1.0";
       syncSliderLabels();
     }
 
@@ -363,6 +431,7 @@
       return {
         name,
         proj_type: parseInt(document.getElementById("f-proj").value, 10),
+        proj_model: parseInt(document.getElementById("f-pmdl").value, 10),
         dmg_mult: parseFloat(document.getElementById("f-dmg").value),
         fire_rate: parseFloat(document.getElementById("f-fire").value),
         clip_mult: parseFloat(document.getElementById("f-clip").value),
@@ -371,15 +440,16 @@
         proj_speed: parseFloat(document.getElementById("f-speed").value),
         pellets_mult: parseFloat(document.getElementById("f-pellets").value),
         melee_range: parseFloat(document.getElementById("f-melee").value),
+        special_stat: parseFloat(document.getElementById("f-special").value),
         onhit_effect: parseInt(document.getElementById("f-onhit").value, 10),
         kb_mode: parseInt(document.getElementById("f-kb").value, 10),
         lifesteal: parseInt(document.getElementById("f-ls").value, 10),
+        ammo_on_hit: parseInt(document.getElementById("f-ammo").value, 10),
         ability: parseInt(document.getElementById("f-ability").value, 10),
         homing: 0,
         no_falloff: document.getElementById("f-nofalloff").checked ? 1 : 0,
-        spread_mult: 1.0,
-        ammo_on_hit: 0,
-        perk: 0
+        spread_mult: parseFloat(document.getElementById("f-spread").value),
+        perk: parseInt(document.getElementById("f-perk").value, 10)
       };
     }
 
@@ -393,6 +463,7 @@
         document.getElementById("f-weptype").value = "hitscan";
       }
       document.getElementById("f-proj").value = String(r.proj_type || 0);
+      document.getElementById("f-pmdl").value = String(r.proj_model || 0);
       document.getElementById("f-dmg").value = String(r.dmg_mult || 1.0);
       document.getElementById("f-fire").value = String(r.fire_rate || 1.0);
       document.getElementById("f-clip").value = String(r.clip_mult || 1.0);
@@ -401,10 +472,14 @@
       document.getElementById("f-speed").value = String(r.proj_speed || 1.0);
       document.getElementById("f-pellets").value = String(r.pellets_mult || 1.0);
       document.getElementById("f-melee").value = String(r.melee_range || 1.0);
+      document.getElementById("f-special").value = String(r.special_stat || 1.0);
+      document.getElementById("f-spread").value = String(r.spread_mult !== undefined ? r.spread_mult : 1.0);
       document.getElementById("f-onhit").value = String(r.onhit_effect || 0);
       document.getElementById("f-kb").value = String(r.kb_mode || 0);
       document.getElementById("f-ls").value = String(r.lifesteal || 0);
+      document.getElementById("f-ammo").value = String(r.ammo_on_hit || 0);
       document.getElementById("f-ability").value = String(r.ability || 0);
+      document.getElementById("f-perk").value = String(r.perk || 0);
       document.getElementById("f-nofalloff").checked = !!r.no_falloff;
       updateWeaponTypeUI();
       setEquipStatus(`Loaded "${r.name}" into builder — tweak or click Equip Live!`, "");
@@ -491,6 +566,8 @@
         if (r.onhit_effect) tags.push(ONHIT_NAMES[r.onhit_effect] || "On-Hit");
         if (r.kb_mode) tags.push(KB_NAMES[r.kb_mode] || "KB");
         if (r.lifesteal) tags.push(`+${r.lifesteal} HP`);
+        if (r.ammo_on_hit) tags.push(`+${r.ammo_on_hit} Ammo`);
+        if (r.perk && PERK_NAMES[r.perk]) tags.push(PERK_NAMES[r.perk]);
 
         const card = document.createElement("div");
         card.className = "recipe-card";

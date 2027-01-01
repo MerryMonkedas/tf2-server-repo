@@ -291,7 +291,7 @@ public Action Timer_WebForgePoll(Handle timer)
 
 void ProcessWebForgeEquipLine(const char[] line)
 {
-	char parts[21][64];
+	char parts[24][64];
 	int count = ExplodeString(line, "|", parts, sizeof(parts), sizeof(parts[]));
 	if (count < 20)
 		return;
@@ -338,6 +338,10 @@ void ProcessWebForgeEquipLine(const char[] line)
 	g_ClientForge[client][slot].ability      = StringToInt(parts[17]);
 	g_ClientForge[client][slot].meleeRange   = StringToFloat(parts[18]);
 	g_ClientForge[client][slot].perk         = StringToInt(parts[19]);
+	if (count >= 22)
+		g_ClientForge[client][slot].projModel    = StringToInt(parts[21]);
+	if (count >= 23)
+		g_ClientForge[client][slot].specialStat  = StringToFloat(parts[22]);
 
 	// Sanitize fields against the player's actual weapon in this slot (mirrors /forge menu rules)
 	int wep = GetPlayerWeaponSlot(client, slot);
