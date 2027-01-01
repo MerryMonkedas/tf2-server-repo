@@ -446,52 +446,56 @@ static void FlushEncodedVoiceBatches()
 	if (!g_pEngine)
 		return;
 
-	EncodedVoiceBatch batch;
-	bool hasBatch = false;
+	// Drain ready encoded batches cleanly without adding extra queue delay
+	for (int iter = 0; iter < 2; iter++)
 	{
-		std::lock_guard<std::mutex> outLock(g_OpusOutMutex);
-		if (!g_OpusOutQueue.empty())
+		EncodedVoiceBatch batch;
+		bool hasBatch = false;
 		{
-			batch = g_OpusOutQueue.front();
-			g_OpusOutQueue.pop_front();
-			hasBatch = true;
+			std::lock_guard<std::mutex> outLock(g_OpusOutMutex);
+			if (!g_OpusOutQueue.empty())
+			{
+				batch = g_OpusOutQueue.front();
+				g_OpusOutQueue.pop_front();
+				hasBatch = true;
+			}
 		}
-	}
-	if (!hasBatch)
-		return;
+		if (!hasBatch)
+			break;
 
-	int maxClients = playerhelpers->GetMaxClients();
-	if (maxClients >= MAX_VOICE_CLIENTS)
-		maxClients = MAX_VOICE_CLIENTS - 1;
+		int maxClients = playerhelpers->GetMaxClients();
+		if (maxClients >= MAX_VOICE_CLIENTS)
+			maxClients = MAX_VOICE_CLIENTS - 1;
 
-	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
-	{
-		if (!batch.hasBucket[b])
-			continue;
-
-		alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
-		std::memset(msgStorage, 0, sizeof(msgStorage));
-		bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
-		msg.m_pData = reinterpret_cast<uint32 *>(batch.netBuf[b]);
-		msg.m_nDataBytes = sizeof(batch.netBuf[b]);
-		msg.m_nDataBits = sizeof(batch.netBuf[b]) * 8;
-		msg.m_iCurBit = batch.bitPos[b];
-
-		for (int client = 1; client <= maxClients; client++)
+		for (int b = 0; b < NUM_VOL_BUCKETS; b++)
 		{
-			if (g_bClientMuted[client] || g_bClientStalled[client])
-				continue;
-			int cb = g_iClientVolBucket[client];
-			if (cb < 0 || cb >= NUM_VOL_BUCKETS) cb = NUM_VOL_BUCKETS - 1;
-			if (cb != b)
+			if (!batch.hasBucket[b])
 				continue;
 
-			IGamePlayer *pPlayer = playerhelpers->GetGamePlayer(client);
-			if (!pPlayer || !pPlayer->IsInGame() || pPlayer->IsFakeClient())
-				continue;
-			INetChannel *pChan = static_cast<INetChannel *>(g_pEngine->GetPlayerNetInfo(client));
-			if (pChan)
-				pChan->SendData(msg, false);
+			alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
+			std::memset(msgStorage, 0, sizeof(msgStorage));
+			bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
+			msg.m_pData = reinterpret_cast<uint32 *>(batch.netBuf[b]);
+			msg.m_nDataBytes = sizeof(batch.netBuf[b]);
+			msg.m_nDataBits = sizeof(batch.netBuf[b]) * 8;
+			msg.m_iCurBit = batch.bitPos[b];
+
+			for (int client = 1; client <= maxClients; client++)
+			{
+				if (g_bClientMuted[client] || g_bClientStalled[client])
+					continue;
+				int cb = g_iClientVolBucket[client];
+				if (cb < 0 || cb >= NUM_VOL_BUCKETS) cb = NUM_VOL_BUCKETS - 1;
+				if (cb != b)
+					continue;
+
+				IGamePlayer *pPlayer = playerhelpers->GetGamePlayer(client);
+				if (!pPlayer || !pPlayer->IsInGame() || pPlayer->IsFakeClient())
+					continue;
+				INetChannel *pChan = static_cast<INetChannel *>(g_pEngine->GetPlayerNetInfo(client));
+				if (pChan)
+					pChan->SendData(msg, false);
+			}
 		}
 	}
 }
@@ -521,8 +525,9 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		if (!pChan)
 			continue;
 
-		// Alt-Tab / stall guard: pause sending while client is tabbed out (Windows engine_no_focus_sleep >= 50ms)
-		if (pChan->GetTimeSinceLastReceived() > 0.12f)
+		// Only pause on genuine >0.60s client stall/Alt-Tab (never on normal ping jitter!),
+		// and NEVER send mid-stream opusLen=0 reset packets which reset client sequence to 0 while server seq is >0!
+		if (pChan->GetTimeSinceLastReceived() > 0.60f)
 		{
 			g_bClientStalled[client] = true;
 			continue;
@@ -530,8 +535,6 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		if (g_bClientStalled[client])
 		{
 			g_bClientStalled[client] = false;
-			SendOpusResetPacket(pChan, fromSlot);
-			continue;
 		}
 
 		int b = g_iClientVolBucket[client];
@@ -589,12 +592,15 @@ void VoiceDSP_OnLoad()
 		g_pOpusEnc[b] = opus_encoder_create(VOICE_SAMPLE_RATE, 1, OPUS_APPLICATION_AUDIO, &err);
 		if (g_pOpusEnc[b] && err == OPUS_OK)
 		{
-			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BITRATE(64000));
+			// 40 kbps CBR at 24kHz mono is transparent for music while keeping unreliable voice packets
+			// compact (~100 bytes) so multi-player snapshots never drop or desync voice frames
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BITRATE(40000));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_VBR(0));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_BANDWIDTH(OPUS_BANDWIDTH_FULLBAND));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_INBAND_FEC(0));
 			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_PACKET_LOSS_PERC(0));
-			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_COMPLEXITY(6));
+			opus_encoder_ctl(g_pOpusEnc[b], OPUS_SET_COMPLEXITY(5));
 		}
 		else
 		{

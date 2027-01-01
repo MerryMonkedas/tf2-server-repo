@@ -28,7 +28,7 @@ if (-not (Test-Path $tmpFile) -or ((Get-Item $tmpFile).Length -lt 200)) {
     exit 1
 }
 
-Write-Host "[ForgeDJ Sync] Uploading to $SshHost:/etc/forge-dj-cookies.txt ..."
+Write-Host "[ForgeDJ Sync] Uploading to ${SshHost}:/etc/forge-dj-cookies.txt ..."
 & scp $tmpFile "${SshHost}:/tmp/forge-dj-cookies.txt"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
