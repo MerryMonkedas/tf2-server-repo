@@ -13,4 +13,17 @@ addons/sourcemod/extensions/*.dll
 cfg/*secret*
 cfg/*rcon*
 cfg/server.cfg
+cfg/server_multimode.cfg
 cfg/sourcemod/server_webhooks.cfg
+maps/
+extensions/
+cookies.txt
+CommandDump.txt
+tf2_chat_dump.txt
+*.xlsx
+maplist*.txt
+friendlyfire*
+TF2server.code-workspace
+addons/sourcemod/scripting/accelerator_example.sp
+addons/sourcemod/scripting/tf_econ_data.sp
+addons/sourcemod/scripting/tf_econ_data/
