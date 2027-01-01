@@ -158,6 +158,9 @@ Handle g_hWantedHud = null;
 Handle g_hDirectorTimer = null;
 int g_iBeamSprite = -1;
 bool g_bMapAllowed = false;
+bool g_bNavLoaded = false;
+float g_fTruckNavPos[MAX_TRUCKS][3];
+float g_fTruckNextNav[MAX_TRUCKS];
 
 public Plugin myinfo =
 {
@@ -215,6 +218,20 @@ public void OnMapStart()
 	ClearAllWanted();
 
 	g_bMapAllowed = IsSandboxAllowed();
+	g_bNavLoaded = false;
+#if defined _forge_native_included
+	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
+	{
+		char curMap[64];
+		GetCurrentMap(curMap, sizeof(curMap));
+		int navAreas = ForgeNav_LoadMap(curMap);
+		if (navAreas > 0)
+		{
+			g_bNavLoaded = true;
+			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
+		}
+	}
+#endif
 
 	if (g_hDirectorTimer != null)
 	{
@@ -473,6 +490,20 @@ public Action Command_LivingCity(int client, int args)
 		return Plugin_Handled;
 
 	g_bMapAllowed = IsSandboxAllowed();
+	g_bNavLoaded = false;
+#if defined _forge_native_included
+	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
+	{
+		char curMap[64];
+		GetCurrentMap(curMap, sizeof(curMap));
+		int navAreas = ForgeNav_LoadMap(curMap);
+		if (navAreas > 0)
+		{
+			g_bNavLoaded = true;
+			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
+		}
+	}
+#endif
 	if (!g_bMapAllowed)
 	{
 		PrintToChat(client, "%s Living City forces are only active in Sandbox mode.", CITY_TAG);
@@ -615,6 +646,20 @@ public int Handler_CityMenu(Menu menu, MenuAction action, int client, int item)
 public Action Timer_CityDirector(Handle timer)
 {
 	g_bMapAllowed = IsSandboxAllowed();
+	g_bNavLoaded = false;
+#if defined _forge_native_included
+	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
+	{
+		char curMap[64];
+		GetCurrentMap(curMap, sizeof(curMap));
+		int navAreas = ForgeNav_LoadMap(curMap);
+		if (navAreas > 0)
+		{
+			g_bNavLoaded = true;
+			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
+		}
+	}
+#endif
 	if (!g_bMapAllowed)
 	{
 		ClearAllForces();
@@ -1806,7 +1851,25 @@ public void OnGameFrame()
 			float toTgt[3];
 			SubtractVectors(tPos, g_Trucks[t].pos, toTgt);
 			float horizDist = SquareRoot(toTgt[0] * toTgt[0] + toTgt[1] * toTgt[1]);
-			desiredYaw = RadToDeg(ArcTangent2(toTgt[1], toTgt[0]));
+			float turretAimYaw = RadToDeg(ArcTangent2(toTgt[1], toTgt[0]));
+			desiredYaw = turretAimYaw;
+
+			// Use C++ A* street pathfinder when .nav is loaded so trucks route around city blocks!
+#if defined _forge_native_included
+			if (g_bNavLoaded && horizDist > 260.0)
+			{
+				if (now >= g_fTruckNextNav[t])
+				{
+					g_fTruckNextNav[t] = now + 0.25;
+					if (!ForgeNav_GetNextWaypoint(g_Trucks[t].pos, tPos, g_fTruckNavPos[t]))
+						g_fTruckNavPos[t] = tPos;
+				}
+				float toNav[3];
+				SubtractVectors(g_fTruckNavPos[t], g_Trucks[t].pos, toNav);
+				if (toNav[0] * toNav[0] + toNav[1] * toNav[1] > 16.0)
+					desiredYaw = RadToDeg(ArcTangent2(toNav[1], toNav[0]));
+			}
+#endif
 
 			// Chase down to ~220u, then circle-strafe while roof turret fires!
 			if (horizDist > 260.0)
@@ -1816,11 +1879,11 @@ public void OnGameFrame()
 			else
 				desiredSpeed = 0.0;
 
-			// Aim roof turret smoothly at suspect
+			// Aim roof turret independently at suspect even while turning street corners
 			int turret = EntRefToEntIndex(g_Trucks[t].turretRef);
 			if (turret > MaxClients && IsValidEntity(turret))
 			{
-				float localTurretYaw = NormalizeAngleDiff(desiredYaw - g_Trucks[t].ang[1]);
+				float localTurretYaw = NormalizeAngleDiff(turretAimYaw - g_Trucks[t].ang[1]);
 				float tAng[3];
 				tAng[0] = 0.0;
 				tAng[1] = localTurretYaw;

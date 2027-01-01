@@ -121,6 +121,7 @@ jobs:
             "$SRC/async_bridge.cpp" \
             "$SRC/stability_guard.cpp" \
             "$SRC/havok_joints.cpp" \
+            "$SRC/nav_pathfinder.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
             -L"$HL2/lib/linux" -Wl,--no-undefined -lpthread -ldl -lm \
@@ -137,6 +138,7 @@ jobs:
             "$SRC/async_bridge.cpp" \
             "$SRC/stability_guard.cpp" \
             "$SRC/havok_joints.cpp" \
+            "$SRC/nav_pathfinder.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
             -lpthread -ldl -lm \

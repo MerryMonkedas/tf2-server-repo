@@ -54,4 +54,7 @@ void HavokJoints_OnUnload();
 void HavokJoints_OnGameFrame(bool simulating);
 extern const sp_nativeinfo_t g_HavokJointsNatives[];
 
+void NavPathfinder_Reset();
+extern const sp_nativeinfo_t g_NavPathfinderNatives[];
+
 #endif // _INCLUDE_FORGE_NATIVE_EXTENSION_H_

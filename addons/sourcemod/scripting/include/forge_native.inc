@@ -78,6 +78,13 @@ native int ForgeJoint_CleanupEntity(int entity);
 native void ForgeJoint_DestroyAll();
 native int ForgeJoint_GetActiveCount();
 
+// Module H: C++ .nav Mesh Loader & A* Street Pathfinder (v1.4)
+native int ForgeNav_LoadMap(const char[] mapName);
+native bool ForgeNav_IsLoaded();
+native int ForgeNav_GetAreaCount();
+native bool ForgeNav_GetNextWaypoint(const float startPos[3], const float goalPos[3], float outWaypoint[3]);
+native bool ForgeNav_GetRandomPoint(float outPos[3]);
+
 public Extension __ext_forge_native =
 {
 	name = "Forge Native",
@@ -152,5 +159,10 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeJoint_CleanupEntity");
 	MarkNativeAsOptional("ForgeJoint_DestroyAll");
 	MarkNativeAsOptional("ForgeJoint_GetActiveCount");
+	MarkNativeAsOptional("ForgeNav_LoadMap");
+	MarkNativeAsOptional("ForgeNav_IsLoaded");
+	MarkNativeAsOptional("ForgeNav_GetAreaCount");
+	MarkNativeAsOptional("ForgeNav_GetNextWaypoint");
+	MarkNativeAsOptional("ForgeNav_GetRandomPoint");
 }
 #endif
