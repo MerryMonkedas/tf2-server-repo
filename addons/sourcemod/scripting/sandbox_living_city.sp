@@ -428,18 +428,9 @@ static void AddWantedHeat(int client, int heatAmount, int minStars)
 		if (g_iWantedHeat[client] < floorHeat)
 			g_iWantedHeat[client] = floorHeat;
 
-		char starStr[32];
-		FormatStars(calcStars, starStr, sizeof(starStr));
 		EmitSoundToClient(client, SND_WANTED_UP);
-
-		if (calcStars >= 4)
-		{
-			PrintToChatAll("%s \x07FF4444WANTED %s\x01 — \x07FFD700%N\x01 is under heavy Air & Pursuit Truck assault!", CITY_TAG, starStr, client);
-		}
-		else
-		{
-			PrintToChat(client, "%s \x07FFD700WANTED LEVEL %s\x01! City forces are converging on your location!", CITY_TAG, starStr);
-		}
+		if (calcStars == 5)
+			PrintToChat(client, "%s \x07FF4444MAX WANTED ★★★★★!\x01 Heavy Air & Pursuit Truck assault inbound!", CITY_TAG);
 	}
 }
 
@@ -654,13 +645,7 @@ public Action Timer_CityDirector(Handle timer)
 			{
 				g_iWantedHeat[i] = 0;
 				if (IsClientInGame(i))
-					PrintToChat(i, "%s \x0755FF55EVADED!\x01 City forces lost your trail — Wanted level cleared.", CITY_TAG);
-			}
-			else if (IsClientInGame(i))
-			{
-				char starStr[32];
-				FormatStars(g_iWantedStars[i], starStr, sizeof(starStr));
-				PrintToChat(i, "%s Heat cooling down: \x07FFD700%s\x01", CITY_TAG, starStr);
+					PrintToChat(i, "%s \x0755FF55EVADED!\x01 Wanted level cleared.", CITY_TAG);
 			}
 		}
 	}
@@ -1327,7 +1312,7 @@ static void ApplyTruckDamage(int slot, int victim, int attacker, float damage)
 				Forge_AddXP(killer, 25, "Pursuit Truck Takedown");
 
 			AddWantedHeat(killer, 130, (g_iWantedStars[killer] < 3) ? 3 : g_iWantedStars[killer] + 1);
-			PrintToChatAll("%s \x07FFD700%N\x01 blew up a \x07FFAA00Pursuit Turret Truck\x01! (+\x0755FF5550 Credits\x01, +\x0700E5FF25 XP\x01)", CITY_TAG, killer);
+			PrintToChat(killer, "%s Destroyed a \x07FFAA00Pursuit Turret Truck\x01! (+\x0755FF5550 Credits\x01, +\x0700E5FF25 XP\x01)", CITY_TAG);
 		}
 		return;
 	}
@@ -1549,8 +1534,8 @@ static void StartCrashSequence(int slot)
 		else
 			AddWantedHeat(killer, 95, g_iWantedStars[killer] + 1);
 
-		PrintToChatAll("%s \x07FFD700%N\x01 shot down a \x07FF5555%s\x01! (+\x0755FF55%d Credits\x01, +\x0700E5FF%d XP\x01)",
-			CITY_TAG, killer, isHeli ? "Patrol Helicopter" : "Recon Drone", credits, xp);
+		PrintToChat(killer, "%s Shot down a \x07FF5555%s\x01! (+\x0755FF55%d Credits\x01, +\x0700E5FF%d XP\x01)",
+			CITY_TAG, isHeli ? "Patrol Helicopter" : "Recon Drone", credits, xp);
 	}
 }
 
@@ -1781,8 +1766,6 @@ static void SpawnLootDrop(const float crashPos[3])
 	g_Loot[idx].entRef = EntIndexToEntRef(crate);
 	g_Loot[idx].pos = dropPos;
 	g_Loot[idx].expireTime = GetGameTime() + 45.0;
-
-	PrintToChatAll("%s A \x07FFD700Golden Supply Drop\x01 landed at the crash site! Grab it for \x0755FF55+35 Credits\x01 & full heal!", CITY_TAG);
 }
 
 static void ClearAllLoot()
@@ -2301,7 +2284,7 @@ public void OnGameFrame()
 
 				TF2_RegeneratePlayer(c);
 				EmitSoundToClient(c, SND_PICKUP);
-				PrintToChatAll("%s \x07FFD700%N\x01 claimed the \x07FFD700Golden Supply Drop\x01 (+\x0755FF5535 Credits\x01)!", CITY_TAG, c);
+				PrintToChat(c, "%s Claimed a \x07FFD700Golden Supply Drop\x01 (+\x0755FF5535 Credits\x01 & full heal)!", CITY_TAG);
 
 				SafeKillRef(g_Loot[d].entRef);
 				g_Loot[d].active = false;
