@@ -1234,6 +1234,24 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	else
 	{
 		// Truck / RWD Ground Vehicle: rear motorized Havok axles + real steerable front wheels!
+		if (relPressed && ForgePhys_IsValid(chassis))
+		{
+			float flipPos[3], flipAng[3];
+			GetEntPropVector(chassis, Prop_Send, "m_vecOrigin", flipPos);
+			GetEntPropVector(chassis, Prop_Send, "m_angRotation", flipAng);
+			flipPos[2] += 36.0;
+			float uprightAng[3];
+			uprightAng[0] = 0.0;
+			uprightAng[1] = flipAng[1];
+			uprightAng[2] = 0.0;
+			float zeroVel[3] = { 0.0, 0.0, 0.0 };
+			TeleportEntity(chassis, flipPos, uprightAng, zeroVel);
+			ForgePhys_SetVelocityInstantaneous(chassis, zeroVel, zeroVel);
+			ForgePhys_Wake(chassis);
+			EmitSoundToClient(client, SND_MOUNT);
+			return Plugin_Continue;
+		}
+
 		float wheelSpeed = -fwdIn * 780.0;
 		float wheelTorque = (buttons & IN_JUMP) ? 180000.0 : ((fwdIn != 0.0) ? 110000.0 : 4000.0);
 		if (buttons & IN_JUMP)
@@ -1311,7 +1329,7 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 		{
 			float spd = SquareRoot(cVel[0] * cVel[0] + cVel[1] * cVel[1]);
 			SetHudTextParams(-1.0, 0.84, 0.2, 255, 215, 0, 220, 0, 0.0, 0.0, 0.0);
-			ShowSyncHudText(client, g_hHudSync, "HAVOK 4x4 TRUCK | Speed: %.0f u/s | [WASD] Drive | [SPACE] Brake | [E] Exit", spd);
+			ShowSyncHudText(client, g_hHudSync, "HAVOK 4x4 TRUCK | Speed: %.0f u/s | [WASD] Drive | [SPACE] Brake | [R] Flip | [E] Exit", spd);
 		}
 	}
 

@@ -4,6 +4,10 @@
 #include <server_core>
 #define REQUIRE_PLUGIN
 
+#undef REQUIRE_EXTENSIONS
+#tryinclude <forge_native>
+#define REQUIRE_EXTENSIONS
+
 native void Loadout_OpenMainMenu(int client);
 
 bool g_bCosmeticsModeBlocked = false;

@@ -126,15 +126,9 @@ void WebStudio_ExportCatalogIfReady()
 
 void WebStudio_WriteLinksFile()
 {
-	char path[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, path, sizeof(path), "data/forge_studio/links.json");
-
-	File f = OpenFile(path, "w");
-	if (f == null)
-		return;
-
+	static char jsonBuf[4096];
+	int pos = strcopy(jsonBuf, sizeof(jsonBuf), "{");
 	int now = GetTime();
-	f.WriteString("{", false);
 	bool first = true;
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -156,11 +150,31 @@ void WebStudio_WriteLinksFile()
 		char entry[256];
 		FormatEx(entry, sizeof(entry), "%s\"%s\":{\"steamid\":\"%s\",\"name\":\"%s\",\"class\":%d}",
 			first ? "" : ",", g_sStudioCode[i], steamId, safeName, cls);
-		f.WriteString(entry, false);
-		first = false;
+		if (pos + strlen(entry) + 2 < sizeof(jsonBuf))
+		{
+			pos += strcopy(jsonBuf[pos], sizeof(jsonBuf) - pos, entry);
+			first = false;
+		}
 	}
 
-	f.WriteString("}", false);
+	strcopy(jsonBuf[pos], sizeof(jsonBuf) - pos, "}");
+
+#if defined _forge_native_included
+	if (GetFeatureStatus(FeatureType_Native, "ForgeAsync_WriteFile") == FeatureStatus_Available)
+	{
+		if (ForgeAsync_WriteFile("data/forge_studio/links.json", jsonBuf))
+			return;
+	}
+#endif
+
+	char path[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, path, sizeof(path), "data/forge_studio/links.json");
+
+	File f = OpenFile(path, "w");
+	if (f == null)
+		return;
+
+	f.WriteString(jsonBuf, false);
 	delete f;
 }
 
