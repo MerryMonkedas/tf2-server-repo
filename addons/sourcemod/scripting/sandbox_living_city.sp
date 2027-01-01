@@ -490,20 +490,6 @@ public Action Command_LivingCity(int client, int args)
 		return Plugin_Handled;
 
 	g_bMapAllowed = IsSandboxAllowed();
-	g_bNavLoaded = false;
-#if defined _forge_native_included
-	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
-	{
-		char curMap[64];
-		GetCurrentMap(curMap, sizeof(curMap));
-		int navAreas = ForgeNav_LoadMap(curMap);
-		if (navAreas > 0)
-		{
-			g_bNavLoaded = true;
-			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
-		}
-	}
-#endif
 	if (!g_bMapAllowed)
 	{
 		PrintToChat(client, "%s Living City forces are only active in Sandbox mode.", CITY_TAG);
@@ -646,20 +632,6 @@ public int Handler_CityMenu(Menu menu, MenuAction action, int client, int item)
 public Action Timer_CityDirector(Handle timer)
 {
 	g_bMapAllowed = IsSandboxAllowed();
-	g_bNavLoaded = false;
-#if defined _forge_native_included
-	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
-	{
-		char curMap[64];
-		GetCurrentMap(curMap, sizeof(curMap));
-		int navAreas = ForgeNav_LoadMap(curMap);
-		if (navAreas > 0)
-		{
-			g_bNavLoaded = true;
-			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
-		}
-	}
-#endif
 	if (!g_bMapAllowed)
 	{
 		ClearAllForces();
