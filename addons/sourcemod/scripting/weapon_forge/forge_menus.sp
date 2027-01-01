@@ -786,8 +786,16 @@ void ShowCoreStatsMenu(int client)
 	Menu menu = new Menu(Handler_CoreStatsMenu);
 	menu.SetTitle("Core Stats — %s", slotTitle);
 
-	FormatEx(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
-	menu.AddItem("dmg", line);
+	if (IsClientSmallResized(client))
+	{
+		FormatEx(line, sizeof(line), "Damage: %.2fx (Locked — Size < 0.75x)", r.dmgMult);
+		menu.AddItem("dmg", line, ITEMDRAW_DISABLED);
+	}
+	else
+	{
+		FormatEx(line, sizeof(line), "Damage: %.2fx", r.dmgMult);
+		menu.AddItem("dmg", line);
+	}
 
 	if (!isFlamethrower)
 	{
@@ -1144,7 +1152,16 @@ public int Handler_ForgeDirectPicker(Menu menu, MenuAction action, int client, i
 
 	int slot = g_iEditSlot[client];
 
-	if (StrEqual(field, "dmg"))         g_ClientForge[client][slot].dmgMult = StringToFloat(valStr);
+	if (StrEqual(field, "dmg"))
+	{
+		if (IsClientSmallResized(client))
+		{
+			PrintToChat(client, "%s You cannot change the Damage Multiplier while resized below 0.75x (!size 1 to reset).", FORGE_TAG);
+			ShowReturnCategoryMenu(client);
+			return 0;
+		}
+		g_ClientForge[client][slot].dmgMult = StringToFloat(valStr);
+	}
 	else if (StrEqual(field, "fire"))   g_ClientForge[client][slot].fireRate = StringToFloat(valStr);
 	else if (StrEqual(field, "reload")) g_ClientForge[client][slot].reloadMult = StringToFloat(valStr);
 	else if (StrEqual(field, "clip"))   g_ClientForge[client][slot].clipMult = StringToFloat(valStr);

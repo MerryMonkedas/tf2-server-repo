@@ -946,6 +946,20 @@ bool IsNativeProjectileWeapon(int weapon, int slot)
 		|| StrContains(cls, "shotgun_building_rescue", false) != -1);
 }
 
+bool IsClientSmallResized(int client)
+{
+	return (client > 0 && client <= MaxClients && IsClientInGame(client)
+		&& HasEntProp(client, Prop_Send, "m_flModelScale")
+		&& GetEntPropFloat(client, Prop_Send, "m_flModelScale") < 0.745);
+}
+
+float GetEffectiveForgeDmgMult(int client, float rawMult)
+{
+	if (IsClientSmallResized(client) && rawMult > 1.0)
+		return 1.0;
+	return rawMult;
+}
+
 void ApplyForgeToSlot(int client, int slot)
 {
 	if (slot < 0 || slot >= MAX_SLOTS)
@@ -989,8 +1003,9 @@ void ApplyForgeToSlot(int client, int slot)
 	if (!isUtility && (r.projType >= 2 || (r.projType == 1 && !IsNativeProjectileWeapon(wep, slot))))
 		TF2Attrib_SetByName(wep, "override projectile type", float(r.projType));
 
-	if (r.dmgMult != 1.0)
-		TF2Attrib_SetByName(wep, "damage bonus", r.dmgMult);
+	float effDmgMult = GetEffectiveForgeDmgMult(client, r.dmgMult);
+	if (effDmgMult != 1.0)
+		TF2Attrib_SetByName(wep, "damage bonus", effDmgMult);
 
 	if (r.fireRate != 1.0)
 	{
@@ -2150,11 +2165,22 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 		}
 	}
 
+	bool isSmall = IsClientSmallResized(attacker);
+	float effDmgMult = GetEffectiveForgeDmgMult(attacker, g_ClientForge[attacker][slot].dmgMult);
+	float sizeScale = isSmall ? GetEntPropFloat(attacker, Prop_Send, "m_flModelScale") : 1.0;
+
+	// If player equipped a >1.0x Forge weapon and THEN shrunk below 0.75x, strip the extra Forge damage bonus!
+	if (isSmall && g_ClientForge[attacker][slot].dmgMult > 1.0)
+	{
+		damage /= g_ClientForge[attacker][slot].dmgMult;
+		changed = true;
+	}
+
 	int projType = g_ClientForge[attacker][slot].projType;
 	if (projType == 1 && (damagetype & DMG_BULLET) != 0)
 	{
 		float baseFloor = (g_ClientForge[attacker][slot].pelletsMult > 1.05) ? 16.0 : 45.0;
-		float targetMin = baseFloor * g_ClientForge[attacker][slot].dmgMult;
+		float targetMin = baseFloor * effDmgMult * sizeScale;
 		if (damage < targetMin)
 		{
 			damage = targetMin;
@@ -2178,7 +2204,7 @@ public Action Hook_OnTakeDamage(int victim, int &attacker, int &inflictor, float
 				case 5:           baseFloor = 15.0; // Syringes
 			}
 
-			float targetMin = baseFloor * g_ClientForge[attacker][slot].dmgMult;
+			float targetMin = baseFloor * effDmgMult * sizeScale;
 			if (damage < targetMin)
 			{
 				damage = targetMin;
