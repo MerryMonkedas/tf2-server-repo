@@ -492,40 +492,40 @@ void CacheMapSpawnNoBuildZones()
 	int ent = -1;
 	float orig[3], mins[3], maxs[3], bMin[3], bMax[3];
 
-	// 1. func_respawnroom (+48 HU doorway margin)
+	// 1. func_respawnroom (+16 HU tight doorway margin)
 	while ((ent = FindEntityByClassname(ent, "func_respawnroom")) != -1)
 	{
 		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
 		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
 		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
-		bMin[0] = orig[0] + mins[0] - 48.0; bMin[1] = orig[1] + mins[1] - 48.0; bMin[2] = orig[2] + mins[2] - 32.0;
-		bMax[0] = orig[0] + maxs[0] + 48.0; bMax[1] = orig[1] + maxs[1] + 48.0; bMax[2] = orig[2] + maxs[2] + 48.0;
+		bMin[0] = orig[0] + mins[0] - 16.0; bMin[1] = orig[1] + mins[1] - 16.0; bMin[2] = orig[2] + mins[2] - 16.0;
+		bMax[0] = orig[0] + maxs[0] + 16.0; bMax[1] = orig[1] + maxs[1] + 16.0; bMax[2] = orig[2] + maxs[2] + 24.0;
 		AddNoBuildBox(bMin, bMax);
 	}
 
-	// 2. func_respawnroomvisualizer (spawn door barriers, +135 HU clearance!)
+	// 2. func_respawnroomvisualizer (spawn door barriers, +48 HU doorway clearance)
 	ent = -1;
 	while ((ent = FindEntityByClassname(ent, "func_respawnroomvisualizer")) != -1)
 	{
 		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
 		GetEntPropVector(ent, Prop_Send, "m_vecMins", mins);
 		GetEntPropVector(ent, Prop_Send, "m_vecMaxs", maxs);
-		bMin[0] = orig[0] + mins[0] - 135.0; bMin[1] = orig[1] + mins[1] - 135.0; bMin[2] = orig[2] + mins[2] - 48.0;
-		bMax[0] = orig[0] + maxs[0] + 135.0; bMax[1] = orig[1] + maxs[1] + 135.0; bMax[2] = orig[2] + maxs[2] + 96.0;
+		bMin[0] = orig[0] + mins[0] - 48.0; bMin[1] = orig[1] + mins[1] - 48.0; bMin[2] = orig[2] + mins[2] - 16.0;
+		bMax[0] = orig[0] + maxs[0] + 48.0; bMax[1] = orig[1] + maxs[1] + 48.0; bMax[2] = orig[2] + maxs[2] + 32.0;
 		AddNoBuildBox(bMin, bMax);
 	}
 
-	// 3. info_player_teamspawn (+135 HU box around spawn points)
+	// 3. info_player_teamspawn (+64 HU box directly around spawn pad)
 	ent = -1;
 	while ((ent = FindEntityByClassname(ent, "info_player_teamspawn")) != -1)
 	{
 		GetEntPropVector(ent, Prop_Data, "m_vecOrigin", orig);
-		bMin[0] = orig[0] - 135.0; bMin[1] = orig[1] - 135.0; bMin[2] = orig[2] - 48.0;
-		bMax[0] = orig[0] + 135.0; bMax[1] = orig[1] + 135.0; bMax[2] = orig[2] + 128.0;
+		bMin[0] = orig[0] - 64.0; bMin[1] = orig[1] - 64.0; bMin[2] = orig[2] - 16.0;
+		bMax[0] = orig[0] + 64.0; bMax[1] = orig[1] + 64.0; bMax[2] = orig[2] + 96.0;
 		AddNoBuildBox(bMin, bMax);
 	}
 
-	// 4. Spawn func_door entities (any func_door within 360 HU of an existing spawn zone gets +135 HU door clearance!)
+	// 4. Actual spawn func_door entities only (within 96 HU of a spawn zone, +48 HU doorway clearance)
 	int baseZones = g_iZoneCount;
 	ent = -1;
 	while ((ent = FindEntityByClassname(ent, "func_door")) != -1)
@@ -541,9 +541,9 @@ void CacheMapSpawnNoBuildZones()
 		bool nearSpawn = false;
 		for (int z = 0; z < baseZones; z++)
 		{
-			if (center[0] >= g_fZoneMin[z][0] - 360.0 && center[0] <= g_fZoneMax[z][0] + 360.0
-				&& center[1] >= g_fZoneMin[z][1] - 360.0 && center[1] <= g_fZoneMax[z][1] + 360.0
-				&& center[2] >= g_fZoneMin[z][2] - 200.0 && center[2] <= g_fZoneMax[z][2] + 200.0)
+			if (center[0] >= g_fZoneMin[z][0] - 96.0 && center[0] <= g_fZoneMax[z][0] + 96.0
+				&& center[1] >= g_fZoneMin[z][1] - 96.0 && center[1] <= g_fZoneMax[z][1] + 96.0
+				&& center[2] >= g_fZoneMin[z][2] - 96.0 && center[2] <= g_fZoneMax[z][2] + 96.0)
 			{
 				nearSpawn = true;
 				break;
@@ -552,8 +552,8 @@ void CacheMapSpawnNoBuildZones()
 
 		if (nearSpawn)
 		{
-			bMin[0] = orig[0] + mins[0] - 135.0; bMin[1] = orig[1] + mins[1] - 135.0; bMin[2] = orig[2] + mins[2] - 48.0;
-			bMax[0] = orig[0] + maxs[0] + 135.0; bMax[1] = orig[1] + maxs[1] + 135.0; bMax[2] = orig[2] + maxs[2] + 96.0;
+			bMin[0] = orig[0] + mins[0] - 48.0; bMin[1] = orig[1] + mins[1] - 48.0; bMin[2] = orig[2] + mins[2] - 16.0;
+			bMax[0] = orig[0] + maxs[0] + 48.0; bMax[1] = orig[1] + maxs[1] + 48.0; bMax[2] = orig[2] + maxs[2] + 32.0;
 			AddNoBuildBox(bMin, bMax);
 		}
 	}
