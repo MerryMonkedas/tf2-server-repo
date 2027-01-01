@@ -13,7 +13,11 @@
 #include <cstring>
 #include <cstdint>
 #include <cmath>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <vector>
 #include <deque>
 #include <string>
@@ -308,6 +312,190 @@ static void SendOpusResetPacket(INetChannel *pChan, uint32_t fromSlot)
 	pChan->SendData(msg, false);
 }
 
+struct OpusEncodeJob
+{
+	int16_t pcm[VOICE_FRAME_SAMPLES];
+	uint8_t bucketMask;
+	float globalGain;
+	uint32_t fromSlot;
+	uint16_t seq;
+};
+
+struct EncodedVoiceBatch
+{
+	bool hasBucket[NUM_VOL_BUCKETS];
+	alignas(4) uint8_t netBuf[NUM_VOL_BUCKETS][384];
+	int bitPos[NUM_VOL_BUCKETS];
+};
+
+static std::thread g_OpusThread;
+static std::atomic<bool> g_bOpusWorkerRunning(false);
+static std::atomic<bool> g_bOpusResetPending(false);
+static std::mutex g_OpusInMutex;
+static std::condition_variable g_OpusInCV;
+static std::deque<OpusEncodeJob> g_OpusInQueue;
+static std::mutex g_OpusOutMutex;
+static std::deque<EncodedVoiceBatch> g_OpusOutQueue;
+
+static void OpusWorkerLoop()
+{
+	while (g_bOpusWorkerRunning.load(std::memory_order_relaxed))
+	{
+		OpusEncodeJob job;
+		bool hasJob = false;
+
+		{
+			std::unique_lock<std::mutex> lock(g_OpusInMutex);
+			if (g_OpusInQueue.empty())
+				g_OpusInCV.wait_for(lock, std::chrono::milliseconds(15));
+
+			if (!g_OpusInQueue.empty())
+			{
+				job = g_OpusInQueue.front();
+				g_OpusInQueue.pop_front();
+				hasJob = true;
+			}
+		}
+
+		if (g_bOpusResetPending.exchange(false, std::memory_order_acq_rel))
+		{
+			for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+			{
+				if (g_pOpusEnc[b])
+					opus_encoder_ctl(g_pOpusEnc[b], OPUS_RESET_STATE);
+			}
+		}
+
+		if (!hasJob)
+			continue;
+
+		EncodedVoiceBatch batch;
+		std::memset(&batch, 0, sizeof(batch));
+		bool anyEncoded = false;
+
+		for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+		{
+			if (((job.bucketMask & (1u << b)) == 0u) || !g_pOpusEnc[b])
+				continue;
+
+			int16_t scaled[VOICE_FRAME_SAMPLES];
+			float gain = job.globalGain * g_fBucketScale[b];
+			for (int i = 0; i < VOICE_FRAME_SAMPLES; i++)
+			{
+				float s = static_cast<float>(job.pcm[i]) * gain;
+				if (s > 32767.0f) s = 32767.0f;
+				if (s < -32768.0f) s = -32768.0f;
+				scaled[i] = static_cast<int16_t>(s);
+			}
+
+			uint8_t opusBuf[256];
+			int opusLen = opus_encode(g_pOpusEnc[b], scaled, VOICE_FRAME_SAMPLES, opusBuf, sizeof(opusBuf));
+			if (opusLen <= 0)
+				continue;
+
+			uint8_t steamVoice[320];
+			size_t svPos = 0;
+
+			uint64_t virtualSteamId = 76561197960265729ULL;
+			std::memcpy(steamVoice + svPos, &virtualSteamId, 8); svPos += 8;
+
+			steamVoice[svPos++] = 0x0B;
+			uint16_t sr = static_cast<uint16_t>(VOICE_SAMPLE_RATE);
+			std::memcpy(steamVoice + svPos, &sr, 2); svPos += 2;
+
+			steamVoice[svPos++] = 0x06;
+			uint16_t sectionLen = static_cast<uint16_t>(4 + opusLen);
+			std::memcpy(steamVoice + svPos, &sectionLen, 2); svPos += 2;
+
+			uint16_t oLen = static_cast<uint16_t>(opusLen);
+			std::memcpy(steamVoice + svPos, &oLen, 2); svPos += 2;
+
+			std::memcpy(steamVoice + svPos, &job.seq, 2); svPos += 2;
+
+			std::memcpy(steamVoice + svPos, opusBuf, static_cast<size_t>(opusLen));
+			svPos += static_cast<size_t>(opusLen);
+
+			uint32_t crc = ComputeCrc32(steamVoice, svPos);
+			std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
+
+			MiniBitWriter bw;
+			bw.Init(batch.netBuf[b], sizeof(batch.netBuf[b]));
+			bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS);
+			bw.WriteUBits(job.fromSlot, 8);
+			bw.WriteUBits(0, 8);
+			bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);
+			bw.WriteBytes(steamVoice, static_cast<int>(svPos));
+
+			batch.hasBucket[b] = true;
+			batch.bitPos[b] = bw.bitPos;
+			anyEncoded = true;
+		}
+
+		if (anyEncoded)
+		{
+			std::lock_guard<std::mutex> outLock(g_OpusOutMutex);
+			if (g_OpusOutQueue.size() >= 4)
+				g_OpusOutQueue.pop_front();
+			g_OpusOutQueue.push_back(batch);
+		}
+	}
+}
+
+static void FlushEncodedVoiceBatches()
+{
+	if (!g_pEngine)
+		return;
+
+	EncodedVoiceBatch batch;
+	bool hasBatch = false;
+	{
+		std::lock_guard<std::mutex> outLock(g_OpusOutMutex);
+		if (!g_OpusOutQueue.empty())
+		{
+			batch = g_OpusOutQueue.front();
+			g_OpusOutQueue.pop_front();
+			hasBatch = true;
+		}
+	}
+	if (!hasBatch)
+		return;
+
+	int maxClients = playerhelpers->GetMaxClients();
+	if (maxClients >= MAX_VOICE_CLIENTS)
+		maxClients = MAX_VOICE_CLIENTS - 1;
+
+	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+	{
+		if (!batch.hasBucket[b])
+			continue;
+
+		alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
+		std::memset(msgStorage, 0, sizeof(msgStorage));
+		bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
+		msg.m_pData = reinterpret_cast<uint32 *>(batch.netBuf[b]);
+		msg.m_nDataBytes = sizeof(batch.netBuf[b]);
+		msg.m_nDataBits = sizeof(batch.netBuf[b]) * 8;
+		msg.m_iCurBit = batch.bitPos[b];
+
+		for (int client = 1; client <= maxClients; client++)
+		{
+			if (g_bClientMuted[client] || g_bClientStalled[client])
+				continue;
+			int cb = g_iClientVolBucket[client];
+			if (cb < 0 || cb >= NUM_VOL_BUCKETS) cb = NUM_VOL_BUCKETS - 1;
+			if (cb != b)
+				continue;
+
+			IGamePlayer *pPlayer = playerhelpers->GetGamePlayer(client);
+			if (!pPlayer || !pPlayer->IsInGame() || pPlayer->IsFakeClient())
+				continue;
+			INetChannel *pChan = static_cast<INetChannel *>(g_pEngine->GetPlayerNetInfo(client));
+			if (pChan)
+				pChan->SendData(msg, false);
+		}
+	}
+}
+
 static void BroadcastOpusFrame(const int16_t *pcm480)
 {
 	if (!g_pEngine)
@@ -320,11 +508,7 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		? static_cast<uint32_t>(g_iCustomSenderSlot)
 		: ((maxClients > 1) ? static_cast<uint32_t>(maxClients - 1) : 0u);
 
-	// Discover which volume buckets actually have active, non-stalled listeners
-	bool bucketUsed[NUM_VOL_BUCKETS] = { false, false, false, false };
-	INetChannel *clientChans[MAX_VOICE_CLIENTS];
-	std::memset(clientChans, 0, sizeof(clientChans));
-
+	uint8_t bucketMask = 0;
 	for (int client = 1; client <= maxClients; client++)
 	{
 		if (g_bClientMuted[client])
@@ -338,7 +522,6 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 			continue;
 
 		// Alt-Tab / stall guard: pause sending while client is tabbed out (Windows engine_no_focus_sleep >= 50ms)
-		// so TF2's CVoiceChannel ring buffer never overflows or desyncs!
 		if (pChan->GetTimeSinceLastReceived() > 0.12f)
 		{
 			g_bClientStalled[client] = true;
@@ -348,93 +531,45 @@ static void BroadcastOpusFrame(const int16_t *pcm480)
 		{
 			g_bClientStalled[client] = false;
 			SendOpusResetPacket(pChan, fromSlot);
-			continue; // leave 1 clean 20ms gap after reset before resuming audio
+			continue;
 		}
 
 		int b = g_iClientVolBucket[client];
 		if (b < 0 || b >= NUM_VOL_BUCKETS) b = NUM_VOL_BUCKETS - 1;
-		bucketUsed[b] = true;
-		clientChans[client] = pChan;
+		bucketMask |= static_cast<uint8_t>(1u << b);
 	}
 
 	uint16_t seq = g_u16OpusSeq++;
+	if (bucketMask == 0)
+		return;
 
-	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+	// Offload Opus encoding to background vCore (0.00ms encoder CPU on the 15ms game tick!)
+	OpusEncodeJob job;
+	std::memcpy(job.pcm, pcm480, sizeof(job.pcm));
+	job.bucketMask = bucketMask;
+	job.globalGain = g_fGlobalGain;
+	job.fromSlot = fromSlot;
+	job.seq = seq;
+
 	{
-		if (!bucketUsed[b] || !g_pOpusEnc[b])
-			continue;
-
-		int16_t scaled[VOICE_FRAME_SAMPLES];
-		float gain = g_fGlobalGain * g_fBucketScale[b];
-		for (int i = 0; i < VOICE_FRAME_SAMPLES; i++)
-		{
-			float s = static_cast<float>(pcm480[i]) * gain;
-			if (s > 32767.0f) s = 32767.0f;
-			if (s < -32768.0f) s = -32768.0f;
-			scaled[i] = static_cast<int16_t>(s);
-		}
-
-		uint8_t opusBuf[256];
-		int opusLen = opus_encode(g_pOpusEnc[b], scaled, VOICE_FRAME_SAMPLES, opusBuf, sizeof(opusBuf));
-		if (opusLen <= 0)
-			continue;
-
-		uint8_t steamVoice[320];
-		size_t svPos = 0;
-
-		uint64_t virtualSteamId = 76561197960265729ULL;
-		std::memcpy(steamVoice + svPos, &virtualSteamId, 8); svPos += 8;
-
-		steamVoice[svPos++] = 0x0B;
-		uint16_t sr = static_cast<uint16_t>(VOICE_SAMPLE_RATE);
-		std::memcpy(steamVoice + svPos, &sr, 2); svPos += 2;
-
-		steamVoice[svPos++] = 0x06;
-		uint16_t sectionLen = static_cast<uint16_t>(4 + opusLen);
-		std::memcpy(steamVoice + svPos, &sectionLen, 2); svPos += 2;
-
-		uint16_t oLen = static_cast<uint16_t>(opusLen);
-		std::memcpy(steamVoice + svPos, &oLen, 2); svPos += 2;
-
-		std::memcpy(steamVoice + svPos, &seq, 2); svPos += 2;
-
-		std::memcpy(steamVoice + svPos, opusBuf, static_cast<size_t>(opusLen));
-		svPos += static_cast<size_t>(opusLen);
-
-		uint32_t crc = ComputeCrc32(steamVoice, svPos);
-		std::memcpy(steamVoice + svPos, &crc, 4); svPos += 4;
-
-		alignas(4) uint8_t netBuf[384];
-		MiniBitWriter bw;
-		bw.Init(netBuf, sizeof(netBuf));
-		bw.WriteUBits(SVC_VOICEDATA_MSG_ID, NETMSG_TYPE_BITS);
-		bw.WriteUBits(fromSlot, 8);
-		bw.WriteUBits(0, 8);
-		bw.WriteUBits(static_cast<uint32_t>(svPos * 8), 16);
-		bw.WriteBytes(steamVoice, static_cast<int>(svPos));
-
-		alignas(bf_write) uint8_t msgStorage[sizeof(bf_write)];
-		std::memset(msgStorage, 0, sizeof(msgStorage));
-		bf_write &msg = *reinterpret_cast<bf_write *>(msgStorage);
-		msg.m_pData = reinterpret_cast<uint32 *>(netBuf);
-		msg.m_nDataBytes = sizeof(netBuf);
-		msg.m_nDataBits = sizeof(netBuf) * 8;
-		msg.m_iCurBit = bw.bitPos;
-
-		for (int client = 1; client <= maxClients; client++)
-		{
-			if (clientChans[client] && g_iClientVolBucket[client] == b)
-				clientChans[client]->SendData(msg, false);
-		}
+		std::lock_guard<std::mutex> lock(g_OpusInMutex);
+		if (g_OpusInQueue.size() >= 4)
+			g_OpusInQueue.pop_front();
+		g_OpusInQueue.push_back(job);
 	}
+	g_OpusInCV.notify_one();
 }
 
 static void ResetAllOpusEncoders()
 {
-	for (int b = 0; b < NUM_VOL_BUCKETS; b++)
+	g_bOpusResetPending.store(true, std::memory_order_release);
 	{
-		if (g_pOpusEnc[b])
-			opus_encoder_ctl(g_pOpusEnc[b], OPUS_RESET_STATE);
+		std::lock_guard<std::mutex> lock(g_OpusInMutex);
+		g_OpusInQueue.clear();
+	}
+	{
+		std::lock_guard<std::mutex> lock(g_OpusOutMutex);
+		g_OpusOutQueue.clear();
 	}
 }
 
@@ -469,6 +604,12 @@ void VoiceDSP_OnLoad()
 
 	g_LastFrameTime = std::chrono::steady_clock::now();
 	g_dAccumMs = 0.0;
+
+	if (!g_bOpusWorkerRunning.load())
+	{
+		g_bOpusWorkerRunning.store(true);
+		g_OpusThread = std::thread(OpusWorkerLoop);
+	}
 }
 
 static void CloseStreamFile()
@@ -484,6 +625,20 @@ static void CloseStreamFile()
 
 void VoiceDSP_OnUnload()
 {
+	g_bOpusWorkerRunning.store(false);
+	g_OpusInCV.notify_all();
+	if (g_OpusThread.joinable())
+		g_OpusThread.join();
+
+	{
+		std::lock_guard<std::mutex> lock(g_OpusInMutex);
+		g_OpusInQueue.clear();
+	}
+	{
+		std::lock_guard<std::mutex> lock(g_OpusOutMutex);
+		g_OpusOutQueue.clear();
+	}
+
 	g_bFilePlaying = false;
 	g_FilePCM.clear();
 	CloseStreamFile();
@@ -502,6 +657,8 @@ void VoiceDSP_OnGameFrame(bool simulating)
 {
 	if (!g_pOpusEnc[0])
 		return;
+
+	FlushEncodedVoiceBatches();
 
 	if (g_bUdpActive)
 		PollUdpSocket();
