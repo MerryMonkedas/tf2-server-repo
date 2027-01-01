@@ -967,20 +967,23 @@ static int SpawnAircraft(AircraftKind kind, int anchorClient, int initialAggro)
 		g_Aircraft[slot].maxHp = g_cvHeliHp.IntValue;
 		g_Aircraft[slot].hp = g_Aircraft[slot].maxHp;
 
-		int tail = CreateChildProp(hull, MDL_TAIL_BOOM, view_as<float>({ -96.0, 0.0, 12.0 }), view_as<float>({ 90.0, 0.0, 0.0 }), 1.0, 65, 80, 95);
+		// Horizontal tail boom extending straight back from fuselage
+		int tail = CreateChildProp(hull, MDL_TAIL_BOOM, view_as<float>({ -86.0, 0.0, 16.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.9, 65, 80, 95);
 		if (tail != -1) g_Aircraft[slot].extraRefs[g_Aircraft[slot].extraCount++] = EntIndexToEntRef(tail);
 
-		int hub = CreateChildProp(hull, MDL_ROTOR_HUB, view_as<float>({ 0.0, 0.0, 56.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.35, 40, 45, 50);
+		// Main rotor hub (rotates around Z every tick, carrying balanced opposing horizontal blades!)
+		int hub = CreateChildProp(hull, MDL_ROTOR_HUB, view_as<float>({ 0.0, 0.0, 52.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.35, 40, 45, 50);
 		if (hub != -1)
 		{
 			g_Aircraft[slot].rotorHubRef = EntIndexToEntRef(hub);
-			int b1 = CreateChildProp(hub, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 8.0 }), view_as<float>({ 0.0, 0.0, 90.0 }), 1.45, 220, 220, 225);
-			int b2 = CreateChildProp(hub, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 8.0 }), view_as<float>({ 0.0, 90.0, 90.0 }), 1.45, 220, 220, 225);
+			int b1 = CreateChildProp(hub, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 8.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 1.1, 220, 220, 225);
+			int b2 = CreateChildProp(hub, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 8.0 }), view_as<float>({ 0.0, 180.0, 0.0 }), 1.1, 220, 220, 225);
 			if (b1 != -1) g_Aircraft[slot].extraRefs[g_Aircraft[slot].extraCount++] = EntIndexToEntRef(b1);
 			if (b2 != -1) g_Aircraft[slot].extraRefs[g_Aircraft[slot].extraCount++] = EntIndexToEntRef(b2);
 		}
 
-		int tailRotor = CreateChildProp(hull, MDL_ROTOR_BLADE, view_as<float>({ -152.0, 12.0, 16.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.42, 235, 200, 50);
+		// Spinning tail rotor mounted at rear of tail boom
+		int tailRotor = CreateChildProp(hull, MDL_ROTOR_BLADE, view_as<float>({ -142.0, 10.0, 18.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.35, 235, 200, 50);
 		if (tailRotor != -1) g_Aircraft[slot].tailRotorRef = EntIndexToEntRef(tailRotor);
 	}
 	else
@@ -988,7 +991,8 @@ static int SpawnAircraft(AircraftKind kind, int anchorClient, int initialAggro)
 		g_Aircraft[slot].maxHp = g_cvDroneHp.IntValue;
 		g_Aircraft[slot].hp = g_Aircraft[slot].maxHp;
 
-		int hub = CreateChildProp(hull, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 28.0 }), view_as<float>({ 0.0, 0.0, 90.0 }), 0.45, 220, 245, 255);
+		// Top spinning horizontal drone rotor
+		int hub = CreateChildProp(hull, MDL_ROTOR_BLADE, view_as<float>({ 0.0, 0.0, 26.0 }), view_as<float>({ 0.0, 0.0, 0.0 }), 0.42, 220, 245, 255);
 		if (hub != -1) g_Aircraft[slot].rotorHubRef = EntIndexToEntRef(hub);
 	}
 
@@ -1602,7 +1606,7 @@ public void OnGameFrame()
 			float rAng[3];
 			rAng[0] = 0.0;
 			rAng[1] = g_Aircraft[i].rotorSpin;
-			rAng[2] = (g_Aircraft[i].kind == AirKind_Heli) ? 0.0 : 90.0;
+			rAng[2] = 0.0;
 			SetEntPropVector(hub, Prop_Send, "m_angRotation", rAng);
 		}
 		int tRotor = EntRefToEntIndex(g_Aircraft[i].tailRotorRef);
