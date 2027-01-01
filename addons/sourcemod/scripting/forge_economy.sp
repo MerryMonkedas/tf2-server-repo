@@ -1556,13 +1556,13 @@ public int Handler_ShopMain(Menu menu, MenuAction action, int client, int item)
 	menu.GetItem(item, info, sizeof(info));
 
 	if (StrEqual(info, "pets"))
-		FakeClientCommand(client, "sm_pet");
+		FakeClientCommand(client, "sm_pet shop");
 	else if (StrEqual(info, "trails"))
-		FakeClientCommand(client, "sm_trail");
+		FakeClientCommand(client, "sm_trail shop");
 	else if (StrEqual(info, "footprints"))
-		FakeClientCommand(client, "sm_footprints");
+		FakeClientCommand(client, "sm_footprints shop");
 	else if (StrEqual(info, "killeffect"))
-		FakeClientCommand(client, "sm_killeffect");
+		FakeClientCommand(client, "sm_killeffect shop");
 	else if (StrEqual(info, "titles"))
 		DisplayShopTitlesMenu(client);
 	else if (StrEqual(info, "free_titles"))

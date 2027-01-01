@@ -487,7 +487,7 @@ public Action Command_CacheMenu(int client, int args)
 	menu.AddItem("DELETE", menuinfo);
 	
 	menu.ExitBackButton = false;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -644,7 +644,7 @@ public Action Command_LoadMenu(int client, int args)
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -710,7 +710,7 @@ public Action Command_SaveMenu(int client, int args)
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -772,7 +772,7 @@ public Action Command_DeleteMenu(int client, int args)
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -817,7 +817,7 @@ public Action Command_DeleteConfirmMenu(int client, int iSlot)
 	menu.AddItem("NO", menuinfo);
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	
 	return Plugin_Handled;
@@ -877,7 +877,7 @@ public Action Command_PermissionMenu(int client, int args)
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -943,7 +943,7 @@ public Action Command_LoadOthersMenu(int client, int args)
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -1026,7 +1026,7 @@ public Action Command_LoadOthersProjectsMenu(int client, int selectedclient) //c
 	}
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -1127,7 +1127,7 @@ public Action Command_CheckCacheMenu(int client, int args)
 	menu.AddItem("RESTART", menuinfo);
 	
 	menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }
@@ -1263,7 +1263,7 @@ public Action Command_CloudMenu(int client, int args)
 	
 	if(g_SqlRunning) menu.ExitBackButton = false;
 	else menu.ExitBackButton = true;
-	menu.ExitButton = false;
+	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 	return Plugin_Handled;
 }

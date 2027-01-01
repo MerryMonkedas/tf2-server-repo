@@ -892,7 +892,15 @@ public int MenuHandler_TagMenu(Menu menu, MenuAction action, int param1, int par
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		DisplayMainMenu(param1);
+		if (g_bTagReturnToShop[param1])
+		{
+			g_bTagReturnToShop[param1] = false;
+			FakeClientCommand(param1, "sm_shop");
+		}
+		else
+		{
+			DisplayMainMenu(param1);
+		}
 	}
 	else if (action == MenuAction_End)
 	{
@@ -990,7 +998,15 @@ public int MenuHandler_FamilyPicker(Menu menu, MenuAction action, int param1, in
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		DisplayMainMenu(param1);
+		if (g_bTagReturnToShop[param1])
+		{
+			g_bTagReturnToShop[param1] = false;
+			FakeClientCommand(param1, "sm_shop");
+		}
+		else
+		{
+			DisplayMainMenu(param1);
+		}
 	}
 	else if (action == MenuAction_End)
 	{
@@ -1084,7 +1100,15 @@ public int MenuHandler_TargetPicker(Menu menu, MenuAction action, int param1, in
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		DisplayMainMenu(param1);
+		if (g_bTagReturnToShop[param1])
+		{
+			g_bTagReturnToShop[param1] = false;
+			FakeClientCommand(param1, "sm_shop");
+		}
+		else
+		{
+			DisplayMainMenu(param1);
+		}
 	}
 	else if (action == MenuAction_End)
 	{
@@ -1315,17 +1339,39 @@ public void Core_OnClientVanishChanged(int client, bool vanished)
 }
 #endif
 
+bool g_bTagReturnToShop[MAXPLAYERS + 1];
+
 public Action Command_FootprintsMenu(int client, int args)
 {
 	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		g_bTagReturnToShop[client] = false;
+		if (args >= 1)
+		{
+			char arg[16];
+			GetCmdArg(1, arg, sizeof(arg));
+			if (StrEqual(arg, "shop", false))
+				g_bTagReturnToShop[client] = true;
+		}
 		DisplayFootprintsMenu(client);
+	}
 	return Plugin_Handled;
 }
 
 public Action Command_TrailsMenu(int client, int args)
 {
 	if (client > 0 && client <= MaxClients && IsClientInGame(client))
+	{
+		g_bTagReturnToShop[client] = false;
+		if (args >= 1)
+		{
+			char arg[16];
+			GetCmdArg(1, arg, sizeof(arg));
+			if (StrEqual(arg, "shop", false))
+				g_bTagReturnToShop[client] = true;
+		}
 		DisplayTrailsMenu(client);
+	}
 	return Plugin_Handled;
 }
 
@@ -1413,7 +1459,15 @@ public int MenuHandler_Footprints(Menu menu, MenuAction action, int param1, int 
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		DisplayMainMenu(param1);
+		if (g_bTagReturnToShop[param1])
+		{
+			g_bTagReturnToShop[param1] = false;
+			FakeClientCommand(param1, "sm_shop");
+		}
+		else
+		{
+			DisplayMainMenu(param1);
+		}
 	}
 	else if (action == MenuAction_End)
 	{
@@ -1498,7 +1552,15 @@ public int MenuHandler_Trails(Menu menu, MenuAction action, int param1, int para
 	}
 	else if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
 	{
-		DisplayMainMenu(param1);
+		if (g_bTagReturnToShop[param1])
+		{
+			g_bTagReturnToShop[param1] = false;
+			FakeClientCommand(param1, "sm_shop");
+		}
+		else
+		{
+			DisplayMainMenu(param1);
+		}
 	}
 	else if (action == MenuAction_End)
 	{

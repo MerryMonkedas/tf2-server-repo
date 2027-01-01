@@ -155,6 +155,12 @@ public int PreferenceSaveMenuHandler(Menu menu, MenuAction action, int client, i
 				return 0;
 			}
 		}
+
+		case MenuAction_Cancel:
+		{
+			if (param == MenuCancel_ExitBack)
+				TF2ItemPlugin_Menus_MainMenu(client);
+		}
 	}
 
 	return 0;
@@ -191,6 +197,12 @@ public int PreferenceDeleteMenuHandler(Menu menu, MenuAction action, int client,
 
 				return 0;
 			}
+		}
+
+		case MenuAction_Cancel:
+		{
+			if (param == MenuCancel_ExitBack)
+				TF2ItemPlugin_Menus_MainMenu(client);
 		}
 	}
 

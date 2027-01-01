@@ -192,12 +192,19 @@ void ShowDeleteTeleporterMenu(int client)
 		return;
 	}
 
+	menu.ExitBackButton = true;
 	menu.ExitButton = true;
 	menu.Display(client, MENU_TIME_FOREVER);
 }
 
 public int Handler_DeleteTeleporterMenu(Menu menu, MenuAction action, int client, int selection)
 {
+	if (action == MenuAction_Cancel && selection == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+			Command_Teleporter(client, 0);
+		return 0;
+	}
 	if (action == MenuAction_Select)
 	{
 		if (!Build_IsClientValid(client, client, false) || !Build_AllowToUse(client) || Build_IsBlacklisted(client))

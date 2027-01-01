@@ -620,6 +620,8 @@ public void OnGameFrame()
 // Commands & Menus
 // =========================================================================
 
+bool g_bPetReturnToShop[MAXPLAYERS + 1];
+
 public Action Command_PetMenu(int client, int args)
 {
 	if (client <= 0 || !IsClientInGame(client))
@@ -629,6 +631,15 @@ public Action Command_PetMenu(int client, int args)
 	{
 		PrintToChat(client, "%s Pets are disabled in this gamemode.", PET_TAG);
 		return Plugin_Handled;
+	}
+
+	g_bPetReturnToShop[client] = false;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (StrEqual(arg, "shop", false))
+			g_bPetReturnToShop[client] = true;
 	}
 
 	ShowPetMenu(client);
@@ -671,6 +682,7 @@ void ShowPetMenu(int client, int firstItem = 0)
 		menu.AddItem(g_Pets[i].id, line);
 	}
 
+	menu.ExitBackButton = true;
 	menu.ExitButton = true;
 	menu.DisplayAt(client, firstItem, MENU_TIME_FOREVER);
 }
@@ -680,6 +692,16 @@ public int Handler_PetMenu(Menu menu, MenuAction action, int client, int item)
 	if (action == MenuAction_End)
 	{
 		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && item == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(client))
+		{
+			bool backToShop = g_bPetReturnToShop[client];
+			g_bPetReturnToShop[client] = false;
+			FakeClientCommand(client, backToShop ? "sm_shop" : "sm_hub");
+		}
 		return 0;
 	}
 	if (action != MenuAction_Select || !IsClientInGame(client))

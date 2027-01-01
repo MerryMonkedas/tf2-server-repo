@@ -1567,6 +1567,8 @@ int GetKillEffectPrice(int fx)
 	return 0;
 }
 
+bool g_bKillFxReturnToShop[MAXPLAYERS + 1];
+
 public Action Command_KillEffect(int client, int args)
 {
 	if (client <= 0 || !IsClientInGame(client))
@@ -1576,6 +1578,15 @@ public Action Command_KillEffect(int client, int args)
 	{
 		PrintToChat(client, "%s Kill Effects are currently disabled.", FUN_TAG);
 		return Plugin_Handled;
+	}
+
+	g_bKillFxReturnToShop[client] = false;
+	if (args >= 1)
+	{
+		char arg[16];
+		GetCmdArg(1, arg, sizeof(arg));
+		if (StrEqual(arg, "shop", false))
+			g_bKillFxReturnToShop[client] = true;
 	}
 
 	Menu menu = new Menu(Handler_KillEffectMenu);
@@ -1623,7 +1634,9 @@ public Action Command_KillEffect(int client, int args)
 		#endif
 		menu.AddItem(idStr, line);
 	}
-	menu.Display(client, 20);
+	menu.ExitBackButton = true;
+	menu.ExitButton = true;
+	menu.Display(client, 30);
 	return Plugin_Handled;
 }
 
@@ -1632,6 +1645,16 @@ public int Handler_KillEffectMenu(Menu menu, MenuAction action, int param1, int 
 	if (action == MenuAction_End)
 	{
 		delete menu;
+		return 0;
+	}
+	if (action == MenuAction_Cancel && param2 == MenuCancel_ExitBack)
+	{
+		if (IsClientInGame(param1))
+		{
+			bool backToShop = g_bKillFxReturnToShop[param1];
+			g_bKillFxReturnToShop[param1] = false;
+			FakeClientCommand(param1, backToShop ? "sm_shop" : "sm_hub");
+		}
 		return 0;
 	}
 
