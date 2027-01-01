@@ -137,8 +137,10 @@ public Action TF2_OnIsHolidayActive(TFHoliday eHoliday, bool &bResult)
 	if (!g_bIsEnabled || g_bNoForcedHoliday)
 		return Plugin_Continue;
 
-	// Force-enable Halloween at all times unless we specifically request not to
-	if (eHoliday == TFHoliday_HalloweenOrFullMoon)
+	// Force-enable Halloween / Full Moon cosmetics at all times unless we specifically request not to
+	if (eHoliday == TFHoliday_HalloweenOrFullMoon
+		|| eHoliday == TFHoliday_FullMoon
+		|| eHoliday == TFHoliday_HalloweenOrFullMoonOrValentines)
 	{
 		bResult = true;
 		return Plugin_Changed;
