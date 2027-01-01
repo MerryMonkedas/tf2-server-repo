@@ -18,6 +18,8 @@ import sys
 import time
 import threading
 import subprocess
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -167,6 +169,19 @@ def try_start_stream(target: str, use_cookies: bool) -> tuple[bool, str, str, st
     return False, "", "Timed out buffering audio stream.", ""
 
 
+def resolve_youtube_oembed_title(url: str) -> str:
+    """Fetch public video title via YouTube oEmbed (no cookies needed) for SoundCloud fallback."""
+    try:
+        oembed_url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(url, safe="")
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": "ForgeDJ/1.0"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            title = sanitize_text(str(data.get("title", "")), 96)
+            return title if title and title != "Unknown" else ""
+    except Exception:
+        return ""
+
+
 def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
     global g_now_playing
     status_file = g_audio_dir / "ready.status"
@@ -181,8 +196,19 @@ def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
 
         if is_url:
             ok, vid_id, msg, _ = try_start_stream(raw, has_cookies)
+            if not ok and ("youtube.com" in raw or "youtu.be" in raw):
+                title_hint = resolve_youtube_oembed_title(raw)
+                if title_hint:
+                    print(f"[ForgeDJ] YouTube URL auth failed; falling back to SoundCloud for '{title_hint}'...", flush=True)
+                    ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{title_hint}", False)
         elif is_yt_id:
-            ok, vid_id, msg, _ = try_start_stream(f"https://www.youtube.com/watch?v={raw}", has_cookies)
+            yt_url = f"https://www.youtube.com/watch?v={raw}"
+            ok, vid_id, msg, _ = try_start_stream(yt_url, has_cookies)
+            if not ok:
+                title_hint = resolve_youtube_oembed_title(yt_url)
+                if title_hint:
+                    print(f"[ForgeDJ] YouTube ID auth failed; falling back to SoundCloud for '{title_hint}'...", flush=True)
+                    ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{title_hint}", False)
         else:
             if has_cookies:
                 ok, vid_id, msg, _ = try_start_stream(f"ytsearch1:{raw}", True)
