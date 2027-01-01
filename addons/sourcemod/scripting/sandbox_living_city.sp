@@ -836,17 +836,60 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 	else
 		basePos = view_as<float>({ 0.0, 0.0, 0.0 });
 
-	for (int attempt = 0; attempt < 12; attempt++)
+	// 1. Prefer real street-level .nav areas when loaded (guarantees ground streets, never skyscraper rooftops!)
+#if defined _forge_native_included
+	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+	{
+		float bestPos[3];
+		bool foundBest = false;
+		float bestScore = 9999999.0;
+
+		for (int attempt = 0; attempt < 24; attempt++)
+		{
+			float cand[3];
+			if (!ForgeNav_GetRandomPoint(cand))
+				break;
+
+			float dx = cand[0] - basePos[0];
+			float dy = cand[1] - basePos[1];
+			float horizDist = SquareRoot(dx * dx + dy * dy);
+			if (horizDist < 320.0)
+				continue;
+
+			// Prefer a street spot ~550u-1200u away from the player
+			float score = FloatAbs(horizDist - 750.0);
+			if (score < bestScore)
+			{
+				bestScore = score;
+				bestPos = cand;
+				foundBest = true;
+			}
+		}
+
+		if (foundBest)
+		{
+			outPos = bestPos;
+			return true;
+		}
+	}
+#endif
+
+	// 2. Fallback for maps without a .nav: probe wide street radius and pick the LOWEST open ground surface!
+	float lowestPos[3];
+	bool foundAny = false;
+	float lowestZ = 999999.0;
+
+	for (int attempt = 0; attempt < 16; attempt++)
 	{
 		float angle = GetRandomFloat(0.0, 6.283185);
-		float dist = GetRandomFloat(450.0, 950.0);
+		float dist = GetRandomFloat(550.0, 1250.0);
 		float start[3], end[3];
 		start[0] = basePos[0] + Cosine(angle) * dist;
 		start[1] = basePos[1] + Sine(angle) * dist;
-		start[2] = basePos[2] + 220.0;
+		start[2] = basePos[2] + 180.0;
 		end[0] = start[0];
 		end[1] = start[1];
-		end[2] = basePos[2] - 600.0;
+		end[2] = basePos[2] - 6000.0;
 
 		Handle tr = TR_TraceRayFilterEx(start, end, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
 		if (TR_DidHit(tr) && !TR_StartSolid(tr))
@@ -855,7 +898,6 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 			TR_GetEndPosition(hit, tr);
 			delete tr;
 
-			// Verify open clearance above the street spot
 			float skyCheck[3];
 			skyCheck[0] = hit[0];
 			skyCheck[1] = hit[1];
@@ -864,18 +906,25 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 			bool clear = !TR_DidHit(trClear);
 			delete trClear;
 
-			if (clear)
+			if (clear && hit[2] < lowestZ)
 			{
-				outPos[0] = hit[0];
-				outPos[1] = hit[1];
-				outPos[2] = hit[2] + 28.0;
-				return true;
+				lowestZ = hit[2];
+				lowestPos[0] = hit[0];
+				lowestPos[1] = hit[1];
+				lowestPos[2] = hit[2] + 28.0;
+				foundAny = true;
 			}
 		}
 		else
 		{
 			delete tr;
 		}
+	}
+
+	if (foundAny)
+	{
+		outPos = lowestPos;
+		return true;
 	}
 
 	outPos[0] = basePos[0] + 260.0;
