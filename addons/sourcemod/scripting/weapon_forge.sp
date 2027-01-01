@@ -1214,6 +1214,9 @@ public void Event_PostInventory(Event event, const char[] name, bool dontBroadca
 		return;
 
 	RequestFrame(Frame_ReapplyForges, GetClientUserId(client));
+	// Second pass after 0.20s so weapons replaced on respawn by tf2itemplugin_weapons (stock conversion / AnyWep)
+	// still receive all Forge attributes (both in-game /forge and Web Weapon Forge edits).
+	CreateTimer(0.20, Timer_ReapplyForgesPost, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public void Event_PlayerDeath(Event event, const char[] name, bool dontBroadcast)
@@ -1840,6 +1843,23 @@ bool GiveForgeSpecWeapon(int client, int targetSlot, int defIndex, const char[] 
 	#else
 	return false;
 	#endif
+}
+
+public Action Timer_ReapplyForgesPost(Handle timer, int userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client <= 0 || !IsClientInGame(client) || !IsPlayerAlive(client))
+		return Plugin_Stop;
+
+	if (!IsForgeAllowed(client, false))
+		return Plugin_Stop;
+
+	for (int s = 0; s < MAX_SLOTS; s++)
+	{
+		if (g_ClientForge[client][s].active)
+			ApplyForgeToSlot(client, s);
+	}
+	return Plugin_Stop;
 }
 
 public void Frame_ReapplyForges(int userid)
