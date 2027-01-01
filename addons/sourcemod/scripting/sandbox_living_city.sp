@@ -1049,7 +1049,7 @@ static int SpawnAircraft(AircraftKind kind, int anchorClient, int initialAggro)
 	}
 
 	PickNextWaypoint(slot);
-	EmitAmbientSound(SND_SPAWN, spawnPos, hull, SNDLEVEL_NORMAL);
+	EmitAmbientSound(SND_SPAWN, spawnPos, hull, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.40);
 	return slot;
 }
 
@@ -1134,7 +1134,7 @@ static int SpawnPursuitTruck(int anchorClient, int targetClient)
 	if (turret != -1)
 		g_Trucks[slot].turretRef = EntIndexToEntRef(turret);
 
-	EmitAmbientSound(SND_LOCKON, spawnPos, hull, SNDLEVEL_GUNFIRE);
+	EmitAmbientSound(SND_LOCKON, spawnPos, hull, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.40);
 	return slot;
 }
 
@@ -1226,7 +1226,7 @@ static void ApplyAircraftDamage(int slot, int victim, int attacker, float damage
 		{
 			g_Aircraft[slot].state = AirState_Combat;
 			g_Aircraft[slot].aggroStart = now;
-			EmitAmbientSound(SND_LOCKON, g_Aircraft[slot].pos, victim, SNDLEVEL_GUNFIRE);
+			EmitAmbientSound(SND_LOCKON, g_Aircraft[slot].pos, victim, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.40);
 		}
 
 		AddWantedHeat(attacker, (g_Aircraft[slot].kind == AirKind_Heli) ? 18 : 10, 1);
@@ -1301,7 +1301,7 @@ static void ApplyTruckDamage(int slot, int victim, int attacker, float damage)
 		int killer = g_Trucks[slot].lastAttacker;
 
 		SpawnTempParticle("ExplosionCore_MidAir", boomPos);
-		EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+		EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_SCREAMING, SND_NOFLAGS, 0.55);
 		DestroyTruck(slot);
 
 		if (killer >= 1 && killer <= MaxClients && IsClientInGame(killer))
@@ -1512,7 +1512,7 @@ static void StartCrashSequence(int slot)
 	{
 		SetEntityRenderColor(hull, 45, 45, 45, 255);
 		SpawnTempParticle("ExplosionCore_MidAir", g_Aircraft[slot].pos);
-		EmitAmbientSound(SND_EXPLODE, g_Aircraft[slot].pos, hull, SNDLEVEL_GUNFIRE);
+		EmitAmbientSound(SND_EXPLODE, g_Aircraft[slot].pos, hull, SNDLEVEL_SCREAMING, SND_NOFLAGS, 0.55);
 	}
 
 	int killer = g_Aircraft[slot].lastAttacker;
@@ -1546,7 +1546,7 @@ static void FinishCrashExplosion(int slot)
 	bool isHeli = (g_Aircraft[slot].kind == AirKind_Heli);
 
 	SpawnTempParticle("ExplosionCore_MidAir", boomPos);
-	EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+	EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_SCREAMING, SND_NOFLAGS, 0.55);
 	DestroyAircraft(slot);
 
 	if (isHeli)
@@ -1597,7 +1597,7 @@ static void FireCityMachineGun(const float startPos[3], int shooterEnt, int targ
 		TE_SendToAll();
 	}
 
-	EmitAmbientSound(SND_MG, startPos, (shooterEnt > MaxClients && IsValidEntity(shooterEnt)) ? shooterEnt : SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+	EmitAmbientSound(SND_MG, startPos, (shooterEnt > MaxClients && IsValidEntity(shooterEnt)) ? shooterEnt : SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.28);
 
 	if (hitEnt >= 1 && hitEnt <= MaxClients && IsClientInGame(hitEnt) && IsPlayerAlive(hitEnt))
 	{
@@ -1659,7 +1659,7 @@ static void FireCityRocket(const float startPos[3], int shooterEnt, int target, 
 	g_Rockets[rSlot].speed = speed;
 	g_Rockets[rSlot].expireTime = GetGameTime() + 6.5;
 
-	EmitAmbientSound(SND_FIRE, startPos, (shooterEnt > MaxClients && IsValidEntity(shooterEnt)) ? shooterEnt : SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+	EmitAmbientSound(SND_FIRE, startPos, (shooterEnt > MaxClients && IsValidEntity(shooterEnt)) ? shooterEnt : SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.42);
 }
 
 public Action OnCityRocketTouch(int rocket, int other)
@@ -1685,7 +1685,7 @@ public Action OnCityRocketTouch(int rocket, int other)
 	g_Rockets[rSlot].entRef = INVALID_ENT_REFERENCE;
 
 	SpawnTempParticle("ExplosionCore_MidAir", boomPos);
-	EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE);
+	EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_SCREAMING, SND_NOFLAGS, 0.55);
 
 	// Deal reliable radius splash damage + knockback!
 	float radius = 165.0;
