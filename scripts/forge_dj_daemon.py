@@ -182,6 +182,15 @@ def resolve_youtube_oembed_title(url: str) -> str:
         return ""
 
 
+def clean_search_query(title: str) -> str:
+    """Strip YouTube-style brackets/punctuation so SoundCloud search actually matches."""
+    s = re.sub(r"[\(\[\{].*?[\)\]\}]", " ", title or "")
+    s = re.sub(r"[^A-Za-z0-9\s'-]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    words = s.split()
+    return " ".join(words[:7]) if words else ""
+
+
 def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
     global g_now_playing
     status_file = g_audio_dir / "ready.status"
@@ -197,7 +206,7 @@ def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
         if is_url:
             ok, vid_id, msg, _ = try_start_stream(raw, has_cookies)
             if not ok and ("youtube.com" in raw or "youtu.be" in raw):
-                title_hint = resolve_youtube_oembed_title(raw)
+                title_hint = clean_search_query(resolve_youtube_oembed_title(raw))
                 if title_hint:
                     print(f"[ForgeDJ] YouTube URL auth failed; falling back to SoundCloud for '{title_hint}'...", flush=True)
                     ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{title_hint}", False)
@@ -205,7 +214,7 @@ def play_entry_now(query: str, requester: str) -> tuple[bool, str]:
             yt_url = f"https://www.youtube.com/watch?v={raw}"
             ok, vid_id, msg, _ = try_start_stream(yt_url, has_cookies)
             if not ok:
-                title_hint = resolve_youtube_oembed_title(yt_url)
+                title_hint = clean_search_query(resolve_youtube_oembed_title(yt_url))
                 if title_hint:
                     print(f"[ForgeDJ] YouTube ID auth failed; falling back to SoundCloud for '{title_hint}'...", flush=True)
                     ok, vid_id, msg, _ = try_start_stream(f"scsearch1:{title_hint}", False)
