@@ -177,9 +177,9 @@ public void OnPluginStart()
 	g_cvAutoPatrol = CreateConVar("sm_livingcity_auto", "1", "Automatically maintain patrol aircraft & GTA Wanted dispatches (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvMaxHelis   = CreateConVar("sm_livingcity_helis", "1", "Base auto-patrol helicopter count (0-2)", FCVAR_NONE, true, 0.0, true, 2.0);
 	g_cvMaxDrones  = CreateConVar("sm_livingcity_drones", "2", "Base auto-patrol recon drone count (0-4)", FCVAR_NONE, true, 0.0, true, 4.0);
-	g_cvHeliHp     = CreateConVar("sm_livingcity_heli_hp", "600", "Patrol Helicopter health", FCVAR_NONE, true, 100.0, true, 5000.0);
-	g_cvDroneHp    = CreateConVar("sm_livingcity_drone_hp", "200", "Recon Drone health", FCVAR_NONE, true, 50.0, true, 2000.0);
-	g_cvTruckHp    = CreateConVar("sm_livingcity_truck_hp", "400", "Pursuit Turret Truck health", FCVAR_NONE, true, 100.0, true, 3000.0);
+	g_cvHeliHp     = CreateConVar("sm_livingcity_heli_hp", "3500", "Patrol Helicopter health", FCVAR_NONE, true, 100.0, true, 20000.0);
+	g_cvDroneHp    = CreateConVar("sm_livingcity_drone_hp", "900", "Recon Drone health", FCVAR_NONE, true, 50.0, true, 10000.0);
+	g_cvTruckHp    = CreateConVar("sm_livingcity_truck_hp", "1800", "Pursuit Turret Truck health", FCVAR_NONE, true, 100.0, true, 15000.0);
 
 	RegConsoleCmd("sm_city", Command_LivingCity, "Living City AI & Wanted menu (!city [heli|drone|truck|raid|clear|clearwanted|on|off])");
 	RegConsoleCmd("sm_livingcity", Command_LivingCity, "Living City AI & Wanted menu");
@@ -572,9 +572,9 @@ static void OpenCityMenu(int client)
 		helis, drones, trucks, starStr, g_cvAutoPatrol.BoolValue ? "ON" : "OFF");
 
 	bool canCtrl = CanClientControlCity(client);
-	menu.AddItem("heli", "Spawn Patrol Helicopter (600 HP — +75 cr & Loot)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
-	menu.AddItem("drone", "Spawn Recon Drone (200 HP — +25 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
-	menu.AddItem("truck", "Spawn Pursuit Turret Truck (400 HP — +50 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("heli", "Spawn Patrol Helicopter (3500 HP — +25 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("drone", "Spawn Recon Drone (900 HP — +10 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("truck", "Spawn Pursuit Turret Truck (1800 HP — +15 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("raid", "Trigger City Lockdown (Heli + Drone + Truck)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("toggle", g_cvAutoPatrol.BoolValue ? "Auto-Patrol & Wanted: [ON]" : "Auto-Patrol & Wanted: [OFF]", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("clearwanted", "Clear All Wanted Stars", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
@@ -1307,12 +1307,12 @@ static void ApplyTruckDamage(int slot, int victim, int attacker, float damage)
 		if (killer >= 1 && killer <= MaxClients && IsClientInGame(killer))
 		{
 			if (GetFeatureStatus(FeatureType_Native, "Forge_AddCredits") == FeatureStatus_Available)
-				Forge_AddCredits(killer, 50, "Destroyed Pursuit Turret Truck");
+				Forge_AddCredits(killer, 15, "Destroyed Pursuit Turret Truck");
 			if (GetFeatureStatus(FeatureType_Native, "Forge_AddXP") == FeatureStatus_Available)
-				Forge_AddXP(killer, 25, "Pursuit Truck Takedown");
+				Forge_AddXP(killer, 10, "Pursuit Truck Takedown");
 
 			AddWantedHeat(killer, 130, (g_iWantedStars[killer] < 3) ? 3 : g_iWantedStars[killer] + 1);
-			PrintToChat(killer, "%s Destroyed a \x07FFAA00Pursuit Turret Truck\x01! (+\x0755FF5550 Credits\x01, +\x0700E5FF25 XP\x01)", CITY_TAG);
+			PrintToChat(killer, "%s Destroyed a \x07FFAA00Pursuit Turret Truck\x01! (+\x0755FF5515 Credits\x01, +\x0700E5FF10 XP\x01)", CITY_TAG);
 		}
 		return;
 	}
@@ -1520,8 +1520,8 @@ static void StartCrashSequence(int slot)
 
 	if (killer >= 1 && killer <= MaxClients && IsClientInGame(killer))
 	{
-		int credits = isHeli ? 75 : 25;
-		int xp = isHeli ? 40 : 15;
+		int credits = isHeli ? 25 : 10;
+		int xp = isHeli ? 15 : 5;
 
 		if (GetFeatureStatus(FeatureType_Native, "Forge_AddCredits") == FeatureStatus_Available)
 			Forge_AddCredits(killer, credits, isHeli ? "Shot down Patrol Helicopter" : "Shot down Recon Drone");
@@ -1543,14 +1543,10 @@ static void FinishCrashExplosion(int slot)
 {
 	float boomPos[3];
 	boomPos = g_Aircraft[slot].pos;
-	bool isHeli = (g_Aircraft[slot].kind == AirKind_Heli);
 
 	SpawnTempParticle("ExplosionCore_MidAir", boomPos);
 	EmitAmbientSound(SND_EXPLODE, boomPos, SOUND_FROM_WORLD, SNDLEVEL_SCREAMING, SND_NOFLAGS, 0.55);
 	DestroyAircraft(slot);
-
-	if (isHeli)
-		SpawnLootDrop(boomPos);
 }
 
 // =========================================================================
@@ -1717,56 +1713,8 @@ public Action OnCityRocketTouch(int rocket, int other)
 }
 
 // =========================================================================
-// Golden Supply Drop Loot Crate
+// Loot Cleanup
 // =========================================================================
-
-static void SpawnLootDrop(const float crashPos[3])
-{
-	if (!IsEdictHeadroomSafe(200))
-		return;
-
-	int idx = -1;
-	for (int i = 0; i < MAX_LOOT_DROPS; i++)
-	{
-		if (!g_Loot[i].active)
-		{
-			idx = i;
-			break;
-		}
-	}
-	if (idx == -1) return;
-
-	float endPos[3];
-	endPos[0] = crashPos[0];
-	endPos[1] = crashPos[1];
-	endPos[2] = crashPos[2] - 1600.0;
-
-	float dropPos[3];
-	dropPos = crashPos;
-	Handle tr = TR_TraceRayFilterEx(crashPos, endPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
-	if (TR_DidHit(tr))
-	{
-		TR_GetEndPosition(dropPos, tr);
-		dropPos[2] += 18.0;
-	}
-	delete tr;
-
-	int crate = CreateEntityByName("prop_dynamic_override");
-	if (crate <= MaxClients || !IsValidEntity(crate))
-		return;
-
-	DispatchKeyValue(crate, "model", MDL_SUPPLY_DROP);
-	DispatchKeyValue(crate, "solid", "0");
-	DispatchKeyValueFloat(crate, "modelscale", 1.35);
-	DispatchSpawn(crate);
-	SetEntityRenderColor(crate, 255, 215, 0, 255);
-	TeleportEntity(crate, dropPos, NULL_VECTOR, NULL_VECTOR);
-
-	g_Loot[idx].active = true;
-	g_Loot[idx].entRef = EntIndexToEntRef(crate);
-	g_Loot[idx].pos = dropPos;
-	g_Loot[idx].expireTime = GetGameTime() + 45.0;
-}
 
 static void ClearAllLoot()
 {
