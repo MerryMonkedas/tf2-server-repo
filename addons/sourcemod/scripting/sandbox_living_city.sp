@@ -305,16 +305,13 @@ static bool IsSandboxAllowed()
 	{
 		char mode[32];
 		Core_GetActiveMode(mode, sizeof(mode));
-		if (mode[0] != '\0')
-			return StrEqual(mode, "sandbox", false);
+		if (mode[0] != '\0' && !StrEqual(mode, "sandbox", false))
+			return false;
 	}
 
 	char map[64];
 	GetCurrentMap(map, sizeof(map));
-	return (StrContains(map, "gm_", false) == 0
-		|| StrContains(map, "sb_", false) == 0
-		|| StrContains(map, "sandbox", false) != -1
-		|| StrContains(map, "bigcity", false) != -1);
+	return (StrContains(map, "bigcity", false) != -1);
 }
 
 static bool CanClientControlCity(int client)
@@ -492,7 +489,7 @@ public Action Command_LivingCity(int client, int args)
 	g_bMapAllowed = IsSandboxAllowed();
 	if (!g_bMapAllowed)
 	{
-		PrintToChat(client, "%s Living City forces are only active in Sandbox mode.", CITY_TAG);
+		PrintToChat(client, "%s Living City forces are only active on BigCity maps.", CITY_TAG);
 		return Plugin_Handled;
 	}
 
