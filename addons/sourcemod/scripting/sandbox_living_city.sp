@@ -2171,11 +2171,12 @@ public void OnGameFrame()
 		}
 
 		int tgt = g_Trucks[t].targetClient;
-		if (tgt <= 0 || tgt > MaxClients || !IsClientInGame(tgt) || !IsPlayerAlive(tgt))
+		if (tgt <= 0 || tgt > MaxClients || !IsClientInGame(tgt) || !IsPlayerAlive(tgt) || g_iWantedStars[tgt] <= 0)
 		{
 			int s = 0;
 			tgt = FindMostWantedPlayer(s);
-			g_Trucks[t].targetClient = tgt;
+			g_Trucks[t].targetClient = (s > 0) ? tgt : 0;
+			tgt = g_Trucks[t].targetClient;
 		}
 
 		float desiredSpeed = 0.0;
@@ -2229,23 +2230,27 @@ public void OnGameFrame()
 				SetEntPropVector(turret, Prop_Send, "m_angRotation", tAng);
 			}
 
-			// Fire roof turret MG bursts + occasional homing rocket at 4+ stars
+			// Fire roof turret MG bursts + occasional homing rocket at 4+ stars (only with clear LOS!)
 			if (horizDist < 1400.0)
 			{
-				float muzzle[3];
+				float muzzle[3], tEye[3];
 				muzzle[0] = g_Trucks[t].pos[0];
 				muzzle[1] = g_Trucks[t].pos[1];
 				muzzle[2] = g_Trucks[t].pos[2] + 34.0;
+				GetClientEyePosition(tgt, tEye);
 
-				if (now >= g_Trucks[t].nextMgTime)
+				if (HasWorldLineOfSight(muzzle, tEye))
 				{
-					g_Trucks[t].nextMgTime = now + 0.28;
-					FireCityMachineGun(muzzle, hull, tgt, 8.0, 2.8);
-				}
-				if (g_iWantedStars[tgt] >= 4 && now >= g_Trucks[t].nextRocketTime)
-				{
-					g_Trucks[t].nextRocketTime = now + 3.2;
-					FireCityRocket(muzzle, hull, tgt, true, 880.0, 30.0);
+					if (now >= g_Trucks[t].nextMgTime)
+					{
+						g_Trucks[t].nextMgTime = now + 0.28;
+						FireCityMachineGun(muzzle, hull, tgt, 8.0, 2.8);
+					}
+					if (g_iWantedStars[tgt] >= 4 && now >= g_Trucks[t].nextRocketTime)
+					{
+						g_Trucks[t].nextRocketTime = now + 3.2;
+						FireCityRocket(muzzle, hull, tgt, true, 880.0, 30.0);
+					}
 				}
 			}
 		}
