@@ -54,12 +54,41 @@ static const char g_sCitizenModels[][] = {
 	"models/player/medic.mdl"
 };
 
-static const char g_sCitizenPanicSfx[][] = {
+static const char g_sCitizenMeleeModels[][] = {
+	"models/weapons/c_models/c_bat.mdl",
+	"models/weapons/c_models/c_shovel/c_shovel.mdl",
+	"models/weapons/c_models/c_fireaxe_pyro/c_fireaxe_pyro.mdl",
+	"models/weapons/c_models/c_bottle/c_bottle.mdl",
+	"models/weapons/c_models/c_wrench/c_wrench.mdl",
+	"models/weapons/c_models/c_bonesaw/c_bonesaw.mdl"
+};
+
+// Exact TF2 class base run speeds (HU/s)
+static const float g_fCitizenRunSpeed[] = {
+	400.0, // Scout
+	240.0, // Soldier
+	300.0, // Pyro
+	280.0, // Demoman
+	300.0, // Engineer
+	320.0  // Medic
+};
+
+static const char g_sCitizenHelpSfx[][] = {
+	"vo/scout_helpme01.mp3",
+	"vo/soldier_helpme01.mp3",
+	"vo/pyro_helpme01.mp3",
+	"vo/demoman_helpme01.mp3",
+	"vo/engineer_helpme01.mp3",
+	"vo/medic_helpme01.mp3"
+};
+
+static const char g_sCitizenPainSfx[][] = {
 	"vo/scout_painsharp01.mp3",
 	"vo/soldier_painsharp01.mp3",
-	"vo/medic_helpme01.mp3",
-	"vo/engineer_helpme01.mp3",
-	"vo/demoman_helpme01.mp3"
+	"vo/pyro_painsharp01.mp3",
+	"vo/demoman_painsharp01.mp3",
+	"vo/engineer_painsharp01.mp3",
+	"vo/medic_painsharp01.mp3"
 };
 
 enum AircraftKind
@@ -160,6 +189,7 @@ enum struct CityCitizen
 {
 	bool active;
 	int entRef;
+	int wepRef;
 	int modelIdx;
 	int hp;
 	float pos[3];
@@ -273,9 +303,12 @@ public void OnMapStart()
 	PrecacheModel(MDL_TRUCK_GUN, true);
 
 	for (int m = 0; m < sizeof(g_sCitizenModels); m++)
+	{
 		PrecacheModel(g_sCitizenModels[m], true);
-	for (int s = 0; s < sizeof(g_sCitizenPanicSfx); s++)
-		PrecacheSound(g_sCitizenPanicSfx[s], true);
+		PrecacheModel(g_sCitizenMeleeModels[m], true);
+		PrecacheSound(g_sCitizenHelpSfx[m], true);
+		PrecacheSound(g_sCitizenPainSfx[m], true);
+	}
 
 	g_iBeamSprite = PrecacheModel(SPRITE_BEAM, true);
 
@@ -2758,13 +2791,13 @@ static void SetCitizenAnim(int ent, const char[] animName, bool moving, bool pan
 	char vscript[220];
 	Format(vscript, sizeof(vscript),
 		"local mx=self.LookupPoseParameter(\"move_x\"); if(mx>=0) self.SetPoseParameter(mx, %s); local my=self.LookupPoseParameter(\"move_y\"); if(my>=0) self.SetPoseParameter(my, 0.0);",
-		moving ? "1.0" : "0.0");
+		moving ? (panicking ? "1.0" : "0.65") : "0.0");
 	SetVariantString(vscript);
 	AcceptEntityInput(ent, "RunScriptCode");
 
 	if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
 	{
-		SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", moving ? (panicking ? 1.35 : 0.85) : 1.0);
+		SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", moving ? (panicking ? 1.0 : 0.65) : 1.0);
 	}
 }
 
@@ -2772,8 +2805,10 @@ static void DestroyCitizen(int slot)
 {
 	if (!g_Citizens[slot].active)
 		return;
+	SafeKillRef(g_Citizens[slot].wepRef);
 	SafeKillRef(g_Citizens[slot].entRef);
 	g_Citizens[slot].active = false;
+	g_Citizens[slot].wepRef = INVALID_ENT_REFERENCE;
 	g_Citizens[slot].entRef = INVALID_ENT_REFERENCE;
 }
 
@@ -2854,8 +2889,26 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 
 	g_Citizens[slot].active = true;
 	g_Citizens[slot].entRef = EntIndexToEntRef(ent);
+	g_Citizens[slot].wepRef = INVALID_ENT_REFERENCE;
 	g_Citizens[slot].modelIdx = mIdx;
 	g_Citizens[slot].hp = 65;
+
+	// Bonemerge the class's stock melee weapon cleanly into their right hand!
+	int wep = CreateEntityByName("prop_dynamic_override");
+	if (wep > MaxClients && IsValidEntity(wep))
+	{
+		DispatchKeyValue(wep, "model", g_sCitizenMeleeModels[mIdx]);
+		DispatchKeyValue(wep, "solid", "0");
+		DispatchKeyValue(wep, "targetname", "forge_livingcity_ai");
+		DispatchSpawn(wep);
+		ActivateEntity(wep);
+
+		SetVariantString("!activator");
+		AcceptEntityInput(wep, "SetParent", ent);
+		int fx = GetEntProp(wep, Prop_Send, "m_fEffects");
+		SetEntProp(wep, Prop_Send, "m_fEffects", fx | 1 | 128); // EF_BONEMERGE | EF_BONEMERGE_FASTCULL
+		g_Citizens[slot].wepRef = EntIndexToEntRef(wep);
+	}
 	g_Citizens[slot].pos = spawnPos;
 	g_Citizens[slot].yaw = ang[1];
 	g_Citizens[slot].goalPos = spawnPos;
@@ -3073,8 +3126,10 @@ static void TriggerCitizenPanicNear(const float dangerPos[3], float radius)
 		if (!playedSfx)
 		{
 			playedSfx = true;
-			EmitAmbientSound(g_sCitizenPanicSfx[GetRandomInt(0, sizeof(g_sCitizenPanicSfx) - 1)],
-				g_Citizens[i].pos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.35);
+			int clsIdx = g_Citizens[i].modelIdx;
+			if (clsIdx < 0 || clsIdx >= sizeof(g_sCitizenHelpSfx)) clsIdx = 0;
+			EmitAmbientSound(g_sCitizenHelpSfx[clsIdx],
+				g_Citizens[i].pos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.38);
 		}
 	}
 }
@@ -3115,8 +3170,10 @@ static void ApplyCitizenDamage(int slot, int attacker, float damage)
 		deathPos = g_Citizens[slot].pos;
 		deathPos[2] += 36.0;
 
-		EmitAmbientSound(g_sCitizenPanicSfx[GetRandomInt(0, sizeof(g_sCitizenPanicSfx) - 1)],
-			deathPos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.40);
+		int clsIdx = g_Citizens[slot].modelIdx;
+		if (clsIdx < 0 || clsIdx >= sizeof(g_sCitizenPainSfx)) clsIdx = 0;
+		EmitAmbientSound(g_sCitizenPainSfx[clsIdx],
+			deathPos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.42);
 		SpawnTempParticle("blood_impact_red_01", deathPos);
 		DestroyCitizen(slot);
 
@@ -3179,7 +3236,7 @@ static void UpdateCityCitizens(float dt, float now)
 		}
 		else if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
 		{
-			SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", panicking ? 1.35 : 0.85);
+			SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", panicking ? 1.0 : 0.65);
 		}
 
 		// If panicking, pick a waypoint fleeing away from the threat
@@ -3243,7 +3300,11 @@ static void UpdateCityCitizens(float dt, float now)
 		if (distWp > 4.0)
 		{
 			NormalizeVector(toWp, toWp);
-			float speed = panicking ? 255.0 : 125.0;
+			int clsIdx = g_Citizens[i].modelIdx;
+			if (clsIdx < 0 || clsIdx >= sizeof(g_fCitizenRunSpeed)) clsIdx = 0;
+			// Exact TF2 class running speed when panicking (Scout 400, Soldier 240, Pyro/Engi 300, Demo 280, Medic 320),
+			// and 55% casual stroll speed when calm so footsteps match animation playback!
+			float speed = panicking ? g_fCitizenRunSpeed[clsIdx] : (g_fCitizenRunSpeed[clsIdx] * 0.55);
 
 			// Run obstacle whisker & ground snap rays at ~6.6Hz (0.15s) instead of 66.67Hz!
 			if (now >= g_Citizens[i].nextProbeTime)
