@@ -2716,7 +2716,7 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 
 	if (!found)
 	{
-		found = PickStreetPoint(anchorClient, spawnPos);
+		found = PickCitizenSpawnPoint(anchorClient, spawnPos);
 	}
 	if (!found)
 		return -1;
@@ -2737,7 +2737,7 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 	SetEntProp(ent, Prop_Data, "m_takedamage", 2);
 	SetEntProp(ent, Prop_Data, "m_iHealth", 99999);
 	SetEntProp(ent, Prop_Data, "m_iMaxHealth", 99999);
-	SetEntProp(ent, Prop_Send, "m_CollisionGroup", 0);
+	SetEntProp(ent, Prop_Send, "m_CollisionGroup", 1); // COLLISION_GROUP_DEBRIS: takes bullets/melee, never blocks other citizens or players
 
 	float ang[3];
 	ang[1] = GetRandomFloat(0.0, 360.0);
@@ -2747,7 +2747,7 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 	g_Citizens[slot].active = true;
 	g_Citizens[slot].entRef = EntIndexToEntRef(ent);
 	g_Citizens[slot].modelIdx = mIdx;
-	g_Citizens[slot].hp = 125;
+	g_Citizens[slot].hp = 65;
 	g_Citizens[slot].pos = spawnPos;
 	g_Citizens[slot].yaw = ang[1];
 	g_Citizens[slot].goalPos = spawnPos;
@@ -2777,36 +2777,150 @@ static int PickRandomAliveHuman()
 	return (count > 0) ? cands[GetRandomInt(0, count - 1)] : 0;
 }
 
-static void PickCitizenGoal(int slot)
+static bool IsPointVisibleToAnyPlayer(const float pos[3])
 {
-	int anchor = PickRandomAliveHuman();
-	if (anchor > 0)
+	float checkPos[3];
+	checkPos = pos;
+	checkPos[2] += 48.0;
+
+	for (int i = 1; i <= MaxClients; i++)
 	{
-		float streetPt[3];
-		if (PickStreetPoint(anchor, streetPt))
-		{
-			g_Citizens[slot].goalPos = streetPt;
-			g_Citizens[slot].nextNavTime = 0.0;
-			return;
-		}
+		if (!IsClientInGame(i) || IsFakeClient(i) || !IsPlayerAlive(i))
+			continue;
+		float eye[3];
+		GetClientEyePosition(i, eye);
+		if (GetVectorDistance(eye, checkPos) > 2200.0)
+			continue;
+
+		Handle tr = TR_TraceRayFilterEx(eye, checkPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+		bool hitWall = TR_DidHit(tr);
+		delete tr;
+		if (!hitWall)
+			return true;
 	}
+	return false;
+}
+
+static bool IsTooCloseToOtherCitizen(const float pos[3], float minDist)
+{
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (!g_Citizens[i].active)
+			continue;
+		if (GetVectorDistance(pos, g_Citizens[i].pos) < minDist)
+			return true;
+	}
+	return false;
+}
+
+static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
+{
+	float basePos[3];
+	bool hasAnchor = (anchorClient > 0 && IsClientInGame(anchorClient) && IsPlayerAlive(anchorClient));
+	if (hasAnchor)
+		GetClientAbsOrigin(anchorClient, basePos);
+	else
+		basePos = view_as<float>({ 0.0, 0.0, 0.0 });
+
+	float fallbackPos[3];
+	bool hasFallback = false;
+
 #if defined _forge_native_included
 	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
 	{
-		float cand[3];
-		if (ForgeNav_GetRandomPoint(cand))
+		for (int attempt = 0; attempt < 48; attempt++)
 		{
-			g_Citizens[slot].goalPos = cand;
-			g_Citizens[slot].nextNavTime = 0.0;
-			return;
+			float cand[3];
+			if (!ForgeNav_GetRandomPoint(cand))
+				break;
+
+			// Add slight random sidewalk offset so citizens never stack on the exact same node
+			cand[0] += GetRandomFloat(-140.0, 140.0);
+			cand[1] += GetRandomFloat(-140.0, 140.0);
+
+			if (hasAnchor)
+			{
+				float dist = GetVectorDistance(cand, basePos);
+				if (dist < 650.0 || dist > 2200.0)
+					continue;
+			}
+
+			if (IsTooCloseToOtherCitizen(cand, 220.0))
+				continue;
+
+			// Snap cleanly to street ground
+			float gS[3], gE[3];
+			gS = cand; gS[2] += 64.0;
+			gE = cand; gE[2] -= 160.0;
+			Handle trG = TR_TraceRayFilterEx(gS, gE, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+			if (TR_DidHit(trG))
+				TR_GetEndPosition(cand, trG);
+			delete trG;
+
+			// Strongly prefer out-of-sight spawns (behind a building corner!)
+			if (!IsPointVisibleToAnyPlayer(cand))
+			{
+				outPos = cand;
+				return true;
+			}
+			if (!hasFallback)
+			{
+				fallbackPos = cand;
+				hasFallback = true;
+			}
+		}
+	}
+#endif
+
+	if (hasFallback)
+	{
+		outPos = fallbackPos;
+		return true;
+	}
+	return PickStreetPoint(anchorClient, outPos);
+}
+
+static void PickCitizenGoal(int slot)
+{
+#if defined _forge_native_included
+	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+	{
+		// Pick a genuinely random street destination 500-2200 HU away so citizens spread across the whole city!
+		for (int attempt = 0; attempt < 24; attempt++)
+		{
+			float cand[3];
+			if (!ForgeNav_GetRandomPoint(cand))
+				break;
+			float dist = GetVectorDistance(cand, g_Citizens[slot].pos);
+			if (dist >= 450.0 && dist <= 2200.0)
+			{
+				g_Citizens[slot].goalPos = cand;
+				g_Citizens[slot].nextNavTime = 0.0;
+				return;
+			}
 		}
 	}
 #endif
 	float ang = GetRandomFloat(0.0, 6.283185);
-	float dist = GetRandomFloat(400.0, 900.0);
+	float dist = GetRandomFloat(500.0, 1200.0);
 	g_Citizens[slot].goalPos[0] = g_Citizens[slot].pos[0] + Cosine(ang) * dist;
 	g_Citizens[slot].goalPos[1] = g_Citizens[slot].pos[1] + Sine(ang) * dist;
 	g_Citizens[slot].goalPos[2] = g_Citizens[slot].pos[2];
+	g_Citizens[slot].nextNavTime = 0.0;
+}
+
+public bool TraceFilter_CitizenWalk(int entity, int contentsMask, int selfEnt)
+{
+	if (entity == selfEnt)
+		return false;
+	if (entity >= 1 && entity <= MaxClients)
+		return false; // Ignore players so citizens don't freeze near them
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (g_Citizens[i].active && EntRefToEntIndex(g_Citizens[i].entRef) == entity)
+			return false; // Ignore other citizens so crowds never deadlock
+	}
+	return true;
 }
 
 static void TriggerCitizenPanicNear(const float dangerPos[3], float radius)
@@ -2894,6 +3008,11 @@ static void ApplyCitizenDamage(int slot, int attacker, float damage)
 	else if (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker) && !IsFakeClient(attacker))
 	{
 		AddWantedHeat(attacker, 15, 0);
+		if (g_hHudSync != null)
+		{
+			SetHudTextParams(-1.0, 0.56, 1.2, 255, 220, 100, 230, 0, 0.0, 0.0, 0.0);
+			ShowSyncHudText(attacker, g_hHudSync, "City Citizen: %d / 65 HP", g_Citizens[slot].hp);
+		}
 	}
 }
 
@@ -3000,7 +3119,7 @@ static void UpdateCityCitizens(float dt, float now)
 			probeEnd[1] = g_Citizens[i].pos[1] + moveDir[1] * 48.0;
 			probeEnd[2] = g_Citizens[i].pos[2];
 
-			Handle trAhead = TR_TraceHullFilterEx(g_Citizens[i].pos, probeEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_SkipShooter, ent);
+			Handle trAhead = TR_TraceHullFilterEx(g_Citizens[i].pos, probeEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_CitizenWalk, ent);
 			bool blocked = TR_DidHit(trAhead);
 			delete trAhead;
 
@@ -3019,7 +3138,7 @@ static void UpdateCityCitizens(float dt, float now)
 					wEnd[1] = g_Citizens[i].pos[1] + Sine(r) * 64.0;
 					wEnd[2] = g_Citizens[i].pos[2];
 
-					Handle trW = TR_TraceHullFilterEx(g_Citizens[i].pos, wEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_SkipShooter, ent);
+					Handle trW = TR_TraceHullFilterEx(g_Citizens[i].pos, wEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_CitizenWalk, ent);
 					bool wHit = TR_DidHit(trW);
 					delete trW;
 					if (!wHit)
