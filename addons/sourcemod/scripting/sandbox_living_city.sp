@@ -2932,21 +2932,17 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 				TR_GetEndPosition(cand, trG);
 			delete trG;
 
-			// Strictly require out-of-sight spawn (behind a building corner!)
+			// Strictly prefer out-of-sight spawn (behind a building corner!)
 			if (!IsPointVisibleToAnyPlayer(cand))
 			{
 				outPos = cand;
 				return true;
 			}
-			// Fallback only if far away & behind the player's back (never pop in right in front of their eyes!)
-			if (!hasFallback && hasAnchor && GetVectorDistance(cand, basePos) >= 1300.0)
+			// Fallback: prefer far away (>=1200u) and behind the player if possible
+			if (hasAnchor)
 			{
-				float pAng[3], pFwd[3], toCand[3];
-				GetClientEyeAngles(anchorClient, pAng);
-				GetAngleVectors(pAng, pFwd, NULL_VECTOR, NULL_VECTOR);
-				SubtractVectors(cand, basePos, toCand);
-				NormalizeVector(toCand, toCand);
-				if (GetVectorDotProduct(pFwd, toCand) < 0.25)
+				float dist = GetVectorDistance(cand, basePos);
+				if (!hasFallback && dist >= 1000.0)
 				{
 					fallbackPos = cand;
 					hasFallback = true;
@@ -2961,7 +2957,7 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 		outPos = fallbackPos;
 		return true;
 	}
-	return false; // Skip spawning this tick rather than popping in front of a player's face!
+	return PickStreetPoint(anchorClient, outPos);
 }
 
 static void PickCitizenGoal(int slot)
@@ -3197,7 +3193,7 @@ static void UpdateCityCitizens(float dt, float now)
 			NormalizeVector(toWp, toWp);
 			float speed = panicking ? 255.0 : 125.0;
 
-			// Run expensive MASK_SOLID hull sweeps & ground snaps at ~6.6Hz (0.15s) instead of 66.67Hz!
+			// Run obstacle whisker & ground snap rays at ~6.6Hz (0.15s) instead of 66.67Hz!
 			if (now >= g_Citizens[i].nextProbeTime)
 			{
 				g_Citizens[i].nextProbeTime = now + 0.15;
@@ -3212,38 +3208,40 @@ static void UpdateCityCitizens(float dt, float now)
 					moveDir[2] = 0.0;
 				}
 
-				float hullMins[3] = { -16.0, -16.0, 20.0 };
-				float hullMaxs[3] = {  16.0,  16.0, 70.0 };
-				float probeEnd[3];
-				probeEnd[0] = g_Citizens[i].pos[0] + moveDir[0] * 56.0;
-				probeEnd[1] = g_Citizens[i].pos[1] + moveDir[1] * 56.0;
-				probeEnd[2] = g_Citizens[i].pos[2];
+				// Chest-height raytrace (z+38) against world + static map props (cars/benches/walls)
+				float rayStart[3], probeEnd[3];
+				rayStart[0] = g_Citizens[i].pos[0];
+				rayStart[1] = g_Citizens[i].pos[1];
+				rayStart[2] = g_Citizens[i].pos[2] + 38.0;
+				probeEnd[0] = rayStart[0] + moveDir[0] * 64.0;
+				probeEnd[1] = rayStart[1] + moveDir[1] * 64.0;
+				probeEnd[2] = rayStart[2];
 
-				Handle trAhead = TR_TraceHullFilterEx(g_Citizens[i].pos, probeEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_CitizenWalk, ent);
+				Handle trAhead = TR_TraceRayFilterEx(rayStart, probeEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_CitizenWalk, ent);
 				bool blocked = TR_DidHit(trAhead);
 				delete trAhead;
 
 				if (blocked)
 				{
 					float baseYaw = RadToDeg(ArcTangent2(toWp[1], toWp[0]));
-					static const float kWhiskers[6] = { 45.0, -45.0, 85.0, -85.0, 135.0, -135.0 };
+					static const float kWhiskers[6] = { 50.0, -50.0, 95.0, -95.0, 145.0, -145.0 };
 					bool foundClear = false;
 					for (int w = 0; w < 6; w++)
 					{
 						float candYaw = baseYaw + kWhiskers[w];
 						float r = DegToRad(candYaw);
 						float wEnd[3];
-						wEnd[0] = g_Citizens[i].pos[0] + Cosine(r) * 68.0;
-						wEnd[1] = g_Citizens[i].pos[1] + Sine(r) * 68.0;
-						wEnd[2] = g_Citizens[i].pos[2];
+						wEnd[0] = rayStart[0] + Cosine(r) * 76.0;
+						wEnd[1] = rayStart[1] + Sine(r) * 76.0;
+						wEnd[2] = rayStart[2];
 
-						Handle trW = TR_TraceHullFilterEx(g_Citizens[i].pos, wEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_CitizenWalk, ent);
+						Handle trW = TR_TraceRayFilterEx(rayStart, wEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_CitizenWalk, ent);
 						bool wHit = TR_DidHit(trW);
 						delete trW;
 						if (!wHit)
 						{
 							g_Citizens[i].avoidYaw = candYaw;
-							g_Citizens[i].avoidUntil = now + 0.9;
+							g_Citizens[i].avoidUntil = now + 1.0;
 							moveDir[0] = Cosine(r);
 							moveDir[1] = Sine(r);
 							foundClear = true;
@@ -3253,16 +3251,14 @@ static void UpdateCityCitizens(float dt, float now)
 
 					if (!foundClear)
 					{
-						g_Citizens[i].moveDir[0] = 0.0;
-						g_Citizens[i].moveDir[1] = 0.0;
-						g_Citizens[i].stuckTimer += 0.15;
-						if (g_Citizens[i].stuckTimer > 1.5)
-						{
-							g_Citizens[i].stuckTimer = 0.0;
-							g_Citizens[i].avoidUntil = 0.0;
-							PickCitizenGoal(i);
-						}
-						continue;
+						// Never freeze forever: flip 180 deg and pick a fresh street goal
+						float flipYaw = baseYaw + 180.0;
+						float fr = DegToRad(flipYaw);
+						moveDir[0] = Cosine(fr);
+						moveDir[1] = Sine(fr);
+						g_Citizens[i].avoidYaw = flipYaw;
+						g_Citizens[i].avoidUntil = now + 1.0;
+						PickCitizenGoal(i);
 					}
 				}
 
@@ -3277,7 +3273,7 @@ static void UpdateCityCitizens(float dt, float now)
 				gEnd[0] = gStart[0];
 				gEnd[1] = gStart[1];
 				gEnd[2] = g_Citizens[i].pos[2] - 72.0;
-				Handle trG = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_CitizenWalk, ent);
+				Handle trG = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
 				if (TR_DidHit(trG))
 				{
 					float hit[3];
