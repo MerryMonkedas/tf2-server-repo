@@ -18,9 +18,9 @@
 #define VOX_SY 64
 #define VOX_SZ 24
 #define DEFAULT_BLOCK_SIZE 48.0
-#define MAX_LIVE_BLOCKS 900
-#define STREAM_RADIUS 11
-#define DESPAWN_RADIUS 15
+#define MAX_LIVE_BLOCKS 1100
+#define STREAM_RADIUS 8
+#define DESPAWN_RADIUS 10
 
 #define MDL_BLOCK "models/props_2fort/miningcrate002.mdl"
 #define SND_MINE_WOOD  "physics/wood/wood_box_impact_hard1.wav"
@@ -432,7 +432,64 @@ void GetToolName(ToolTier tier, char[] out, int maxlen)
 	}
 }
 
-bool SpawnBlockEntity(int x, int y, int z, VoxelType type)
+bool EvictFarthestBlock()
+{
+	int pCoords[MAXPLAYERS + 1][2];
+	int pCount = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (!IsClientInGame(i) || IsFakeClient(i) || !IsPlayerAlive(i))
+			continue;
+		float pos[3];
+		GetClientAbsOrigin(i, pos);
+		int vx, vy, vz;
+		WorldToVoxel(pos, vx, vy, vz);
+		pCoords[pCount][0] = vx;
+		pCoords[pCount][1] = vy;
+		pCount++;
+	}
+
+	int bestX = -1, bestY = -1, bestZ = -1;
+	int bestDistSq = -1;
+
+	for (int x = 0; x < VOX_SX; x++)
+	{
+		for (int y = 0; y < VOX_SY; y++)
+		{
+			int minD2 = 999999;
+			for (int p = 0; p < pCount; p++)
+			{
+				int dx = x - pCoords[p][0];
+				int dy = y - pCoords[p][1];
+				int d2 = dx * dx + dy * dy;
+				if (d2 < minD2) minD2 = d2;
+			}
+			if (minD2 <= bestDistSq)
+				continue;
+
+			for (int z = 0; z < VOX_SZ; z++)
+			{
+				if (g_iBlockEntRef[x][y][z] != INVALID_ENT_REFERENCE)
+				{
+					bestDistSq = minD2;
+					bestX = x;
+					bestY = y;
+					bestZ = z;
+					break;
+				}
+			}
+		}
+	}
+
+	if (bestX != -1)
+	{
+		DespawnBlockEntity(bestX, bestY, bestZ);
+		return true;
+	}
+	return false;
+}
+
+bool SpawnBlockEntity(int x, int y, int z, VoxelType type, bool forceEvict = false)
 {
 	if (!InVoxelBounds(x, y, z) || type == Vox_Air)
 		return false;
@@ -446,12 +503,13 @@ bool SpawnBlockEntity(int x, int y, int z, VoxelType type)
 		if (g_iActiveBlockCount > 0) g_iActiveBlockCount--;
 	}
 
-	if (g_iActiveBlockCount >= MAX_LIVE_BLOCKS)
-		return false;
-
+	bool edictSafe = true;
 	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_IsEdictSafe") == FeatureStatus_Available)
+		edictSafe = ForgeGuard_IsEdictSafe(260);
+
+	if (g_iActiveBlockCount >= MAX_LIVE_BLOCKS || !edictSafe)
 	{
-		if (!ForgeGuard_IsEdictSafe(260))
+		if (!forceEvict || !EvictFarthestBlock())
 			return false;
 	}
 
@@ -630,7 +688,7 @@ public Action Timer_StreamWorld(Handle timer)
 						VoxelType t = view_as<VoxelType>(ForgeVoxel_GetBlock(bx, by, bz));
 						if (t != Vox_Air && ForgeVoxel_IsExposed(bx, by, bz))
 						{
-							if (SpawnBlockEntity(bx, by, bz, t))
+							if (SpawnBlockEntity(bx, by, bz, t, true))
 								spawnedThisTick++;
 						}
 					}
@@ -949,7 +1007,7 @@ void HandlePlayerPlace(int client)
 	if (!ForgeVoxel_SetBlock(place[0], place[1], place[2], view_as<int>(sel)))
 		return;
 
-	SpawnBlockEntity(place[0], place[1], place[2], sel);
+	SpawnBlockEntity(place[0], place[1], place[2], sel, true);
 	if (!g_bCreative[client])
 		g_iInv[client][sel]--;
 
