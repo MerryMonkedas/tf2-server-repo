@@ -2899,14 +2899,16 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 	{
 		DispatchKeyValue(wep, "model", g_sCitizenMeleeModels[mIdx]);
 		DispatchKeyValue(wep, "solid", "0");
+		DispatchKeyValue(wep, "effects", "129"); // EF_BONEMERGE (1) | EF_BONEMERGE_FASTCULL (128)
 		DispatchKeyValue(wep, "targetname", "forge_livingcity_ai");
 		DispatchSpawn(wep);
 		ActivateEntity(wep);
+		TeleportEntity(wep, spawnPos, ang, NULL_VECTOR);
 
 		SetVariantString("!activator");
 		AcceptEntityInput(wep, "SetParent", ent);
-		int fx = GetEntProp(wep, Prop_Send, "m_fEffects");
-		SetEntProp(wep, Prop_Send, "m_fEffects", fx | 1 | 128); // EF_BONEMERGE | EF_BONEMERGE_FASTCULL
+		SetEntProp(wep, Prop_Send, "m_fEffects", 1 | 128);
+		ChangeEdictState(wep, FindSendPropInfo("CBaseEntity", "m_fEffects"));
 		g_Citizens[slot].wepRef = EntIndexToEntRef(wep);
 	}
 	g_Citizens[slot].pos = spawnPos;
