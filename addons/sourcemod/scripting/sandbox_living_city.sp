@@ -2916,11 +2916,11 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 			if (hasAnchor)
 			{
 				float dist = GetVectorDistance(cand, basePos);
-				if (dist < 650.0 || dist > 2200.0)
+				if (dist < 750.0 || dist > 2800.0)
 					continue;
 			}
 
-			if (IsTooCloseToOtherCitizen(cand, 220.0))
+			if (IsTooCloseToOtherCitizen(cand, 260.0))
 				continue;
 
 			// Snap cleanly to street ground
@@ -2932,16 +2932,25 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 				TR_GetEndPosition(cand, trG);
 			delete trG;
 
-			// Strongly prefer out-of-sight spawns (behind a building corner!)
+			// Strictly require out-of-sight spawn (behind a building corner!)
 			if (!IsPointVisibleToAnyPlayer(cand))
 			{
 				outPos = cand;
 				return true;
 			}
-			if (!hasFallback)
+			// Fallback only if far away & behind the player's back (never pop in right in front of their eyes!)
+			if (!hasFallback && hasAnchor && GetVectorDistance(cand, basePos) >= 1300.0)
 			{
-				fallbackPos = cand;
-				hasFallback = true;
+				float pAng[3], pFwd[3], toCand[3];
+				GetClientEyeAngles(anchorClient, pAng);
+				GetAngleVectors(pAng, pFwd, NULL_VECTOR, NULL_VECTOR);
+				SubtractVectors(cand, basePos, toCand);
+				NormalizeVector(toCand, toCand);
+				if (GetVectorDotProduct(pFwd, toCand) < 0.25)
+				{
+					fallbackPos = cand;
+					hasFallback = true;
+				}
 			}
 		}
 	}
@@ -2952,7 +2961,7 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 		outPos = fallbackPos;
 		return true;
 	}
-	return PickStreetPoint(anchorClient, outPos);
+	return false; // Skip spawning this tick rather than popping in front of a player's face!
 }
 
 static void PickCitizenGoal(int slot)
@@ -3162,14 +3171,28 @@ static void UpdateCityCitizens(float dt, float now)
 		float distWp = GetVectorLength(toWp);
 
 		float distGoal = GetVectorDistance(g_Citizens[i].pos, g_Citizens[i].goalPos);
-		if (!panicking && distGoal < 90.0)
+		if (!panicking && distGoal < 110.0)
 		{
-			g_Citizens[i].idleUntil = now + GetRandomFloat(2.0, 5.0);
+			g_Citizens[i].idleUntil = now + GetRandomFloat(1.5, 4.0);
 			PickCitizenGoal(i);
 			continue;
 		}
 
-		if (distWp > 8.0)
+		// Prevent portal-edge deadlock: if we reached the shared .nav portal midpoint (<48u),
+		// steer directly toward goalPos so the citizen crosses into the next .nav area!
+		if (distWp < 48.0)
+		{
+			SubtractVectors(g_Citizens[i].goalPos, g_Citizens[i].pos, toWp);
+			toWp[2] = 0.0;
+			distWp = GetVectorLength(toWp);
+			if (distWp < 16.0)
+			{
+				PickCitizenGoal(i);
+				continue;
+			}
+		}
+
+		if (distWp > 4.0)
 		{
 			NormalizeVector(toWp, toWp);
 			float speed = panicking ? 255.0 : 125.0;
