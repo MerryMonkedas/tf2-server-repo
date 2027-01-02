@@ -208,6 +208,7 @@ enum struct CityCitizen
 	float stuckTimer;
 	bool isRunningAnim;
 	bool isIdleAnim;
+	bool wasPanicking;
 }
 
 CityAircraft g_Aircraft[MAX_AIRCRAFT];
@@ -248,6 +249,7 @@ float g_fAirNavPos[MAX_AIRCRAFT][3];
 float g_fAirNextNav[MAX_AIRCRAFT];
 float g_fTruckNavPos[MAX_TRUCKS][3];
 float g_fTruckNextNav[MAX_TRUCKS];
+float g_fNextCitizenTick = 0.0;
 
 public Plugin myinfo =
 {
@@ -329,6 +331,7 @@ public void OnMapStart()
 	g_bAirGridBaked = false;
 	g_iAirBakeCol = 0;
 	g_iAirSolidCells = 0;
+	g_fNextCitizenTick = 0.0;
 	if (g_hAirBakeTimer != null)
 	{
 		delete g_hAirBakeTimer;
@@ -2531,8 +2534,14 @@ public void OnGameFrame()
 	}
 
 	// 5. Update GTA Wanted Star HUD for wanted players (~2Hz)
-	// 4. Update Wandering City Citizens (Zero player slots, C++ .nav A* strolling & GTA panic)
-	UpdateCityCitizens(dt, now);
+	// 4. Update Wandering City Citizens at 20Hz (Source cl_interp smooths movement -> 3.3x less bandwidth & CPU!)
+	if (now >= g_fNextCitizenTick)
+	{
+		float cdt = (g_fNextCitizenTick > 0.0) ? (now - g_fNextCitizenTick + 0.05) : 0.05;
+		if (cdt > 0.12) cdt = 0.12;
+		g_fNextCitizenTick = now + 0.05;
+		UpdateCityCitizens(cdt, now);
+	}
 
 	if (g_hWantedHud != null)
 	{
@@ -2708,6 +2717,7 @@ static void StartAirspaceVoxelBake()
 	g_bAirGridBaked = false;
 	g_iAirBakeCol = 0;
 	g_iAirSolidCells = 0;
+	g_fNextCitizenTick = 0.0;
 
 	g_hAirBakeTimer = CreateTimer(0.05, Timer_BakeAirspaceSlice, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 }
@@ -2928,6 +2938,12 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 	g_Citizens[slot].stuckTimer = 0.0;
 	g_Citizens[slot].isRunningAnim = true;
 	g_Citizens[slot].isIdleAnim = false;
+	g_Citizens[slot].wasPanicking = false;
+
+#if defined _forge_native_included
+	if (GetFeatureStatus(FeatureType_Native, "ForgeNative_SetEntityCullable") == FeatureStatus_Available)
+		ForgeNative_SetEntityCullable(ent, true);
+#endif
 
 	SetCitizenAnim(ent, "Run_MELEE", true, false);
 	PickCitizenGoal(slot);
@@ -3230,15 +3246,12 @@ static void UpdateCityCitizens(float dt, float now)
 			continue;
 		}
 
-		if (!g_Citizens[i].isRunningAnim)
+		if (!g_Citizens[i].isRunningAnim || g_Citizens[i].wasPanicking != panicking)
 		{
 			SetCitizenAnim(ent, "Run_MELEE", true, panicking);
 			g_Citizens[i].isRunningAnim = true;
 			g_Citizens[i].isIdleAnim = false;
-		}
-		else if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
-		{
-			SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", panicking ? 1.0 : 0.65);
+			g_Citizens[i].wasPanicking = panicking;
 		}
 
 		// If panicking, pick a waypoint fleeing away from the threat
