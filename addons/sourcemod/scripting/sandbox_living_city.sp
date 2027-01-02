@@ -166,6 +166,9 @@ enum struct CityCitizen
 	float idleUntil;
 	float panicUntil;
 	float panicOrigin[3];
+	float avoidYaw;
+	float avoidUntil;
+	float stuckTimer;
 	bool isRunningAnim;
 	bool isIdleAnim;
 }
@@ -728,6 +731,13 @@ public Action Timer_CityDirector(Handle timer)
 
 	if (!g_cvAutoPatrol.BoolValue)
 		return Plugin_Continue;
+
+#if defined _forge_native_included
+	if (!g_bAirGridBaked && g_hAirBakeTimer == null && GetFeatureStatus(FeatureType_Native, "ForgeAir_Init") == FeatureStatus_Available)
+	{
+		StartAirspaceVoxelBake();
+	}
+#endif
 
 	if (!IsEdictHeadroomSafe(280))
 		return Plugin_Continue;
@@ -2499,9 +2509,13 @@ public bool TraceFilter_SkipShooter(int entity, int contentsMask, int shooter)
 #if defined _forge_native_included
 static void StartAirspaceVoxelBake()
 {
-	float wMin[3], wMax[3];
-	GetEntPropVector(0, Prop_Data, "m_WorldMins", wMin);
-	GetEntPropVector(0, Prop_Data, "m_WorldMaxs", wMax);
+	float wMin[3] = { -5400.0, -5400.0, -512.0 };
+	float wMax[3] = {  5400.0,  5400.0, 2200.0 };
+	if (HasEntProp(0, Prop_Send, "m_WorldMins") && HasEntProp(0, Prop_Send, "m_WorldMaxs"))
+	{
+		GetEntPropVector(0, Prop_Send, "m_WorldMins", wMin);
+		GetEntPropVector(0, Prop_Send, "m_WorldMaxs", wMax);
+	}
 
 	// Clamp to a crisp city airspace envelope so cell resolution stays ~180-220 HU
 	if (wMin[0] < -5400.0) wMin[0] = -5400.0;
@@ -2659,6 +2673,9 @@ static int SpawnCityCitizen(int anchorClient)
 	g_Citizens[slot].nextNavTime = 0.0;
 	g_Citizens[slot].idleUntil = 0.0;
 	g_Citizens[slot].panicUntil = 0.0;
+	g_Citizens[slot].avoidYaw = 0.0;
+	g_Citizens[slot].avoidUntil = 0.0;
+	g_Citizens[slot].stuckTimer = 0.0;
 	g_Citizens[slot].isRunningAnim = true;
 	g_Citizens[slot].isIdleAnim = false;
 
@@ -2856,41 +2873,97 @@ static void UpdateCityCitizens(float dt, float now)
 		if (distWp > 8.0)
 		{
 			NormalizeVector(toWp, toWp);
-			float speed = panicking ? 255.0 : 125.0;
-			float nextPos[3];
-			nextPos[0] = g_Citizens[i].pos[0] + toWp[0] * speed * dt;
-			nextPos[1] = g_Citizens[i].pos[1] + toWp[1] * speed * dt;
-			nextPos[2] = g_Citizens[i].pos[2];
+			float moveDir[3];
+			moveDir = toWp;
 
-			// Simple wall check & ground snap
-			float wallStart[3], wallEnd[3];
-			wallStart = g_Citizens[i].pos; wallStart[2] += 36.0;
-			wallEnd   = nextPos;           wallEnd[2]   += 36.0;
-			Handle trWall = TR_TraceRayFilterEx(wallStart, wallEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
-			bool blocked = TR_DidHit(trWall);
-			delete trWall;
+			// If currently steering around a parked car/bench/pole, follow the chosen whisker direction
+			if (now < g_Citizens[i].avoidUntil)
+			{
+				float rad = DegToRad(g_Citizens[i].avoidYaw);
+				moveDir[0] = Cosine(rad);
+				moveDir[1] = Sine(rad);
+				moveDir[2] = 0.0;
+			}
+
+			float speed = panicking ? 255.0 : 125.0;
+			float hullMins[3] = { -16.0, -16.0, 20.0 };
+			float hullMaxs[3] = {  16.0,  16.0, 70.0 };
+
+			// Lookahead hull sweep against MASK_SOLID (catches baked-in prop_static cars, benches, poles & buildings!)
+			float probeEnd[3];
+			probeEnd[0] = g_Citizens[i].pos[0] + moveDir[0] * 48.0;
+			probeEnd[1] = g_Citizens[i].pos[1] + moveDir[1] * 48.0;
+			probeEnd[2] = g_Citizens[i].pos[2];
+
+			Handle trAhead = TR_TraceHullFilterEx(g_Citizens[i].pos, probeEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_SkipShooter, ent);
+			bool blocked = TR_DidHit(trAhead);
+			delete trAhead;
 
 			if (blocked)
 			{
-				PickCitizenGoal(i);
-				continue;
+				// Try whisker angles (+/-45, +/-85, +/-135) to smoothly walk around parked cars & benches
+				float baseYaw = RadToDeg(ArcTangent2(toWp[1], toWp[0]));
+				static const float kWhiskers[6] = { 45.0, -45.0, 85.0, -85.0, 135.0, -135.0 };
+				bool foundClear = false;
+				for (int w = 0; w < 6; w++)
+				{
+					float candYaw = baseYaw + kWhiskers[w];
+					float r = DegToRad(candYaw);
+					float wEnd[3];
+					wEnd[0] = g_Citizens[i].pos[0] + Cosine(r) * 64.0;
+					wEnd[1] = g_Citizens[i].pos[1] + Sine(r) * 64.0;
+					wEnd[2] = g_Citizens[i].pos[2];
+
+					Handle trW = TR_TraceHullFilterEx(g_Citizens[i].pos, wEnd, hullMins, hullMaxs, MASK_SOLID, TraceFilter_SkipShooter, ent);
+					bool wHit = TR_DidHit(trW);
+					delete trW;
+					if (!wHit)
+					{
+						g_Citizens[i].avoidYaw = candYaw;
+						g_Citizens[i].avoidUntil = now + 0.9;
+						moveDir[0] = Cosine(r);
+						moveDir[1] = Sine(r);
+						foundClear = true;
+						break;
+					}
+				}
+
+				if (!foundClear)
+				{
+					g_Citizens[i].stuckTimer += dt;
+					if (g_Citizens[i].stuckTimer > 1.5)
+					{
+						g_Citizens[i].stuckTimer = 0.0;
+						g_Citizens[i].avoidUntil = 0.0;
+						PickCitizenGoal(i);
+					}
+					continue;
+				}
 			}
 
+			float nextPos[3];
+			nextPos[0] = g_Citizens[i].pos[0] + moveDir[0] * speed * dt;
+			nextPos[1] = g_Citizens[i].pos[1] + moveDir[1] * speed * dt;
+			nextPos[2] = g_Citizens[i].pos[2];
+
+			// Ground snap with 24 HU max step-up cap (lets citizens step onto sidewalks, NEVER climb onto cars/benches!)
 			float gStart[3], gEnd[3];
-			gStart = nextPos; gStart[2] += 48.0;
-			gEnd   = nextPos; gEnd[2]   -= 96.0;
-			Handle trG = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+			gStart = nextPos; gStart[2] += 24.0;
+			gEnd   = nextPos; gEnd[2]   -= 72.0;
+			Handle trG = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_SkipShooter, ent);
 			if (TR_DidHit(trG))
 			{
 				float hit[3];
 				TR_GetEndPosition(hit, trG);
-				nextPos[2] = hit[2];
+				if (hit[2] <= g_Citizens[i].pos[2] + 24.0)
+					nextPos[2] = hit[2];
 			}
 			delete trG;
 
-			float desiredYaw = RadToDeg(ArcTangent2(toWp[1], toWp[0]));
+			g_Citizens[i].stuckTimer = 0.0;
+			float desiredYaw = RadToDeg(ArcTangent2(moveDir[1], moveDir[0]));
 			float diff = NormalizeAngleDiff(desiredYaw - g_Citizens[i].yaw);
-			float maxTurn = (panicking ? 360.0 : 180.0) * dt;
+			float maxTurn = (panicking ? 380.0 : 210.0) * dt;
 			if (diff > maxTurn) diff = maxTurn;
 			if (diff < -maxTurn) diff = -maxTurn;
 			g_Citizens[i].yaw += diff;
