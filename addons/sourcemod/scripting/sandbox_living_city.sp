@@ -200,6 +200,7 @@ Handle g_hDirectorTimer = null;
 Handle g_hAirBakeTimer = null;
 int g_iBeamSprite = -1;
 bool g_bMapAllowed = false;
+bool g_bLateLoad = false;
 bool g_bNavLoaded = false;
 bool g_bAirGridBaked = false;
 int  g_iAirBakeCol = 0;
@@ -217,6 +218,12 @@ public Plugin myinfo =
 	version     = PLUGIN_VERSION,
 	url         = ""
 };
+
+public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max)
+{
+	g_bLateLoad = late;
+	return APLRes_Success;
+}
 
 public void OnPluginStart()
 {
@@ -237,6 +244,11 @@ public void OnPluginStart()
 
 	g_hHudSync = CreateHudSynchronizer();
 	g_hWantedHud = CreateHudSynchronizer();
+
+	if (g_bLateLoad)
+	{
+		OnMapStart();
+	}
 }
 
 public void OnMapStart()
@@ -589,7 +601,7 @@ public Action Command_LivingCity(int client, int args)
 		}
 		if (StrEqual(sub, "citizen", false) || StrEqual(sub, "npc", false))
 		{
-			if (SpawnCityCitizen(client) != -1)
+			if (SpawnCityCitizen(client, true) != -1)
 				PrintToChat(client, "%s Spawned a wandering \x0755FF55City Citizen\x01 on the street!", CITY_TAG);
 			else
 				PrintToChat(client, "%s Cannot spawn citizen right now (max citizens reached or low edict headroom).", CITY_TAG);
@@ -957,7 +969,7 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 		bool foundBest = false;
 		float bestScore = 9999999.0;
 
-		for (int attempt = 0; attempt < 24; attempt++)
+		for (int attempt = 0; attempt < 40; attempt++)
 		{
 			float cand[3];
 			if (!ForgeNav_GetRandomPoint(cand))
@@ -966,11 +978,11 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 			float dx = cand[0] - basePos[0];
 			float dy = cand[1] - basePos[1];
 			float horizDist = SquareRoot(dx * dx + dy * dy);
-			if (horizDist < 320.0)
+			if (horizDist < 280.0 || horizDist > 1600.0)
 				continue;
 
-			// Prefer a street spot ~550u-1200u away from the player
-			float score = FloatAbs(horizDist - 750.0);
+			// Prefer a street spot ~450u-1000u away from the player
+			float score = FloatAbs(horizDist - 650.0);
 			if (score < bestScore)
 			{
 				bestScore = score;
@@ -2657,7 +2669,7 @@ static void DestroyCitizen(int slot)
 	g_Citizens[slot].entRef = INVALID_ENT_REFERENCE;
 }
 
-static int SpawnCityCitizen(int anchorClient)
+static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 {
 	if (!IsEdictHeadroomSafe(260))
 		return -1;
@@ -2676,20 +2688,38 @@ static int SpawnCityCitizen(int anchorClient)
 
 	float spawnPos[3];
 	bool found = false;
-#if defined _forge_native_included
-	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+
+	if (nearCrosshair && anchorClient > 0 && IsClientInGame(anchorClient) && IsPlayerAlive(anchorClient))
 	{
-		if (anchorClient > 0 && IsClientInGame(anchorClient) && IsPlayerAlive(anchorClient))
-			found = PickStreetPoint(anchorClient, spawnPos);
-		else
-			found = ForgeNav_GetRandomPoint(spawnPos);
+		float eyePos[3], eyeAng[3], fwd[3], probe[3];
+		GetClientEyePosition(anchorClient, eyePos);
+		GetClientEyeAngles(anchorClient, eyeAng);
+		eyeAng[0] = 0.0;
+		GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+		NormalizeVector(fwd, fwd);
+
+		probe[0] = eyePos[0] + fwd[0] * 260.0;
+		probe[1] = eyePos[1] + fwd[1] * 260.0;
+		probe[2] = eyePos[2] + 64.0;
+
+		float downEnd[3];
+		downEnd = probe;
+		downEnd[2] -= 400.0;
+		Handle tr = TR_TraceRayFilterEx(probe, downEnd, MASK_SOLID, RayType_EndPoint, TraceFilter_SkipShooter, anchorClient);
+		if (TR_DidHit(tr))
+		{
+			TR_GetEndPosition(spawnPos, tr);
+			found = true;
+		}
+		delete tr;
 	}
-#endif
+
 	if (!found)
 	{
-		if (!PickStreetPoint(anchorClient, spawnPos))
-			return -1;
+		found = PickStreetPoint(anchorClient, spawnPos);
 	}
+	if (!found)
+		return -1;
 
 	int ent = CreateEntityByName("prop_dynamic_override");
 	if (ent <= MaxClients || !IsValidEntity(ent))
