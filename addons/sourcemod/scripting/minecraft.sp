@@ -698,16 +698,17 @@ public Action Timer_StreamWorld(Handle timer)
 	}
 
 	// 3. Fair round-robin streaming of remaining exposed blocks around every player
-	int packed[256];
-	const int maxSpawnPerTick = 85;
+	// Buffer 512 so every exposed surface/cliff/tree block inside STREAM_RADIUS=8 fits without truncation!
+	int packed[512];
+	const int maxSpawnPerTick = 96;
 	int perPlayerBudget = (maxSpawnPerTick - spawnedThisTick) / playerCount;
-	if (perPlayerBudget < 12)
-		perPlayerBudget = 12;
+	if (perPlayerBudget < 16)
+		perPlayerBudget = 16;
 
 	for (int p = 0; p < playerCount && spawnedThisTick < maxSpawnPerTick; p++)
 	{
 		int pSpawned = 0;
-		int count = ForgeVoxel_GetVisibleBlocks(playerLead[p][0], playerLead[p][1], STREAM_RADIUS, packed, sizeof(packed));
+		int count = ForgeVoxel_GetVisibleBlocks(playerVox[p][0], playerVox[p][1], STREAM_RADIUS, packed, sizeof(packed));
 		for (int i = 0; i < count && pSpawned < perPlayerBudget && spawnedThisTick < maxSpawnPerTick; i++)
 		{
 			int val = packed[i];
