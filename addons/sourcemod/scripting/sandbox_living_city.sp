@@ -2753,15 +2753,15 @@ static void SetCitizenAnim(int ent, const char[] animName, bool moving, bool pan
 	SetVariantString(animName);
 	AcceptEntityInput(ent, "SetAnimation");
 
-	// TF2 player Run_* animations use a 9-way blend space driven by m_flPoseParameter:
-	// [0]=body_pitch (0.5=level), [1]=body_yaw (0.5=straight), [2]=move_y (0.5=center), [3]=move_x (1.0=full forward run!)
-	if (HasEntProp(ent, Prop_Send, "m_flPoseParameter"))
-	{
-		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 0);
-		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 1);
-		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 2);
-		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", moving ? 1.0 : 0.5, 3);
-	}
+	// Use native TF2 VScript LookupPoseParameter("move_x"/"move_y") so every class model
+	// (Scout, Soldier, Pyro, Demo, Engi, Medic) gets its exact move_x blend index!
+	char vscript[220];
+	Format(vscript, sizeof(vscript),
+		"local mx=self.LookupPoseParameter(\"move_x\"); if(mx>=0) self.SetPoseParameter(mx, %s); local my=self.LookupPoseParameter(\"move_y\"); if(my>=0) self.SetPoseParameter(my, 0.0);",
+		moving ? "1.0" : "0.0");
+	SetVariantString(vscript);
+	AcceptEntityInput(ent, "RunScriptCode");
+
 	if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
 	{
 		SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", moving ? (panicking ? 1.35 : 0.85) : 1.0);
