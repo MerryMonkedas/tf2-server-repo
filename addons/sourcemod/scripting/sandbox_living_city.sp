@@ -2746,10 +2746,26 @@ static int CountActiveCitizens()
 	return count;
 }
 
-static void SetCitizenAnim(int ent, const char[] animName)
+static void SetCitizenAnim(int ent, const char[] animName, bool moving, bool panicking = false)
 {
 	SetVariantString(animName);
+	AcceptEntityInput(ent, "SetDefaultAnimation");
+	SetVariantString(animName);
 	AcceptEntityInput(ent, "SetAnimation");
+
+	// TF2 player Run_* animations use a 9-way blend space driven by m_flPoseParameter:
+	// [0]=body_pitch (0.5=level), [1]=body_yaw (0.5=straight), [2]=move_y (0.5=center), [3]=move_x (1.0=full forward run!)
+	if (HasEntProp(ent, Prop_Send, "m_flPoseParameter"))
+	{
+		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 0);
+		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 1);
+		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", 0.5, 2);
+		SetEntPropFloat(ent, Prop_Send, "m_flPoseParameter", moving ? 1.0 : 0.5, 3);
+	}
+	if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
+	{
+		SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", moving ? (panicking ? 1.35 : 0.85) : 1.0);
+	}
 }
 
 static void DestroyCitizen(int slot)
@@ -2858,6 +2874,7 @@ static int SpawnCityCitizen(int anchorClient, bool nearCrosshair = false)
 	g_Citizens[slot].isRunningAnim = true;
 	g_Citizens[slot].isIdleAnim = false;
 
+	SetCitizenAnim(ent, "Run_MELEE", true, false);
 	PickCitizenGoal(slot);
 	return slot;
 }
@@ -3147,7 +3164,7 @@ static void UpdateCityCitizens(float dt, float now)
 		{
 			if (!g_Citizens[i].isIdleAnim)
 			{
-				SetCitizenAnim(ent, "Stand_MELEE");
+				SetCitizenAnim(ent, "Stand_MELEE", false, false);
 				g_Citizens[i].isIdleAnim = true;
 				g_Citizens[i].isRunningAnim = false;
 			}
@@ -3156,9 +3173,13 @@ static void UpdateCityCitizens(float dt, float now)
 
 		if (!g_Citizens[i].isRunningAnim)
 		{
-			SetCitizenAnim(ent, "Run_MELEE");
+			SetCitizenAnim(ent, "Run_MELEE", true, panicking);
 			g_Citizens[i].isRunningAnim = true;
 			g_Citizens[i].isIdleAnim = false;
+		}
+		else if (HasEntProp(ent, Prop_Send, "m_flPlaybackRate"))
+		{
+			SetEntPropFloat(ent, Prop_Send, "m_flPlaybackRate", panicking ? 1.35 : 0.85);
 		}
 
 		// If panicking, pick a waypoint fleeing away from the threat
