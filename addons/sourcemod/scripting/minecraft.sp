@@ -17,7 +17,7 @@
 #define VOX_SX 64
 #define VOX_SY 64
 #define VOX_SZ 24
-#define BLOCK_SIZE 64.0
+#define DEFAULT_BLOCK_SIZE 48.0
 #define MAX_LIVE_BLOCKS 620
 #define STREAM_RADIUS 10
 #define DESPAWN_RADIUS 14
@@ -66,6 +66,8 @@ enum ToolTier
 bool g_bHasVoxelEngine = false;
 bool g_bWorldActive = false;
 float g_fWorldOrigin[3];
+float g_fBlockSize = DEFAULT_BLOCK_SIZE;
+float g_fBlockOffsetZ = 0.0;
 int g_iCurrentSeed = 1337;
 
 int g_iBlockEntRef[VOX_SX][VOX_SY][VOX_SZ];
@@ -222,6 +224,39 @@ public bool TraceFilter_WorldOnly(int entity, int contentsMask)
 	return (entity == 0);
 }
 
+void MeasureBlockModel()
+{
+	g_fBlockSize = DEFAULT_BLOCK_SIZE;
+	g_fBlockOffsetZ = 0.0;
+
+	int probe = CreateEntityByName("prop_dynamic_override");
+	if (probe == -1)
+		return;
+
+	DispatchKeyValue(probe, "model", MDL_BLOCK);
+	DispatchSpawn(probe);
+
+	float mins[3], maxs[3];
+	GetEntPropVector(probe, Prop_Send, "m_vecMins", mins);
+	GetEntPropVector(probe, Prop_Send, "m_vecMaxs", maxs);
+	AcceptEntityInput(probe, "Kill");
+
+	float sx = maxs[0] - mins[0];
+	float sy = maxs[1] - mins[1];
+	float sz = maxs[2] - mins[2];
+
+	float minDim = sx;
+	if (sy > 8.0 && sy < minDim) minDim = sy;
+	if (sz > 8.0 && sz < minDim) minDim = sz;
+
+	if (minDim >= 16.0 && minDim <= 128.0)
+	{
+		// Slight 1 HU snugness eliminates thin visual seams between adjacent crates
+		g_fBlockSize = minDim - 1.0;
+		g_fBlockOffsetZ = -mins[2];
+	}
+}
+
 void StartVoxelWorld(int seed)
 {
 	ShutdownVoxelWorld();
@@ -230,14 +265,15 @@ void StartVoxelWorld(int seed)
 		return;
 
 	PrecacheModel(MDL_BLOCK, true);
+	MeasureBlockModel();
 	g_iCurrentSeed = seed;
 
 	float groundZ = DetectFlatGroundZ();
-	g_fWorldOrigin[0] = -(float(VOX_SX) * BLOCK_SIZE * 0.5);
-	g_fWorldOrigin[1] = -(float(VOX_SY) * BLOCK_SIZE * 0.5);
+	g_fWorldOrigin[0] = -(float(VOX_SX) * g_fBlockSize * 0.5);
+	g_fWorldOrigin[1] = -(float(VOX_SY) * g_fBlockSize * 0.5);
 	g_fWorldOrigin[2] = groundZ;
 
-	ForgeVoxel_Generate(seed, g_fWorldOrigin, BLOCK_SIZE);
+	ForgeVoxel_Generate(seed, g_fWorldOrigin, g_fBlockSize);
 	g_bWorldActive = true;
 
 	g_hStreamTimer = CreateTimer(0.25, Timer_StreamWorld, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -290,16 +326,16 @@ void ShutdownVoxelWorld()
 
 void VoxelToWorldCenter(int x, int y, int z, float outPos[3])
 {
-	outPos[0] = g_fWorldOrigin[0] + (float(x) + 0.5) * BLOCK_SIZE;
-	outPos[1] = g_fWorldOrigin[1] + (float(y) + 0.5) * BLOCK_SIZE;
-	outPos[2] = g_fWorldOrigin[2] + (float(z) + 0.5) * BLOCK_SIZE;
+	outPos[0] = g_fWorldOrigin[0] + (float(x) + 0.5) * g_fBlockSize;
+	outPos[1] = g_fWorldOrigin[1] + (float(y) + 0.5) * g_fBlockSize;
+	outPos[2] = g_fWorldOrigin[2] + (float(z) + 0.5) * g_fBlockSize;
 }
 
 void WorldToVoxel(const float pos[3], int &x, int &y, int &z)
 {
-	x = RoundToFloor((pos[0] - g_fWorldOrigin[0]) / BLOCK_SIZE);
-	y = RoundToFloor((pos[1] - g_fWorldOrigin[1]) / BLOCK_SIZE);
-	z = RoundToFloor((pos[2] - g_fWorldOrigin[2]) / BLOCK_SIZE);
+	x = RoundToFloor((pos[0] - g_fWorldOrigin[0]) / g_fBlockSize);
+	y = RoundToFloor((pos[1] - g_fWorldOrigin[1]) / g_fBlockSize);
+	z = RoundToFloor((pos[2] - g_fWorldOrigin[2]) / g_fBlockSize);
 }
 
 bool InVoxelBounds(int x, int y, int z)
@@ -428,9 +464,9 @@ bool SpawnBlockEntity(int x, int y, int z, VoxelType type)
 	ActivateEntity(ent);
 
 	float pos[3];
-	VoxelToWorldCenter(x, y, z, pos);
-	// miningcrate002 origin is centered near base; offset Z by -32 so block sits flush on voxel grid
-	pos[2] -= (BLOCK_SIZE * 0.5);
+	pos[0] = g_fWorldOrigin[0] + (float(x) + 0.5) * g_fBlockSize;
+	pos[1] = g_fWorldOrigin[1] + (float(y) + 0.5) * g_fBlockSize;
+	pos[2] = g_fWorldOrigin[2] + float(z) * g_fBlockSize + g_fBlockOffsetZ;
 	TeleportEntity(ent, pos, NULL_VECTOR, NULL_VECTOR);
 
 	int col[3];
