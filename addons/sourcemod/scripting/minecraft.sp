@@ -18,9 +18,9 @@
 #define VOX_SY 64
 #define VOX_SZ 24
 #define DEFAULT_BLOCK_SIZE 48.0
-#define MAX_LIVE_BLOCKS 620
-#define STREAM_RADIUS 10
-#define DESPAWN_RADIUS 14
+#define MAX_LIVE_BLOCKS 900
+#define STREAM_RADIUS 11
+#define DESPAWN_RADIUS 15
 
 #define MDL_BLOCK "models/props_2fort/miningcrate002.mdl"
 #define SND_MINE_WOOD  "physics/wood/wood_box_impact_hard1.wav"
@@ -112,6 +112,7 @@ public void OnPluginStart()
 	RegAdminCmd("sm_mccreative", Command_McCreative, ADMFLAG_GENERIC, "Toggle Creative Mode (instant break & infinite blocks)");
 	RegAdminCmd("sm_mcgen", Command_McGenerate, ADMFLAG_ROOT, "Regenerate voxel world with a new seed: !mcgen [seed]");
 
+	AddCommandListener(CommandListener_VoiceMenu, "voicemenu");
 	HookEvent("player_spawn", Event_PlayerSpawn, EventHookMode_Post);
 
 	ResetBlockRefs();
@@ -276,7 +277,7 @@ void StartVoxelWorld(int seed)
 	ForgeVoxel_Generate(seed, g_fWorldOrigin, g_fBlockSize);
 	g_bWorldActive = true;
 
-	g_hStreamTimer = CreateTimer(0.25, Timer_StreamWorld, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	g_hStreamTimer = CreateTimer(0.10, Timer_StreamWorld, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	g_hHudTimer = CreateTimer(0.25, Timer_UpdateHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 
 	PrintToChatAll("%s Procedural voxel world generated (Seed: \x03%d\x01)! LMB = Mine | RMB = Place | R = Cycle Block | \x03!mc\x01 = Craft", MC_TAG, seed);
@@ -450,7 +451,7 @@ bool SpawnBlockEntity(int x, int y, int z, VoxelType type)
 
 	if (GetFeatureStatus(FeatureType_Native, "ForgeGuard_IsEdictSafe") == FeatureStatus_Available)
 	{
-		if (!ForgeGuard_IsEdictSafe(320))
+		if (!ForgeGuard_IsEdictSafe(260))
 			return false;
 	}
 
@@ -531,6 +532,7 @@ public Action Timer_StreamWorld(Handle timer)
 		return Plugin_Continue;
 
 	int playerVox[MAXPLAYERS + 1][2];
+	int playerLead[MAXPLAYERS + 1][2];
 	int playerCount = 0;
 
 	for (int i = 1; i <= MaxClients; i++)
@@ -538,8 +540,10 @@ public Action Timer_StreamWorld(Handle timer)
 		if (!IsClientInGame(i) || IsFakeClient(i) || !IsPlayerAlive(i))
 			continue;
 
-		float pos[3];
+		float pos[3], vel[3];
 		GetClientAbsOrigin(i, pos);
+		GetEntPropVector(i, Prop_Data, "m_vecVelocity", vel);
+
 		int vx, vy, vz;
 		WorldToVoxel(pos, vx, vy, vz);
 		if (vx < 0) vx = 0;
@@ -547,8 +551,22 @@ public Action Timer_StreamWorld(Handle timer)
 		if (vy < 0) vy = 0;
 		if (vy >= VOX_SY) vy = VOX_SY - 1;
 
+		// Predict 0.35s ahead of fast-moving players (Scouts) so ground is always solid ahead of them
+		float leadPos[3];
+		leadPos[0] = pos[0] + vel[0] * 0.35;
+		leadPos[1] = pos[1] + vel[1] * 0.35;
+		leadPos[2] = pos[2];
+		int lx, ly, lz;
+		WorldToVoxel(leadPos, lx, ly, lz);
+		if (lx < 0) lx = 0;
+		if (lx >= VOX_SX) lx = VOX_SX - 1;
+		if (ly < 0) ly = 0;
+		if (ly >= VOX_SY) ly = VOX_SY - 1;
+
 		playerVox[playerCount][0] = vx;
 		playerVox[playerCount][1] = vy;
+		playerLead[playerCount][0] = lx;
+		playerLead[playerCount][1] = ly;
 		playerCount++;
 	}
 
@@ -583,15 +601,56 @@ public Action Timer_StreamWorld(Handle timer)
 		}
 	}
 
-	// 2. Stream visible exposed blocks near each player (throttled per tick for smooth frametimes)
-	int packed[256];
+	// 2. Priority Foot-Safety Pass: immediately guarantee solid ground beneath & ahead of every player
 	int spawnedThisTick = 0;
-	const int maxSpawnPerTick = 40;
+	for (int p = 0; p < playerCount; p++)
+	{
+		int centers[2][2];
+		centers[0][0] = playerVox[p][0];
+		centers[0][1] = playerVox[p][1];
+		centers[1][0] = playerLead[p][0];
+		centers[1][1] = playerLead[p][1];
+
+		for (int cIdx = 0; cIdx < 2; cIdx++)
+		{
+			for (int dx = -2; dx <= 2; dx++)
+			{
+				for (int dy = -2; dy <= 2; dy++)
+				{
+					int bx = centers[cIdx][0] + dx;
+					int by = centers[cIdx][1] + dy;
+					if (bx < 0 || bx >= VOX_SX || by < 0 || by >= VOX_SY)
+						continue;
+
+					int surfZ = ForgeVoxel_GetSurfaceZ(bx, by);
+					for (int bz = surfZ; bz >= surfZ - 1 && bz >= 0; bz--)
+					{
+						if (g_iBlockEntRef[bx][by][bz] != INVALID_ENT_REFERENCE)
+							continue;
+						VoxelType t = view_as<VoxelType>(ForgeVoxel_GetBlock(bx, by, bz));
+						if (t != Vox_Air && ForgeVoxel_IsExposed(bx, by, bz))
+						{
+							if (SpawnBlockEntity(bx, by, bz, t))
+								spawnedThisTick++;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// 3. Fair round-robin streaming of remaining exposed blocks around every player
+	int packed[256];
+	const int maxSpawnPerTick = 85;
+	int perPlayerBudget = (maxSpawnPerTick - spawnedThisTick) / playerCount;
+	if (perPlayerBudget < 12)
+		perPlayerBudget = 12;
 
 	for (int p = 0; p < playerCount && spawnedThisTick < maxSpawnPerTick; p++)
 	{
-		int count = ForgeVoxel_GetVisibleBlocks(playerVox[p][0], playerVox[p][1], STREAM_RADIUS, packed, sizeof(packed));
-		for (int i = 0; i < count && spawnedThisTick < maxSpawnPerTick; i++)
+		int pSpawned = 0;
+		int count = ForgeVoxel_GetVisibleBlocks(playerLead[p][0], playerLead[p][1], STREAM_RADIUS, packed, sizeof(packed));
+		for (int i = 0; i < count && pSpawned < perPlayerBudget && spawnedThisTick < maxSpawnPerTick; i++)
 		{
 			int val = packed[i];
 			int x = val & 0xFF;
@@ -602,7 +661,10 @@ public Action Timer_StreamWorld(Handle timer)
 			if (g_iBlockEntRef[x][y][z] == INVALID_ENT_REFERENCE)
 			{
 				if (SpawnBlockEntity(x, y, z, type))
+				{
+					pSpawned++;
 					spawnedThisTick++;
+				}
 			}
 		}
 	}
@@ -691,11 +753,11 @@ public Action Timer_UpdateHud(Handle timer)
 
 		if (g_bCreative[i])
 		{
-			Format(hudText, sizeof(hudText), "[CREATIVE] Block: %s (INF) | Pos: %d, %d, %d\nLMB: Break | RMB: Place | R: Cycle | !mc: Craft", blockName, vx, vy, vz);
+			Format(hudText, sizeof(hudText), "[CREATIVE] Block: %s (INF) | Pos: %d, %d, %d\nLMB: Break | RMB: Place | E: Ignite TNT | R: Cycle | !mc: Craft", blockName, vx, vy, vz);
 		}
 		else
 		{
-			Format(hudText, sizeof(hudText), "Block: %s (%d) | %s | Pos: %d, %d, %d\nLMB: Mine | RMB: Place | R: Cycle | !mc: Craft", blockName, g_iInv[i][sel], toolName, vx, vy, vz);
+			Format(hudText, sizeof(hudText), "Block: %s (%d) | %s | Pos: %d, %d, %d\nLMB: Mine/Ignite | RMB: Place | E: Ignite TNT | R: Cycle | !mc: Craft", blockName, g_iInv[i][sel], toolName, vx, vy, vz);
 		}
 
 		SetHudTextParams(-1.0, 0.84, 0.35, 130, 255, 130, 230, 0, 0.0, 0.0, 0.0);
@@ -895,15 +957,50 @@ void HandlePlayerPlace(int client)
 }
 
 // =========================================================================
-// TNT Voxel Crater Explosion
+// TNT Voxel Crater Explosion (Chain-Reaction & Creative [E] Support)
 // =========================================================================
 
-void IgniteTNT(int x, int y, int z, int igniter)
+public Action CommandListener_VoiceMenu(int client, const char[] command, int argc)
+{
+	if (!g_bWorldActive || !g_bHasVoxelEngine || client <= 0 || client > MaxClients)
+		return Plugin_Continue;
+	if (!IsClientInGame(client) || IsFakeClient(client) || !IsPlayerAlive(client))
+		return Plugin_Continue;
+
+	if (argc >= 2)
+	{
+		char arg1[8], arg2[8];
+		GetCmdArg(1, arg1, sizeof(arg1));
+		GetCmdArg(2, arg2, sizeof(arg2));
+		// TF2 default [E] key sends "voicemenu 0 0"
+		if (StrEqual(arg1, "0") && StrEqual(arg2, "0"))
+		{
+			float eyePos[3], eyeAng[3], fwd[3];
+			GetClientEyePosition(client, eyePos);
+			GetClientEyeAngles(client, eyeAng);
+			GetAngleVectors(eyeAng, fwd, NULL_VECTOR, NULL_VECTOR);
+
+			int hit[3], place[3];
+			if (ForgeVoxel_Raycast(eyePos, fwd, 320.0, hit, place))
+			{
+				if (view_as<VoxelType>(ForgeVoxel_GetBlock(hit[0], hit[1], hit[2])) == Vox_TNT)
+				{
+					IgniteTNT(hit[0], hit[1], hit[2], client, 2.5);
+					return Plugin_Handled;
+				}
+			}
+		}
+	}
+	return Plugin_Continue;
+}
+
+void IgniteTNT(int x, int y, int z, int igniter, float fuseTime = 2.5)
 {
 	float pos[3];
 	VoxelToWorldCenter(x, y, z, pos);
-	EmitAmbientSound(SND_TNT_FUSE, pos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.9);
-	PrintCenterText(igniter, "TNT IGNITED! Run!");
+	EmitAmbientSound(SND_TNT_FUSE, pos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.85);
+	if (igniter > 0 && IsClientInGame(igniter))
+		PrintCenterText(igniter, "TNT IGNITED! Run!");
 
 	int ent = EntRefToEntIndex(g_iBlockEntRef[x][y][z]);
 	if (ent != INVALID_ENT_REFERENCE && IsValidEntity(ent))
@@ -915,7 +1012,7 @@ void IgniteTNT(int x, int y, int z, int igniter)
 	dp.WriteCell(x);
 	dp.WriteCell(y);
 	dp.WriteCell(z);
-	CreateTimer(2.5, Timer_DetonateTNT, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
+	CreateTimer(fuseTime, Timer_DetonateTNT, dp, TIMER_FLAG_NO_MAPCHANGE | TIMER_DATA_HNDL_CLOSE);
 }
 
 public Action Timer_DetonateTNT(Handle timer, DataPack dp)
@@ -928,14 +1025,60 @@ public Action Timer_DetonateTNT(Handle timer, DataPack dp)
 	if (!g_bWorldActive || !g_bHasVoxelEngine)
 		return Plugin_Stop;
 
+	// If already exploded by another chain, skip
+	if (view_as<VoxelType>(ForgeVoxel_GetBlock(cx, cy, cz)) != Vox_TNT)
+		return Plugin_Stop;
+
 	const int rad = 3;
+	int radSq = rad * rad;
+
+	// 1. Detect nearby TNT blocks BEFORE carving crater so they chain-react!
+	int chainCoords[16][3];
+	int chainCount = 0;
+
+	for (int x = cx - rad; x <= cx + rad && chainCount < 16; x++)
+	{
+		for (int y = cy - rad; y <= cy + rad && chainCount < 16; y++)
+		{
+			for (int z = cz - rad; z <= cz + rad && chainCount < 16; z++)
+			{
+				if (x == cx && y == cy && z == cz)
+					continue;
+				if (!InVoxelBounds(x, y, z))
+					continue;
+				int dx = x - cx, dy = y - cy, dz = z - cz;
+				if (dx * dx + dy * dy + dz * dz > radSq)
+					continue;
+				if (view_as<VoxelType>(ForgeVoxel_GetBlock(x, y, z)) == Vox_TNT)
+				{
+					chainCoords[chainCount][0] = x;
+					chainCoords[chainCount][1] = y;
+					chainCoords[chainCount][2] = z;
+					chainCount++;
+				}
+			}
+		}
+	}
+
+	// 2. Carve the 3D spherical crater
 	ForgeVoxel_Explode(cx, cy, cz, rad);
+
+	// 3. Restore nearby TNT blocks briefly as primed white blocks and trigger staggered chain-reaction fuses
+	for (int i = 0; i < chainCount; i++)
+	{
+		int tx = chainCoords[i][0];
+		int ty = chainCoords[i][1];
+		int tz = chainCoords[i][2];
+		ForgeVoxel_SetBlock(tx, ty, tz, view_as<int>(Vox_TNT));
+		SpawnBlockEntity(tx, ty, tz, Vox_TNT);
+		IgniteTNT(tx, ty, tz, 0, GetRandomFloat(0.30, 0.70));
+	}
 
 	float centerPos[3];
 	VoxelToWorldCenter(cx, cy, cz, centerPos);
-	EmitAmbientSound(SND_TNT_BOOM, centerPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.95);
+	EmitAmbientSound(SND_TNT_BOOM, centerPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.90);
 
-	// Update visual entities across crater + 1-block shell
+	// 4. Refresh visual entities across crater + 1-block shell
 	for (int x = cx - (rad + 1); x <= cx + (rad + 1); x++)
 	{
 		for (int y = cy - (rad + 1); y <= cy + (rad + 1); y++)
