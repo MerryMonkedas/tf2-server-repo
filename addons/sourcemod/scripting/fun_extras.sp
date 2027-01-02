@@ -1004,7 +1004,11 @@ public void Hook_RagdollSpawnPost(int entity)
 	if (!IsValidEntity(entity))
 		return;
 
-	int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+	int victim = -1;
+	if (HasEntProp(entity, Prop_Send, "m_hPlayer"))
+		victim = GetEntPropEnt(entity, Prop_Send, "m_hPlayer");
+	else if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+		victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
 	if (victim <= 0 || victim > MaxClients)
 		return;
 
@@ -1764,7 +1768,10 @@ public void Frame_ApplyKillEffectRagdoll(DataPack pack)
 		return;
 
 	SetEntPropVector(ragdoll, Prop_Send, "m_vecRagdollOrigin", deathPos);
-	SetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex", victim);
+	if (HasEntProp(ragdoll, Prop_Send, "m_hPlayer"))
+		SetEntPropEnt(ragdoll, Prop_Send, "m_hPlayer", victim);
+	else if (HasEntProp(ragdoll, Prop_Send, "m_iPlayerIndex"))
+		SetEntProp(ragdoll, Prop_Send, "m_iPlayerIndex", victim);
 	SetEntProp(ragdoll, Prop_Send, "m_iTeam", team);
 	SetEntProp(ragdoll, Prop_Send, "m_iClass", cls);
 	SetEntProp(ragdoll, Prop_Send, "m_bGib", 0);

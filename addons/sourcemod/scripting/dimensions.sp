@@ -1075,12 +1075,13 @@ public Action Hook_RagdollSetTransmit(int entity, int client)
 	int dim = g_iEntityDim[entity];
 	if (dim <= 0)
 	{
-		if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
-		{
-			int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
-			if (victim > 0 && victim <= MaxClients)
-				dim = g_iPlayerDim[victim];
-		}
+		int victim = -1;
+		if (HasEntProp(entity, Prop_Send, "m_hPlayer"))
+			victim = GetEntPropEnt(entity, Prop_Send, "m_hPlayer");
+		else if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+			victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+		if (victim > 0 && victim <= MaxClients)
+			dim = g_iPlayerDim[victim];
 		if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecRagdollOrigin"))
 		{
 			float pos[3];
@@ -1126,12 +1127,13 @@ public void Frame_ResolveDeathDropDimension(int entRef)
 		return;
 
 	int dim = 0;
-	if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
-	{
-		int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
-		if (victim > 0 && victim <= MaxClients)
-			dim = g_iPlayerDim[victim];
-	}
+	int victim = -1;
+	if (HasEntProp(entity, Prop_Send, "m_hPlayer"))
+		victim = GetEntPropEnt(entity, Prop_Send, "m_hPlayer");
+	else if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+		victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+	if (victim > 0 && victim <= MaxClients)
+		dim = g_iPlayerDim[victim];
 	if (dim <= 0)
 		dim = ResolveEntityDimensionFromOwners(entity);
 	if (dim <= 0 && HasEntProp(entity, Prop_Send, "m_vecOrigin"))

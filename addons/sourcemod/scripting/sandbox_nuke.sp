@@ -215,7 +215,11 @@ public void Hook_NukeRagdollSpawnPost(int entity)
 	if (!IsValidEntity(entity))
 		return;
 
-	int victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
+	int victim = -1;
+	if (HasEntProp(entity, Prop_Send, "m_hPlayer"))
+		victim = GetEntPropEnt(entity, Prop_Send, "m_hPlayer");
+	else if (HasEntProp(entity, Prop_Send, "m_iPlayerIndex"))
+		victim = GetEntProp(entity, Prop_Send, "m_iPlayerIndex");
 	if (victim <= 0 || victim > MaxClients || !g_bPendingNukeRagdoll[victim])
 		return;
 
