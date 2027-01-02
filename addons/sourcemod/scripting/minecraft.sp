@@ -84,6 +84,8 @@ float g_fMineProgress[MAXPLAYERS + 1];
 float g_fNextMineTick[MAXPLAYERS + 1];
 float g_fNextPlaceTick[MAXPLAYERS + 1];
 float g_fNextCycleTick[MAXPLAYERS + 1];
+float g_fNextFuseSound = 0.0;
+float g_fNextBoomSound = 0.0;
 
 Handle g_hHudSync = null;
 Handle g_hStreamTimer = null;
@@ -276,6 +278,8 @@ void StartVoxelWorld(int seed)
 
 	ForgeVoxel_Generate(seed, g_fWorldOrigin, g_fBlockSize);
 	g_bWorldActive = true;
+	g_fNextFuseSound = 0.0;
+	g_fNextBoomSound = 0.0;
 
 	g_hStreamTimer = CreateTimer(0.10, Timer_StreamWorld, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
 	g_hHudTimer = CreateTimer(0.25, Timer_UpdateHud, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
@@ -1055,9 +1059,14 @@ public Action CommandListener_VoiceMenu(int client, const char[] command, int ar
 
 void IgniteTNT(int x, int y, int z, int igniter, float fuseTime = 2.5)
 {
-	float pos[3];
-	VoxelToWorldCenter(x, y, z, pos);
-	EmitAmbientSound(SND_TNT_FUSE, pos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.85);
+	float now = GetGameTime();
+	if (now >= g_fNextFuseSound)
+	{
+		g_fNextFuseSound = now + 0.25;
+		float pos[3];
+		VoxelToWorldCenter(x, y, z, pos);
+		EmitAmbientSound(SND_TNT_FUSE, pos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.32);
+	}
 	if (igniter > 0 && IsClientInGame(igniter))
 		PrintCenterText(igniter, "TNT IGNITED! Run!");
 
@@ -1133,9 +1142,14 @@ public Action Timer_DetonateTNT(Handle timer, DataPack dp)
 		IgniteTNT(tx, ty, tz, 0, GetRandomFloat(0.30, 0.70));
 	}
 
-	float centerPos[3];
-	VoxelToWorldCenter(cx, cy, cz, centerPos);
-	EmitAmbientSound(SND_TNT_BOOM, centerPos, SOUND_FROM_WORLD, SNDLEVEL_GUNFIRE, SND_NOFLAGS, 0.90);
+	float now = GetGameTime();
+	if (now >= g_fNextBoomSound)
+	{
+		g_fNextBoomSound = now + 0.20;
+		float centerPos[3];
+		VoxelToWorldCenter(cx, cy, cz, centerPos);
+		EmitAmbientSound(SND_TNT_BOOM, centerPos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.42);
+	}
 
 	// 4. Refresh visual entities across crater + 1-block shell
 	for (int x = cx - (rad + 1); x <= cx + (rad + 1); x++)
