@@ -41,8 +41,26 @@
 
 #define MAX_AIRCRAFT    6
 #define MAX_TRUCKS      3
+#define MAX_CITIZENS    12
 #define MAX_LOOT_DROPS  8
 #define MAX_ROCKETS     24
+
+static const char g_sCitizenModels[][] = {
+	"models/player/scout.mdl",
+	"models/player/soldier.mdl",
+	"models/player/pyro.mdl",
+	"models/player/demo.mdl",
+	"models/player/engineer.mdl",
+	"models/player/medic.mdl"
+};
+
+static const char g_sCitizenPanicSfx[][] = {
+	"vo/scout_painsharp01.mp3",
+	"vo/soldier_painsharp01.mp3",
+	"vo/medic_helpme01.mp3",
+	"vo/engineer_helpme01.mp3",
+	"vo/demoman_helpme01.mp3"
+};
 
 enum AircraftKind
 {
@@ -134,8 +152,27 @@ enum struct CityLootDrop
 	float expireTime;
 }
 
+enum struct CityCitizen
+{
+	bool active;
+	int entRef;
+	int modelIdx;
+	int hp;
+	float pos[3];
+	float yaw;
+	float goalPos[3];
+	float navWp[3];
+	float nextNavTime;
+	float idleUntil;
+	float panicUntil;
+	float panicOrigin[3];
+	bool isRunningAnim;
+	bool isIdleAnim;
+}
+
 CityAircraft g_Aircraft[MAX_AIRCRAFT];
 CityTruck    g_Trucks[MAX_TRUCKS];
+CityCitizen  g_Citizens[MAX_CITIZENS];
 CityRocket   g_Rockets[MAX_ROCKETS];
 CityLootDrop g_Loot[MAX_LOOT_DROPS];
 
@@ -149,6 +186,7 @@ ConVar g_cvEnabled;
 ConVar g_cvAutoPatrol;
 ConVar g_cvMaxHelis;
 ConVar g_cvMaxDrones;
+ConVar g_cvMaxCitizens;
 ConVar g_cvHeliHp;
 ConVar g_cvDroneHp;
 ConVar g_cvTruckHp;
@@ -156,9 +194,15 @@ ConVar g_cvTruckHp;
 Handle g_hHudSync = null;
 Handle g_hWantedHud = null;
 Handle g_hDirectorTimer = null;
+Handle g_hAirBakeTimer = null;
 int g_iBeamSprite = -1;
 bool g_bMapAllowed = false;
 bool g_bNavLoaded = false;
+bool g_bAirGridBaked = false;
+int  g_iAirBakeCol = 0;
+int  g_iAirSolidCells = 0;
+float g_fAirNavPos[MAX_AIRCRAFT][3];
+float g_fAirNextNav[MAX_AIRCRAFT];
 float g_fTruckNavPos[MAX_TRUCKS][3];
 float g_fTruckNextNav[MAX_TRUCKS];
 
@@ -177,6 +221,7 @@ public void OnPluginStart()
 	g_cvAutoPatrol = CreateConVar("sm_livingcity_auto", "1", "Automatically maintain patrol aircraft & GTA Wanted dispatches (0/1)", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	g_cvMaxHelis   = CreateConVar("sm_livingcity_helis", "1", "Base auto-patrol helicopter count (0-2)", FCVAR_NONE, true, 0.0, true, 2.0);
 	g_cvMaxDrones  = CreateConVar("sm_livingcity_drones", "2", "Base auto-patrol recon drone count (0-4)", FCVAR_NONE, true, 0.0, true, 4.0);
+	g_cvMaxCitizens = CreateConVar("sm_livingcity_citizens", "10", "Wandering city citizen NPC count (0-12)", FCVAR_NONE, true, 0.0, true, 12.0);
 	g_cvHeliHp     = CreateConVar("sm_livingcity_heli_hp", "3500", "Patrol Helicopter health", FCVAR_NONE, true, 100.0, true, 20000.0);
 	g_cvDroneHp    = CreateConVar("sm_livingcity_drone_hp", "900", "Recon Drone health", FCVAR_NONE, true, 50.0, true, 10000.0);
 	g_cvTruckHp    = CreateConVar("sm_livingcity_truck_hp", "1800", "Pursuit Turret Truck health", FCVAR_NONE, true, 100.0, true, 15000.0);
@@ -203,6 +248,11 @@ public void OnMapStart()
 	PrecacheModel(MDL_TRUCK_WHEEL, true);
 	PrecacheModel(MDL_TRUCK_GUN, true);
 
+	for (int m = 0; m < sizeof(g_sCitizenModels); m++)
+		PrecacheModel(g_sCitizenModels[m], true);
+	for (int s = 0; s < sizeof(g_sCitizenPanicSfx); s++)
+		PrecacheSound(g_sCitizenPanicSfx[s], true);
+
 	g_iBeamSprite = PrecacheModel(SPRITE_BEAM, true);
 
 	PrecacheSound(SND_EXPLODE, true);
@@ -219,6 +269,14 @@ public void OnMapStart()
 
 	g_bMapAllowed = IsSandboxAllowed();
 	g_bNavLoaded = false;
+	g_bAirGridBaked = false;
+	g_iAirBakeCol = 0;
+	g_iAirSolidCells = 0;
+	if (g_hAirBakeTimer != null)
+	{
+		delete g_hAirBakeTimer;
+		g_hAirBakeTimer = null;
+	}
 #if defined _forge_native_included
 	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeNav_LoadMap") == FeatureStatus_Available)
 	{
@@ -230,6 +288,11 @@ public void OnMapStart()
 			g_bNavLoaded = true;
 			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
 		}
+	}
+
+	if (g_bMapAllowed && GetFeatureStatus(FeatureType_Native, "ForgeAir_Init") == FeatureStatus_Available)
+	{
+		StartAirspaceVoxelBake();
 	}
 #endif
 
@@ -244,6 +307,8 @@ public void OnMapStart()
 public void OnMapEnd()
 {
 	g_hDirectorTimer = null;
+	g_hAirBakeTimer = null;
+	g_bAirGridBaked = false;
 	ClearAllForces();
 	ClearAllLoot();
 	ClearAllWanted();
@@ -519,6 +584,14 @@ public Action Command_LivingCity(int client, int args)
 				PrintToChat(client, "%s Cannot spawn Pursuit Truck right now (max trucks reached or low edict headroom).", CITY_TAG);
 			return Plugin_Handled;
 		}
+		if (StrEqual(sub, "citizen", false) || StrEqual(sub, "npc", false))
+		{
+			if (SpawnCityCitizen(client) != -1)
+				PrintToChat(client, "%s Spawned a wandering \x0755FF55City Citizen\x01 on the street!", CITY_TAG);
+			else
+				PrintToChat(client, "%s Cannot spawn citizen right now (max citizens reached or low edict headroom).", CITY_TAG);
+			return Plugin_Handled;
+		}
 		if (StrEqual(sub, "raid", false))
 		{
 			int spawned = 0;
@@ -564,17 +637,19 @@ static void OpenCityMenu(int client)
 	int helis = CountActiveByKind(AirKind_Heli);
 	int drones = CountActiveByKind(AirKind_Drone);
 	int trucks = CountActiveTrucks();
+	int citizens = CountActiveCitizens();
 	char starStr[32];
 	FormatStars(g_iWantedStars[client], starStr, sizeof(starStr));
 
 	Menu menu = new Menu(Handler_CityMenu);
-	menu.SetTitle("Living City — AI Air & Ground Forces\nActive: %d Heli(s) | %d Drone(s) | %d Turret Truck(s)\nYour Wanted Level: %s | Auto: %s\n ",
-		helis, drones, trucks, starStr, g_cvAutoPatrol.BoolValue ? "ON" : "OFF");
+	menu.SetTitle("Living City — AI Air, Ground & Citizens\nActive: %d Heli | %d Drone | %d Truck | %d Citizens\nWanted: %s | 3D Airspace: %s | Auto: %s\n ",
+		helis, drones, trucks, citizens, starStr, g_bAirGridBaked ? "OK" : "Baking", g_cvAutoPatrol.BoolValue ? "ON" : "OFF");
 
 	bool canCtrl = CanClientControlCity(client);
 	menu.AddItem("heli", "Spawn Patrol Helicopter (3500 HP — +25 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("drone", "Spawn Recon Drone (900 HP — +10 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("truck", "Spawn Pursuit Turret Truck (1800 HP — +15 cr)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
+	menu.AddItem("citizen", "Spawn Wandering City Citizen (125 HP — +1* Wanted)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("raid", "Trigger City Lockdown (Heli + Drone + Truck)", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("toggle", g_cvAutoPatrol.BoolValue ? "Auto-Patrol & Wanted: [ON]" : "Auto-Patrol & Wanted: [OFF]", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
 	menu.AddItem("clearwanted", "Clear All Wanted Stars", canCtrl ? ITEMDRAW_DEFAULT : ITEMDRAW_DISABLED);
@@ -600,6 +675,7 @@ public int Handler_CityMenu(Menu menu, MenuAction action, int client, int item)
 	if (StrEqual(info, "heli")) FakeClientCommand(client, "sm_city heli");
 	else if (StrEqual(info, "drone")) FakeClientCommand(client, "sm_city drone");
 	else if (StrEqual(info, "truck")) FakeClientCommand(client, "sm_city truck");
+	else if (StrEqual(info, "citizen")) FakeClientCommand(client, "sm_city citizen");
 	else if (StrEqual(info, "raid")) FakeClientCommand(client, "sm_city raid");
 	else if (StrEqual(info, "clearwanted")) FakeClientCommand(client, "sm_city clearwanted");
 	else if (StrEqual(info, "clear")) FakeClientCommand(client, "sm_city clear");
@@ -696,6 +772,20 @@ public Action Timer_CityDirector(Handle timer)
 	else if (CountActiveByKind(AirKind_Drone) < targetDrones)
 		SpawnAircraft(AirKind_Drone, wantedPlayer, (topStars >= 1) ? wantedPlayer : 0);
 
+	// Maintain wandering street citizens (up to 2 per director tick)
+	int targetCitizens = g_cvMaxCitizens.IntValue;
+	if (targetCitizens > MAX_CITIZENS) targetCitizens = MAX_CITIZENS;
+	if (g_bNavLoaded && IsEdictHeadroomSafe(280))
+	{
+		int spawnedCit = 0;
+		while (CountActiveCitizens() < targetCitizens && spawnedCit < 2)
+		{
+			if (SpawnCityCitizen(0) == -1)
+				break;
+			spawnedCit++;
+		}
+	}
+
 	// Direct any idle patrolling units toward the wanted suspect if 2+ stars
 	if (wantedPlayer > 0 && topStars >= 2)
 	{
@@ -749,6 +839,19 @@ static bool PickAirspacePoint(int anchorClient, float minAlt, float maxAlt, floa
 
 	if (!foundBase)
 		basePos = view_as<float>({ 0.0, 0.0, 0.0 });
+
+	// Use C++ 3D Airspace Voxel Grid for cinematic out-of-sight spawns behind skyscrapers!
+#if defined _forge_native_included
+	if (g_bAirGridBaked && foundBase && GetFeatureStatus(FeatureType_Native, "ForgeAir_FindHiddenSpawn") == FeatureStatus_Available)
+	{
+		float hiddenPos[3];
+		if (ForgeAir_FindHiddenSpawn(basePos, 850.0, 2100.0, basePos[2] + minAlt, basePos[2] + maxAlt, hiddenPos))
+		{
+			outPos = hiddenPos;
+			return true;
+		}
+	}
+#endif
 
 	for (int attempt = 0; attempt < 8; attempt++)
 	{
@@ -1171,6 +1274,8 @@ static void ClearAllForces()
 		if (g_Aircraft[i].active) DestroyAircraft(i);
 	for (int t = 0; t < MAX_TRUCKS; t++)
 		if (g_Trucks[t].active) DestroyTruck(t);
+	for (int c = 0; c < MAX_CITIZENS; c++)
+		if (g_Citizens[c].active) DestroyCitizen(c);
 	for (int r = 0; r < MAX_ROCKETS; r++)
 	{
 		if (g_Rockets[r].active)
@@ -1410,6 +1515,18 @@ public void OnEntityDestroyed(int entity)
 			int hull = EntRefToEntIndex(g_Trucks[t].hullRef);
 			if (hull > MaxClients && IsValidEntity(hull))
 				ApplyTruckDamage(t, hull, owner, 85.0 * (1.0 - (dist / splashRad) * 0.5));
+		}
+	}
+
+	// Splash damage & GTA panic trigger on nearby Wandering City Citizens
+	TriggerCitizenPanicNear(boomPos, 650.0);
+	for (int c = 0; c < MAX_CITIZENS; c++)
+	{
+		if (!g_Citizens[c].active) continue;
+		float dist = GetVectorDistance(boomPos, g_Citizens[c].pos);
+		if (dist <= splashRad)
+		{
+			ApplyCitizenDamage(c, owner, 95.0 * (1.0 - (dist / splashRad) * 0.5));
 		}
 	}
 }
@@ -1855,7 +1972,13 @@ public void OnGameFrame()
 				}
 
 				// Patrol Helicopter Rockets -> escalate to faster HOMING rockets after 5s lock or 3+ stars!
-				if (g_Aircraft[i].kind == AirKind_Heli && now >= g_Aircraft[i].nextFireTime)
+				// Use 3D Airspace sky-cover check so helicopters don't waste rockets when target hides under a roof!
+				bool targetUnderRoof = false;
+#if defined _forge_native_included
+				if (g_bAirGridBaked && GetFeatureStatus(FeatureType_Native, "ForgeAir_HasSkyCover") == FeatureStatus_Available)
+					targetUnderRoof = ForgeAir_HasSkyCover(tPos);
+#endif
+				if (g_Aircraft[i].kind == AirKind_Heli && !targetUnderRoof && now >= g_Aircraft[i].nextFireTime)
 				{
 					bool useHoming = (lockSec >= 5.0 || stars >= 3);
 					float rSpeed = useHoming ? (920.0 + float(stars) * 45.0) : 820.0;
@@ -1868,14 +1991,31 @@ public void OnGameFrame()
 			}
 		}
 
-		// Kinematic steering + obstacle avoidance
+		// Kinematic steering + C++ 3D Airspace A* obstacle routing around skyscrapers!
+		float steerGoal[3];
+		steerGoal = g_Aircraft[i].targetPos;
+#if defined _forge_native_included
+		if (g_bAirGridBaked && GetFeatureStatus(FeatureType_Native, "ForgeAir_FindNextWaypoint3D") == FeatureStatus_Available)
+		{
+			if (now >= g_fAirNextNav[i])
+			{
+				g_fAirNextNav[i] = now + 0.55;
+				if (!ForgeAir_FindNextWaypoint3D(g_Aircraft[i].pos, g_Aircraft[i].targetPos, g_fAirNavPos[i]))
+					g_fAirNavPos[i] = g_Aircraft[i].targetPos;
+			}
+			steerGoal = g_fAirNavPos[i];
+		}
+#endif
+
 		float toTarget[3];
-		SubtractVectors(g_Aircraft[i].targetPos, g_Aircraft[i].pos, toTarget);
+		SubtractVectors(steerGoal, g_Aircraft[i].pos, toTarget);
 		float dist = GetVectorLength(toTarget);
 
-		if (g_Aircraft[i].state == AirState_Patrol && (dist < 140.0 || now >= g_Aircraft[i].nextWaypointTime))
+		float distFinal = GetVectorDistance(g_Aircraft[i].pos, g_Aircraft[i].targetPos);
+		if (g_Aircraft[i].state == AirState_Patrol && (distFinal < 160.0 || now >= g_Aircraft[i].nextWaypointTime))
 		{
 			PickNextWaypoint(i);
+			g_fAirNextNav[i] = 0.0;
 			SubtractVectors(g_Aircraft[i].targetPos, g_Aircraft[i].pos, toTarget);
 			dist = GetVectorLength(toTarget);
 		}
@@ -2242,6 +2382,9 @@ public void OnGameFrame()
 	}
 
 	// 5. Update GTA Wanted Star HUD for wanted players (~2Hz)
+	// 4. Update Wandering City Citizens (Zero player slots, C++ .nav A* strolling & GTA panic)
+	UpdateCityCitizens(dt, now);
+
 	if (g_hWantedHud != null)
 	{
 		bool flashRed = ((RoundToFloor(now * 2.5) % 2) == 0);
@@ -2347,4 +2490,415 @@ public bool TraceFilter_WorldOnly(int entity, int contentsMask)
 public bool TraceFilter_SkipShooter(int entity, int contentsMask, int shooter)
 {
 	return (entity != shooter);
+}
+
+// =========================================================================
+// 3D Airspace Voxel Grid Baker (Non-Blocking Progressive Bake on OnMapStart)
+// =========================================================================
+
+#if defined _forge_native_included
+static void StartAirspaceVoxelBake()
+{
+	float wMin[3], wMax[3];
+	GetEntPropVector(0, Prop_Data, "m_WorldMins", wMin);
+	GetEntPropVector(0, Prop_Data, "m_WorldMaxs", wMax);
+
+	// Clamp to a crisp city airspace envelope so cell resolution stays ~180-220 HU
+	if (wMin[0] < -5400.0) wMin[0] = -5400.0;
+	if (wMin[1] < -5400.0) wMin[1] = -5400.0;
+	if (wMax[0] >  5400.0) wMax[0] =  5400.0;
+	if (wMax[1] >  5400.0) wMax[1] =  5400.0;
+	if (wMin[2] <  -512.0) wMin[2] =  -512.0;
+	if (wMax[2] >  2200.0) wMax[2] =  2200.0;
+
+	ForgeAir_Init(wMin, wMax);
+	g_bAirGridBaked = false;
+	g_iAirBakeCol = 0;
+	g_iAirSolidCells = 0;
+
+	g_hAirBakeTimer = CreateTimer(0.05, Timer_BakeAirspaceSlice, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action Timer_BakeAirspaceSlice(Handle timer)
+{
+	if (!g_bMapAllowed || !ForgeAir_IsReady())
+	{
+		g_hAirBakeTimer = null;
+		return Plugin_Stop;
+	}
+
+	int sx, sy, sz;
+	ForgeAir_GetDims(sx, sy, sz);
+	int totalCols = sx * sy;
+
+	const int colsPerSlice = 96; // 2304 / 96 = 24 ticks (~1.2s total, zero hitch!)
+	int endCol = g_iAirBakeCol + colsPerSlice;
+	if (endCol > totalCols) endCol = totalCols;
+
+	float cellPos[3];
+	for (int col = g_iAirBakeCol; col < endCol; col++)
+	{
+		int x = col % sx;
+		int y = col / sx;
+		for (int z = 0; z < sz; z++)
+		{
+			ForgeAir_CellToWorld(x, y, z, cellPos);
+			bool solid = TR_PointOutsideWorld(cellPos) || ((TR_GetPointContents(cellPos) & CONTENTS_SOLID) != 0);
+			if (solid)
+			{
+				ForgeAir_SetCell(x, y, z, 1);
+				g_iAirSolidCells++;
+			}
+		}
+	}
+
+	g_iAirBakeCol = endCol;
+	if (g_iAirBakeCol >= totalCols)
+	{
+		g_bAirGridBaked = true;
+		g_hAirBakeTimer = null;
+		LogMessage("[Living City] 3D Airspace Voxel Grid baked (%dx%dx%d, %d solid skyscraper/ground cells)", sx, sy, sz, g_iAirSolidCells);
+		return Plugin_Stop;
+	}
+	return Plugin_Continue;
+}
+#endif
+
+// =========================================================================
+// Wandering City Citizens (1-Edict Animated TF2 Merc NPCs on .nav Streets)
+// =========================================================================
+
+static int CountActiveCitizens()
+{
+	int count = 0;
+	for (int i = 0; i < MAX_CITIZENS; i++)
+		if (g_Citizens[i].active) count++;
+	return count;
+}
+
+static void SetCitizenAnim(int ent, const char[] animName)
+{
+	SetVariantString(animName);
+	AcceptEntityInput(ent, "SetAnimation");
+}
+
+static void DestroyCitizen(int slot)
+{
+	if (!g_Citizens[slot].active)
+		return;
+	SafeKillRef(g_Citizens[slot].entRef);
+	g_Citizens[slot].active = false;
+	g_Citizens[slot].entRef = INVALID_ENT_REFERENCE;
+}
+
+static int SpawnCityCitizen(int anchorClient)
+{
+	if (!IsEdictHeadroomSafe(260))
+		return -1;
+
+	int slot = -1;
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (!g_Citizens[i].active)
+		{
+			slot = i;
+			break;
+		}
+	}
+	if (slot == -1)
+		return -1;
+
+	float spawnPos[3];
+	bool found = false;
+#if defined _forge_native_included
+	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+	{
+		if (anchorClient > 0 && IsClientInGame(anchorClient) && IsPlayerAlive(anchorClient))
+			found = PickStreetPoint(anchorClient, spawnPos);
+		else
+			found = ForgeNav_GetRandomPoint(spawnPos);
+	}
+#endif
+	if (!found)
+	{
+		if (!PickStreetPoint(anchorClient, spawnPos))
+			return -1;
+	}
+
+	int ent = CreateEntityByName("prop_dynamic_override");
+	if (ent <= MaxClients || !IsValidEntity(ent))
+		return -1;
+
+	int mIdx = GetRandomInt(0, sizeof(g_sCitizenModels) - 1);
+	DispatchKeyValue(ent, "model", g_sCitizenModels[mIdx]);
+	DispatchKeyValue(ent, "targetname", "forge_livingcity_ai");
+	DispatchKeyValue(ent, "solid", "6");
+	DispatchKeyValue(ent, "DefaultAnim", "Run_MELEE");
+	DispatchSpawn(ent);
+	ActivateEntity(ent);
+
+	SetEntProp(ent, Prop_Send, "m_nSkin", GetRandomInt(0, 1));
+	SetEntProp(ent, Prop_Data, "m_takedamage", 2);
+	SetEntProp(ent, Prop_Data, "m_iHealth", 99999);
+	SetEntProp(ent, Prop_Data, "m_iMaxHealth", 99999);
+	SetEntProp(ent, Prop_Send, "m_CollisionGroup", 0);
+
+	float ang[3];
+	ang[1] = GetRandomFloat(0.0, 360.0);
+	TeleportEntity(ent, spawnPos, ang, NULL_VECTOR);
+	SDKHook(ent, SDKHook_OnTakeDamage, Hook_CitizenTakeDamage);
+
+	g_Citizens[slot].active = true;
+	g_Citizens[slot].entRef = EntIndexToEntRef(ent);
+	g_Citizens[slot].modelIdx = mIdx;
+	g_Citizens[slot].hp = 125;
+	g_Citizens[slot].pos = spawnPos;
+	g_Citizens[slot].yaw = ang[1];
+	g_Citizens[slot].goalPos = spawnPos;
+	g_Citizens[slot].navWp = spawnPos;
+	g_Citizens[slot].nextNavTime = 0.0;
+	g_Citizens[slot].idleUntil = 0.0;
+	g_Citizens[slot].panicUntil = 0.0;
+	g_Citizens[slot].isRunningAnim = true;
+	g_Citizens[slot].isIdleAnim = false;
+
+	PickCitizenGoal(slot);
+	return slot;
+}
+
+static void PickCitizenGoal(int slot)
+{
+#if defined _forge_native_included
+	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+	{
+		float cand[3];
+		if (ForgeNav_GetRandomPoint(cand))
+		{
+			g_Citizens[slot].goalPos = cand;
+			g_Citizens[slot].nextNavTime = 0.0;
+			return;
+		}
+	}
+#endif
+	float ang = GetRandomFloat(0.0, 6.283185);
+	float dist = GetRandomFloat(400.0, 900.0);
+	g_Citizens[slot].goalPos[0] = g_Citizens[slot].pos[0] + Cosine(ang) * dist;
+	g_Citizens[slot].goalPos[1] = g_Citizens[slot].pos[1] + Sine(ang) * dist;
+	g_Citizens[slot].goalPos[2] = g_Citizens[slot].pos[2];
+}
+
+static void TriggerCitizenPanicNear(const float dangerPos[3], float radius)
+{
+	float now = GetGameTime();
+	bool playedSfx = false;
+
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (!g_Citizens[i].active)
+			continue;
+
+		float dist = GetVectorDistance(dangerPos, g_Citizens[i].pos);
+		if (dist > radius)
+			continue;
+
+		g_Citizens[i].panicUntil = now + GetRandomFloat(7.0, 11.0);
+		g_Citizens[i].idleUntil = 0.0;
+		g_Citizens[i].panicOrigin = dangerPos;
+		g_Citizens[i].nextNavTime = 0.0;
+
+		if (!playedSfx)
+		{
+			playedSfx = true;
+			EmitAmbientSound(g_sCitizenPanicSfx[GetRandomInt(0, sizeof(g_sCitizenPanicSfx) - 1)],
+				g_Citizens[i].pos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.35);
+		}
+	}
+}
+
+public Action Hook_CitizenTakeDamage(int entity, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	int slot = -1;
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (g_Citizens[i].active && EntRefToEntIndex(g_Citizens[i].entRef) == entity)
+		{
+			slot = i;
+			break;
+		}
+	}
+	if (slot == -1)
+		return Plugin_Continue;
+
+	if (damage > 0.0)
+	{
+		ApplyCitizenDamage(slot, attacker, damage);
+	}
+	damage = 0.0;
+	return Plugin_Handled;
+}
+
+static void ApplyCitizenDamage(int slot, int attacker, float damage)
+{
+	if (!g_Citizens[slot].active)
+		return;
+
+	g_Citizens[slot].hp -= RoundToCeil(damage);
+	TriggerCitizenPanicNear(g_Citizens[slot].pos, 600.0);
+
+	if (g_Citizens[slot].hp <= 0)
+	{
+		float deathPos[3];
+		deathPos = g_Citizens[slot].pos;
+		deathPos[2] += 36.0;
+
+		EmitAmbientSound(g_sCitizenPanicSfx[GetRandomInt(0, sizeof(g_sCitizenPanicSfx) - 1)],
+			deathPos, SOUND_FROM_WORLD, SNDLEVEL_NORMAL, SND_NOFLAGS, 0.40);
+		SpawnTempParticle("blood_impact_red_01", deathPos);
+		DestroyCitizen(slot);
+
+		if (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker) && !IsFakeClient(attacker))
+		{
+			// Killing a city citizen triggers GTA Wanted Star (+1* minimum) & small loot reward!
+			AddWantedHeat(attacker, 55, (g_iWantedStars[attacker] < 1) ? 1 : g_iWantedStars[attacker]);
+#if defined _forge_economy_included
+			if (GetFeatureStatus(FeatureType_Native, "Forge_AddCredits") == FeatureStatus_Available)
+				Forge_AddCredits(attacker, 5, "City Citizen");
+			if (GetFeatureStatus(FeatureType_Native, "Forge_AddXP") == FeatureStatus_Available)
+				Forge_AddXP(attacker, 3, "City Citizen");
+#endif
+			PrintToChat(attacker, "%s You eliminated a \x07FF5555City Citizen\x01! Wanted heat increased! (+\x0755FF555 Credits\x01)", CITY_TAG);
+		}
+	}
+	else if (attacker > 0 && attacker <= MaxClients && IsClientInGame(attacker) && !IsFakeClient(attacker))
+	{
+		AddWantedHeat(attacker, 15, 0);
+	}
+}
+
+static void UpdateCityCitizens(float dt, float now)
+{
+	for (int i = 0; i < MAX_CITIZENS; i++)
+	{
+		if (!g_Citizens[i].active)
+			continue;
+
+		int ent = EntRefToEntIndex(g_Citizens[i].entRef);
+		if (ent <= MaxClients || !IsValidEntity(ent))
+		{
+			g_Citizens[i].active = false;
+			continue;
+		}
+
+		// Casual pause at street corners when not panicking
+		bool panicking = (now < g_Citizens[i].panicUntil);
+		if (!panicking && now < g_Citizens[i].idleUntil)
+		{
+			if (!g_Citizens[i].isIdleAnim)
+			{
+				SetCitizenAnim(ent, "Stand_MELEE");
+				g_Citizens[i].isIdleAnim = true;
+				g_Citizens[i].isRunningAnim = false;
+			}
+			continue;
+		}
+
+		if (!g_Citizens[i].isRunningAnim)
+		{
+			SetCitizenAnim(ent, "Run_MELEE");
+			g_Citizens[i].isRunningAnim = true;
+			g_Citizens[i].isIdleAnim = false;
+		}
+
+		// If panicking, pick a waypoint fleeing away from the threat
+		if (panicking)
+		{
+			float away[3];
+			SubtractVectors(g_Citizens[i].pos, g_Citizens[i].panicOrigin, away);
+			away[2] = 0.0;
+			if (GetVectorLength(away) < 10.0)
+				away[0] = 1.0;
+			NormalizeVector(away, away);
+			g_Citizens[i].goalPos[0] = g_Citizens[i].pos[0] + away[0] * 700.0;
+			g_Citizens[i].goalPos[1] = g_Citizens[i].pos[1] + away[1] * 700.0;
+			g_Citizens[i].goalPos[2] = g_Citizens[i].pos[2];
+		}
+
+		// Route along C++ .nav A* street mesh every 0.75s
+		if (now >= g_Citizens[i].nextNavTime)
+		{
+			g_Citizens[i].nextNavTime = now + 0.75;
+#if defined _forge_native_included
+			if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetNextWaypoint") == FeatureStatus_Available)
+			{
+				if (!ForgeNav_GetNextWaypoint(g_Citizens[i].pos, g_Citizens[i].goalPos, g_Citizens[i].navWp))
+					g_Citizens[i].navWp = g_Citizens[i].goalPos;
+			}
+			else
+#endif
+			{
+				g_Citizens[i].navWp = g_Citizens[i].goalPos;
+			}
+		}
+
+		float toWp[3];
+		SubtractVectors(g_Citizens[i].navWp, g_Citizens[i].pos, toWp);
+		toWp[2] = 0.0;
+		float distWp = GetVectorLength(toWp);
+
+		float distGoal = GetVectorDistance(g_Citizens[i].pos, g_Citizens[i].goalPos);
+		if (!panicking && distGoal < 90.0)
+		{
+			g_Citizens[i].idleUntil = now + GetRandomFloat(2.0, 5.0);
+			PickCitizenGoal(i);
+			continue;
+		}
+
+		if (distWp > 8.0)
+		{
+			NormalizeVector(toWp, toWp);
+			float speed = panicking ? 255.0 : 125.0;
+			float nextPos[3];
+			nextPos[0] = g_Citizens[i].pos[0] + toWp[0] * speed * dt;
+			nextPos[1] = g_Citizens[i].pos[1] + toWp[1] * speed * dt;
+			nextPos[2] = g_Citizens[i].pos[2];
+
+			// Simple wall check & ground snap
+			float wallStart[3], wallEnd[3];
+			wallStart = g_Citizens[i].pos; wallStart[2] += 36.0;
+			wallEnd   = nextPos;           wallEnd[2]   += 36.0;
+			Handle trWall = TR_TraceRayFilterEx(wallStart, wallEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+			bool blocked = TR_DidHit(trWall);
+			delete trWall;
+
+			if (blocked)
+			{
+				PickCitizenGoal(i);
+				continue;
+			}
+
+			float gStart[3], gEnd[3];
+			gStart = nextPos; gStart[2] += 48.0;
+			gEnd   = nextPos; gEnd[2]   -= 96.0;
+			Handle trG = TR_TraceRayFilterEx(gStart, gEnd, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+			if (TR_DidHit(trG))
+			{
+				float hit[3];
+				TR_GetEndPosition(hit, trG);
+				nextPos[2] = hit[2];
+			}
+			delete trG;
+
+			float desiredYaw = RadToDeg(ArcTangent2(toWp[1], toWp[0]));
+			float diff = NormalizeAngleDiff(desiredYaw - g_Citizens[i].yaw);
+			float maxTurn = (panicking ? 360.0 : 180.0) * dt;
+			if (diff > maxTurn) diff = maxTurn;
+			if (diff < -maxTurn) diff = -maxTurn;
+			g_Citizens[i].yaw += diff;
+
+			g_Citizens[i].pos = nextPos;
+			float ang[3];
+			ang[1] = g_Citizens[i].yaw;
+			TeleportEntity(ent, g_Citizens[i].pos, ang, NULL_VECTOR);
+		}
+	}
 }

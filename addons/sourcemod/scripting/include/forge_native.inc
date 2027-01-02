@@ -85,7 +85,7 @@ native int ForgeNav_GetAreaCount();
 native bool ForgeNav_GetNextWaypoint(const float startPos[3], const float goalPos[3], float outWaypoint[3]);
 native bool ForgeNav_GetRandomPoint(float outPos[3]);
 
-// Module I: C++ Procedural Voxel World Engine (v1.5)
+// Module I: C++ Procedural Voxel World Engine & 3D Airspace A* (v1.5)
 native bool ForgeVoxel_Generate(int seed, const float worldOrigin[3], float blockSize = 64.0);
 native bool ForgeVoxel_Clear();
 native bool ForgeVoxel_IsReady();
@@ -97,6 +97,16 @@ native int ForgeVoxel_GetSurfaceZ(int x, int y);
 native bool ForgeVoxel_Raycast(const float eyePos[3], const float eyeDir[3], float maxDist, int outHit[3], int outPlace[3]);
 native int ForgeVoxel_Explode(int cx, int cy, int cz, int radius);
 native int ForgeVoxel_GetVisibleBlocks(int centerX, int centerY, int radius, int[] outPacked, int maxOut);
+
+native bool ForgeAir_Init(const float worldMin[3], const float worldMax[3]);
+native bool ForgeAir_IsReady();
+native bool ForgeAir_GetDims(int &sx, int &sy, int &sz);
+native bool ForgeAir_SetCell(int x, int y, int z, int state);
+native bool ForgeAir_CellToWorld(int x, int y, int z, float outPos[3]);
+native bool ForgeAir_IsOpen(const float pos[3]);
+native bool ForgeAir_HasSkyCover(const float pos[3]);
+native bool ForgeAir_FindNextWaypoint3D(const float startPos[3], const float goalPos[3], float outWaypoint[3]);
+native bool ForgeAir_FindHiddenSpawn(const float targetPos[3], float minDist, float maxDist, float minZ, float maxZ, float outSpawn[3]);
 
 public Extension __ext_forge_native =
 {
@@ -188,5 +198,14 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeVoxel_Raycast");
 	MarkNativeAsOptional("ForgeVoxel_Explode");
 	MarkNativeAsOptional("ForgeVoxel_GetVisibleBlocks");
+	MarkNativeAsOptional("ForgeAir_Init");
+	MarkNativeAsOptional("ForgeAir_IsReady");
+	MarkNativeAsOptional("ForgeAir_GetDims");
+	MarkNativeAsOptional("ForgeAir_SetCell");
+	MarkNativeAsOptional("ForgeAir_CellToWorld");
+	MarkNativeAsOptional("ForgeAir_IsOpen");
+	MarkNativeAsOptional("ForgeAir_HasSkyCover");
+	MarkNativeAsOptional("ForgeAir_FindNextWaypoint3D");
+	MarkNativeAsOptional("ForgeAir_FindHiddenSpawn");
 }
 #endif

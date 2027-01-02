@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include <queue>
 #include <algorithm>
 
 namespace
@@ -35,6 +36,252 @@ namespace
 	bool g_bVoxelReady = false;
 	float g_fOrigin[3] = { 0.0f, 0.0f, 0.0f };
 	float g_fBlockSize = 64.0f;
+
+	// =========================================================================
+	// 3D Airspace Occupancy Grid & 3D A* Pathfinder (for Living City AI)
+	// =========================================================================
+	constexpr int AIR_SX = 48;
+	constexpr int AIR_SY = 48;
+	constexpr int AIR_SZ = 16;
+	constexpr int AIR_TOTAL = AIR_SX * AIR_SY * AIR_SZ;
+
+	uint8_t g_AirGrid[AIR_TOTAL]; // 0 = open airspace, 1 = solid building/ground
+	bool g_bAirReady = false;
+	float g_fAirMin[3] = { -4096.0f, -4096.0f, -512.0f };
+	float g_fAirMax[3] = {  4096.0f,  4096.0f, 2048.0f };
+	float g_fAirCell[3] = { 170.666f, 170.666f, 160.0f };
+
+	inline bool AirInBounds(int x, int y, int z)
+	{
+		return (x >= 0 && x < AIR_SX && y >= 0 && y < AIR_SY && z >= 0 && z < AIR_SZ);
+	}
+
+	inline int AirIdx(int x, int y, int z)
+	{
+		return (z * AIR_SY + y) * AIR_SX + x;
+	}
+
+	inline void AirWorldToCell(const float pos[3], int &cx, int &cy, int &cz)
+	{
+		cx = static_cast<int>(std::floor((pos[0] - g_fAirMin[0]) / g_fAirCell[0]));
+		cy = static_cast<int>(std::floor((pos[1] - g_fAirMin[1]) / g_fAirCell[1]));
+		cz = static_cast<int>(std::floor((pos[2] - g_fAirMin[2]) / g_fAirCell[2]));
+		if (cx < 0) cx = 0; if (cx >= AIR_SX) cx = AIR_SX - 1;
+		if (cy < 0) cy = 0; if (cy >= AIR_SY) cy = AIR_SY - 1;
+		if (cz < 0) cz = 0; if (cz >= AIR_SZ) cz = AIR_SZ - 1;
+	}
+
+	inline void AirCellToWorldCenter(int x, int y, int z, float outPos[3])
+	{
+		outPos[0] = g_fAirMin[0] + (static_cast<float>(x) + 0.5f) * g_fAirCell[0];
+		outPos[1] = g_fAirMin[1] + (static_cast<float>(y) + 0.5f) * g_fAirCell[1];
+		outPos[2] = g_fAirMin[2] + (static_cast<float>(z) + 0.5f) * g_fAirCell[2];
+	}
+
+	// Fast 3D voxel line-of-sight check: returns true if blocked by a solid cell
+	bool AirIsLineBlocked(int x0, int y0, int z0, int x1, int y1, int z1)
+	{
+		float dx = static_cast<float>(x1 - x0);
+		float dy = static_cast<float>(y1 - y0);
+		float dz = static_cast<float>(z1 - z0);
+		float steps = std::max(std::fabs(dx), std::max(std::fabs(dy), std::fabs(dz)));
+		if (steps < 1.0f)
+			return false;
+
+		int n = static_cast<int>(std::ceil(steps));
+		for (int i = 1; i < n; i++)
+		{
+			float t = static_cast<float>(i) / static_cast<float>(n);
+			int cx = static_cast<int>(std::round(static_cast<float>(x0) + dx * t));
+			int cy = static_cast<int>(std::round(static_cast<float>(y0) + dy * t));
+			int cz = static_cast<int>(std::round(static_cast<float>(z0) + dz * t));
+			if (AirInBounds(cx, cy, cz) && g_AirGrid[AirIdx(cx, cy, cz)] != 0)
+				return true;
+		}
+		return false;
+	}
+
+	bool AirFindNearestOpen(int &cx, int &cy, int &cz)
+	{
+		if (AirInBounds(cx, cy, cz) && g_AirGrid[AirIdx(cx, cy, cz)] == 0)
+			return true;
+		for (int r = 1; r <= 4; r++)
+		{
+			for (int dz = 0; dz <= r; dz++)
+			{
+				for (int dx = -r; dx <= r; dx++)
+				{
+					for (int dy = -r; dy <= r; dy++)
+					{
+						int nx = cx + dx, ny = cy + dy, nz = cz + dz;
+						if (AirInBounds(nx, ny, nz) && g_AirGrid[AirIdx(nx, ny, nz)] == 0)
+						{
+							cx = nx; cy = ny; cz = nz;
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	struct AirAStarNode
+	{
+		int idx;
+		float f;
+		bool operator>(const AirAStarNode &o) const { return f > o.f; }
+	};
+
+	bool AirFindPath3D(int sx, int sy, int sz, int gx, int gy, int gz, float outWp[3])
+	{
+		if (!AirFindNearestOpen(sx, sy, sz) || !AirFindNearestOpen(gx, gy, gz))
+			return false;
+
+		int startIdx = AirIdx(sx, sy, sz);
+		int goalIdx  = AirIdx(gx, gy, gz);
+		if (startIdx == goalIdx)
+		{
+			AirCellToWorldCenter(gx, gy, gz, outWp);
+			return true;
+		}
+
+		// Quick straight-line shortcut if airspace between start and goal is completely clear
+		if (!AirIsLineBlocked(sx, sy, sz, gx, gy, gz))
+		{
+			AirCellToWorldCenter(gx, gy, gz, outWp);
+			return true;
+		}
+
+		static float gScore[AIR_TOTAL];
+		static int cameFrom[AIR_TOTAL];
+		static uint8_t closed[AIR_TOTAL];
+
+		for (int i = 0; i < AIR_TOTAL; i++)
+		{
+			gScore[i] = 1e30f;
+			cameFrom[i] = -1;
+			closed[i] = 0;
+		}
+
+		auto Heur = [&](int x, int y, int z) -> float {
+			float dx = static_cast<float>(x - gx);
+			float dy = static_cast<float>(y - gy);
+			float dz = static_cast<float>(z - gz);
+			return std::sqrt(dx * dx + dy * dy + dz * dz);
+		};
+
+		std::priority_queue<AirAStarNode, std::vector<AirAStarNode>, std::greater<AirAStarNode>> pq;
+		gScore[startIdx] = 0.0f;
+		pq.push({ startIdx, Heur(sx, sy, sz) });
+
+		static const int kDirs[10][3] = {
+			{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 },
+			{ 0, 0, 1 }, { 0, 0, -1 },
+			{ 1, 1, 0 }, { 1, -1, 0 }, { -1, 1, 0 }, { -1, -1, 0 }
+		};
+		static const float kCosts[10] = {
+			1.0f, 1.0f, 1.0f, 1.0f,
+			1.15f, 1.15f,
+			1.414f, 1.414f, 1.414f, 1.414f
+		};
+
+		int bestReached = startIdx;
+		float bestHeur = Heur(sx, sy, sz);
+		int expansions = 0;
+		constexpr int MAX_EXPANSIONS = 2048;
+
+		while (!pq.empty() && expansions < MAX_EXPANSIONS)
+		{
+			int cur = pq.top().idx;
+			pq.pop();
+
+			if (closed[cur])
+				continue;
+			closed[cur] = 1;
+			expansions++;
+
+			if (cur == goalIdx)
+			{
+				bestReached = cur;
+				break;
+			}
+
+			int cz = cur / (AIR_SX * AIR_SY);
+			int rem = cur % (AIR_SX * AIR_SY);
+			int cy = rem / AIR_SX;
+			int cx = rem % AIR_SX;
+
+			float hCur = Heur(cx, cy, cz);
+			if (hCur < bestHeur)
+			{
+				bestHeur = hCur;
+				bestReached = cur;
+			}
+
+			for (int d = 0; d < 10; d++)
+			{
+				int nx = cx + kDirs[d][0];
+				int ny = cy + kDirs[d][1];
+				int nz = cz + kDirs[d][2];
+				if (!AirInBounds(nx, ny, nz))
+					continue;
+				int nIdx = AirIdx(nx, ny, nz);
+				if (closed[nIdx] || g_AirGrid[nIdx] != 0)
+					continue;
+
+				// Prevent diagonal corner-cutting through skyscrapers
+				if (d >= 6)
+				{
+					if (g_AirGrid[AirIdx(cx + kDirs[d][0], cy, cz)] != 0 ||
+					    g_AirGrid[AirIdx(cx, cy + kDirs[d][1], cz)] != 0)
+						continue;
+				}
+
+				float ng = gScore[cur] + kCosts[d];
+				if (ng < gScore[nIdx])
+				{
+					gScore[nIdx] = ng;
+					cameFrom[nIdx] = cur;
+					pq.push({ nIdx, ng + Heur(nx, ny, nz) });
+				}
+			}
+		}
+
+		if (bestReached == startIdx)
+			return false;
+
+		// Walk back to the waypoint 2–3 steps ahead of start for smooth curved flight
+		std::vector<int> path;
+		int trace = bestReached;
+		while (trace != -1 && trace != startIdx)
+		{
+			path.push_back(trace);
+			trace = cameFrom[trace];
+		}
+		if (path.empty())
+			return false;
+
+		// path.back() is 1 step from start; pick 2 steps ahead if clear for smoother steering
+		int pickIdx = path.back();
+		if (path.size() >= 2)
+		{
+			int twoAhead = path[path.size() - 2];
+			int tz = twoAhead / (AIR_SX * AIR_SY);
+			int tr = twoAhead % (AIR_SX * AIR_SY);
+			int ty = tr / AIR_SX;
+			int tx = tr % AIR_SX;
+			if (!AirIsLineBlocked(sx, sy, sz, tx, ty, tz))
+				pickIdx = twoAhead;
+		}
+
+		int pz = pickIdx / (AIR_SX * AIR_SY);
+		int pr = pickIdx % (AIR_SX * AIR_SY);
+		int py = pr / AIR_SX;
+		int px = pr % AIR_SX;
+		AirCellToWorldCenter(px, py, pz, outWp);
+		return true;
+	}
 
 	inline bool InBounds(int x, int y, int z)
 	{
@@ -235,6 +482,8 @@ void VoxelEngine_Reset()
 {
 	std::memset(g_Voxels, 0, sizeof(g_Voxels));
 	g_bVoxelReady = false;
+	std::memset(g_AirGrid, 0, sizeof(g_AirGrid));
+	g_bAirReady = false;
 }
 
 static cell_t Native_Voxel_Generate(IPluginContext *pContext, const cell_t *params)
@@ -488,6 +737,239 @@ static cell_t Native_Voxel_GetVisibleBlocks(IPluginContext *pContext, const cell
 	return count;
 }
 
+// =========================================================================
+// 3D Airspace Grid Natives (ForgeAir_*)
+// =========================================================================
+
+static cell_t Native_Air_Init(IPluginContext *pContext, const cell_t *params)
+{
+	cell_t *minArr = nullptr, *maxArr = nullptr;
+	pContext->LocalToPhysAddr(params[1], &minArr);
+	pContext->LocalToPhysAddr(params[2], &maxArr);
+	if (!minArr || !maxArr)
+		return 0;
+
+	for (int i = 0; i < 3; i++)
+	{
+		g_fAirMin[i] = sp_ctof(minArr[i]);
+		g_fAirMax[i] = sp_ctof(maxArr[i]);
+		if (g_fAirMax[i] <= g_fAirMin[i] + 64.0f)
+			g_fAirMax[i] = g_fAirMin[i] + 1024.0f;
+	}
+
+	g_fAirCell[0] = (g_fAirMax[0] - g_fAirMin[0]) / static_cast<float>(AIR_SX);
+	g_fAirCell[1] = (g_fAirMax[1] - g_fAirMin[1]) / static_cast<float>(AIR_SY);
+	g_fAirCell[2] = (g_fAirMax[2] - g_fAirMin[2]) / static_cast<float>(AIR_SZ);
+
+	std::memset(g_AirGrid, 0, sizeof(g_AirGrid));
+	g_bAirReady = true;
+	return 1;
+}
+
+static cell_t Native_Air_IsReady(IPluginContext *pContext, const cell_t *params)
+{
+	return g_bAirReady ? 1 : 0;
+}
+
+static cell_t Native_Air_GetDims(IPluginContext *pContext, const cell_t *params)
+{
+	cell_t *px = nullptr, *py = nullptr, *pz = nullptr;
+	pContext->LocalToPhysAddr(params[1], &px);
+	pContext->LocalToPhysAddr(params[2], &py);
+	pContext->LocalToPhysAddr(params[3], &pz);
+	if (px) *px = AIR_SX;
+	if (py) *py = AIR_SY;
+	if (pz) *pz = AIR_SZ;
+	return 1;
+}
+
+static cell_t Native_Air_SetCell(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 0;
+	int x = params[1], y = params[2], z = params[3], state = params[4];
+	if (!AirInBounds(x, y, z))
+		return 0;
+	g_AirGrid[AirIdx(x, y, z)] = (state != 0) ? 1 : 0;
+	return 1;
+}
+
+static cell_t Native_Air_CellToWorld(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 0;
+	int x = params[1], y = params[2], z = params[3];
+	cell_t *outArr = nullptr;
+	pContext->LocalToPhysAddr(params[4], &outArr);
+	if (!outArr || !AirInBounds(x, y, z))
+		return 0;
+
+	float pos[3];
+	AirCellToWorldCenter(x, y, z, pos);
+	outArr[0] = sp_ftoc(pos[0]);
+	outArr[1] = sp_ftoc(pos[1]);
+	outArr[2] = sp_ftoc(pos[2]);
+	return 1;
+}
+
+static cell_t Native_Air_IsOpen(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 1;
+	cell_t *posArr = nullptr;
+	pContext->LocalToPhysAddr(params[1], &posArr);
+	if (!posArr)
+		return 1;
+
+	float pos[3] = { sp_ctof(posArr[0]), sp_ctof(posArr[1]), sp_ctof(posArr[2]) };
+	int cx, cy, cz;
+	AirWorldToCell(pos, cx, cy, cz);
+	return (g_AirGrid[AirIdx(cx, cy, cz)] == 0) ? 1 : 0;
+}
+
+static cell_t Native_Air_HasSkyCover(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 0;
+	cell_t *posArr = nullptr;
+	pContext->LocalToPhysAddr(params[1], &posArr);
+	if (!posArr)
+		return 0;
+
+	float pos[3] = { sp_ctof(posArr[0]), sp_ctof(posArr[1]), sp_ctof(posArr[2]) };
+	int cx, cy, cz;
+	AirWorldToCell(pos, cx, cy, cz);
+
+	for (int z = cz + 1; z < AIR_SZ; z++)
+	{
+		if (g_AirGrid[AirIdx(cx, cy, z)] != 0)
+			return 1;
+	}
+	return 0;
+}
+
+static cell_t Native_Air_FindNextWaypoint3D(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 0;
+	cell_t *sArr = nullptr, *gArr = nullptr, *oArr = nullptr;
+	pContext->LocalToPhysAddr(params[1], &sArr);
+	pContext->LocalToPhysAddr(params[2], &gArr);
+	pContext->LocalToPhysAddr(params[3], &oArr);
+	if (!sArr || !gArr || !oArr)
+		return 0;
+
+	float sPos[3] = { sp_ctof(sArr[0]), sp_ctof(sArr[1]), sp_ctof(sArr[2]) };
+	float gPos[3] = { sp_ctof(gArr[0]), sp_ctof(gArr[1]), sp_ctof(gArr[2]) };
+
+	int sx, sy, sz, gx, gy, gz;
+	AirWorldToCell(sPos, sx, sy, sz);
+	AirWorldToCell(gPos, gx, gy, gz);
+
+	float wp[3];
+	if (!AirFindPath3D(sx, sy, sz, gx, gy, gz, wp))
+		return 0;
+
+	oArr[0] = sp_ftoc(wp[0]);
+	oArr[1] = sp_ftoc(wp[1]);
+	oArr[2] = sp_ftoc(wp[2]);
+	return 1;
+}
+
+static cell_t Native_Air_FindHiddenSpawn(IPluginContext *pContext, const cell_t *params)
+{
+	if (!g_bAirReady)
+		return 0;
+	cell_t *tArr = nullptr, *oArr = nullptr;
+	pContext->LocalToPhysAddr(params[1], &tArr);
+	float minDist = sp_ctof(params[2]);
+	float maxDist = sp_ctof(params[3]);
+	float minZ    = sp_ctof(params[4]);
+	float maxZ    = sp_ctof(params[5]);
+	pContext->LocalToPhysAddr(params[6], &oArr);
+	if (!tArr || !oArr)
+		return 0;
+
+	float tPos[3] = { sp_ctof(tArr[0]), sp_ctof(tArr[1]), sp_ctof(tArr[2]) };
+	int tx, ty, tz;
+	AirWorldToCell(tPos, tx, ty, tz);
+
+	float minDistSq = minDist * minDist;
+	float maxDistSq = maxDist * maxDist;
+
+	float hiddenBest[3] = { 0.0f, 0.0f, 0.0f };
+	bool foundHidden = false;
+	float hiddenBestScore = 1e30f;
+
+	float openFallback[3] = { 0.0f, 0.0f, 0.0f };
+	bool foundFallback = false;
+	float fallbackScore = 1e30f;
+
+	float idealDist = (minDist + maxDist) * 0.5f;
+
+	for (int x = 1; x < AIR_SX - 1; x++)
+	{
+		for (int y = 1; y < AIR_SY - 1; y++)
+		{
+			for (int z = 1; z < AIR_SZ - 1; z++)
+			{
+				if (g_AirGrid[AirIdx(x, y, z)] != 0)
+					continue;
+
+				float cPos[3];
+				AirCellToWorldCenter(x, y, z, cPos);
+				if (cPos[2] < minZ || cPos[2] > maxZ)
+					continue;
+
+				float dx = cPos[0] - tPos[0];
+				float dy = cPos[1] - tPos[1];
+				float d2 = dx * dx + dy * dy;
+				if (d2 < minDistSq || d2 > maxDistSq)
+					continue;
+
+				float dist = std::sqrt(d2);
+				float score = std::fabs(dist - idealDist);
+
+				if (AirIsLineBlocked(x, y, z, tx, ty, tz))
+				{
+					if (score < hiddenBestScore)
+					{
+						hiddenBestScore = score;
+						hiddenBest[0] = cPos[0];
+						hiddenBest[1] = cPos[1];
+						hiddenBest[2] = cPos[2];
+						foundHidden = true;
+					}
+				}
+				else if (!foundHidden && score < fallbackScore)
+				{
+					fallbackScore = score;
+					openFallback[0] = cPos[0];
+					openFallback[1] = cPos[1];
+					openFallback[2] = cPos[2];
+					foundFallback = true;
+				}
+			}
+		}
+	}
+
+	if (foundHidden)
+	{
+		oArr[0] = sp_ftoc(hiddenBest[0]);
+		oArr[1] = sp_ftoc(hiddenBest[1]);
+		oArr[2] = sp_ftoc(hiddenBest[2]);
+		return 1;
+	}
+	if (foundFallback)
+	{
+		oArr[0] = sp_ftoc(openFallback[0]);
+		oArr[1] = sp_ftoc(openFallback[1]);
+		oArr[2] = sp_ftoc(openFallback[2]);
+		return 1;
+	}
+	return 0;
+}
+
 const sp_nativeinfo_t g_VoxelEngineNatives[] =
 {
 	{ "ForgeVoxel_Generate",         Native_Voxel_Generate },
@@ -501,5 +983,14 @@ const sp_nativeinfo_t g_VoxelEngineNatives[] =
 	{ "ForgeVoxel_Raycast",          Native_Voxel_Raycast },
 	{ "ForgeVoxel_Explode",          Native_Voxel_Explode },
 	{ "ForgeVoxel_GetVisibleBlocks", Native_Voxel_GetVisibleBlocks },
+	{ "ForgeAir_Init",               Native_Air_Init },
+	{ "ForgeAir_IsReady",            Native_Air_IsReady },
+	{ "ForgeAir_GetDims",            Native_Air_GetDims },
+	{ "ForgeAir_SetCell",            Native_Air_SetCell },
+	{ "ForgeAir_CellToWorld",        Native_Air_CellToWorld },
+	{ "ForgeAir_IsOpen",             Native_Air_IsOpen },
+	{ "ForgeAir_HasSkyCover",        Native_Air_HasSkyCover },
+	{ "ForgeAir_FindNextWaypoint3D", Native_Air_FindNextWaypoint3D },
+	{ "ForgeAir_FindHiddenSpawn",    Native_Air_FindHiddenSpawn },
 	{ nullptr, nullptr }
 };
