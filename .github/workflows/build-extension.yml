@@ -122,6 +122,7 @@ jobs:
             "$SRC/stability_guard.cpp" \
             "$SRC/havok_joints.cpp" \
             "$SRC/nav_pathfinder.cpp" \
+            "$SRC/voxel_engine.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
             -L"$HL2/lib/linux" -Wl,--no-undefined -lpthread -ldl -lm \
@@ -139,6 +140,7 @@ jobs:
             "$SRC/stability_guard.cpp" \
             "$SRC/havok_joints.cpp" \
             "$SRC/nav_pathfinder.cpp" \
+            "$SRC/voxel_engine.cpp" \
             "$SM/public/smsdk_ext.cpp" \
             /tmp/opus/lib/libopus.a \
             -lpthread -ldl -lm \

@@ -200,6 +200,7 @@ jobs:
           mode_files=(
             dist/plugins/deathrun.smx
             dist/plugins/microtf2.smx
+            dist/plugins/minecraft.smx
             dist/plugins/smashbros.smx
           )
           for f in "${mode_files[@]}"; do

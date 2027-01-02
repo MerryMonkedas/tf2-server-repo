@@ -85,6 +85,19 @@ native int ForgeNav_GetAreaCount();
 native bool ForgeNav_GetNextWaypoint(const float startPos[3], const float goalPos[3], float outWaypoint[3]);
 native bool ForgeNav_GetRandomPoint(float outPos[3]);
 
+// Module I: C++ Procedural Voxel World Engine (v1.5)
+native bool ForgeVoxel_Generate(int seed, const float worldOrigin[3], float blockSize = 64.0);
+native bool ForgeVoxel_Clear();
+native bool ForgeVoxel_IsReady();
+native bool ForgeVoxel_GetDims(int &sx, int &sy, int &sz);
+native int ForgeVoxel_GetBlock(int x, int y, int z);
+native bool ForgeVoxel_SetBlock(int x, int y, int z, int type);
+native bool ForgeVoxel_IsExposed(int x, int y, int z);
+native int ForgeVoxel_GetSurfaceZ(int x, int y);
+native bool ForgeVoxel_Raycast(const float eyePos[3], const float eyeDir[3], float maxDist, int outHit[3], int outPlace[3]);
+native int ForgeVoxel_Explode(int cx, int cy, int cz, int radius);
+native int ForgeVoxel_GetVisibleBlocks(int centerX, int centerY, int radius, int[] outPacked, int maxOut);
+
 public Extension __ext_forge_native =
 {
 	name = "Forge Native",
@@ -164,5 +177,16 @@ public void __ext_forge_native_SetNTVOptional()
 	MarkNativeAsOptional("ForgeNav_GetAreaCount");
 	MarkNativeAsOptional("ForgeNav_GetNextWaypoint");
 	MarkNativeAsOptional("ForgeNav_GetRandomPoint");
+	MarkNativeAsOptional("ForgeVoxel_Generate");
+	MarkNativeAsOptional("ForgeVoxel_Clear");
+	MarkNativeAsOptional("ForgeVoxel_IsReady");
+	MarkNativeAsOptional("ForgeVoxel_GetDims");
+	MarkNativeAsOptional("ForgeVoxel_GetBlock");
+	MarkNativeAsOptional("ForgeVoxel_SetBlock");
+	MarkNativeAsOptional("ForgeVoxel_IsExposed");
+	MarkNativeAsOptional("ForgeVoxel_GetSurfaceZ");
+	MarkNativeAsOptional("ForgeVoxel_Raycast");
+	MarkNativeAsOptional("ForgeVoxel_Explode");
+	MarkNativeAsOptional("ForgeVoxel_GetVisibleBlocks");
 }
 #endif

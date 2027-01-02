@@ -29,6 +29,7 @@ enum struct GamemodeInfo
 	char plugins[1024];
 	char prefixes[128];
 	bool enabled;
+	bool adminOnly;
 	bool sandboxPublic;
 	bool funToysPublic;
 	int cooldown;
@@ -470,12 +471,16 @@ public Action Command_Modes(int client, int args)
 	{
 		GamemodeInfo mode;
 		g_Modes.GetArray(i, mode, sizeof(mode));
-		if (!mode.enabled)
+		if (!mode.enabled && !(isAdmin && mode.adminOnly))
 			continue;
 
 		bool blockedMinPlayers = (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers);
 		char line[160];
-		if (blockedMinPlayers)
+		if (mode.adminOnly)
+		{
+			Format(line, sizeof(line), "[ADMIN TEST] %s (%d maps)%s", mode.name, mode.mapNames.Length, StrEqual(mode.id, g_sActiveMode, false) ? " [ACTIVE]" : "");
+		}
+		else if (blockedMinPlayers)
 		{
 			Format(line, sizeof(line), "%s (%d maps) [Needs %d+ Players]", mode.name, mode.mapNames.Length, mode.minPlayers);
 		}
@@ -513,6 +518,11 @@ public int MenuHandler_ModesInfo(Menu menu, MenuAction action, int param1, int p
 
 		bool isAdmin = CheckCommandAccess(param1, "sm_setmode", ADMFLAG_ROOT);
 		int humans = CountHumanPlayers();
+		if (mode.adminOnly && !isAdmin)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 is currently restricted to Admins for testing.", mode.name);
+			return 0;
+		}
 		if (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers)
 		{
 			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 requires at least \x03%d players\x01 (currently %d online).", mode.name, mode.minPlayers, humans);
@@ -585,6 +595,11 @@ public int MenuHandler_AdminSelectMap(Menu menu, MenuAction action, int param1, 
 		GamemodeInfo mode;
 		g_Modes.GetArray(modeIdx, mode, sizeof(mode));
 
+		if (mode.adminOnly && !isAdmin)
+		{
+			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 is currently restricted to Admins for testing.", mode.name);
+			return 0;
+		}
 		if (!isAdmin && mode.minPlayers > 0 && humans < mode.minPlayers)
 		{
 			PrintToChat(param1, "\x04[MultiMode]\x01 \x03%s\x01 requires at least \x03%d players\x01 (currently %d online).", mode.name, mode.minPlayers, humans);
@@ -1751,6 +1766,7 @@ void LoadGamemodesConfig()
 			GamemodeInfo mode;
 			kv.GetSectionName(mode.id, sizeof(mode.id));
 			mode.enabled = (kv.GetNum("enabled", 1) != 0);
+			mode.adminOnly = (kv.GetNum("admin_only", 0) != 0);
 			kv.GetString("name", mode.name, sizeof(mode.name), mode.id);
 			kv.GetString("description", mode.description, sizeof(mode.description), "");
 			kv.GetString("cfg", mode.cfg, sizeof(mode.cfg), "");

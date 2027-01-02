@@ -56,6 +56,7 @@ bool ForgeNative::SDK_OnLoad(char *error, size_t maxlength, bool late)
 	sharesys->AddNatives(myself, g_StabilityGuardNatives);
 	sharesys->AddNatives(myself, g_HavokJointsNatives);
 	sharesys->AddNatives(myself, g_NavPathfinderNatives);
+	sharesys->AddNatives(myself, g_VoxelEngineNatives);
 	sharesys->RegisterLibrary(myself, "forge_native");
 
 	DimTransmit_ResetAll();
@@ -80,6 +81,7 @@ void ForgeNative::SDK_OnUnload()
 	AsyncBridge_OnUnload();
 	HavokJoints_OnUnload();
 	NavPathfinder_Reset();
+	VoxelEngine_Reset();
 	SpatialBridge_Reset();
 	DimTransmit_ResetAll();
 }

@@ -57,4 +57,7 @@ extern const sp_nativeinfo_t g_HavokJointsNatives[];
 void NavPathfinder_Reset();
 extern const sp_nativeinfo_t g_NavPathfinderNatives[];
 
+void VoxelEngine_Reset();
+extern const sp_nativeinfo_t g_VoxelEngineNatives[];
+
 #endif // _INCLUDE_FORGE_NATIVE_EXTENSION_H_
