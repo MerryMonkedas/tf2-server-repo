@@ -212,6 +212,8 @@ bool g_bNavLoaded = false;
 bool g_bAirGridBaked = false;
 int  g_iAirBakeCol = 0;
 int  g_iAirSolidCells = 0;
+float g_fCityStreetZ = -11136.0;
+bool  g_bHasStreetZ = false;
 float g_fAirNavPos[MAX_AIRCRAFT][3];
 float g_fAirNextNav[MAX_AIRCRAFT];
 float g_fTruckNavPos[MAX_TRUCKS][3];
@@ -309,6 +311,22 @@ public void OnMapStart()
 		{
 			g_bNavLoaded = true;
 			LogMessage("[Living City] C++ A* Street NavMesh active (%d areas from maps/%s.nav)", navAreas, curMap);
+
+			// Calibrate ground street level Z (rejects rooftop .nav areas!)
+			g_bHasStreetZ = false;
+			float minZ = 999999.0;
+			for (int s = 0; s < 48; s++)
+			{
+				float pt[3];
+				if (!ForgeNav_GetRandomPoint(pt)) break;
+				if (pt[2] < minZ)
+				{
+					minZ = pt[2];
+					g_bHasStreetZ = true;
+				}
+			}
+			if (g_bHasStreetZ)
+				g_fCityStreetZ = minZ;
 		}
 	}
 
@@ -985,6 +1003,10 @@ static bool PickStreetPoint(int anchorClient, float outPos[3])
 			float cand[3];
 			if (!ForgeNav_GetRandomPoint(cand))
 				break;
+
+			// Strictly stay on ground street level (never skyscraper rooftops!)
+			if (g_bHasStreetZ && cand[2] > g_fCityStreetZ + 180.0)
+				continue;
 
 			float dx = cand[0] - basePos[0];
 			float dy = cand[1] - basePos[1];
@@ -2909,9 +2931,13 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 			if (!ForgeNav_GetRandomPoint(cand))
 				break;
 
+			// Strictly stay on ground street level (never skyscraper rooftops!)
+			if (g_bHasStreetZ && cand[2] > g_fCityStreetZ + 180.0)
+				continue;
+
 			// Add slight random sidewalk offset so citizens never stack on the exact same node
-			cand[0] += GetRandomFloat(-140.0, 140.0);
-			cand[1] += GetRandomFloat(-140.0, 140.0);
+			cand[0] += GetRandomFloat(-80.0, 80.0);
+			cand[1] += GetRandomFloat(-80.0, 80.0);
 
 			if (hasAnchor)
 			{
@@ -2923,7 +2949,7 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 			if (IsTooCloseToOtherCitizen(cand, 260.0))
 				continue;
 
-			// Snap cleanly to street ground
+			// Snap cleanly to street ground and verify it didn't land on a rooftop or building
 			float gS[3], gE[3];
 			gS = cand; gS[2] += 64.0;
 			gE = cand; gE[2] -= 160.0;
@@ -2931,6 +2957,9 @@ static bool PickCitizenSpawnPoint(int anchorClient, float outPos[3])
 			if (TR_DidHit(trG))
 				TR_GetEndPosition(cand, trG);
 			delete trG;
+
+			if (g_bHasStreetZ && cand[2] > g_fCityStreetZ + 180.0)
+				continue;
 
 			// Strictly prefer out-of-sight spawn (behind a building corner!)
 			if (!IsPointVisibleToAnyPlayer(cand))
@@ -2971,6 +3000,8 @@ static void PickCitizenGoal(int slot)
 			float cand[3];
 			if (!ForgeNav_GetRandomPoint(cand))
 				break;
+			if (g_bHasStreetZ && cand[2] > g_fCityStreetZ + 180.0)
+				continue;
 			float dist = GetVectorDistance(cand, g_Citizens[slot].pos);
 			if (dist >= 450.0 && dist <= 2200.0)
 			{
