@@ -782,15 +782,33 @@ public Action Timer_CityDirector(Handle timer)
 	else if (CountActiveByKind(AirKind_Drone) < targetDrones)
 		SpawnAircraft(AirKind_Drone, wantedPlayer, (topStars >= 1) ? wantedPlayer : 0);
 
-	// Maintain wandering street citizens (up to 2 per director tick)
+	// Recycle citizens that wandered >2400 HU away from all players (GTA pedestrian streaming!)
+	for (int c = 0; c < MAX_CITIZENS; c++)
+	{
+		if (!g_Citizens[c].active) continue;
+		float nearest = 999999.0;
+		for (int p = 1; p <= MaxClients; p++)
+		{
+			if (!IsClientInGame(p) || IsFakeClient(p) || !IsPlayerAlive(p)) continue;
+			float pPos[3];
+			GetClientAbsOrigin(p, pPos);
+			float d = GetVectorDistance(g_Citizens[c].pos, pPos);
+			if (d < nearest) nearest = d;
+		}
+		if (nearest > 2400.0)
+			DestroyCitizen(c);
+	}
+
+	// Maintain wandering street citizens near active players (up to 3 per director tick)
 	int targetCitizens = g_cvMaxCitizens.IntValue;
 	if (targetCitizens > MAX_CITIZENS) targetCitizens = MAX_CITIZENS;
 	if (g_bNavLoaded && IsEdictHeadroomSafe(280))
 	{
+		int anchor = PickRandomAliveHuman();
 		int spawnedCit = 0;
-		while (CountActiveCitizens() < targetCitizens && spawnedCit < 2)
+		while (CountActiveCitizens() < targetCitizens && spawnedCit < 3)
 		{
-			if (SpawnCityCitizen(0) == -1)
+			if (SpawnCityCitizen(anchor) == -1)
 				break;
 			spawnedCit++;
 		}
@@ -2717,8 +2735,31 @@ static int SpawnCityCitizen(int anchorClient)
 	return slot;
 }
 
+static int PickRandomAliveHuman()
+{
+	int cands[MAXPLAYERS + 1];
+	int count = 0;
+	for (int i = 1; i <= MaxClients; i++)
+	{
+		if (IsClientInGame(i) && !IsFakeClient(i) && IsPlayerAlive(i))
+			cands[count++] = i;
+	}
+	return (count > 0) ? cands[GetRandomInt(0, count - 1)] : 0;
+}
+
 static void PickCitizenGoal(int slot)
 {
+	int anchor = PickRandomAliveHuman();
+	if (anchor > 0)
+	{
+		float streetPt[3];
+		if (PickStreetPoint(anchor, streetPt))
+		{
+			g_Citizens[slot].goalPos = streetPt;
+			g_Citizens[slot].nextNavTime = 0.0;
+			return;
+		}
+	}
 #if defined _forge_native_included
 	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
 	{
