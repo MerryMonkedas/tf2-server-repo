@@ -106,6 +106,8 @@ enum struct CityAircraft
 	int aggroClient;
 	float aggroStart;
 	float aggroUntil;
+	float lastSeenTime;
+	float lastKnownPos[3];
 	int lastAttacker;
 }
 
@@ -826,19 +828,23 @@ public Action Timer_CityDirector(Handle timer)
 		}
 	}
 
-	// Direct any idle patrolling units toward the wanted suspect if 2+ stars
-	if (wantedPlayer > 0 && topStars >= 2)
+	// Direct any idle patrolling units toward the wanted suspect ONLY if they have visual / open sky!
+	if (wantedPlayer > 0 && topStars >= 2 && IsClientInGame(wantedPlayer) && IsPlayerAlive(wantedPlayer))
 	{
+		float wEye[3];
+		GetClientEyePosition(wantedPlayer, wEye);
 		for (int i = 0; i < MAX_AIRCRAFT; i++)
 		{
 			if (g_Aircraft[i].active && g_Aircraft[i].state == AirState_Patrol)
 			{
-				if (g_Aircraft[i].kind == AirKind_Drone || topStars >= 3)
+				if ((g_Aircraft[i].kind == AirKind_Drone || topStars >= 3) && HasWorldLineOfSight(g_Aircraft[i].pos, wEye))
 				{
 					g_Aircraft[i].state = AirState_Combat;
 					g_Aircraft[i].aggroClient = wantedPlayer;
 					g_Aircraft[i].aggroStart = now;
 					g_Aircraft[i].aggroUntil = now + 20.0;
+					g_Aircraft[i].lastSeenTime = now;
+					g_Aircraft[i].lastKnownPos = wEye;
 				}
 			}
 		}
@@ -1988,45 +1994,71 @@ public void OnGameFrame()
 			}
 			else
 			{
-				float tPos[3];
+				float tPos[3], tEye[3];
 				GetClientAbsOrigin(tgt, tPos);
-				float orbitAngle = now * ((g_Aircraft[i].kind == AirKind_Heli) ? 0.55 : 1.05) + float(i) * 1.5;
-				float orbitRad = (g_Aircraft[i].kind == AirKind_Heli) ? 480.0 : 280.0;
-				g_Aircraft[i].targetPos[0] = tPos[0] + Cosine(orbitAngle) * orbitRad;
-				g_Aircraft[i].targetPos[1] = tPos[1] + Sine(orbitAngle) * orbitRad;
-				g_Aircraft[i].targetPos[2] = tPos[2] + ((g_Aircraft[i].kind == AirKind_Heli) ? 460.0 : 260.0);
+				GetClientEyePosition(tgt, tEye);
 
-				float lockSec = now - g_Aircraft[i].aggroStart;
-				int stars = g_iWantedStars[tgt];
 				float muzzle[3];
 				muzzle[0] = g_Aircraft[i].pos[0];
 				muzzle[1] = g_Aircraft[i].pos[1];
 				muzzle[2] = g_Aircraft[i].pos[2] - 38.0;
 
-				// Rapid MG tracer fire (both Drones and Helis!)
-				if (now >= g_Aircraft[i].nextMgTime)
+				bool hasLOS = HasWorldLineOfSight(muzzle, tEye);
+				if (hasLOS)
 				{
-					float mgCd = (g_Aircraft[i].kind == AirKind_Heli) ? ((lockSec > 5.0) ? 0.22 : 0.35) : 0.45;
-					g_Aircraft[i].nextMgTime = now + mgCd;
-					FireCityMachineGun(muzzle, hull, tgt, (g_Aircraft[i].kind == AirKind_Heli) ? 10.0 : 7.0, (lockSec > 5.0) ? 2.2 : 3.8);
+					g_Aircraft[i].lastSeenTime = now;
+					g_Aircraft[i].lastKnownPos = tPos;
+				}
+				else if (g_Aircraft[i].lastSeenTime > 0.0 && (now - g_Aircraft[i].lastSeenTime) > 6.0)
+				{
+					// Suspect hid underground or indoors for 6s -> break lock & resume searching!
+					g_Aircraft[i].state = AirState_Patrol;
+					g_Aircraft[i].aggroClient = 0;
+					PickNextWaypoint(i);
+					g_fAirNextNav[i] = 0.0;
 				}
 
-				// Patrol Helicopter Rockets -> escalate to faster HOMING rockets after 5s lock or 3+ stars!
-				// Use 3D Airspace sky-cover check so helicopters don't waste rockets when target hides under a roof!
-				bool targetUnderRoof = false;
-#if defined _forge_native_included
-				if (g_bAirGridBaked && GetFeatureStatus(FeatureType_Native, "ForgeAir_HasSkyCover") == FeatureStatus_Available)
-					targetUnderRoof = ForgeAir_HasSkyCover(tPos);
-#endif
-				if (g_Aircraft[i].kind == AirKind_Heli && !targetUnderRoof && now >= g_Aircraft[i].nextFireTime)
+				if (g_Aircraft[i].state == AirState_Combat)
 				{
-					bool useHoming = (lockSec >= 5.0 || stars >= 3);
-					float rSpeed = useHoming ? (920.0 + float(stars) * 45.0) : 820.0;
-					float rDmg   = 32.0 + float(stars) * 4.0;
-					float rCd    = useHoming ? ((stars >= 4) ? 1.45 : 1.95) : 2.6;
+					float orbitCenter[3];
+					orbitCenter = hasLOS ? tPos : g_Aircraft[i].lastKnownPos;
+					float orbitAngle = now * ((g_Aircraft[i].kind == AirKind_Heli) ? 0.55 : 1.05) + float(i) * 1.5;
+					float orbitRad = (g_Aircraft[i].kind == AirKind_Heli) ? 480.0 : 280.0;
+					g_Aircraft[i].targetPos[0] = orbitCenter[0] + Cosine(orbitAngle) * orbitRad;
+					g_Aircraft[i].targetPos[1] = orbitCenter[1] + Sine(orbitAngle) * orbitRad;
+					g_Aircraft[i].targetPos[2] = orbitCenter[2] + ((g_Aircraft[i].kind == AirKind_Heli) ? 460.0 : 260.0);
 
-					g_Aircraft[i].nextFireTime = now + rCd;
-					FireCityRocket(muzzle, hull, tgt, useHoming, rSpeed, rDmg);
+					// Only fire MG & rockets when aircraft actually has clear world line-of-sight!
+					if (hasLOS)
+					{
+						float lockSec = now - g_Aircraft[i].aggroStart;
+						int stars = g_iWantedStars[tgt];
+
+						// Rapid MG tracer fire (both Drones and Helis!)
+						if (now >= g_Aircraft[i].nextMgTime)
+						{
+							float mgCd = (g_Aircraft[i].kind == AirKind_Heli) ? ((lockSec > 5.0) ? 0.22 : 0.35) : 0.45;
+							g_Aircraft[i].nextMgTime = now + mgCd;
+							FireCityMachineGun(muzzle, hull, tgt, (g_Aircraft[i].kind == AirKind_Heli) ? 10.0 : 7.0, (lockSec > 5.0) ? 2.2 : 3.8);
+						}
+
+						// Patrol Helicopter Rockets -> escalate to faster HOMING rockets after 5s lock or 3+ stars!
+						bool targetUnderRoof = false;
+#if defined _forge_native_included
+						if (g_bAirGridBaked && GetFeatureStatus(FeatureType_Native, "ForgeAir_HasSkyCover") == FeatureStatus_Available)
+							targetUnderRoof = ForgeAir_HasSkyCover(tPos);
+#endif
+						if (g_Aircraft[i].kind == AirKind_Heli && !targetUnderRoof && now >= g_Aircraft[i].nextFireTime)
+						{
+							bool useHoming = (lockSec >= 5.0 || stars >= 3);
+							float rSpeed = useHoming ? (920.0 + float(stars) * 45.0) : 820.0;
+							float rDmg   = 32.0 + float(stars) * 4.0;
+							float rCd    = useHoming ? ((stars >= 4) ? 1.45 : 1.95) : 2.6;
+
+							g_Aircraft[i].nextFireTime = now + rCd;
+							FireCityRocket(muzzle, hull, tgt, useHoming, rSpeed, rDmg);
+						}
+					}
 				}
 			}
 		}
@@ -2459,16 +2491,24 @@ static void DrawAircraftSearchlight(int slot)
 	float endPos[3];
 	int color[4];
 
+	bool hasLockBeam = false;
 	if (g_Aircraft[slot].state == AirState_Combat
 		&& g_Aircraft[slot].aggroClient > 0
 		&& IsClientInGame(g_Aircraft[slot].aggroClient)
 		&& IsPlayerAlive(g_Aircraft[slot].aggroClient))
 	{
-		GetClientAbsOrigin(g_Aircraft[slot].aggroClient, endPos);
-		endPos[2] += 36.0;
-		color = { 255, 40, 40, 200 };
+		float tgtEye[3];
+		GetClientEyePosition(g_Aircraft[slot].aggroClient, tgtEye);
+		if (HasWorldLineOfSight(startPos, tgtEye))
+		{
+			GetClientAbsOrigin(g_Aircraft[slot].aggroClient, endPos);
+			endPos[2] += 36.0;
+			color = { 255, 40, 40, 200 };
+			hasLockBeam = true;
+		}
 	}
-	else
+
+	if (!hasLockBeam)
 	{
 		float sweep = GetGameTime() * 1.4 + float(slot) * 2.1;
 		float sweepTarget[3];
@@ -2513,6 +2553,14 @@ public Action Timer_KillTempEnt(Handle timer, int ref)
 	if (ent > MaxClients && IsValidEntity(ent))
 		AcceptEntityInput(ent, "Kill");
 	return Plugin_Stop;
+}
+
+static bool HasWorldLineOfSight(const float fromPos[3], const float toPos[3])
+{
+	Handle tr = TR_TraceRayFilterEx(fromPos, toPos, MASK_SOLID_BRUSHONLY, RayType_EndPoint, TraceFilter_WorldOnly);
+	bool blocked = TR_DidHit(tr);
+	delete tr;
+	return !blocked;
 }
 
 static float NormalizeAngleDiff(float diff)
