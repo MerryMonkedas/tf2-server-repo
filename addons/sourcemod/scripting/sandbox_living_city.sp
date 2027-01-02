@@ -2509,21 +2509,45 @@ public bool TraceFilter_SkipShooter(int entity, int contentsMask, int shooter)
 #if defined _forge_native_included
 static void StartAirspaceVoxelBake()
 {
-	float wMin[3] = { -5400.0, -5400.0, -512.0 };
-	float wMax[3] = {  5400.0,  5400.0, 2200.0 };
+	float wMin[3] = { -5400.0, -5400.0, -11300.0 };
+	float wMax[3] = {  5400.0,  5400.0,  -8200.0 };
 	if (HasEntProp(0, Prop_Send, "m_WorldMins") && HasEntProp(0, Prop_Send, "m_WorldMaxs"))
 	{
 		GetEntPropVector(0, Prop_Send, "m_WorldMins", wMin);
 		GetEntPropVector(0, Prop_Send, "m_WorldMaxs", wMax);
 	}
 
-	// Clamp to a crisp city airspace envelope so cell resolution stays ~180-220 HU
-	if (wMin[0] < -5400.0) wMin[0] = -5400.0;
-	if (wMin[1] < -5400.0) wMin[1] = -5400.0;
-	if (wMax[0] >  5400.0) wMax[0] =  5400.0;
-	if (wMax[1] >  5400.0) wMax[1] =  5400.0;
-	if (wMin[2] <  -512.0) wMin[2] =  -512.0;
-	if (wMax[2] >  2200.0) wMax[2] =  2200.0;
+	// Anchor Z around the actual map street floor (e.g., pk_bigcity_tf streets sit around z = -11136!)
+	float anchor[3];
+	bool hasAnchor = false;
+	if (g_bNavLoaded && GetFeatureStatus(FeatureType_Native, "ForgeNav_GetRandomPoint") == FeatureStatus_Available)
+	{
+		if (ForgeNav_GetRandomPoint(anchor))
+			hasAnchor = true;
+	}
+	if (!hasAnchor)
+	{
+		for (int i = 1; i <= MaxClients; i++)
+		{
+			if (IsClientInGame(i) && !IsFakeClient(i) && IsPlayerAlive(i))
+			{
+				GetClientAbsOrigin(i, anchor);
+				hasAnchor = true;
+				break;
+			}
+		}
+	}
+
+	if (hasAnchor)
+	{
+		// Keep a crisp ~10800x10800x3000 HU airspace envelope centered on actual street Z
+		float cx = (wMin[0] + wMax[0]) * 0.5;
+		float cy = (wMin[1] + wMax[1]) * 0.5;
+		if (wMax[0] - wMin[0] > 10800.0) { wMin[0] = cx - 5400.0; wMax[0] = cx + 5400.0; }
+		if (wMax[1] - wMin[1] > 10800.0) { wMin[1] = cy - 5400.0; wMax[1] = cy + 5400.0; }
+		wMin[2] = anchor[2] - 128.0;
+		wMax[2] = anchor[2] + 2900.0;
+	}
 
 	ForgeAir_Init(wMin, wMax);
 	g_bAirGridBaked = false;
@@ -2545,11 +2569,14 @@ public Action Timer_BakeAirspaceSlice(Handle timer)
 	ForgeAir_GetDims(sx, sy, sz);
 	int totalCols = sx * sy;
 
-	const int colsPerSlice = 96; // 2304 / 96 = 24 ticks (~1.2s total, zero hitch!)
+	const int colsPerSlice = 64; // 2304 / 64 = 36 ticks (~1.8s total, zero hitch!)
 	int endCol = g_iAirBakeCol + colsPerSlice;
 	if (endCol > totalCols) endCol = totalCols;
 
 	float cellPos[3];
+	float hMins[3] = { -72.0, -72.0, -56.0 };
+	float hMaxs[3] = {  72.0,  72.0,  56.0 };
+
 	for (int col = g_iAirBakeCol; col < endCol; col++)
 	{
 		int x = col % sx;
@@ -2558,6 +2585,13 @@ public Action Timer_BakeAirspaceSlice(Handle timer)
 		{
 			ForgeAir_CellToWorld(x, y, z, cellPos);
 			bool solid = TR_PointOutsideWorld(cellPos) || ((TR_GetPointContents(cellPos) & CONTENTS_SOLID) != 0);
+			if (!solid)
+			{
+				// Hull overlap test catches hollow skyscraper walls & rooftops cleanly
+				Handle tr = TR_TraceHullFilterEx(cellPos, cellPos, hMins, hMaxs, MASK_SOLID_BRUSHONLY, TraceFilter_WorldOnly);
+				solid = TR_StartSolid(tr) || TR_DidHit(tr);
+				delete tr;
+			}
 			if (solid)
 			{
 				ForgeAir_SetCell(x, y, z, 1);
